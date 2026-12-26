@@ -706,13 +706,16 @@
       </header>
       <section id="toolboxPostprocessView" class="toolbox-primary-view" role="tabpanel" aria-labelledby="toolboxPostprocessPrimaryTab">
         <div id="toolboxInputDropZone" class="field toolbox-input">
-          <div class="toolbox-input-heading">
-            <label for="toolboxInputPath" data-i18n="toolbox_input">处理文件</label>
-            <span id="toolboxInputName" class="toolbox-input-name empty" aria-live="polite" data-i18n="toolbox_input_empty">未选择文件</span>
+          <div class="subtitle-source">
+            <svg class="i" aria-hidden="true"><use href="#i-doc"></use></svg>
+            <label for="toolboxInputName" data-i18n="toolbox_subtitle_source">处理字幕</label>
+            <select id="toolboxInputName" aria-describedby="toolboxSourceHint toolboxInputPathError"></select>
+            <button id="toolboxPathToggle" class="ghost small" type="button" aria-expanded="false" aria-controls="toolboxPathRow" data-i18n="toolbox_edit_path">编辑路径</button>
           </div>
-          <div class="path-row">
+          <p id="toolboxSourceHint" class="hint" data-i18n="toolbox_source_hint">字幕处理和 AI 处理共用此文件，媒体工具单独选取。</p>
+          <div id="toolboxPathRow" class="path-row hidden">
             <svg class="i ocr-path-icon" aria-hidden="true"><use href="#i-doc"></use></svg>
-            <input id="toolboxInputPath" type="text" autocomplete="off" data-i18n-placeholder="toolbox_input_placeholder" placeholder="跟随工程文件，也可拖入 .mosp / .json / .srt">
+            <input id="toolboxInputPath" type="text" autocomplete="off" data-i18n-aria-label="toolbox_input" aria-label="处理文件" aria-describedby="toolboxInputPathError" data-i18n-placeholder="toolbox_input_placeholder" placeholder="跟随工程文件，也可拖入 .mosp / .json / .srt">
             <button id="pickToolboxInput" class="ghost" type="button" data-i18n-aria-label="ocr_select_file">
               <svg class="i ocr-folder-icon" aria-hidden="true"><use href="#i-folder"></use></svg><span data-i18n="choose">选择</span>
             </button>
@@ -1286,14 +1289,19 @@
       </section>
 
     <section id="toolboxLlmPanel" class="toolbox-panel hidden" role="tabpanel" aria-labelledby="toolboxLlmTab">
+      <div class="llm-title-row">
+        <h3 id="toolboxLlmTitle"></h3>
+        <label for="postprocessProvider" data-i18n="settings_tab_llm">AI 模型</label>
+        <select id="postprocessProvider" aria-describedby="postprocessKeyStatus"></select>
+        <span id="postprocessKeyStatus" class="provider-key-pill" role="status"></span>
+        <span id="postprocessProviderStatus" class="hint"></span>
+        <button id="openLlmSettings" class="ghost small" type="button" data-i18n-aria-label="toolbox_open_settings" aria-label="配置 AI 模型" aria-haspopup="dialog" aria-controls="asrApiSheet" data-tooltip-focus>
+          <svg class="i" aria-hidden="true"><use href="#i-gear"></use></svg><span data-i18n="auto_configure">配置</span>
+        </button>
+      </div>
       <p class="hint toolbox-panel-hint" data-i18n="toolbox_llm_hint">调用大语言模型，对字幕进行翻译、校对等操作，支持自定义提示词。</p>
       <div class="adv-group">
-        <h3 data-i18n="toolbox_group_llm_model">模型</h3>
-        <div class="toolbox-grid">
-          <div class="field">
-            <label for="postprocessProvider" data-i18n="toolbox_provider">供应商</label>
-            <select id="postprocessProvider"></select>
-          </div>
+        <div class="toolbox-grid hidden">
           <div class="field">
             <label for="postprocessOperation" data-i18n="toolbox_operation">任务</label>
             <select id="postprocessOperation">
@@ -1415,7 +1423,6 @@
             <input id="postprocessGenerateComparison" class="auto-head-switch" type="checkbox" role="switch" aria-labelledby="comparisonTitle" aria-describedby="postprocessGenerateComparisonHint">
           </label>
         </div>
-        <p class="toolbox-settings-hint"><span id="postprocessProviderStatus" class="hint"></span> <button id="openLlmSettings" class="inline-link" type="button" data-i18n="toolbox_open_settings" aria-haspopup="dialog" aria-controls="asrApiSheet">配置 AI 模型</button></p>
       </div>
     </section>
 

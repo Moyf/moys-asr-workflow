@@ -107,6 +107,117 @@ test('production AI and Toolbox remember separate selections and keep keyboard f
   await expect(page.locator('#postprocessPrompt')).toHaveValue('Keep this draft');
 });
 
+test('production subtitle selector shares files, disambiguates duplicate names and leaves media inputs alone', async ({ page }, info) => {
+  await open(page);
+  await page.locator('#navToolbox').click();
+  const files = page.locator('#toolboxInputName');
+  const path = page.locator('#toolboxInputPath');
+  const edit = page.locator('#toolboxPathToggle');
+  const first = 'D:\\One\\interview.srt', second = 'D:\\Two\\interview.srt';
+  await expect(files).toHaveAccessibleName('处理字幕');
+  await expect(path).toBeVisible();
+  await path.fill(first);
+  await edit.click();
+  await expect(path).toBeHidden();
+  await expect(files).toHaveValue(first);
+  await expect(files.locator('option:checked')).toHaveText('interview.srt');
+  await page.evaluate(other => {
+    const original = window.MAWLauncher.callBackend;
+    window.MAWLauncher.callBackend = async (method, payload) => {
+      if (method !== 'choose_file' || payload.kind !== 'subtitle') return original(method, payload);
+      if (window.pickedSource) return { ok: false, canceled: true };
+      window.pickedSource = true;
+      return { ok: true, path: other };
+    };
+  }, second);
+  await files.selectOption({ label: '选择其他文件…' });
+  await expect(path).toHaveValue(second);
+  await expect(files.locator('option:checked')).toHaveText(second);
+  await files.selectOption({ label: '选择其他文件…' });
+  await expect(files).toHaveValue(second);
+  await files.selectOption({ label: first });
+  await expect(path).toHaveValue(first);
+  await page.locator('#toolboxTimestampsTab').click();
+  await expect(files).toBeVisible();
+  await page.locator('#toolboxWaveformTab').click();
+  await expect(files).toBeHidden();
+  await page.locator('#toolboxUtilityMediaPath').fill('other.mp4');
+  await page.locator('#navAI').click();
+  await expect(files).toHaveValue(first);
+  await files.selectOption(second);
+  await page.locator('#navToolbox').click();
+  await expect(page.locator('#toolboxUtilityMediaPath')).toHaveValue('other.mp4');
+  await page.locator('#toolboxMatchTab').click();
+  await expect(path).toHaveValue(second);
+  await page.evaluate(() => window.MAWLauncher.openDroppedMosp('D:\\Other\\corrected.mosp'));
+  await expect(files).toHaveValue('D:\\Other\\corrected.mosp');
+  await expect(page.locator('#toolboxInputDropNotice')).toBeVisible();
+  await expect(files.locator('option:not([data-browse])')).toHaveCount(3);
+  await page.locator('#toolboxPanel').screenshot({path: info.outputPath('subtitle-source.png')});
+  await edit.click();
+  await expect(path).toBeFocused();
+  await path.fill('partial.srt');
+  await path.fill('final.srt');
+  await expect(page.locator('#toolboxInputDropNotice')).toBeHidden();
+  await edit.click();
+  await expect(files.locator('option[value="partial.srt"]')).toHaveCount(0);
+  await expect(files).toHaveValue('final.srt');
+  await page.reload();
+  await completeStaticLauncherDiscovery(page);
+  await page.locator('#navToolbox').click();
+  await expect(files.locator('option[value="final.srt"]')).toHaveCount(0);
+});
+
+test('production AI selector restores each task, separates key status and follows model edits', async ({ page }, info) => {
+  await open(page);
+  await page.locator('#navAI').click();
+  const model = page.locator('#postprocessProvider');
+  const pill = page.locator('#postprocessKeyStatus');
+  await expect(model).toHaveAccessibleName('AI 模型');
+  await expect(page.locator('#postprocessProviderStatus')).toBeHidden();
+  await model.selectOption('qwen');
+  await expect(model.locator('option:checked')).toHaveText('阿里云 Qwen · qwen-plus');
+  await expect(pill).toHaveText('未配置密钥');
+  await page.locator('#openLlmSettings').click();
+  await expect(page.locator('#asrApiSheet #llmProvider')).toHaveValue('qwen');
+  await expect(page.locator('#llmProvider option:checked')).toHaveText('阿里云 Qwen');
+  await page.locator('#llmApiKey').fill('demo-key');
+  await page.locator('#llmModel').fill('example-model');
+  await page.locator('#saveLlmSettings').click();
+  await expect(pill).toHaveText('密钥已配置');
+  await expect(model.locator('option:checked')).toHaveText('阿里云 Qwen · example-model');
+  await page.locator('#asrApiSheet footer button').click();
+  await page.locator('#toolboxLlmTab').click();
+  await model.selectOption('custom');
+  await page.locator('#openLlmSettings').click();
+  await page.locator('#llmBaseUrl').fill('http://127.0.0.1:1234/v1');
+  await page.locator('#llmModel').fill('local-model');
+  await page.locator('#saveLlmSettings').click();
+  await expect(pill).toHaveText('无需密钥');
+  await page.locator('#asrApiSheet footer button').click();
+  await page.locator('#toolboxProofreadTab').click();
+  await expect(model).toHaveValue('qwen');
+  await expect(pill).toHaveAttribute('data-state','ready');
+  await page.locator('#toolboxLlmTab').click();
+  await expect(model).toHaveValue('custom');
+  await expect(pill).toHaveAttribute('data-state','none');
+  await page.locator('#toolboxInputPath').fill('interview.mosp');
+  await page.locator('#toolboxPathToggle').click();
+  for (const width of [1040, 660, 390, 320]) {
+    await page.setViewportSize({width, height: 840});
+    for (const row of ['.subtitle-source','.llm-title-row']) {
+      const layout = await page.locator(row).evaluate(node => {
+        const label = node.querySelector('label').getBoundingClientRect();
+        const select = node.querySelector('select').getBoundingClientRect();
+        return { overflow: node.scrollWidth - node.clientWidth, gap: Math.max(select.left-label.right,select.top-label.bottom) };
+      });
+      expect(layout.overflow).toBeLessThanOrEqual(1);
+      expect(layout.gap).toBeGreaterThanOrEqual(8);
+    }
+    await page.locator('#toolboxPanel').screenshot({path: info.outputPath('model-' + width + '.png')});
+  }
+});
+
 test('AI settings drawer preserves the task and returns the form to global settings', async ({ page }) => {
   await openProduction(page);
   await toolbox(page, 'toolboxCleanupTab');

@@ -77,9 +77,6 @@ function createLauncherPostprocessUI({ steps, checkboxes, tools, panels, label, 
   orientNav();
   Object.values(panels).forEach((id) => slot.append($(id)));
   slot.before($("toolboxAudioTrackField"));
-  // AI 模型抽屉和设置页共用表单，原 select 保留当前任务的供应商。
-  $("postprocessProvider").closest(".toolbox-grid").classList.add("hidden");
-  $("postprocessProvider").closest(".adv-group").querySelector("h3").classList.add("hidden");
   $("postprocessTaskPrompt").closest(".toolbox-preset-prompt").classList.add("preset-collapsible");
   const promptBlock = $("postprocessTaskPrompt").closest(".toolbox-preset-prompt");
   const details = document.createElement("details");
@@ -95,12 +92,8 @@ function createLauncherPostprocessUI({ steps, checkboxes, tools, panels, label, 
     const hint = $(panel).querySelector(":scope > .toolbox-panel-hint");
     if (hint) panelHints.set(tool, { hint, full: hint.dataset.i18n });
   }
-  const llmTitle = document.createElement("h3");
-  llmTitle.id = "toolboxLlmTitle";
-  const titleRow = document.createElement("div"); titleRow.className = "llm-title-row";
-  titleRow.append(llmTitle, $("postprocessProviderStatus"));
-  llmPanel.prepend(titleRow);
-  llmPanel.setAttribute("aria-labelledby", llmTitle.id);
+  const titleRow = llmPanel.querySelector(".llm-title-row");
+  llmPanel.setAttribute("aria-labelledby", "toolboxLlmTitle");
   $("postprocessPrompt").closest(".adv-group").querySelector("h3").classList.add("hidden");
   // 追加要求在前，内置提示词折叠放在后；两个入口移动同一组控件。
   details.before($("postprocessPrompt").closest(".field"));

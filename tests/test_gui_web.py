@@ -6347,7 +6347,9 @@ class LauncherAssetContractTests(CompactContainerAssertions, unittest.TestCase):
         self.assertIn('bridge("choose_file", { kind: "script" })', script)
         self.assertIn('bridge("choose_file", { kind: "subtitle" })', script)
         self.assertIn('bridge("choose_file", { kind: "video" })', script)
-        self.assertIn('setFieldError("toolboxInputPath", "");\n      syncOcrVideo();\n      syncInputName();', script)
+        self.assertIn('$("toolboxInputName").addEventListener("change"', script)
+        self.assertIn('$("toolboxInputPath").addEventListener("input"', script)
+        self.assertIn('setFieldError("toolboxInputPath", "");\n    syncOcrVideo();\n    syncInputName();', script)
         for trigger in ("openLlmSettings", "toolboxPostprocessSettings"):
             self.assertIn(f'$("{trigger}").addEventListener("click", autoApi.openForTool)', script)
         self.assertIn('$("jsonPath").value = result.projectPath', script)
@@ -6553,10 +6555,11 @@ class LauncherAssetContractTests(CompactContainerAssertions, unittest.TestCase):
             "toolbox_group_ocr_video",
             "toolbox_group_ocr_region",
             "toolbox_group_ocr_output",
-            "toolbox_group_llm_model",
             "toolbox_group_llm_prompt",
         ):
             self.assertIn(f'data-i18n="{key}"', page)
+        self.assertIn('for="postprocessProvider" data-i18n="settings_tab_llm"', page)
+        self.assertIn('id="postprocessProvider" aria-describedby="postprocessKeyStatus"', page)
         self.assertIn('toolbox_group_ocr_video: "视频来源"', launcher_script)
         self.assertIn('toolbox_group_ocr_output: "判定与输出"', launcher_script)
         self.assertIn('toolbox_group_llm_prompt: "Prompts"', launcher_script)

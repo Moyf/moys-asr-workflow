@@ -52,7 +52,7 @@ node docs/plans/launcher-redesign/comparison/build.mjs .venv/Scripts/python.exe
 
 ### P2 · 工具箱与 AI 处理（交互初稿）
 
-P1 转写页与任务进度已进入正式源码（`d764e95d4`），仍待整体验收。正式 Launcher 已接入 P2 的独立 AI 导航、工具书签、五组选项、AI 模型抽屉和标题旁说明。「组合任务」标题独立于选项卡片，开关行的名称和说明在左侧上下排列。P2 已确认「处理字幕」和「AI 模型」的设计，待接入正式页面。字幕工具和 AI 共用字幕输入，AI 模型按任务分别记忆，密钥状态单独显示。校对对照和接续翻译保留静态示例，长列表展示、分页和修改筛选留到正式接入时评估。
+P1 转写页与任务进度已进入正式源码（`d764e95d4`），仍待整体验收。正式 Launcher 已接入 P2 的独立 AI 导航、工具书签、五组选项、AI 模型抽屉和标题旁说明。「组合任务」标题独立于选项卡片，开关行的名称和说明在左侧上下排列。「处理字幕」和「AI 模型」已接入正式页面。字幕工具和 AI 可在当前工程、本窗口选过的字幕和处理结果之间切换。同名文件显示完整路径，关闭窗口后不保留这份列表。模型按任务分别记忆，密钥状态单独显示。校对对照和接续翻译保留静态示例，长列表展示、分页和修改筛选留到正式接入时评估。
 
 打开 `.artifacts/launcher-comparison/launcher-p2.html`，或在评审页选择「整合后 → AI 校对」。切换到「当前 Launcher」可以比较同一工具。建议依次评审：
 
@@ -69,7 +69,7 @@ P2 的「处理字幕」使用灰底摘要卡，模型行只显示一次服务�
 
 **分段选项的通用布局**适用于文稿来源、换行来源、口播输入方式、热词来源和新手引导中的转写任务。标签在左，`.choices` 在同一行靠右，两者垂直居中。亮暗主题共用相同的高度、内边距和按钮间距。窄窗口允许标签和按钮内的文字折行，整组选项始终留在标签右边。文件名、输入区和说明在下方占满整行。新增选项组时，把标签和 `.choices` 直接放进同一个 `.field`，用 `aria-labelledby` 关联两者。
 
-正式 Launcher、P2 和转写抽屉的历史快照共用 `web/launcher/choices.css`。P2 直接使用正式 Launcher 的主导航、书签、选项组和键盘切换逻辑。`comparison/` 中的 `workspace.js`、`choices.js`、`navigation.css` 和 `choices.css` 只适配历史快照。两代整合稿共用 `controls.js`、`changes.css` 和 `frame-navigation.js`。`p2.js`、`p2.css` 补充「处理字幕」、「AI 模型」和试跑。修改时对照正式入口和交互稿，检查两种开关状态、场景选择器、左侧导航和键盘切换。
+正式 Launcher、P2 和转写抽屉的历史快照共用 `web/launcher/choices.css`。P2 直接使用正式 Launcher 的主导航、书签、选项组和键盘切换逻辑。`comparison/` 中的 `workspace.js`、`choices.js`、`navigation.css` 和 `choices.css` 只适配历史快照。两代整合稿共用 `controls.js`、`changes.css` 和 `frame-navigation.js`。「处理字幕」和「AI 模型」沿用正式控件。`p2.js`、`p2.css` 补充离线样例和试跑。修改时对照正式入口和交互稿，检查两种开关状态、场景选择器、左侧导航和键盘切换。
 
 重建评审页后，使用已安装的 Playwright Chromium 运行：
 

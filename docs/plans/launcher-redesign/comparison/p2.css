@@ -1,7 +1,5 @@
 /* P2 · reuse the desktop Launcher theme and control sizes. */
-#toolboxPanel .p2-away,
-#toolboxPanel:not(.p2-editing) #toolboxInputDropZone > .path-row { display:none }
-.revised #pageToolbox #toolboxInputDropZone > .toolbox-input-heading { display:none }
+#toolboxPanel .p2-away { display:none }
 #toolboxPanel .workspace-title { flex-wrap:wrap }
 
 /* 标题与书签：书签降为次级控件，突出当前工具名。 */
@@ -10,16 +8,7 @@
 .revised #pageToolbox .toolbox-pin-footer { margin-inline-start:auto; background:transparent; padding:5px 6px; border-radius:8px; gap:8px; font-size:13px; color:var(--text-secondary); }
 .revised #pageToolbox .toolbox-pin-footer:hover { color:var(--text-primary); }
 
-/* 「处理字幕」卡片：沿用转写页的灰底摘要卡，提示行缩进对齐。 */
-.revised #pageToolbox #toolboxInputDropZone { background:var(--bg-raised); border:0; border-radius:12px; padding:10px 12px; margin:0 0 16px; }
-.revised #pageToolbox #toolboxInputDropZone.drag-over { outline:2px dashed var(--accent); outline-offset:2px; }
-.p2-source, .p2-actions { display:flex; align-items:center; gap:10px; flex-wrap:wrap; min-width:0; }
-.p2-source > svg.i { box-sizing:border-box; flex:none; width:32px; height:32px; padding:7px; border-radius:9px; background:var(--bg-panel); color:var(--accent); }
-.p2-source label { flex:none; margin:0; font-size:13px; font-weight:550; color:var(--text-secondary); }
-.p2-source select { flex:1 1 180px; min-width:0; max-width:100%; height:34px; min-height:34px; margin:0; font-size:14px; font-weight:550; border-radius:9px; }
-.p2-source #p2Edit { flex:none; height:34px; min-height:34px; margin:0; padding:0 12px; border-radius:9px; font-size:13px; }
-#p2Hint { margin:7px 0 0 42px; color:var(--text-muted); font-size:12.5px; line-height:1.5; }
-.revised #pageToolbox .p2-editing #toolboxInputDropZone .path-row { margin:10px 0 0; }
+.p2-actions { display:flex; align-items:center; flex-wrap:wrap; min-width:0; }
 
 /* 媒体工具的输入卡与「处理字幕」卡片保持同一底色和圆角。 */
 .revised #pageToolbox .toolbox-page .toolbox-input:not(#toolboxInputDropZone) { background:var(--bg-raised); border:0; border-radius:12px; padding:10px 12px; }
@@ -33,23 +22,6 @@
 .revised #pageToolbox .toolbox-panel .adv-group > h3 { color:var(--text-primary); font-size:14px; font-weight:600; letter-spacing:0; text-transform:none; }
 .revised #pageToolbox .toolbox-panel .hint { font-size:13px; line-height:1.55; }
 .revised #pageToolbox .toolbox-panel .field > label:not(.check-field) { font-size:14px; font-weight:550; }
-
-/* AI 模型：和转写页「转写模型」一致，只显示一次服务名，密钥单独用状态胶囊。 */
-.revised #pageToolbox #toolboxLlmPanel .llm-title-row {
-  display:flex; flex-wrap:wrap; align-items:center; gap:10px; min-height:0; height:auto;
-  margin:2px 0 18px; padding:0; border:0; border-radius:0; background:transparent;
-}
-.revised #pageToolbox #toolboxLlmPanel .llm-title-row > svg,
-.revised #pageToolbox #toolboxLlmPanel #postprocessProviderStatus { display:none; }
-.revised #pageToolbox #toolboxLlmPanel .llm-title-row > .model-heading { flex:none; margin:0; font-size:14px; font-weight:600; line-height:1.5; color:var(--text-primary); white-space:nowrap; }
-.revised #pageToolbox #p2Model { flex:1 1 220px; width:auto; min-width:0; max-width:340px; height:36px; min-height:36px; margin:0; font-size:13.5px; font-weight:550; border-radius:9px; }
-.p2-key-pill { display:inline-flex; align-items:center; gap:6px; flex:none; padding:3px 10px; border-radius:999px; font-size:13px; font-weight:500; line-height:1.5; white-space:nowrap; background:var(--amber-soft); color:var(--amber); }
-.p2-key-pill::before { content:""; width:6px; height:6px; border-radius:50%; background:currentColor; flex:none; }
-.p2-key-pill[data-state=ready] { background:color-mix(in srgb, var(--green) 15%, transparent); color:var(--green); }
-.p2-key-pill[data-state=none] { background:var(--bg-raised); color:var(--text-secondary); }
-.p2-key-pill[data-state=none]::before { background:var(--text-muted); }
-.revised #pageToolbox #toolboxLlmPanel #openLlmSettings { flex:none; height:36px; min-height:36px; margin-left:auto; padding:0 12px; gap:6px; border-radius:9px; font-size:13px; font-weight:550; }
-.revised #pageToolbox #toolboxLlmPanel #openLlmSettings .i { width:16px; height:16px; }
 
 /* 追加要求与内置提示词：文本框更紧凑，内置提示词改为轻量展开行。 */
 .revised #pageToolbox .p2-prompt { gap:8px; }
@@ -112,15 +84,9 @@
   .revised #pageToolbox #postprocessComboOptions.p2-combo { grid-template-columns:minmax(0, 1fr); }
   .revised #pageToolbox #postprocessComboOptions.p2-combo > .field:has(#comboPresetSelect),
   .revised #pageToolbox #postprocessComboOptions.p2-combo > .field:has(#comboPresetName) { grid-column:1 / -1; }
-  .p2-source label { flex:1 1 auto; }
-  .p2-source select { order:3; flex-basis:100%; }
-  .p2-source #p2Edit { order:2; }
-  #p2Hint { margin-left:0; }
 }
 @media (max-width:480px) {
   .revised #pageToolbox .toolbox-page .toolbox-input:not(#toolboxInputDropZone) { padding:9px 8px; }
-  .revised #pageToolbox #toolboxLlmPanel .llm-title-row > .model-heading { flex-basis:100%; }
-  .revised #pageToolbox #p2Model { flex:1 1 100%; max-width:none; }
   .p2-result-head { padding:18px 18px 0; }
   #p2Result .p2-example { margin:14px 18px 0; }
   #p2Output { margin:10px 18px 0; }

@@ -21,10 +21,6 @@
  ],
  "workspace_pin": ["在转写页显示", "Show on Transcribe"],
  "workspace_combo": ["一次组合校对、重新断句和关键词加粗。", "Combine proofreading, resegmentation and keyword highlighting."],
- "workspace_shared": ["处理字幕", "Subtitle input"],
- "workspace_shared_hint": ["字幕处理和 AI 处理共用此文件，媒体工具单独选取。", "Subtitle and AI tools share this file. Media tools use a separate input."],
- "workspace_path": ["编辑路径", "Edit path"],
- "workspace_fold": ["收起路径", "Hide path"],
  "workspace_preview": ["离线模拟", "Offline demo"],
  "workspace_try_proof": ["试跑校对", "Preview proofreading"],
  "workspace_try_translation": ["试跑翻译", "Preview translation"],
@@ -54,7 +50,6 @@
   "内置提示词",
   "Built-in prompt"
  ],
- "workspace_key_not_required": ["无需密钥", "No key needed"],
  "workspace_pin_hint": [
   "在转写页显示此步骤。关闭会同时停用此步骤。",
   "Show this step on the Transcribe page. Hiding it also disables it."

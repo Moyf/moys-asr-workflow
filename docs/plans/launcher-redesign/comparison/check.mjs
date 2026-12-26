@@ -23,7 +23,7 @@ try {
   const open = async scene => {
     await page.goto(url + '#' + scene);
     await $('#toolboxPanel').waitFor();
-    await $('#p2File').waitFor({state:'attached'});
+    await $('#toolboxInputName').waitFor({state:'attached'});
   };
   const checkChoiceLayout = async (panel, count, key) => {
     const groups = $('#'+panel+' .choices:visible');
@@ -93,12 +93,12 @@ try {
   await $('#postprocessScriptModeFile').click();
   await $('#pickPostprocessScript svg use[href="#i-folder"]').waitFor({state:'attached'});
   assert.ok(await $('#pickPostprocessScript').getAttribute('aria-label'));
-  await $('#p2Edit').click();
+  await $('#toolboxPathToggle').click();
   await $('#toolboxInputPath').fill('');
   await $('#toolboxInputPath').blur();
   await $('#pickToolboxInput').click();
-  await $('#p2Edit').click();
-  assert.equal(await $('#p2File').inputValue(),await $('#toolboxInputPath').inputValue());
+  await $('#toolboxPathToggle').click();
+  assert.equal(await $('#toolboxInputName').inputValue(),await $('#toolboxInputPath').inputValue());
   await screenshot('match');
   await tab('ScriptAlignment').click();
   await verifyChoices('.choices:has(#toolboxTimestampScriptModeText)');
@@ -123,20 +123,21 @@ try {
   await $('#toolboxLlmPanel .builtin-prompt summary').click();
   await $('#postprocessTaskPrompt').waitFor();
   await $('#toolboxLlmPanel .builtin-prompt summary').click();
-  assert.equal(await $('label[for=p2File]').innerText(),'处理字幕');
-  assert.equal(await $('#p2Model').getAttribute('aria-label'),'AI 模型');
-  await $('#p2Model').selectOption('qwen');
-  assert.equal(await $('#postprocessProvider').inputValue(),'qwen');
+  assert.equal(await $('label[for=toolboxInputName]').innerText(),'处理字幕');
+  assert.equal(await $('label[for=postprocessProvider]').innerText(),'AI 模型');
+  await $('#postprocessProvider').selectOption('qwen');
+  assert.match(await $('#postprocessProvider option:checked').innerText(),/qwen-plus/);
+  assert.ok(await $('#postprocessKeyStatus').isVisible());
   await $('#openLlmSettings').click();
   await $('#asrApiSheet[open] #llmProvider').waitFor();
   assert.equal(await $('#pageSettings').isVisible(),false);
   assert.equal(await $('#llmProvider').inputValue(),'qwen');
   await $('#asrApiSheet footer button').click();
   await $('#settingsLlmPanel #llmSettingsSection').waitFor({state:'attached'});
-  assert.equal(await $('#p2Model').inputValue(),'qwen');
+  assert.equal(await $('#postprocessProvider').inputValue(),'qwen');
   assert.equal(await tab('Proofread').getAttribute('aria-selected'),'true');
-  await $('#p2File').selectOption({index:1});
-  const source = await $('#p2File').inputValue();
+  await $('#toolboxInputName').selectOption({index:1});
+  const source = await $('#toolboxInputName').inputValue();
   await $('#p2Run').click();
   assert.ok((await $('#p2Meta').innerText()).includes('qwen-plus'));
   await $('#p2Close').click();
@@ -150,13 +151,13 @@ try {
   assert.equal((await $('#p2After').textContent()).split('\n').length,2);
   await page.keyboard.press('Escape');
   await $('#p2Result').waitFor({state:'hidden'});
-  const result = await $('#p2File').inputValue();
+  const result = await $('#toolboxInputName').inputValue();
   assert.notEqual(result,source);
   await $('#navToolbox').click();
   await tab('Replace').click();
   assert.equal(await $('#toolboxInputPath').inputValue(),result);
   await $('#navAI').click();
-  assert.equal(await $('#p2File').inputValue(),result);
+  assert.equal(await $('#toolboxInputName').inputValue(),result);
   assert.equal(await tab('Llm').getAttribute('aria-selected'),'true');
   console.log('Model settings, prompt, AI navigation and result handoff');
 
@@ -165,15 +166,15 @@ try {
   await $('#pageTranscribe').waitFor();
   await $('[data-auto-step-row="translate"].hidden').waitFor({state:'attached'});
   await $('#navAI').click();
-  await $('#p2Model').waitFor();
-  assert.equal(await $('#p2File').inputValue(),result);
+  await $('#postprocessProvider').waitFor();
+  assert.equal(await $('#toolboxInputName').inputValue(),result);
   assert.equal(await tab('Llm').getAttribute('aria-selected'),'true');
   assert.equal(await $('#toolboxAutoAvailable').isChecked(),false);
   await $('#toolboxAutoAvailable').check();
   await $('#navTranscribe').click();
   await $('[data-auto-step-row="translate"]:not(.hidden)').waitFor({state:'attached'});
   await $('#navToolbox').click();
-  await $('#p2File').waitFor();
+  await $('#toolboxInputName').waitFor();
   assert.equal(await tab('Replace').getAttribute('aria-selected'),'true');
   console.log('P1 ↔ P2: retained input, selected tool and bookmarks');
 
@@ -233,10 +234,10 @@ try {
           await checkChoiceLayout(panel,name==='ScriptAlignment'?1:2,key);
         }
         assert.equal(await $('#toolboxPanelSlot .check-field input[type=checkbox]:visible:not([role=switch])').count(),0,key);
-        assert.equal(await $('#p2File').isVisible(),nav==='navAI'||['Match','Replace','Ocr','Timestamps'].includes(name),key);
+        assert.equal(await $('#toolboxInputName').isVisible(),nav==='navAI'||['Match','Replace','Ocr','Timestamps'].includes(name),key);
         assert.equal(await $('.toolbox-action-slot button.primary:visible').count(),1,key);
         const overflows = await $('body').evaluate(body => [
-          body.ownerDocument.documentElement,body,...body.querySelectorAll('.topbar,#pageToolbox,.toolbox-sticky,.toolbox-content,.toolbox-footer,.toolbox-panel,.p2-source,.llm-title-row')
+          body.ownerDocument.documentElement,body,...body.querySelectorAll('.topbar,#pageToolbox,.toolbox-sticky,.toolbox-content,.toolbox-footer,.toolbox-panel,.subtitle-source,.llm-title-row')
         ].filter(el => el.clientWidth && el.scrollWidth>el.clientWidth+2).map(el=>el.id||el.className||el.nodeName));
         assert.deepEqual(overflows,[],key);
         if (width === 1040 || width === 390) await screenshot(`${width}-${name}`);
@@ -311,7 +312,7 @@ try {
   await page.selectOption('#scene','workbench');
   await $('#pageWorkbench').waitFor();
   await $('[data-intent=retakes]').click();
-  await $('#p2File').waitFor({state:'attached'});
+  await $('#toolboxInputName').waitFor({state:'attached'});
   await $('[data-recording-mode=recording][aria-pressed=true]').waitFor();
   await checkChoiceLayout('toolboxAlignmentPanel',2,'Workbench / retakes');
   await screenshot('workbench-retakes');
@@ -346,7 +347,7 @@ try {
   await checkChoiceLayout('qwenAudioHotwordsField',1,'Model drawer / hotwords');
   await page.keyboard.press('Escape');
   await $('#navToolbox').click();
-  await $('#p2File').waitFor({state:'attached'});
+  await $('#toolboxInputName').waitFor({state:'attached'});
   await tab('Match').click();
   await $('#toolboxAutoAvailable').check();
   await $('#navTranscribe').click();

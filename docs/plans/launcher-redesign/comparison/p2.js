@@ -3,96 +3,23 @@
 window.addEventListener("mawlauncherready", () => requestAnimationFrame(() => {
   const byId = id => document.getElementById(id);
   const tr = key => launcherRuntime.translate(key);
-  const panel = byId("toolboxPanel");
   const nav = byId("toolboxToolNav");
   const input = byId("toolboxInputPath");
   const run = byId("runLlmPostprocess");
   const active = () => nav.querySelector(".toolbox-tab.active");
 
-  byId("toolboxInputDropZone").insertAdjacentHTML("afterbegin", `
-    <div class="p2-source">
-      <svg class="i" aria-hidden="true"><use href="#i-doc"></use></svg>
-      <label for="p2File" data-i18n="workspace_shared"></label>
-      <select id="p2File" aria-describedby="p2Hint"></select>
-      <button type="button" class="ghost small" id="p2Edit" aria-expanded="false">编辑路径</button>
-    </div>
-    <p id="p2Hint" data-i18n="workspace_shared_hint"></p>`);
-  const files = byId("p2File");
-  const addFile = path => {
-    if ([...files.options].some(option => option.value === path)) return;
-    const name = path.split(/[\\/]/).pop() || tr("toolbox_input_empty");
-    const duplicate = [...files.options].find(option => option.value && option.value.split(/[\\/]/).pop() === name);
-    if (duplicate) duplicate.text = duplicate.value;
-    files.add(new Option(duplicate ? path : name, path));
-  };
-  for (const name of ["访谈-第三期.mosp", "课程-第 5 讲.srt"]) addFile("D:\\Demo\\" + name);
+  // 评审页只提供演示路径，文件切换与任务模型使用正式控件。
+  const files = byId("toolboxInputName");
+  const model = byId("postprocessProvider");
   function selectFile(path) {
     input.value = path;
     input.dispatchEvent(new Event("input", { bubbles: true }));
   }
-  function syncFile() {
-    addFile(input.value);
-    files.value = input.value;
-    files.title = input.value;
-  }
-  files.onchange = () => selectFile(files.value);
-  input.addEventListener("input", () => {
-    if (document.activeElement !== input) syncFile();
-  });
-  input.addEventListener("change", syncFile);
-  byId("p2Edit").onclick = event => {
-    const open = panel.classList.toggle("p2-editing");
-    event.currentTarget.setAttribute("aria-expanded", String(open));
-    event.currentTarget.textContent = tr(open ? "workspace_fold" : "workspace_path");
-    if (open) input.focus();
-    else syncFile();
-  };
-  if (!input.value) selectFile(files.value);
+  const initial = input.value || "D:\\Demo\\访谈-第三期.mosp";
+  selectFile(initial);
+  selectFile("D:\\Demo\\课程-第 5 讲.srt");
+  selectFile(initial);
 
-  const provider = byId("postprocessProvider");
-  const providerStatus = byId("postprocessProviderStatus");
-  const model = document.createElement("select");
-  model.id = "p2Model";
-  providerStatus.after(model);
-  const titleRow = model.closest(".llm-title-row");
-  const modelHeading = titleRow?.parentElement.querySelector(".model-heading");
-  if (titleRow && modelHeading) titleRow.prepend(modelHeading);
-  const keyPill = document.createElement("span");
-  keyPill.className = "p2-key-pill";
-  keyPill.setAttribute("aria-live", "polite");
-  model.after(keyPill);
-  function syncKeyPill() {
-    const items = launcherRuntime.config.postprocessProviders || [];
-    const item = items.find(entry => entry.id === provider.value) || items[0];
-    const state = !item ? "none" : item.maskedApiKey ? "ready" : item.apiKeyRequired === false ? "none" : "missing";
-    const text = state === "ready" ? tr("redesign_key_ready")
-      : state === "none" ? tr("workspace_key_not_required") : tr("redesign_key_missing");
-    keyPill.dataset.state = state;
-    if (keyPill.textContent !== text) keyPill.textContent = text;
-  }
-  new MutationObserver(syncKeyPill).observe(providerStatus, { childList: true, characterData: true, subtree: true });
-  model.onchange = () => {
-    provider.value = model.value;
-    provider.dispatchEvent(new Event("change", { bubbles:true }));
-    syncModel();
-  };
-  function syncModel() {
-    const providers = launcherRuntime.config.postprocessProviders;
-    for (const item of providers) {
-      let option = [...model.options].find(o => o.value === item.id);
-      if (!option) {
-        option = new Option("",item.id);
-        model.add(option);
-      }
-      const label = [...provider.options].find(o => o.value === item.id)?.text || item.label;
-      option.text = [label,item.model].filter(Boolean).join(" · ");
-    }
-    model.value = provider.value;
-    model.disabled = provider.disabled;
-    model.setAttribute("aria-label", tr("workspace_model"));
-    model.title = model.selectedOptions[0]?.text || "";
-    syncKeyPill();
-  }
   const demo = document.createElement("button");
   demo.id = "p2Run";
   demo.className = "primary";
@@ -100,18 +27,12 @@ window.addEventListener("mawlauncherready", () => requestAnimationFrame(() => {
   run.after(demo);
   function render() {
     const op = active()?.dataset.operation;
-    byId("p2Edit").textContent = tr(panel.classList.contains("p2-editing") ? "workspace_fold" : "workspace_path");
-    byId("p2Hint").textContent = tr("workspace_shared_hint");
-    files.labels[0].textContent = tr("workspace_shared");
     demo.textContent = tr(op === "proofread" ? "workspace_try_proof" : "workspace_try_translation");
     const supported = ["proofread","translate"].includes(op);
     demo.classList.toggle("hidden", !supported);
     run.classList.toggle("p2-away", supported);
-    if (document.activeElement !== input) syncFile();
-    syncModel();
   }
   launcherRuntime.reviewToolbox = { refresh:render };
-  new MutationObserver(syncModel).observe(provider, {attributes:true,attributeFilter:["disabled"]});
   window.addEventListener("mawpagechange", render);
 
   const promptGroup = byId("postprocessPrompt")?.closest(".adv-group");
@@ -150,7 +71,7 @@ window.addEventListener("mawlauncherready", () => requestAnimationFrame(() => {
   demo.onclick = () => {
     const path = input.value.trim();
     if (!path) {
-      if (!panel.classList.contains("p2-editing")) byId("p2Edit").click();
+      if (byId("toolboxPathRow").classList.contains("hidden")) byId("toolboxPathToggle").click();
       byId("toolboxInputPathError").textContent = tr("ocr_select_file");
       byId("toolboxInputPathError").classList.add("visible");
       input.focus();
@@ -185,7 +106,6 @@ window.addEventListener("mawlauncherready", () => requestAnimationFrame(() => {
     next.onclick = () => {
       dialog.close();
       selectFile(output);
-      syncFile();
       if (proof) {
         byId("toolboxLlmTab").click();
         const target = byId("toolboxTranslateTarget");

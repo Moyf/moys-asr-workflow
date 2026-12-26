@@ -3811,10 +3811,27 @@ button.primary { height: 42px; }
 button.ghost:not(.small) { height: 36px; }
 button.ghost.small { min-height: 30px; }
 input:not([type="checkbox"]):not([type="radio"]), select:not([multiple]) { min-height: 36px; }
-.llm-title-row { display: flex; align-items: baseline; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+.llm-title-row { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; margin: 2px 0 18px; }
 .workflow-footer-status > .progress { margin: 8px 0 0 16px; }
 .llm-title-row > h3 { flex: 1; }
-.llm-title-row > span { font-size: 13px; color: var(--text-muted); }
+.llm-title-row > label { margin: 0; font-size: 14px; font-weight: 600; line-height: 1.5; color: var(--text-primary); }
+#postprocessProvider { flex: 1 1 220px; width: auto; min-width: 0; max-width: min(340px, 100%); height: 36px; margin: 0; font-size: 13.5px; font-weight: 550; border-radius: 9px; }
+#postprocessProviderStatus { display: none; }
+#postprocessSheetBody .llm-title-row > :is(label, #postprocessProvider, #postprocessKeyStatus) { display: none; }
+#postprocessSheetBody #postprocessProviderStatus { display: inline; min-width: 0; overflow-wrap: anywhere; }
+.provider-key-pill {
+  display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 999px;
+  font-size: 13px; font-weight: 500; line-height: 1.5; background: var(--amber-soft); color: var(--amber);
+}
+.provider-key-pill::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; flex: none; }
+.provider-key-pill[data-state=ready] { background: color-mix(in srgb, var(--green) 15%, transparent); color: var(--green); }
+.provider-key-pill[data-state=none] { background: var(--bg-raised); color: var(--text-secondary); }
+#openLlmSettings { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; margin-left: auto; padding: 0 12px; border-radius: 9px; font-size: 13px; font-weight: 550; }
+#openLlmSettings .i { width: 16px; height: 16px; }
+@media (max-width: 480px) {
+  .llm-title-row > label { flex-basis: 100%; }
+  #postprocessProvider { flex-basis: 100%; max-width: 100%; }
+}
 .llm-common-footer { margin-top: 18px; }
 .ai-options, .combo-task-options {
   min-width: 0; padding: 0 14px; border-radius: 12px; background: var(--bg-raised);
@@ -4400,6 +4417,19 @@ html[data-theme="light"] .mawe-tooltip .mawe-tooltip-text {
 .toolbox-page #toolboxPanelSlot > .toolbox-panel { padding: 0; border: 0; }
 .toolbox-page .toolbox-input { padding: 0; border: none; background: transparent; }
 .toolbox-page .toolbox-input.drag-over { outline: 2px dashed var(--accent); outline-offset: 3px; }
+#toolboxInputDropZone { min-width: 0; background: var(--bg-raised); border: 0; border-radius: 12px; padding: 10px 12px; margin: 0 0 16px; }
+.subtitle-source { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; min-width: 0; }
+.subtitle-source > svg.i { flex: none; width: 32px; height: 32px; padding: 7px; border-radius: 9px; background: var(--bg-panel); color: var(--accent); }
+#toolboxInputDropZone .subtitle-source label { margin: 0; font-size: 13px; font-weight: 550; color: var(--text-secondary); }
+#toolboxInputName { flex: 1 1 180px; min-width: 0; max-width: 100%; height: 34px; min-height: 34px; margin: 0; font-size: 14px; font-weight: 550; border-radius: 9px; }
+#toolboxPathToggle { flex: none; height: 34px; margin: 0; padding: 0 12px; border-radius: 9px; font-size: 13px; }
+#toolboxSourceHint { margin: 8px 0 0 42px; color: var(--text-muted); font-size: 12.5px; line-height: 1.5; }
+#toolboxPathRow { margin: 10px 0 0; }
+@media (max-width: 560px) {
+  .subtitle-source label { flex: 1 1 auto; }
+  #toolboxInputName { order: 3; flex-basis: 100%; }
+  #toolboxSourceHint { margin-left: 0; }
+}
 .toolbox-page .toolbox-panel > .field { margin-top: 18px; }
 #toolboxScriptAlignmentGuidance { margin: 8px 0 16px; font-size: 13px; }
 .toolbox-page .match-previews:has(> .hidden + .hidden) { display: none; }
@@ -4516,9 +4546,8 @@ html[data-theme="light"] .mawe-tooltip .mawe-tooltip-text {
   justify-content: space-between;
   gap: 12px;
 }
-.ocr-active #toolboxInputDropZone { margin: 0 0 18px; }
-.ocr-active #toolboxInputName:is(.empty, .same-as-input), .ocr-active #pickToolboxInput span { display: none; }
-.ocr-active #toolboxInputDropZone label, #toolboxOcrPanel .ocr-row > :is(label,h3) {
+.ocr-active #pickToolboxInput span { display: none; }
+#toolboxOcrPanel .ocr-row > :is(label,h3) {
   font-size: 14px;
   font-weight: 600;
   margin: 0;

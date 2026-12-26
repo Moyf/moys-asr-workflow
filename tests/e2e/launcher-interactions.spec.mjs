@@ -1303,8 +1303,9 @@ test('automatic LLM setup highlights test connection until clicked', async ({ pa
   await page.locator('#autoPostprocessEnabled').check();
   await page.locator('#autoStepTranslate').click();
   await expect(page.locator('#autoStepTranslate')).not.toBeChecked();
-  await expect(page.locator('#pageSettings')).toBeVisible();
-  await expect(page.locator('#settingsLlmTab')).toHaveAttribute('aria-selected', 'true');
+  await page.locator('#asrApiPrompt button').click();
+  await expect(page.locator('#asrApiSheet #llmProvider')).toHaveValue('deepseek');
+  await expect(page.locator('#pageSettings')).toBeHidden();
   await expect(page.locator('#testLlmConnection')).toHaveClass(/attention/);
   await expect.poll(() => page.locator('#testLlmConnection').evaluate((element) => getComputedStyle(element).animationIterationCount)).toBe('infinite');
 
@@ -1367,13 +1368,17 @@ test('blank LLM form fields use the effective connection and save response', asy
   });
   await page.locator('#autoPostprocessEnabled').check();
   await page.locator('#autoStepProofread').click();
-  await expect(page.locator('#pageSettings')).toBeVisible();
+  await page.locator('#asrApiPrompt button').click();
+  await expect(page.locator('#asrApiSheet')).toBeVisible();
   await page.locator('#llmBaseUrl').fill('');
   await page.locator('#llmModel').fill('');
   await page.locator('#testLlmConnection').click();
   await expect(page.locator('#autoStepProofread')).toBeChecked();
   await expect(page.locator('#llmBaseUrl')).toHaveValue('https://api.deepseek.com');
   await expect(page.locator('#llmModel')).toHaveValue('deepseek-flash');
+  await page.locator('#postprocessSheetDone').click();
+  await page.locator('#settingsButton').click();
+  await page.locator('#settingsLlmTab').click();
   await page.locator('#llmBaseUrl').fill('');
   await page.locator('#llmModel').fill('');
   await page.locator('#saveLlmSettings').click();
@@ -1912,9 +1917,8 @@ test('Qwen regional settings use a narrow advanced link and live at the bottom o
   await gotoLauncher(page);
   await page.evaluate(() => document.getElementById('langZh').click());
 
-  await page.locator('#recognitionExpand').click();
-  await page.locator('#provider').selectOption('qwen');
-  await page.locator('#advancedToggle').click();
+  await page.locator('#asrConfigure').click();
+  await page.locator('#asrProviders [data-provider="qwen"]').click();
   const regionalHint = page.locator('#dashscopeRegionHint');
   await expect(regionalHint).toBeVisible();
   expect(await regionalHint.evaluate((element) => {

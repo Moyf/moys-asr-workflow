@@ -16,7 +16,7 @@
   };
   const modelLabel=document.createElement("h3");
   modelLabel.className="model-heading";
-  titleRow.before(modelLabel);
+  if(!window.p2Preview)titleRow.before(modelLabel);
   const modelIcon=panelSymbol("brain");
   const info=llmPanel.querySelector(".toolbox-panel-hint");
   const holder=info.nextElementSibling;
@@ -32,6 +32,7 @@
       if(split)button.prepend(panelSymbol(i?"clock":"doc"));
     });
     for(const b of fieldRows){
+      if(window.p2Preview && b.id==="pickToolboxInput")continue;
       const control=b.closest(".path-row,.input-action-row");
       const field=control.querySelector("input");
       if(!field)continue;
@@ -68,12 +69,14 @@
     }
     if(split){
       heading.textContent=tr(llm?"workspace_ai":"toolbox_title");
-      modelLabel.textContent=tr("workspace_model");
-      titleRow.insertBefore(modelIcon,$("postprocessProviderStatus"));
-      if(settingsLink.parentElement!==titleRow)titleRow.append(settingsLink);
-      settingsLink.replaceChildren(panelSymbol("gear"),tr("workspace_settings"));
-      settingsLink.setAttribute("aria-label",tr("toolbox_open_settings"));
-      settingsLink.setAttribute("data-tooltip-focus","");
+      if(!window.p2Preview){
+        modelLabel.textContent=tr("workspace_model");
+        titleRow.insertBefore(modelIcon,$("postprocessProviderStatus"));
+        if(settingsLink.parentElement!==titleRow)titleRow.append(settingsLink);
+        settingsLink.replaceChildren(panelSymbol("gear"),tr("workspace_settings"));
+        settingsLink.setAttribute("aria-label",tr("toolbox_open_settings"));
+        settingsLink.setAttribute("data-tooltip-focus","");
+      }
       const readOnly=document.createElement("small");
       readOnly.textContent=tr("workspace_readonly");
       summary.replaceChildren(panelSymbol("book"),tr("workspace_builtin"),readOnly);
@@ -85,10 +88,12 @@
         info.textContent=tr("workspace_"+(llmCopy[currentOperation]||"custom"));
       }
     }else{
-      if(settingsLink.parentElement!==settingsHome)settingsHome.append(settingsLink);
-      settingsLink.textContent=tr("toolbox_open_settings");
-      settingsLink.removeAttribute("aria-label");settingsLink.removeAttribute("data-tooltip-focus");
-      modelIcon.remove();
+      if(!window.p2Preview){
+        if(settingsLink.parentElement!==settingsHome)settingsHome.append(settingsLink);
+        settingsLink.textContent=tr("toolbox_open_settings");
+        settingsLink.removeAttribute("aria-label");settingsLink.removeAttribute("data-tooltip-focus");
+        modelIcon.remove();
+      }
       pinToggle.removeAttribute("aria-description");
       if(info.nextElementSibling!==holder)holder.before(info);
       info.textContent=tr(currentStep && llm ? "workspace_"+(llmCopy[currentOperation]||"custom") : "toolbox_llm_hint");

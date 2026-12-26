@@ -66,6 +66,9 @@ export function initLauncherPostprocess(launcherRuntime) {
   let postprocessCancelling = false;
   let postprocessSettingsActionVisible = false;
   let inputManual = false;
+  // 只记本次窗口选过的字幕和处理产物，不写到最近工程或偏好。
+  const subtitleSources = new Set();
+  let editingSubtitlePath = null;
   const comparisonByInput = new Map();
   let utilityMediaManual = false;
   let timestampMediaManual = false;
@@ -699,7 +702,11 @@ export function initLauncherPostprocess(launcherRuntime) {
     [$("postprocessProvider"), $("llmProvider")].forEach((select) => {
       providers.forEach((item) => {
         const option = Array.from(select.options).find((candidate) => candidate.value === item.id);
-        if (option) option.textContent = providerLabel(item);
+        if (!option) return;
+        const label = providerLabel(item);
+        const model = String(item.model || "").trim();
+        option.textContent = select.id === "postprocessProvider" && model && model !== label
+          ? `${label} · ${model}` : label;
       });
     });
   }
@@ -719,6 +726,10 @@ export function initLauncherPostprocess(launcherRuntime) {
     $("llmKeyStatus").hidden = item.apiKeyRequired !== false || Boolean(item.maskedApiKey);
     const toolboxProvider = provider();
     $("postprocessProviderStatus").textContent = `${providerLabel(toolboxProvider)} · ${providerKeyStatusText(toolboxProvider)}`;
+    const pill = $("postprocessKeyStatus");
+    pill.dataset.state = toolboxProvider.maskedApiKey ? "ready" : toolboxProvider.apiKeyRequired === false ? "none" : "missing";
+    pill.textContent = pill.dataset.state === "none" ? t("toolbox_key_none") : providerKeyStatusText(toolboxProvider);
+    $("postprocessProvider").dataset.title = $("postprocessProvider").selectedOptions?.[0]?.text || "";
   }
 
   async function loadPostprocessApiKey(providerId, fallbackMask = "") {
@@ -830,14 +841,46 @@ export function initLauncherPostprocess(launcherRuntime) {
     document.querySelectorAll(".toolbox-chain-file.selected, .toolbox-chain-source.selected").forEach((button) => button.classList.remove("selected"));
   }
 
+  function rememberSubtitleSource(path) {
+    if (path && SUBTITLE_EXTS.has(extension(path))) subtitleSources.add(path);
+  }
+
+  function renderSubtitlePathRow(path) {
+    const open = editingSubtitlePath ?? !path;
+    const toggle = $("toolboxPathToggle");
+    toggle.setAttribute("aria-expanded", String(open));
+    toggle.dataset.i18n = open ? "toolbox_hide_path" : "toolbox_edit_path";
+    toggle.textContent = t(toggle.dataset.i18n);
+    $("toolboxPathRow").classList.toggle("hidden", !open);
+  }
+
   function syncInputName() {
     const path = $("toolboxInputPath").value.trim() || autoSourcePath();
-    const name = $("toolboxInputName");
-    const hasPath = Boolean(path);
-    name.textContent = hasPath ? fileName(path) : t("toolbox_input_empty");
-    name.dataset.title = path;
-    name.classList.toggle("same-as-input", name.textContent === $("toolboxInputPath").value.trim());
-    name.classList.toggle("empty", !hasPath);
+    const select = $("toolboxInputName");
+    const paths = new Set(subtitleSources);
+    if (autoSourcePath()) paths.add(autoSourcePath());
+    if (path) paths.add(path);
+    const counts = new Map();
+    for (const source of paths) {
+      const name = fileName(source);
+      counts.set(name, (counts.get(name) || 0) + 1);
+    }
+    select.replaceChildren();
+    if (!path) {
+      const empty = new Option(t("toolbox_input_empty"), "");
+      empty.disabled = true;
+      select.add(empty);
+    }
+    for (const source of paths) {
+      const name = fileName(source);
+      select.add(new Option(counts.get(name) > 1 ? source : name, source));
+    }
+    const browse = new Option(t(path ? "toolbox_browse_subtitle" : "ocr_select_file"), "");
+    browse.dataset.browse = "true";
+    select.add(browse);
+    select.value = path;
+    select.dataset.title = path;
+    renderSubtitlePathRow(path);
     renderChainSource(comparisonByInput.get(path)?.sourcePath);
   }
 
@@ -894,6 +937,7 @@ export function initLauncherPostprocess(launcherRuntime) {
       const next = autoSourcePath();
       if ($("toolboxInputPath").value !== next) {
         $("toolboxInputPath").value = next;
+        $("toolboxInputDropNotice").classList.add("hidden");
         clearChainSelection();
         setFieldError("toolboxInputPath", "");
       }
@@ -1364,6 +1408,8 @@ export function initLauncherPostprocess(launcherRuntime) {
       runningToolId = "";
     }
     $("toolboxProgress").classList.toggle("hidden", !busy);
+    $("toolboxInputName").disabled = busy;
+    $("toolboxPathToggle").disabled = busy;
     recordingChoices.forEach(button => { button.disabled = busy; });
     ["toolboxScriptAlignmentModel", "runScriptAlignment"].forEach((id) => { $(id).disabled = busy; });
     ["toolboxTimestampScriptPath", "toolboxTimestampScriptText", "toolboxTimestampScriptModeText", "toolboxTimestampScriptModeFile", "pickToolboxTimestampScript", "toolboxTimestampLanguage", "toolboxTimestampSilenceMs", "toolboxTimestampSilenceDb", "toolboxTimestampAnchorsPath", "pickToolboxTimestampAnchors", "toolboxTimestampAudioTrack", "toolboxTimestampOutputDirectory", "pickToolboxTimestampOutput", "checkScriptAlignment"].forEach((id) => { $(id).disabled = busy; });
@@ -1802,7 +1848,7 @@ export function initLauncherPostprocess(launcherRuntime) {
     const paths = comparisonPreloadPaths();
     if (!paths.length) {
       setFieldError("toolboxInputPath", t("toolbox_need_source"));
-      $("toolboxInputPath").focus();
+      $("toolboxInputName").focus();
       return;
     }
     button.disabled = true;
@@ -1902,6 +1948,9 @@ export function initLauncherPostprocess(launcherRuntime) {
   }
 
   function applySubtitleResult(result, chain, input) {
+    rememberSubtitleSource(input?.projectPath || input?.srtPath);
+    rememberSubtitleSource(result.projectPath);
+    rememberSubtitleSource(result.srtPath);
     rememberComparison(input, result);
     if (result.projectPath) {
       $("jsonPath").value = result.projectPath;
@@ -3554,15 +3603,26 @@ export function initLauncherPostprocess(launcherRuntime) {
       void refreshScriptPreview();
     }
   });
+  $("toolboxPathToggle").addEventListener("click", () => {
+    editingSubtitlePath = $("toolboxPathToggle").getAttribute("aria-expanded") !== "true";
+    syncInputName();
+    if (editingSubtitlePath) $("toolboxInputPath").focus();
+  });
+  $("toolboxInputName").addEventListener("change", (event) => {
+    const select = event.currentTarget;
+    if (select.selectedOptions[0]?.dataset.browse) {
+      syncInputName();
+      $("pickToolboxInput").click();
+      return;
+    }
+    $("toolboxInputPath").value = select.value;
+    $("toolboxInputPath").dispatchEvent(new Event("input", { bubbles: true }));
+  });
   $("pickToolboxInput").addEventListener("click", async () => {
     const result = await bridge("choose_file", { kind: "subtitle" });
-    if (result.ok) {
-      inputManual = true;
+    if (result.ok && result.path && !busy) {
       $("toolboxInputPath").value = result.path;
       $("toolboxInputPath").dispatchEvent(new Event("input", { bubbles: true }));
-      setFieldError("toolboxInputPath", "");
-      syncOcrVideo();
-      syncInputName();
     }
   });
   $("pickToolboxUtilityMedia").addEventListener("click", async () => {
@@ -3622,13 +3682,20 @@ export function initLauncherPostprocess(launcherRuntime) {
       setFieldError("ocrVideoPath", "");
     }
   });
+  $("toolboxInputPath").addEventListener("change", () => {
+    rememberSubtitleSource($("toolboxInputPath").value.trim());
+    syncInputName();
+  });
   $("toolboxInputPath").addEventListener("input", () => {
+    $("toolboxInputDropNotice").classList.add("hidden");
     if (comboRetry && comboRetry.input !== $("toolboxInputPath").value) {
       comboRetry = null;
       renderPostprocessResultActions();
     }
     clearChainSelection();
     inputManual = Boolean($("toolboxInputPath").value.trim());
+    if (document.activeElement === $("toolboxInputPath")) editingSubtitlePath = true;
+    else rememberSubtitleSource($("toolboxInputPath").value.trim());
     setFieldError("toolboxInputPath", "");
     syncOcrVideo();
     syncInputName();
@@ -3907,7 +3974,7 @@ export function initLauncherPostprocess(launcherRuntime) {
       if (activeToolboxSection !== "postprocess") selectTool("match");
       $("toolboxInputPath").value = projectPath;
       $("toolboxInputPath").dispatchEvent(new Event("input", { bubbles: true }));
-      $("toolboxInputPath").focus();
+      $("toolboxInputName").focus();
     }
   };
   launcherRuntime.onLanguageChanged = () => {
