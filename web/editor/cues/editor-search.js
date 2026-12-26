@@ -17,6 +17,10 @@ export function markNewExtensionDraft(segment) {
   if (!segment.text) newExtensionDrafts.add(segment);
 }
 
+export function isNewExtensionDraft(segment) {
+  return !segment.text && newExtensionDrafts.has(segment);
+}
+
 // 搜索：过滤应用与防抖。
   // === 搜索 ===
 export function applySearch(query, { refreshText = true, preserveCueListScroll = true } = {}) {
@@ -59,7 +63,7 @@ export function applySearch(query, { refreshText = true, preserveCueListScroll =
       if (extensionSeg?.text) newExtensionDrafts.delete(extensionSeg);
       // 独显副轨时，已清空的字幕仍保留行节点，但不占用可见行。
       const emptySecondaryRow = shownExtension && !shownExtension.text
-        && el.classList.contains('multi-extension-cue') && !newExtensionDrafts.has(shownExtension);
+        && el.classList.contains('multi-extension-cue') && !isNewExtensionDraft(shownExtension);
       if (emptySecondaryRow || (!shownMain && !shownExtension && !shownOverlay)) {
         el.classList.add('hidden');
         return;

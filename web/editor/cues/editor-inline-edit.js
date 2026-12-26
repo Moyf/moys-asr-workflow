@@ -10,6 +10,8 @@ import { MaweContextMenus } from '../ui/editor-context-menus.js';
 import { MaweDom } from '../ui/editor-dom.js';
 import { MaweNavPreview } from './editor-nav-preview.js';
 import { MaweSelection } from './editor-selection.js';
+import { MaweExportSrt } from '../io/editor-export-srt.js';
+import { applySearch } from './editor-search.js';
 import { applyCharCount, setTextHtml } from './editor-cue-elements.js';
 import { scrollCueToCenter } from './editor-cue-list-anchor.js';
 import { getCurrentCuePanelTarget, setCurrentCuePanelExtensionIndex } from './editor-cue-panel.js';
@@ -117,6 +119,8 @@ export function finishExtensionEdit(save) {
         MaweMultiSubtitleCore.markMultiSubtitleDirty();
 
       });
+      applySearch(MaweDom.searchEl.value, { refreshText: false });
+      MaweExportSrt.updateSubtitleExportUi();
     }
   }
   if (segment) {
