@@ -888,9 +888,10 @@ def run_postprocess_pipeline(
                     translation_target, bilingual_output, embed_output = translation_before
                     failed_directory = run_directory / f"failed-{index}-{step_id}"
                     failed_directory.mkdir(exist_ok=True)
-                    _copy_atomic(current_project, failed_directory / "input.mosp", project_file=True)
-                    _copy_atomic(current_srt, failed_directory / "input.srt")
-                    detail = redact_sensitive_text(error)
+                    if step_id != "proofread":
+                        _copy_atomic(current_project, failed_directory / "input.mosp", project_file=True)
+                        _copy_atomic(current_srt, failed_directory / "input.srt")
+                    detail = "校对请求或结果校验失败。" if step_id == "proofread" else redact_sensitive_text(error)
                     _atomic_failure_report(failed_directory, step_id, detail)
                     warning = f"AI 步骤 {step_id} 失败，已跳过并沿用该步前结果。原因：{detail}\n失败资料：{run_directory}"
                     skipped.append(step_id)
@@ -934,6 +935,14 @@ def run_postprocess_pipeline(
                 warnings.append(f"处理前后对比：{destination}")
                 manifest_steps[index - 1]["comparisonPath"] = str(destination)
             warnings.extend(artifact.warnings)
+            if step_id == "proofread":
+                review_warnings = [warning for warning in artifact.warnings if warning.startswith("校对需人工核查：")]
+                if review_warnings:
+                    manifest_steps[index - 1]["reviewRequired"] = True
+                    manifest_steps[index - 1]["reviewWarnings"] = review_warnings
+                diagnostic_path = getattr(artifact, "diagnostic_path", None)
+                if isinstance(diagnostic_path, Path) and bool(normalized.get("retainIntermediate")):
+                    manifest_steps[index - 1]["diagnosticPath"] = str(diagnostic_path)
             step_elapsed = time.perf_counter() - step_t0
             manifest_steps[index - 1]["status"] = "done"
             manifest_steps[index - 1]["elapsedSeconds"] = round(step_elapsed, 3)
@@ -1217,6 +1226,10 @@ def _run_step(
         skip_target_language=step.get("skipTargetLanguage") is not False,
         max_chars=normalize_max_chars(step.get("maxChars")) if step_id == "resegment" else 0,
         generate_comparison=bool(step.get("generateComparison")),
+        diagnostic_provider=provider_id if step_id == "proofread" else "",
+        diagnostic_model=settings.model if step_id == "proofread" else "",
+        diagnostic_reasoning_mode=settings.reasoning_mode if step_id == "proofread" else "",
+        diagnostic_secret=settings.api_key if step_id == "proofread" else "",
     ), complete=complete, on_status=on_status)
 
 
