@@ -8,6 +8,75 @@ import { cleanupTempDir, disableOnboarding, findFreePort, generateWav, makeTempD
 
 const run = promisify(execFile);
 
+for (const mode of ['player-error', 'source-error', 'replace', 'timeout']) {
+  test(`confirmed local seek is retired on media ${mode}`, async ({ page }) => {
+    const directory = makeTempDir(`protocol-media-${mode}`);
+    const settings = join(directory, 'settings');
+    let server;
+    try {
+      mkdirSync(settings);
+      server = await startBlankServer(await findFreePort(), settings, { production: true, isolateAiSettings: true });
+      await disableOnboarding(page);
+      await page.goto(server.url);
+      await page.bringToFront();
+      const { makeProject } = createUtilsModule();
+      const project = makeProject([{ start: 0, end: 3000, text: '媒体测试' }]); project.speakers = [];
+      await page.locator('#open-project-file').setInputFiles({ name: 'media-test.mosp', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(project)) });
+      await expect(page.locator('#json-name')).toHaveText('media-test.mosp');
+      const first = generateWav(join(directory, 'first.wav'), 3);
+      await page.locator('#load-media-file').setInputFiles(first);
+      await expect.poll(() => page.locator('#player').evaluate(media => media.readyState)).toBeGreaterThanOrEqual(1);
+      await page.locator('#player').evaluate(media => {
+        Object.defineProperty(media, 'readyState', { configurable: true, get: () => 0 });
+      });
+      await run(PYTHON_RUNNER.command, [...PYTHON_RUNNER.prefixArgs, '-B', '-c', [
+        'from maw import editor_protocol', 'from maw_gui import run_entrypoint',
+        'editor_protocol._show_message = lambda *a, **k: None', 'raise SystemExit(run_entrypoint())',
+      ].join('\n'), '--protocol-uri', 'maw://editor?time=1700'], {
+        timeout: 8000, env: { ...process.env, MAW_APP_DATA_ROOT: settings },
+      });
+      const dialog = page.getByRole('dialog', { name: 'MAW 工程链接' });
+      await expect(dialog).toBeVisible();
+      await dialog.getByRole('button', { name: '跳转到时间' }).click();
+      await expect(dialog).toBeHidden();
+      if (mode === 'replace') {
+        await page.evaluate(() => { window.__oldProtocolPlayer = document.querySelector('#player'); });
+        const second = generateWav(join(directory, 'second.wav'), 3);
+        await page.locator('#load-media-file').setInputFiles(second);
+        await expect(page.locator('#media-name')).toHaveText('second.wav');
+        await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+        await expect(page.locator('#now')).not.toHaveText('00:01.700');
+        await page.locator('#player').evaluate(media => {
+          Object.defineProperty(media, 'readyState', { configurable: true, get: () => 0 });
+        });
+        await run(PYTHON_RUNNER.command, [...PYTHON_RUNNER.prefixArgs, '-B', '-c', [
+          'from maw import editor_protocol', 'from maw_gui import run_entrypoint',
+          'editor_protocol._show_message = lambda *a, **k: None', 'raise SystemExit(run_entrypoint())',
+        ].join('\n'), '--protocol-uri', 'maw://editor?time=2100'], {
+          timeout: 8000, env: { ...process.env, MAW_APP_DATA_ROOT: settings },
+        });
+        await expect(dialog).toBeVisible();
+        await dialog.getByRole('button', { name: '跳转到时间' }).click();
+        await expect(dialog).toBeHidden();
+        await page.evaluate(() => window.__oldProtocolPlayer.dispatchEvent(new Event('error')));
+        await page.locator('#player').evaluate(media => { delete media.readyState; media.dispatchEvent(new Event('loadedmetadata')); });
+        await expect(page.locator('#now')).toHaveText('00:02.100');
+      } else {
+        if (mode !== 'timeout') await page.locator('#player').evaluate((media, which) => {
+          const target = which === 'source-error' ? media.querySelector('source') : media;
+          target.dispatchEvent(new Event('error'));
+        }, mode);
+        await expect(page.getByText('媒体无法读取，未跳转到链接时间', { exact: true })).toBeVisible({ timeout: 12000 });
+        const second = generateWav(join(directory, 'recovered.wav'), 3);
+        await page.locator('#load-media-file').setInputFiles(second);
+        await expect(page.locator('#media-name')).toHaveText('recovered.wav');
+        await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+        await expect(page.locator('#now')).not.toHaveText('00:01.700');
+      }
+    } finally { await server?.stop(); cleanupTempDir(directory); }
+  });
+}
+
 test('local time confirmation survives rejected attach and committed blur', async ({ page }) => {
   const directory = makeTempDir('protocol-rejected-attach');
   const settings = join(directory, 'settings');
