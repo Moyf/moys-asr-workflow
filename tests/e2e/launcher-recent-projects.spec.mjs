@@ -39,6 +39,10 @@ async function openLauncher(page, entries = projects, webviewEditor = false) {
         if (payload.jsonPath.endsWith('/missing.mosp')) {
           return {ok: false, field: 'jsonPath', code: 'json_not_found', hasMedia: false, mediaExists: false};
         }
+        if (/\/(captions|offline)\.mosp$/.test(payload.jsonPath)) {
+          return {ok: false, status: 'missing', canEditWithoutMedia: true,
+            hasMedia: payload.jsonPath.endsWith('/offline.mosp'), mediaExists: false};
+        }
         if (payload.jsonPath.endsWith('/moved-media.mosp')) {
           return {ok: false, status: 'missing', hasMedia: true, mediaExists: false};
         }
@@ -50,6 +54,7 @@ async function openLauncher(page, entries = projects, webviewEditor = false) {
           startupStatus: window.__projectReady ? 'ready' : 'loading'};
       }
       if (method === 'start_server') {
+        window.__browserRequest = payload;
         window.__serverStarted = true;
         return {ok: true, url: 'http://127.0.0.1:8250/'};
       }
@@ -268,6 +273,30 @@ for (const webviewEditor of [false, true]) {
     await expect(mediaField).toBeVisible();
     await expect(mediaError).toHaveText('工程无可用媒体，请手动选择媒体文件。');
     expect(await launched()).toBe(false);
+  });
+}
+
+for (const desktop of [false,true]) {
+  test('caption-only handoff and optional media in ' + (desktop ? 'WebView' : 'browser'), async ({page}, info) => {
+    await openLauncher(page, projects, desktop);
+    await page.locator('#projectChoose').click();
+    const path = page.locator('#jsonPath');
+    await path.fill('D:/Demo/offline.mosp');
+    await path.press('Tab');
+    await expect(page.locator('#serverMediaHint')).toContainText('未找到关联媒体');
+    await expect(page.locator('#serverRememberMedia')).toBeHidden();
+    await page.locator('#serverMediaPath').fill('D:/Demo/source.mp4');
+    await page.locator('#serverRememberMedia').check();
+    await path.fill('D:/Demo/captions.mosp');
+    await path.press('Tab');
+    await expect(page.locator('#serverMediaPath')).toHaveValue('');
+    await expect(page.locator('#serverRememberMedia')).not.toBeChecked();
+    await expect(page.locator('#serverRememberMedia')).toBeHidden();
+    await expect(page.locator('#serverMediaHint')).toContainText('纯字幕工程可直接打开');
+    await page.screenshot({path: info.outputPath('captions-only.png'), animations:'disabled'});
+    await page.locator('#projectOpenSelected').click();
+    await expect.poll(() => page.evaluate(() => window.__webviewOpens[0] || window.__browserRequest))
+      .toMatchObject({jsonPath: 'D:/Demo/captions.mosp', mediaPath:'', rememberMedia:false});
   });
 }
 

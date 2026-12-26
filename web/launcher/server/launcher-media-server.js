@@ -147,7 +147,9 @@ async function refreshServerMedia() {
   const projectError = result.field === "jsonPath";
   const hint = $("serverMediaHint");
   if (hint?.dataset) {
-    hint.dataset.i18n = result.status === "verification_needed" ? "server_media_verifying" : "server_media_missing";
+    hint.dataset.i18n = result.canEditWithoutMedia ? (result.hasMedia ? "project_media_offline" : "project_media_optional")
+      : result.status === "verification_needed" ? "server_media_verifying" : "server_media_missing";
+    hint.classList.toggle("warn", !result.canEditWithoutMedia);
     hint.textContent = t(hint.dataset.i18n);
   }
   $("serverMediaField").classList.toggle("hidden", state.serverMediaOk || projectError);

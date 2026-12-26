@@ -131,6 +131,7 @@ from maw.postprocess import FixedProcessRequest, LlmPostprocessRequest, OutputMo
 from maw.postprocess_io import PostprocessFileError, SourceChangedError, read_project, read_srt
 from maw.project_io import write_mosp
 from maw.project import ProjectValidationFailed, normalize_project
+from maw.project_boundary import prepare_project
 from maw.recent_projects import load_recent_projects, workbench_history_enabled
 from maw.postprocess_ai_cleanup import AiCleanupError, AiCleanupRequest, llm_complete, run_ai_cleanup as process_ai_cleanup
 from maw.postprocess_ffmpeg import (
@@ -2767,7 +2768,8 @@ class LauncherApi:
             media_state = self.check_server_media({"jsonPath": str(project), "mediaPath": str(media or "")})
             if media_state.get("field") == "jsonPath":
                 return media_state
-            if not media_state["ok"] and media_state.get("status") != "verification_needed":
+            if not (media_state["ok"] or media_state.get("canEditWithoutMedia")
+                    or media_state.get("status") == MediaStatus.VERIFICATION_NEEDED.value):
                 detail = str(media_state.get("detail") or media_state.get("mediaPath") or "")
                 return _error_result("serverMediaPath", "server_media_missing", detail)
 
@@ -2979,23 +2981,23 @@ class LauncherApi:
                 return _error_result("port", "server_media_busy", "")
         if not json_text:
             command = build_serve_command(None, None, port)
-            if not replace_running:
+            if not replace_running or payload.get("blank") is True:
                 command.append("--blank")
         else:
             json_path = Path(json_text).expanduser()
-            media_state = self.check_server_media({"jsonPath": str(json_path)})
-            if media_state.get("field") == "jsonPath":
-                return media_state
             media_text = str(payload.get("mediaPath") or "").strip()
             media_path = Path(media_text).expanduser() if media_text else None
-            if media_path and not media_path.exists():
-                media_path = None
-            if (media_path is None and media_state.get("status") != MediaStatus.VERIFICATION_NEEDED.value
-                    and (not media_state.get("hasMedia") or not media_state.get("mediaExists"))):
+            media_state = self.check_server_media({"jsonPath": str(json_path), "mediaPath": media_text})
+            if media_state.get("field") == "jsonPath":
+                return media_state
+            if not (media_state["ok"] or media_state.get("canEditWithoutMedia")
+                    or media_state.get("status") == MediaStatus.VERIFICATION_NEEDED.value):
                 return _error_result("serverMediaPath", "server_media_missing", str(media_state.get("mediaPath") or ""))
             command = build_serve_command(json_path, media_path, port, remember_media=payload.get("rememberMedia") is True)
             if sample_session:
                 command.extend(["--sample-session", "--sample-export-media", str(json_path.parent / "sample.mp4")])
+        if not sample_session:
+            command.append("--from-launcher")
         command.append("--no-open")
         if replace_running:
             if self._stop_owned_server() is None:
@@ -3280,10 +3282,21 @@ class LauncherApi:
             return {**no_media, **_error_result("jsonPath", "server_project_unreadable", "Project file must contain a JSON object.")}
         explicit_media = str(payload.get("mediaPath") or "").strip()
         resolution = resolve_project_media(json_path, data, explicit_media or None, preflight=True)
+        # A missing source can be left offline. Never accept a rejected manual choice,
+        # a conflicting same-name candidate or an unreadable project as subtitle-only.
+        offline = not explicit_media and resolution.status == MediaStatus.MISSING
+        if offline:
+            try:
+                imported = prepare_project(data)
+                if imported.validation.project is None:
+                    raise ProjectValidationFailed(imported.validation.errors)
+            except (TypeError, ValueError) as error:
+                return {**no_media, **_error_result("jsonPath", "server_project_unreadable", str(error))}
         resolved = resolution.resolved_path
         requested = resolution.requested_path
         return {
             "ok": resolution.loadable,
+            "canEditWithoutMedia": offline,
             "status": resolution.status.value,
             "hasMedia": bool(requested or resolved or resolution.candidates),
             "mediaPath": str(resolved or requested or ""),

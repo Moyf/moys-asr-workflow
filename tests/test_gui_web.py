@@ -4307,7 +4307,7 @@ class GuiWebBridgeTests(CompactContainerAssertions, unittest.TestCase):
         self.assertFalse(result["ok"])
 
     def test_check_server_media_reports_missing_or_absent_media(self) -> None:
-        """Given JSON lacks usable media, When checked, Then manual media is required."""
+        """Missing and unbound media may both be left offline in a readable project."""
         project = self.root / "project.json"
         project.write_text('{"media": "D:/missing.mp4", "segments": []}\n', encoding="utf-8")
 
@@ -4318,6 +4318,8 @@ class GuiWebBridgeTests(CompactContainerAssertions, unittest.TestCase):
         self.assertTrue(missing["hasMedia"])
         self.assertFalse(missing["mediaExists"])
         self.assertFalse(absent["hasMedia"])
+        for result in (missing, absent):
+            self.assertTrue(result["canEditWithoutMedia"])
 
     def test_check_server_media_handles_malformed_json(self) -> None:
         """Given malformed project JSON, When checked, Then result is structured not raised."""
@@ -4329,18 +4331,31 @@ class GuiWebBridgeTests(CompactContainerAssertions, unittest.TestCase):
         self.assertFalse(result["ok"])
         self.assertFalse(result["hasMedia"])
 
-    def test_start_server_requires_manual_media_when_project_media_missing(self) -> None:
-        """Given project media is unusable, When no override is provided, Then server blocks."""
+    def test_start_server_keeps_missing_manual_media_blocking(self) -> None:
         project = self.root / "project.json"
         project.write_text('{"segments": []}\n', encoding="utf-8")
-
-        # 同上：隔离本机端口占用，避免预探测误判服务器已在运行。
         with mock.patch("maw.gui_web._wait_for_server", return_value=False):
-            result = self.api.start_server({"jsonPath": str(project), "mediaPath": "", "port": "8765"})
-
+            result = self.api.start_server({"jsonPath": str(project), "mediaPath": str(self.root / "missing.mp4"), "port": "8765"})
         self.assertFalse(result["ok"])
         self.assertEqual(result["field"], "serverMediaPath")
         self.assertEqual(result["code"], "server_media_missing")
+
+    def test_launcher_can_hand_off_caption_only_projects_to_either_editor(self) -> None:
+        project = self.root / "captions.mosp"
+        payload = {"jsonPath": str(project), "port": "8765"}
+        self.api._webview_editor = True
+        for media in ("", "moved.wav"):
+            project.write_text(json.dumps({"media": media, "segments": []}), encoding="utf-8")
+            with self.subTest(media=media), mock.patch("maw.gui_web._wait_for_server", return_value=False), \
+                    mock.patch("maw.gui_web.subprocess.Popen", side_effect=OSError("stop before launch")) as start:
+                self.api.start_server(payload)
+                browser = start.call_args.args[0]
+                self.assertIn("--from-launcher", browser)
+                self.assertIn(str(project), browser)
+                self.assertNotIn("-m", browser)
+                start.reset_mock()
+                self.api.open_webview_editor(payload)
+                self.assertEqual(start.call_args.args[0][-2:], ["--", str(project.resolve())])
 
     @mock.patch("maw.editor_entry_policy.app_version", new=lambda: "1.9.0")
     def test_open_blank_html_opens_repo_template_when_present(self) -> None:

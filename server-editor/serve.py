@@ -1694,6 +1694,7 @@ def load_project(
     peaks_per_second: int,
     progress: ProjectLoadProgressCallback | None = None,
     remember_media: bool = False,
+    allow_missing_media: bool = False,
 ) -> ServerProject:
     def report(stage: str, progress_value: int) -> None:
         if progress is not None:
@@ -1738,7 +1739,14 @@ def load_project(
 
     report("preparing_media", 35)
     media_value = data.get("media")
-    if explicit_media is None and (not isinstance(media_value, str) or not media_value.strip()):
+    def verify(percent: int) -> None:
+        report("verifying_media", 35 + percent // 20)
+
+    resolution = resolve_project_media(json_path, data, explicit_media, progress=verify)
+    # Preserve the reference for a future relink. Missing is distinct from ambiguous
+    # or unverified media, which must still pass the normal identity checks.
+    if (explicit_media is None and resolution.status == MediaStatus.MISSING
+            and (allow_missing_media or not isinstance(media_value, str) or not media_value.strip())):
         report("finalizing", 95)
         media_metadata = data.get("media_metadata")
         selected_audio_track = selected_audio_track_from_metadata(media_metadata)
@@ -1760,10 +1768,6 @@ def load_project(
             disk_revision=disk_revision,
         )
 
-    def verify(percent: int) -> None:
-        report("verifying_media", 35 + percent // 20)
-
-    resolution = resolve_project_media(json_path, data, explicit_media, progress=verify)
     if not resolution.loadable:
         raise MediaResolutionError(resolution)
     assert resolution.resolved_path is not None
@@ -6045,6 +6049,7 @@ def main(*, protocol_uri: str | None = None, protocol_launch_lock: BinaryIO | No
     )
     parser.add_argument("--no-open", action="store_true", help="只启动服务，不自动打开浏览器")
     parser.add_argument("--no-waveform", action="store_true", help="跳过 ffmpeg 波形预计算")
+    parser.add_argument("--from-launcher", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--sample-session", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--sample-export-media", help=argparse.SUPPRESS)
     parser.add_argument(
@@ -6081,6 +6086,7 @@ def main(*, protocol_uri: str | None = None, protocol_launch_lock: BinaryIO | No
                 peaks_per_second=args.waveform_peaks_per_second,
                 progress=progress,
                 remember_media=args.remember_media,
+                allow_missing_media=args.from_launcher or window_runner is not None,
             )
 
         project_loader = load_requested_project

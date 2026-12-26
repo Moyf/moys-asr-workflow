@@ -156,7 +156,7 @@ async function openServerEditor({ allowBlank = false, agentPairing = false } = {
         expandServer();
         return fail("jsonPath", errText(mediaState.code, mediaState.detail));
       }
-      if (mediaState.status !== "verification_needed" && (!mediaState.hasMedia || !mediaState.mediaExists) && !requestedPayload.mediaPath) {
+      if (!mediaState.canEditWithoutMedia && mediaState.status !== "verification_needed" && !mediaState.mediaExists && !requestedPayload.mediaPath) {
         expandServer("serverMediaPath");
         return fail("serverMediaPath", errText("server_media_missing", ""));
       }
@@ -201,7 +201,7 @@ async function openServerEditor({ allowBlank = false, agentPairing = false } = {
       return;
     }
     if (result.ok) {
-      $("serverMediaPath").value = "";
+      resetServerMediaSelection();
       serverRestartProjectPath = null;
       if (projectPath && !result.serverAlreadyRunning) launcherProjects?.remember(projectPath);
       state.serverRunning = !result.serverAlreadyRunning;

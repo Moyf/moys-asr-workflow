@@ -648,7 +648,7 @@ class EditorWebviewTests(CompactContainerAssertions, unittest.TestCase):
                 ("", "jsonPath", "server_project_required"),
                 (root / "missing.mosp", "jsonPath", "json_not_found"),
                 (invalid, "jsonPath", "server_project_unreadable"),
-                (unbound, "serverMediaPath", "server_media_missing"),
+                (unbound, "jsonPath", "server_project_unreadable"),
             ]:
                 with self.subTest(code=code):
                     result = api.open_webview_editor({"jsonPath": str(path)})

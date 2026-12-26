@@ -1302,6 +1302,25 @@ class LocalEditorServerTests(CompactContainerAssertions, unittest.TestCase):
         self.assertIsNone(project.sticker_root)
         self.assertEqual(project.stickers, [])
 
+    def test_launcher_missing_source_preserves_the_project_reference_and_rejects_ambiguous_relinks(self) -> None:
+        path = self.root / "missing-source.mosp"
+        original = json.dumps({"media": "original/unlinked-track.mp3", "segments": []})
+        path.write_text(original, encoding="utf-8")
+
+        def load(explicit=None):
+            return server_editor.load_project(path, explicit, str(self.stickers), no_waveform=True,
+                                              peaks_per_second=100, allow_missing_media=True)
+
+        offline = load()
+        self.assertIsNone(offline.media_path)
+        self.assertEqual(offline.data["media"], "original/unlinked-track.mp3")
+        self.assertEqual(path.read_text(encoding="utf-8"), original)
+        with self.assertRaises(server_editor.MediaResolutionError):
+            load(str(self.root / "unavailable.mp3"))
+        (self.root / "unlinked-track.mp3").write_bytes(b"not verified")
+        with self.assertRaises(server_editor.MediaResolutionError):
+            load()
+
     def test_nonempty_missing_media_is_still_rejected(self) -> None:
         project_path = self.root / "missing-media.mosp"
         project_path.write_text(

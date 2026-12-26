@@ -134,7 +134,12 @@ function setServerMedia(path) {
   }
   return setDroppedPath("serverMediaPath", value);
 }
-function resetServerMediaSelection() { $("serverMediaPath").value = ""; $("serverRememberMedia").checked = false; $("serverMediaField").classList.add("hidden"); setError("serverMediaPath", ""); syncFlvHints(); }
+function syncServerMediaChoice() {
+  const chosen = Boolean($("serverMediaPath").value.trim());
+  $("serverRememberOptions").hidden = !chosen;
+  if (!chosen) $("serverRememberMedia").checked = false;
+}
+function resetServerMediaSelection() { $("serverMediaPath").value = ""; syncServerMediaChoice(); $("serverMediaField").classList.add("hidden"); setError("serverMediaPath", ""); syncFlvHints(); }
 function setJsonPath(path) { if ($("jsonPath").value !== path) resetServerMediaSelection(); $("jsonPath").value = path; setError("jsonPath", ""); if (path !== state.serverProjectPath) $("openMawe").classList.add("attention"); refreshServerMedia(); launcherProjects?.renderServer(); launcherRuntime?.onProjectPathChanged?.(); }
 function applyErrorResult(result, logDetail = true, noticeOptions) {
   const detail = result.detail || result.error || "";
