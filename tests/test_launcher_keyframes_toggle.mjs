@@ -77,7 +77,7 @@ test('picking an audio file disables the switch and keeps the saved check', () =
   assert.equal(fx.workflowRefreshes.length, 1, 'media selection also refreshes the redesigned workflow');
   assert.deepEqual(fieldToggles(fx, 'generateKeyframesField').at(-1), ['unavailable', true], '字段进入置灰态');
   assert.equal(checkbox(fx).checked, true, '禁用不清空勾选');
-  assert.deepEqual(fieldToggles(fx, 'generateThumbnailsField').at(-1), ['hidden', false], '级联仍按勾选状态显示');
+  assert.deepEqual(fieldToggles(fx, 'generateThumbnailsField').at(-1), ['hidden', true], '纯音频隐藏高精度预览');
 });
 
 test('switching back to video re-enables the switch and restores the preserved check', () => {
@@ -88,6 +88,7 @@ test('switching back to video re-enables the switch and restores the preserved c
   assert.equal(checkbox(fx).disabled, false, '视频输入恢复可用');
   assert.deepEqual(fieldToggles(fx, 'generateKeyframesField').at(-1), ['unavailable', false], '退出置灰态');
   assert.equal(checkbox(fx).checked, true, '恢复时保留用户勾选');
+  assert.deepEqual(fieldToggles(fx, 'generateThumbnailsField').at(-1), ['hidden', false], '切回视频恢复高精度预览选项');
 });
 
 test('an unchecked switch stays unchecked and enabled across audio and video', () => {
