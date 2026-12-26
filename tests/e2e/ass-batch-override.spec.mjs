@@ -213,6 +213,8 @@ test('batch ASS labels and placeholders follow the editor language toggle', asyn
   await expect(field(page, 'scale')).toBeDisabled();
   await placeholder('scale', 'N/A');
   await toggle.click();
+  await expect(page.locator('html')).toHaveAttribute('lang', 'ja');
+  await toggle.click();
   await expect(panel).toHaveAttribute('aria-label', '副字幕 ASS 定位');
   await placeholder('scale', '不支持');
   await placeholder('x', '自动');

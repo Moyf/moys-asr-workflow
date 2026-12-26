@@ -1565,7 +1565,7 @@
         $("toolboxAlignmentProjectPath").value = prepared.projectPath;
         window.MAWLauncher.setJsonPath(prepared.projectPath);
       }
-      const result = await bridge("start_alignment_server", { ...inputs, autoMarkSilence, gapRemove, guiLang: document.documentElement.lang === "en" ? "en" : "zh" });
+      const result = await bridge("start_alignment_server", { ...inputs, autoMarkSilence, gapRemove, guiLang: document.documentElement.lang === "zh-CN" ? "zh" : document.documentElement.lang });
       if (!result.ok) {
         if (result.code?.startsWith("alignment_server_")) {
           alignmentRunning = false;

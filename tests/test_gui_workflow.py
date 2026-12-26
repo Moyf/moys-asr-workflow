@@ -919,12 +919,14 @@ class GuiWorkflowTests(CompactContainerAssertions, unittest.TestCase):
         html_path = self.srt_path.with_suffix(".edit.html")
         json_path.write_text(json.dumps({"segments": []}), encoding="utf-8")
 
-        result = render_editor_html(json_path, self.media_path, html_path, "en")
+        for locale in ("en", "ja"):
+            with self.subTest(locale=locale):
+                result = render_editor_html(json_path, self.media_path, html_path, locale)
 
-        self.assertEqual(result, html_path)
-        page = html_path.read_text(encoding="utf-8")
-        self.assertRegex(page, r'typeof\s*"en"')
-        self.assertNotIn("__UI_LANGUAGE_JSON__", page)
+                self.assertEqual(result, html_path)
+                page = html_path.read_text(encoding="utf-8")
+                self.assertRegex(page, rf'typeof\s*"{locale}"')
+                self.assertNotIn("__UI_LANGUAGE_JSON__", page)
 
     def test_render_editor_html_embeds_bwf_time_reference(self) -> None:
         json_path = self.srt_path.with_suffix('.mosp')

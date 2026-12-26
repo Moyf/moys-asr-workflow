@@ -4,6 +4,11 @@
   const STORAGE_KEY = 'mawe.language';
   const ZH = 'zh';
   const EN = 'en';
+  const JA = 'ja';
+  const LANGUAGES = [ZH, EN, JA];
+  const SESSION_KEY = 'mawe.launchLanguage';
+  const JAPANESE_TEXT = typeof MAWE_JA_TEXT === 'undefined' ? {} : MAWE_JA_TEXT;
+  const JAPANESE_FEEDBACK = typeof MAWE_JA_FEEDBACK === 'undefined' ? {} : MAWE_JA_FEEDBACK;
   const GENERATED_LANGUAGE = typeof __UI_LANGUAGE_JSON__ === 'undefined' ? null : __UI_LANGUAGE_JSON__;
 
   // The editor keeps one source template. Exact UI strings are translated at
@@ -2102,7 +2107,8 @@
   ].join(',');
 
   function normalizeLanguage(value) {
-    return String(value || '').toLowerCase().startsWith('en') ? EN : ZH;
+    const locale = String(value || '').toLowerCase().split('-')[0];
+    return LANGUAGES.includes(locale) ? locale : ZH;
   }
 
   function persistLanguage(nextLanguage) {
@@ -2115,7 +2121,7 @@
       if (!location?.href) return null;
       const url = new URL(location.href);
       const requested = url.searchParams.get('lang');
-      if (requested !== ZH && requested !== EN) return null;
+      if (!LANGUAGES.includes(requested)) return null;
       url.searchParams.delete('lang');
       if (global.history?.replaceState && /^https?:$/.test(url.protocol)) {
         global.history.replaceState(null, '', `${url.pathname}${url.search}${url.hash}`);
@@ -2128,14 +2134,17 @@
 
   function readLanguage() {
     const launched = languageFromLaunchUrl();
+    // Launcher language applies to the opened editor tab, including its
+    // reloads, without changing the separate preference saved in Settings.
     if (launched) {
-      persistLanguage(launched);
+      try { global.sessionStorage?.setItem(SESSION_KEY, launched); } catch (_) {}
       return launched;
     }
-    if (GENERATED_LANGUAGE === ZH || GENERATED_LANGUAGE === EN) {
-      persistLanguage(GENERATED_LANGUAGE);
-      return GENERATED_LANGUAGE;
-    }
+    try {
+      const previousLaunch = global.sessionStorage?.getItem(SESSION_KEY);
+      if (LANGUAGES.includes(previousLaunch)) return previousLaunch;
+    } catch (_) {}
+    if (LANGUAGES.includes(GENERATED_LANGUAGE)) return GENERATED_LANGUAGE;
     try {
       return normalizeLanguage(global.localStorage?.getItem(STORAGE_KEY) || ZH);
     } catch (_) {
@@ -2165,8 +2174,38 @@
       : global.AsrEditorUtils?.altKeyLabel() ?? 'Alt');
   }
 
-  function translateText(value, lang = language) {
+  const JAPANESE_FEEDBACK_PATTERNS = [
+    [/^共享边界 ([^·]+) · (.+)$/, '共享边界 {time} · {label}', ['time', 'label']],
+    [/^已删除\s+(\d+)\s+条字幕$/, '已删除 {count} 条字幕', ['count']],
+    [/^已应用文本处理：(\d+) 条字幕$/, '已应用文本处理：{count} 条字幕', ['count']],
+    [/^ASS 样式 · (\d+) 条，跳过 (\d+) 条$/, 'ASS 样式 · {count} 条，跳过 {skipped} 条', ['count', 'skipped']],
+    [/^ASS 样式 · (\d+) 条$/, 'ASS 样式 · {count} 条', ['count']],
+    [/^正在生成字幕图片：(\d+)%$/, '正在生成字幕图片：{percent}%', ['percent']],
+    [/^已保存 (\d+) 张图片与 XML：(.+)$/, '已保存 {count} 张图片与 XML：{path}', ['count', 'path']],
+    [/^图片字幕导出失败：(.+)$/, '图片字幕导出失败：{reason}', ['reason']],
+    [/^本地已保存，服务器同步失败：(.+)$/, '本地已保存，服务器同步失败：{reason}', ['reason']],
+  ];
+
+  function translateJapaneseFeedback(text) {
+    for (const [pattern, source, fields] of JAPANESE_FEEDBACK_PATTERNS) {
+      const match = pattern.exec(text);
+      const template = JAPANESE_FEEDBACK[source];
+      if (!match || !template) continue;
+      const values = new Map(fields.map((field, index) =>
+        [field, field === 'label' ? translateText(match[index + 1], JA) : match[index + 1]]));
+      return template.replace(/\{([a-z]+)\}/g, (token, field) => values.get(field) ?? token);
+    }
+    return null;
+  }
+
+  function translateText(value, lang = language, englishFallback) {
     const text = String(value ?? '');
+    if (lang === JA) {
+      if (Object.hasOwn(JAPANESE_TEXT, text)) return formatModifierLabels(JAPANESE_TEXT[text]);
+      // Keep recognized but not-yet-translated UI strings readable. Paths
+      // and project text still follow the existing exclusion rules.
+      return translateJapaneseFeedback(text) ?? englishFallback ?? translateText(text, EN);
+    }
     const translation = EN_TEXT[text] || EN_ATTR[text];
     if (typeof translation === 'string') return formatModifierLabels(lang === EN ? translation : text);
     const boundaryStatus = /^共享边界 ([^·]+) · (.+)$/.exec(text);
@@ -2567,8 +2606,7 @@
         originals[name] = current;
       } else {
         const original = originals[name];
-        const translated = translateText(original, EN);
-        if (current !== original && current !== translated && current !== translateText(original, ZH)) {
+        if (current !== original && !LANGUAGES.some((lang) => current === translateText(original, lang))) {
           originals[name] = current;
         }
       }
@@ -2597,8 +2635,15 @@
   function refreshToggle() {
     const button = document.getElementById('language-toggle');
     if (!button) return;
-    button.textContent = language === ZH ? '🌐English' : '🌐中文';
-    const hint = language === ZH ? 'Switch to English' : '切换为中文';
+    const next = LANGUAGES[(LANGUAGES.indexOf(language) + 1) % LANGUAGES.length];
+    const display = { zh: '中文', en: 'English', ja: '日本語' };
+    const hints = {
+      zh: { en: 'Switch to English' },
+      en: { ja: 'Switch to Japanese' },
+      ja: { zh: '中国語に切り替え' },
+    };
+    button.textContent = `🌐${display[next]}`;
+    const hint = hints[language][next];
     button.title = hint;
     button.setAttribute('aria-label', hint);
   }
@@ -2607,8 +2652,9 @@
     language = normalizeLanguage(nextLanguage);
     if (persist) {
       persistLanguage(language);
+      try { global.sessionStorage?.removeItem(SESSION_KEY); } catch (_) {}
     }
-    document.documentElement.lang = language === EN ? 'en' : 'zh-CN';
+    document.documentElement.lang = language === ZH ? 'zh-CN' : language;
     translateTree(document.body);
     refreshToggle();
     document.dispatchEvent(new CustomEvent('mawe:languagechange', { detail: { language } }));
@@ -2630,7 +2676,7 @@
     installDialogTranslation();
     applyLanguage(language, false);
     document.getElementById('language-toggle')?.addEventListener('click', () => {
-      applyLanguage(language === ZH ? EN : ZH);
+      applyLanguage(LANGUAGES[(LANGUAGES.indexOf(language) + 1) % LANGUAGES.length]);
     });
     const observer = new MutationObserver((records) => {
       records.forEach((record) => {

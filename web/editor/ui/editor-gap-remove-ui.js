@@ -883,7 +883,10 @@ export function initMaweGapRemoveUi() {
   }
 
   document.getElementById('gap-export-checkbox')?.addEventListener('change', () => syncGapExportOption());
-  document.addEventListener('mawe:languagechange', () => syncGapExportOption());
+  document.addEventListener('mawe:languagechange', () => {
+    syncGapExportOption();
+    MaweCoreState.waveformEditor?.refreshGapOverlay();
+  });
   document.addEventListener('durationchange', event => {
     if (event.target === MaweCoreState.player) updateGapExportTooltip();
   }, true);
