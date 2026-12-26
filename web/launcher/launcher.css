@@ -4162,8 +4162,8 @@ input:not([type="checkbox"]):not([type="radio"]), select:not([multiple]) { min-h
 #toolboxPanelSlot:empty { display: none; }
 #toolboxLlmTitle { margin: 0 0 14px; font-size: 15px; }
 .toolbox-pin-footer {
-  flex-direction: row-reverse; flex: none; gap: 9px;
-  border: 0; padding: 5px 9px; margin: 0; background: var(--bg-raised);
+  flex-direction: row-reverse; flex: none; gap: 8px; max-width: 100%;
+  border: 0; padding: 5px 6px; margin: 0; margin-inline-start: auto; background: transparent;
   border-radius: 8px; cursor: pointer; font-size: 13px; color: var(--text-secondary);
 }
 .toolbox-panel details { margin-top: 14px; }
@@ -4388,6 +4388,10 @@ html[data-theme="light"] .mawe-tooltip .mawe-tooltip-text {
 .toolbox-page > .toolbox-sticky { border-radius: 14px 14px 0 0; padding-top: 18px; max-height: 40vh; overflow-y: auto; }
 .tool-heading-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; min-height: 34px; margin-bottom: 17px; }
 #toolHeading { margin: 0; font-size: 20px; font-weight: 650; line-height: 1.45; }
+.ai-active .tool-heading-row { row-gap: 8px; }
+#toolHeading + .toolbox-panel-hint {
+  flex: 1 1 max-content; min-width: 0; margin: 0; line-height: 1.5; overflow-wrap: anywhere;
+}
 #toolboxPanelSlot #toolboxLlmTitle { display: none; }
 .toolbox-page > .toolbox-footer { margin: 0; padding-block: 14px; }
 .toolbox-page #toolboxPanelSlot > .toolbox-panel { padding: 0; border: 0; }

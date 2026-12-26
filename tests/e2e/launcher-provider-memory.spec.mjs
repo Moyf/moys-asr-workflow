@@ -11,7 +11,8 @@ async function chooseTaskProvider(page, provider) {
   await page.locator('#llmProvider').selectOption(provider);
   await page.locator('#saveLlmSettings').click();
   await expect(page.locator('#postprocessProvider')).toHaveValue(provider);
-  await page.evaluate(() => window.MAWLauncher.closeSettings());
+  await page.locator('#asrApiSheet footer button').click();
+  await expect(page.locator('#asrApiSheet')).toBeHidden();
 }
 
 test('startup migrates legacy cleanup memory, preserves newer choices and restores comparison from other AI steps', async ({ page }, testInfo) => {
@@ -37,7 +38,7 @@ test('startup migrates legacy cleanup memory, preserves newer choices and restor
   await page.evaluate(() => window.MAWLauncher.openToolboxAiProcessing());
   await expect(page.locator('#postprocessProvider')).toHaveValue('deepseek');
   await expect(page.locator('#postprocessGenerateComparison')).toBeChecked();
-  await expect(page.locator('#toolboxLlmPanel > .toolbox-panel-hint')).toHaveText('调用大语言模型，对字幕进行翻译、校对等操作，支持自定义提示词。');
+  await expect(page.locator('#toolHeading + .toolbox-panel-hint')).toHaveText('清理重录、重复和磕巴片段');
   const gap = await page.locator('#postprocessGenerateComparisonHint').evaluate(hint =>
     hint.getBoundingClientRect().top - hint.previousElementSibling.getBoundingClientRect().bottom);
   expect(gap).toBe(8);

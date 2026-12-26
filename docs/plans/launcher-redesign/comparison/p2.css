@@ -7,7 +7,7 @@
 /* 标题与书签：书签降为次级控件，突出当前工具名。 */
 .revised #pageToolbox .toolbox-page .workspace-title { align-items:center; min-height:34px; margin-bottom:14px; }
 .revised #pageToolbox #toolHeading { font-size:20px; font-weight:650; letter-spacing:0; }
-.revised #pageToolbox .toolbox-pin-footer { background:transparent; padding:5px 6px; border-radius:8px; gap:8px; font-size:13px; color:var(--text-secondary); }
+.revised #pageToolbox .toolbox-pin-footer { margin-inline-start:auto; background:transparent; padding:5px 6px; border-radius:8px; gap:8px; font-size:13px; color:var(--text-secondary); }
 .revised #pageToolbox .toolbox-pin-footer:hover { color:var(--text-primary); }
 
 /* 共享字幕卡片：沿用转写页的灰底摘要卡，提示行缩进对齐。 */

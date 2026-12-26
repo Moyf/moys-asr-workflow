@@ -3282,7 +3282,7 @@ export function initLauncherPostprocess(launcherRuntime) {
     syncGreenScreenSizeFieldState();
   }
 
-  // 在自动后处理的作用域内复用同一套供应商配置、验证结果和步骤绑定。
+  // AI 工具与自动后处理共用设置表单。只有从步骤验证进入时才接续自动处理。
   const autoApi = (() => {
     const prompt = document.createElement("div");
     prompt.id = "asrApiPrompt";
@@ -3352,10 +3352,15 @@ export function initLauncherPostprocess(launcherRuntime) {
       position();
       prompt.querySelector("button").focus({preventScroll:true});
     }
-    prompt.querySelector("button").onclick=()=>{
-      if(request!==pendingAutoStepRequest)return prompt.hidePopover();
-      sheet.querySelector("header p").textContent=t("auto_postprocess_title")+" · "+autoStepLabel(step);
-      sheet.querySelector("footer span").textContent=t("asr_ai_next").replace("{step}", autoStepLabel(step));
+    function showSheet(){
+      const title = $("asrApiTitle"), dismiss = sheet.querySelector("footer button");
+      title.dataset.i18n = step ? "asr_ai_title" : "settings_tab_llm";
+      title.textContent = t(title.dataset.i18n);
+      dismiss.dataset.i18n = step ? "cancel" : "close";
+      dismiss.textContent = t(dismiss.dataset.i18n);
+      sheet.querySelector("header p").textContent = step
+        ? t("auto_postprocess_title")+" · "+autoStepLabel(step) : $("toolHeading").textContent;
+      sheet.querySelector("footer span").textContent = step ? t("asr_ai_next").replace("{step}", autoStepLabel(step)) : "";
       clearSettingsErrors();
       setSettingsSaveStatus("");
       content.append(form);
@@ -3365,6 +3370,20 @@ export function initLauncherPostprocess(launcherRuntime) {
       content.scrollTop=0;
       $(focusId).focus({preventScroll:true});
       $(focusId).scrollIntoView({block:"nearest"});
+    }
+    function openForTool(event){
+      if(prompt.matches(":popover-open"))prompt.hidePopover();
+      cancelPendingAutoStep();
+      request=null;
+      step="";
+      anchor=event.currentTarget;
+      focusId=anchor.id==="toolboxPostprocessSettings" ? "llmApiKey" : "llmProvider";
+      renderProvider($("postprocessProvider").value, { syncToolbox: false });
+      showSheet();
+    }
+    prompt.querySelector("button").onclick=()=>{
+      if(request!==pendingAutoStepRequest)return prompt.hidePopover();
+      showSheet();
     };
     sheet.querySelector("header button").onclick=sheet.querySelector("footer button").onclick=()=>sheet.close();
     sheet.addEventListener("click",event=>{
@@ -3377,15 +3396,20 @@ export function initLauncherPostprocess(launcherRuntime) {
       if(event.newState!=="closed")return;
       // A delayed validation response must not validate a cancelled or reopened drawer.
       llmSettingsRequest++;
-      if(sheet.returnValue!=="verified")abandon();
+      if(step && sheet.returnValue!=="verified")abandon();
     });
     sheet.addEventListener("close",async ()=>{
       const completed=sheet.returnValue==="verified";
       sheet.returnValue="";
       const id=step, trigger=anchor;
       await Promise.allSettled(sheet.getAnimations().map(a=>a.finished));
-      if(sheet.open || step!==id)return;
+      if(sheet.open)return;
       home.after(form);
+      if(step!==id || trigger!==anchor)return;
+      if(!id){
+        if(trigger?.isConnected && trigger.getClientRects().length)trigger.focus({preventScroll:true});
+        return;
+      }
       if(launcherRuntime.getActivePage()!=="transcribe")return;
       if (trigger?.isConnected) trigger.focus({preventScroll:true});
       if(completed && !$("postprocessSheet").classList.contains("open"))openAutoStep(id);
@@ -3395,7 +3419,7 @@ export function initLauncherPostprocess(launcherRuntime) {
       request=null;
       sheet.close("verified");
     }
-    return {offer,verified};
+    return {offer,verified,openForTool};
   })();
 
   redesignUI = launcherRuntime.createPostprocessUI({
@@ -3506,12 +3530,7 @@ export function initLauncherPostprocess(launcherRuntime) {
   $("runLlmPostprocess").addEventListener("click", () => runLlm());
   $("retryCombo").addEventListener("click", () => { if (comboRetry) void runLlm(comboRetry); });
   $("stopToolboxPostprocess").addEventListener("click", () => { void cancelAiPostprocess(); });
-  $("toolboxPostprocessSettings").addEventListener("click", () => {
-    const providerId = $("postprocessProvider").value;
-    renderProvider(providerId, { syncToolbox: false });
-    launcherRuntime.openSettings("llmSettingsSection");
-    requestAnimationFrame(() => $("llmApiKey")?.focus());
-  });
+  $("toolboxPostprocessSettings").addEventListener("click", autoApi.openForTool);
   $("runFixedProcess").addEventListener("click", runFixedProcess);
   $("runFfconcatRebuild").addEventListener("click", runFfconcat);
   $("runBurnSubtitle").addEventListener("click", runBurnSubtitle);
@@ -3649,7 +3668,7 @@ export function initLauncherPostprocess(launcherRuntime) {
     setFieldError("ocrVideoPath", "");
   });
   $("ocrRegionMode").addEventListener("change", renderOcrRegion);
-  $("openLlmSettings").addEventListener("click", () => { renderProvider(); launcherRuntime.openSettings("llmSettingsSection", "llmApiKey"); });
+  $("openLlmSettings").addEventListener("click", autoApi.openForTool);
   $("postprocessPrompt").addEventListener("input", () => {
     persistLlmPrompt();
     setFieldError("postprocessPrompt", "");

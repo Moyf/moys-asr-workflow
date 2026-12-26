@@ -6333,7 +6333,8 @@ class LauncherAssetContractTests(CompactContainerAssertions, unittest.TestCase):
         self.assertIn('bridge("choose_file", { kind: "subtitle" })', script)
         self.assertIn('bridge("choose_file", { kind: "video" })', script)
         self.assertIn('setFieldError("toolboxInputPath", "");\n      syncOcrVideo();\n      syncInputName();', script)
-        self.assertIn('openSettings("llmSettingsSection")', script)
+        for trigger in ("openLlmSettings", "toolboxPostprocessSettings"):
+            self.assertIn(f'$("{trigger}").addEventListener("click", autoApi.openForTool)', script)
         self.assertIn('$("jsonPath").value = result.projectPath', script)
         self.assertIn('$("srtPath").value = result.srtPath', script)
         self.assertIn('$("toolboxUtilityMediaPath").value = result.mediaPath', script)
@@ -6611,8 +6612,8 @@ class LauncherAssetContractTests(CompactContainerAssertions, unittest.TestCase):
         self.assertNotIn("setOpen(true)", pending_step)
         self.assertIn("font-size: 14px;", stylesheet)
         self.assertIn("font-size: 13px;", stylesheet)
-        # 设计规范只允许导航的队列数字角标使用 11px；正文仍不能缩小。
-        self.assertNotIn("font-size: 11px", re.sub(r"\.nav-badge\s*\{[^}]*\}", "", stylesheet))
+        # 窄屏演示标记和队列角标使用 11px，正文仍不能缩小。
+        self.assertNotIn("font-size: 11px", re.sub(r"(?:\.nav-badge|\.topbar \.demo-badge)\s*\{[^}]*\}", "", stylesheet))
         self.assertNotIn("font: 11px", stylesheet)
         self.assertIn(".local-status-row > button", stylesheet)
 
@@ -7690,7 +7691,7 @@ class LauncherAssetContractTests(CompactContainerAssertions, unittest.TestCase):
         stylesheet = (ROOT / "web" / "launcher" / "launcher.css").read_text(encoding="utf-8")
 
         nav = page[page.index('id="appNav"'):page.index('</nav>', page.index('id="appNav"'))]
-        for nav_id, target in (("navTranscribe", "transcribe"), ("navBatch", "batch"), ("navToolbox", "toolbox"), ("navProjects", "projects"), ("settingsButton", "settings")):
+        for nav_id, target in (("navTranscribe", "transcribe"), ("navBatch", "batch"), ("navToolbox", "toolbox"), ("navAI", "ai"), ("navProjects", "projects"), ("settingsButton", "settings")):
             self.assertIn(f'id="{nav_id}" class="nav-item', nav)
             self.assertIn(f'data-nav-page="{target}"', nav)
         self.assertLess(nav.index('id="helpButton"'), nav.index('id="settingsButton"'))
@@ -7707,10 +7708,10 @@ class LauncherAssetContractTests(CompactContainerAssertions, unittest.TestCase):
         self.assertIn('if (leavingSettings) launcherRuntime?.onSettingsClosed?.();', script)
         self.assertIn('navigateTo(settingsReturnPage);', close)
         self.assertIn('function expandServer(field = "jsonPath")', script)
-        # 窄窗口（< 760px）导航只显示图标，文字保留给读屏。
-        self.assertIn('@media (max-width: 760px) {\n  .app-nav {\n    flex-basis: 56px;', stylesheet)
-        self.assertIn('  .nav-item > span[data-i18n] {\n    position: absolute;', stylesheet)
-        for key in ("nav_transcribe", "nav_batch", "nav_toolbox", "nav_projects", "nav_help", "nav_settings"):
+        # 窄屏导航保留文字，较长的翻译允许折行。
+        self.assertRegex(stylesheet, r"@media \(max-width: 760px\) \{\s*\.app-nav \{\s*flex-basis: 64px;[^}]*\}\s*\.nav-item \{\s*width: 56px;")
+        self.assertIn('.nav-item > span[data-i18n] { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }', stylesheet)
+        for key in ("nav_transcribe", "nav_batch", "nav_toolbox", "nav_ai", "nav_projects", "nav_help", "nav_settings"):
             self.assertEqual(script.count(f"  {key}: "), 2, key)
 
 

@@ -98,7 +98,7 @@ function aiLifecycleHarness() {
     activePostprocessOperationId: "",
     displayedPostprocessOperationId: "", postprocessOperationReady: false,
     postprocessOperationSequence: 0, postprocessCancelling: false,
-    postprocessSettingsActionVisible: false,
+    postprocessSettingsActionVisible: false, comboRetry: null,
     window: { crypto: { randomUUID: () => `operation-${++sequence}` } },
     document: { querySelector: () => null },
     t: (key) => key, autoLlmReady: () => true, setFieldError() {},
@@ -288,7 +288,7 @@ for (const entry of ["cleanup", "llm"]) {
 
 test("missing AI provider offers settings and media rebuild tab alone stays hidden", () => {
   assert.match(source, /toolbox_ai_cleanup_need_provider"\), "error", \{ showAiSettings: true \}\)/);
-  assert.match(source, /openSettings\("llmSettingsSection"\)/);
+  assert.match(source, /\$\("toolboxPostprocessSettings"\)\.addEventListener\("click", autoApi\.openForTool\)/);
   assert.match(html, /id="toolboxPostprocessSettings"[^>]*data-i18n="toolbox_open_ai_settings"/);
   assert.match(html, /id="toolboxFfconcatTab" class="toolbox-tab hidden"/);
   assert.match(html, /id="toolboxFfconcatPanel"/);

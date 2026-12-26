@@ -110,9 +110,12 @@ try {
   await $('#p2Model').selectOption('qwen');
   assert.equal(await $('#postprocessProvider').inputValue(),'qwen');
   await $('#openLlmSettings').click();
-  await $('#llmProvider').waitFor();
+  await $('#asrApiSheet[open] #llmProvider').waitFor();
+  assert.equal(await $('#pageSettings').isVisible(),false);
   assert.equal(await $('#llmProvider').inputValue(),'qwen');
-  await $('#navAI').click();
+  await $('#asrApiSheet footer button').click();
+  await $('#settingsLlmPanel #llmSettingsSection').waitFor({state:'attached'});
+  assert.equal(await $('#p2Model').inputValue(),'qwen');
   assert.equal(await tab('Proofread').getAttribute('aria-selected'),'true');
   await $('#p2File').selectOption({index:1});
   const source = await $('#p2File').inputValue();
@@ -175,6 +178,25 @@ try {
         assert.equal(await tab(name).getAttribute('aria-selected'),'true',key);
         const panel = await tab(name).getAttribute('aria-controls');
         assert.ok(await $('#'+panel).isVisible(),key);
+        const hint = $('#toolHeading + .toolbox-panel-hint');
+        assert.equal(await hint.isVisible(),nav==='navAI',key);
+        if (nav==='navAI') {
+          assert.equal(await $('#toolboxLlmPanel > .toolbox-panel-hint').count(),0,key);
+          assert.match(await hint.innerText(),/\p{Script=Han}/u,key);
+          const titleBox = await $('#toolHeading').boundingBox(), hintBox = await hint.boundingBox();
+          if (width >= 390 || hintBox.y < titleBox.y+titleBox.height) {
+            assert.ok(hintBox.height < titleBox.height,key);
+            assert.ok(hintBox.x-titleBox.x-titleBox.width >= 8,key);
+            assert.ok(Math.abs(hintBox.y+hintBox.height/2-titleBox.y-titleBox.height/2) < 1,key);
+          } else {
+            assert.ok(hintBox.y-titleBox.y-titleBox.height >= 8,key);
+            assert.ok(Math.abs(hintBox.x-titleBox.x) < 1,key);
+          }
+          if (pinned.has(name)) {
+            const pinBox = await $('.toolbox-pin-footer').boundingBox();
+            assert.ok(pinBox.x >= hintBox.x+hintBox.width+8 || pinBox.y >= hintBox.y+hintBox.height+8,key);
+          }
+        }
         if (width >= 390 && ['Match','ScriptAlignment','Alignment'].includes(name)) {
           const offsets = await $('#'+panel+' .choices:visible').evaluateAll(groups=>groups.map(group=>{
             const label = document.getElementById(group.getAttribute('aria-labelledby')).getBoundingClientRect();

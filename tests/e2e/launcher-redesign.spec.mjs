@@ -74,6 +74,10 @@ test('production AI and Toolbox remember separate selections and keep keyboard f
   await expect(ai.locator('svg path')).toHaveCount(2);
   await expect(tabs).toHaveCount(6);
   await expect(page.locator('#toolboxProofreadTab')).toHaveAttribute('aria-selected', 'true');
+  const hint = page.locator('#toolHeading + .toolbox-panel-hint');
+  await expect(page.locator('#toolHeading')).toHaveText('AI 校对');
+  await expect(hint).toHaveText('修正错漏，保留分段和时间码');
+  await expect(page.locator('#toolboxLlmPanel > .toolbox-panel-hint')).toHaveCount(0);
   await expect(page.locator('#openTranscriptCompare')).toBeHidden();
   await page.locator('#toolboxProofreadTab').press('Home');
   await expect(page.locator('#toolboxComboTab')).toBeFocused();
@@ -83,15 +87,50 @@ test('production AI and Toolbox remember separate selections and keep keyboard f
   await page.setViewportSize({ width: 390, height: 840 });
   await page.locator('#navToolbox').click();
   await expect(page.locator('#toolboxScriptAlignmentTab')).toHaveAttribute('aria-selected', 'true');
+  await expect(hint).toHaveCount(0);
   await expect(page.locator('#toolboxScriptAlignmentTab')).toBeInViewport({ ratio: 0.99 });
   await expect(page.locator('#openTranscriptCompare')).toBeVisible();
   await ai.click();
   await expect(page.locator('#toolboxCustomTab')).toBeInViewport({ ratio: 0.99 });
+  await expect(hint).toHaveText('按自定义提示词处理字幕');
   await page.locator('#openLlmSettings').click();
-  await page.locator('#settingsButton').click();
+  const drawer = page.locator('#asrApiSheet');
+  await expect(drawer).toHaveAccessibleName('AI 模型');
+  await expect(drawer.locator('#llmProvider')).toBeFocused();
+  await expect(page.locator('#pageSettings')).toBeHidden();
+  await expect.poll(() => drawer.evaluate(el => Math.round(el.getBoundingClientRect().left))).toBe(0);
+  await page.keyboard.press('Escape');
+  await expect(drawer).toBeHidden();
+  await expect(page.locator('#openLlmSettings')).toBeFocused();
   await expect(page.locator('#appNav [aria-current=page]')).toHaveId('navAI');
   await expect(page.locator('#toolboxCustomTab')).toHaveAttribute('aria-selected', 'true');
   await expect(page.locator('#postprocessPrompt')).toHaveValue('Keep this draft');
+});
+
+test('AI settings drawer preserves the task and returns the form to global settings', async ({ page }) => {
+  await openProduction(page);
+  await toolbox(page, 'toolboxCleanupTab');
+  await page.locator('#toolboxInputPath').fill('source.mosp');
+  await page.locator('#runLlmPostprocess').click();
+  const action = page.locator('#toolboxPostprocessSettings');
+  await action.click();
+  const drawer = page.locator('#asrApiSheet');
+  await expect(drawer.locator('#llmApiKey')).toBeFocused();
+  await expect(drawer.locator('footer')).not.toContainText('验证通过后');
+  const original = await page.locator('#postprocessProvider').inputValue();
+  await drawer.locator('#llmProvider').selectOption(original === 'qwen' ? 'deepseek' : 'qwen');
+  await drawer.locator('header button').click();
+  await expect(action).toBeFocused();
+  await expect(page.locator('#postprocessProvider')).toHaveValue(original);
+  await expect(page.locator('#toolboxInputPath')).toHaveValue('source.mosp');
+  await page.locator('#openLlmSettings').click();
+  await expect(drawer.locator('#llmProvider')).toHaveValue(original);
+  await drawer.locator('footer button').click();
+  await expect(page.locator('#settingsLlmPanel #llmSettingsSection')).toHaveCount(1);
+  await page.locator('#settingsButton').click();
+  await page.locator('#settingsLlmTab').click();
+  await expect(page.locator('#settingsLlmPanel #llmProvider')).toBeVisible();
+  await expect(page.locator('#autoStepCleanup')).not.toBeChecked();
 });
 
 test('production review and trim switches use the whole row and keep state when the panel moves', async ({ page }) => {
@@ -197,6 +236,7 @@ test('production translation drawer keeps the live bilingual checkbox and its ch
   await page.locator('#configureAutoTranslate').click();
   const sheet = page.locator('#postprocessSheet');
   const bilingual = sheet.locator('#postprocessMergeBilingual');
+  await expect(sheet.locator('#toolboxLlmPanel > .toolbox-panel-hint')).toHaveAttribute('data-i18n', 'toolbox_llm_hint');
   await expect(bilingual).toBeVisible();
   expect(await bilingual.evaluate((element, previous) => element === previous, original)).toBe(true);
   await bilingual.click();
@@ -207,6 +247,7 @@ test('production translation drawer keeps the live bilingual checkbox and its ch
   await sheet.locator('#postprocessSheetToolbox').click();
   await expect(page.locator('#navAI')).toHaveAttribute('aria-current', 'page');
   await expect(page.locator('#toolboxLlmTab')).toBeFocused();
+  await expect(page.locator('#toolHeading + .toolbox-panel-hint')).toHaveText('生成双语字幕或回填译文');
   await expect(page.locator('#pageToolbox #postprocessMergeBilingual')).toBeChecked();
   await expect(page.locator('#pageToolbox #postprocessBackfill')).not.toBeChecked();
 });

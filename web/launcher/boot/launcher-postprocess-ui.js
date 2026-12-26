@@ -77,7 +77,7 @@ function createLauncherPostprocessUI({ steps, checkboxes, tools, panels, label, 
   orientNav();
   Object.values(panels).forEach((id) => slot.append($(id)));
   slot.before($("toolboxAudioTrackField"));
-  // AI 模型供应商在设置页配置；保留原 select 作为协议与任务记忆桥。
+  // AI 模型抽屉和设置页共用表单，原 select 保留当前任务的供应商。
   $("postprocessProvider").closest(".toolbox-grid").classList.add("hidden");
   $("postprocessProvider").closest(".adv-group").querySelector("h3").classList.add("hidden");
   $("postprocessTaskPrompt").closest(".toolbox-preset-prompt").classList.add("preset-collapsible");
@@ -89,6 +89,8 @@ function createLauncherPostprocessUI({ steps, checkboxes, tools, panels, label, 
   promptBlock.before(details);
   details.append(promptBlock);
   const llmPanel = $("toolboxLlmPanel");
+  const toolHeading = $("toolHeading");
+  const llmHint = llmPanel.querySelector(".toolbox-panel-hint");
   const llmTitle = document.createElement("h3");
   llmTitle.id = "toolboxLlmTitle";
   const titleRow = document.createElement("div"); titleRow.className = "llm-title-row";
@@ -281,8 +283,16 @@ function createLauncherPostprocessUI({ steps, checkboxes, tools, panels, label, 
       button.classList.toggle("active", active);
       button.setAttribute("aria-selected", String(active));
       button.tabIndex = active ? 0 : -1;
-      if (active) $("toolHeading").textContent = tr(button.dataset.i18n);
       const id = operation ? ({ ai_cleanup: "cleanup", translate: "translate" }[operation] || operation) : ({ burnSubtitle: "burn" }[button.dataset.tool] || button.dataset.tool);
+      if (active) {
+        toolHeading.textContent = tr(button.dataset.i18n);
+        // 转写页的配置抽屉只会移入面板，说明也要随面板返回。
+        const inline = ai && !currentStep;
+        const anchor = inline ? toolHeading : titleRow;
+        if (llmHint.previousElementSibling !== anchor) anchor.after(llmHint);
+        llmHint.dataset.i18n = inline ? `ai_hint_${id}` : "toolbox_llm_hint";
+        llmHint.textContent = tr(llmHint.dataset.i18n);
+      }
       if (steps.includes(id) && pins.has(id)) {
         const mark = document.createElement("span");
         mark.className = "step-bookmark";

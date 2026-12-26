@@ -80,8 +80,10 @@
       const note=tr("workspace_pin_hint");
       footer.dataset.title=note;pinToggle.dataset.title=note;
       pinToggle.setAttribute("aria-description",note);
-      if(info.previousElementSibling!==null)llmPanel.prepend(info);
-      info.textContent=tr("workspace_"+(llmCopy[currentOperation]||"custom"));
+      if(!window.p2Preview){
+        if(info.previousElementSibling!==null)llmPanel.prepend(info);
+        info.textContent=tr("workspace_"+(llmCopy[currentOperation]||"custom"));
+      }
     }else{
       if(settingsLink.parentElement!==settingsHome)settingsHome.append(settingsLink);
       settingsLink.textContent=tr("toolbox_open_settings");
