@@ -426,6 +426,28 @@ function renderLocalRuntimeHint(runtime) {
   const detail = runtimeHintText(runtime, "local_runtime_ready_hint", "local_runtime_hint");
   if (detail) appendMessageText(container, detail);
 }
+function renderRuntimeComponent(id, runtime, installing, upgrade = false) {
+  const status = installing ? "installing" : upgrade ? "upgrade"
+    : runtime.ready ? "ready" : ["broken", "missing"].includes(runtime.status) ? runtime.status : "checking";
+  const badge = $(id);
+  badge.dataset.state = status;
+  badge.textContent = t("component_" + status);
+}
+
+function renderAlignmentComponent() {
+  const models = Array.isArray(state.config?.alignmentModels) ? state.config.alignmentModels : [];
+  const badge = $("alignmentComponentStatus");
+  const ready = models.filter(model => {
+    const status = alignmentModelStatus(model);
+    return model.installed && status.runtimeReady && !status.preparing && !status.dependenciesMissing;
+  }).length;
+  $("alignmentComponentNames").textContent = models.map(alignmentModelLabel).join(" · ");
+  badge.dataset.state = models.length && ready === models.length ? "ready" : "checking";
+  badge.textContent = models.length
+    ? t("component_alignment_count").replace("{ready}", ready).replace("{total}", models.length)
+    : t("component_checking");
+}
+
 function renderLocalRuntime({ syncPaths = true } = {}) {
   const runtime = state.config.localRuntime || {};
   const installing = state.localRuntimeInstalling || runtime.status === "installing";
@@ -433,6 +455,8 @@ function renderLocalRuntime({ syncPaths = true } = {}) {
   const key = installing ? "local_runtime_installing" : ({ ready: "local_runtime_ready", broken: "local_runtime_broken", missing: "local_runtime_missing", checking: "local_runtime_checking", installing: "local_runtime_installing" }[runtime.status] || "local_runtime_missing");
   renderLocalRuntimePaths(runtime);
   renderLocalModelCachePathLine(runtime);
+  renderRuntimeComponent("localComponentStatus", runtime, installing, upgrade);
+  renderAlignmentComponent();
   const target = $("localRuntimeStatus");
   // 实时流水只保留在进度条下方的 ProgressMessage 行，避免上下双显同一句。
   target.replaceChildren();
@@ -481,6 +505,7 @@ function renderOcrRuntime({ syncPaths = true } = {}) {
   const runtime = state.config?.ocrRuntime || {};
   const installing = state.ocrRuntimeInstalling || runtime.status === "installing";
   const key = installing ? "ocr_runtime_installing" : ({ ready: "ocr_runtime_ready", broken: "ocr_runtime_broken", missing: "ocr_runtime_missing", checking: "ocr_runtime_checking", installing: "ocr_runtime_installing" }[runtime.status] || "ocr_runtime_missing");
+  renderRuntimeComponent("ocrComponentStatus", runtime, installing);
   const target = $("ocrRuntimeStatus");
   // 与 localRuntime 一致：状态行固定文案，实时流水只在进度条下方。
   target.textContent = t(key);
@@ -913,6 +938,7 @@ function renderLocalAlignmentModelList(models) {
 }
 
 function renderLocalAlignmentModel() {
+  renderAlignmentComponent();
   const button = $("prepareAlignmentModel");
   const statusTarget = $("localAlignmentModelStatus");
   if (!button || !statusTarget) return;

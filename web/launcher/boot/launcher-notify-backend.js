@@ -650,7 +650,13 @@ $("prepareAlignmentModel").addEventListener("click", async () => {
 });
 $("ffmpegHelp").addEventListener("click", () => bridge("open_url", { url: "https://ffmpeg.org/download.html" }));
 $("batchConfirmYes").addEventListener("click", () => finishConfirm(true)); $("batchConfirmNo").addEventListener("click", () => finishConfirm(false));
-$("changeFfmpeg").addEventListener("click", () => $("ffmpegPathBox").classList.remove("hidden"));
+$("manageAlignmentModels").addEventListener("click", () => {
+  openSettings("alignmentModelSettingsSection", "alignmentSettingsTitle");
+});
+$("changeFfmpeg").addEventListener("click", () => {
+  $("ffmpegPathBox").classList.remove("hidden");
+  $("ffmpegPath").focus();
+});
 $("saveFfmpeg").addEventListener("click", async () => { const result = await bridge("save_ffmpeg_path", { path: $("ffmpegPath").value.trim() }); if (!result.ok) { const message = ffmpegSaveError(result); setError("ffmpegPath", message); setStatus(message); return; } setError("ffmpegPath", ""); await refreshFfmpeg(); setStatus(t("saved")); });
 $("pickStickerDir").addEventListener("click", async () => { const result = await bridge("choose_folder"); if (result.ok) await saveStickerDirectory(result.path); });
 $("stickerDir").addEventListener("change", async () => { const path = $("stickerDir").value.trim(); if (path) await saveStickerDirectory(path); });

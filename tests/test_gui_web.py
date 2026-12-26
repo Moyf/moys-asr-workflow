@@ -7402,10 +7402,13 @@ class LauncherAssetContractTests(CompactContainerAssertions, unittest.TestCase):
         alignment_section_html = page[alignment_section:alignment_section_end]
         # 本地运行环境仍在 Runtime 页；AI 模型页先放云端 AI，再放本地识别模型与对齐模型。
         self.assertLess(runtime_tab_panel, runtime_panel)
-        self.assertLess(runtime_panel, ocr_section)
+        self.assertLess(runtime_tab_panel, ocr_section)
+        self.assertLess(ocr_section, runtime_panel)
         # 对齐工具与云端 ASR 共存，Runtime 面板不再受识别方式限制。
         self.assertNotIn('id="localModelRuntimeHintSection"', page)
-        self.assertIn('$("localRuntimePanel").classList.remove("hidden");', script)
+        self.assertIn('<details id="localRuntimePanel" class="runtime-component">', page)
+        self.assertIn('<details id="ocrSettingsSection" class="runtime-component">', page)
+        self.assertIn('if (component) component.open = true;', script)
         self.assertNotIn('$("localRuntimePanel").classList.toggle("hidden", !local);', script)
         self.assertLess(model_tab_panel, llm_section)
         self.assertLess(llm_section, local_model_section)
@@ -7524,7 +7527,9 @@ class LauncherAssetContractTests(CompactContainerAssertions, unittest.TestCase):
         page = (ROOT / "web" / "launcher" / "index.html").read_text(encoding="utf-8")
 
         self.assertIn('section?.closest(".settings-scroll")', script)
-        self.assertIn('scroll.scrollTo({ top: Math.max(0, section.offsetTop - scroll.offsetTop), behavior: "smooth" })', script)
+        self.assertIn("section.getBoundingClientRect().top - scroll.getBoundingClientRect().top", script)
+        self.assertIn("scroll.scrollTop + viewportPixelsToPage(distance)", script)
+        self.assertIn('scroll.scrollTo({ top: Math.max(0, top), behavior: "smooth" })', script)
         # beta 说明与供应商风险提示共用琥珀 callout 样式。
         self.assertIn(".hint-callout {", stylesheet)
         self.assertIn('class="hint warn hint-callout" data-i18n="local_beta_note"', page)

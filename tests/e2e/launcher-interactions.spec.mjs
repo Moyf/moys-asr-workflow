@@ -395,9 +395,11 @@ async function mockLocalRuntimeBackend(page) {
   await page.waitForFunction(() => document.body.classList.contains('launcher-ready'));
 }
 
-async function openRuntimeSettings(page) {
+async function openRuntimeSettings(page, component = 'localRuntimePanel') {
   await page.locator('#settingsButton').click();
   await page.locator('#settingsRuntimeTab').click();
+  const details = page.locator('#' + component);
+  if (!(await details.evaluate(node => node.open))) await details.locator('summary').click();
 }
 
 for (const code of ['ocr_runtime_install_failed', 'ocr_runtime_cancelled']) {
@@ -411,7 +413,7 @@ for (const code of ['ocr_runtime_install_failed', 'ocr_runtime_cancelled']) {
     await page.locator('#asrModelDone').click();
     await page.locator('#start').click();
     await expect(page.locator('#stop')).toBeEnabled();
-    await openRuntimeSettings(page);
+    await openRuntimeSettings(page, 'ocrSettingsSection');
     const install = page.locator('#installOcrRuntime');
     await install.click();
     await expect(install).toHaveText('取消安装');
@@ -485,7 +487,7 @@ test('cancelling a manually restarted download retires its obsolete retry card',
 
 test('alignment download and OCR install both expose Cancel in place until their own acknowledgement', async ({ page }) => {
   await mockLocalRuntimeBackend(page);
-  await openRuntimeSettings(page);
+  await openRuntimeSettings(page, 'ocrSettingsSection');
   const ocr = page.locator('#installOcrRuntime');
   await ocr.click();
   await expect(ocr).toHaveText('取消安装');
@@ -777,8 +779,7 @@ test('runtime upgrade and alignment model states distinguish files, validation, 
   await page.locator('#asrConfigure').click();
   await page.locator('#asrProviders [data-provider="local"]').click();
   await page.locator('#asrModelDone').click();
-  await page.locator('#settingsButton').click();
-  await page.locator('#settingsRuntimeTab').click();
+  await openRuntimeSettings(page);
 
   await expect(page.locator('#localRuntimeStatus')).toContainText('运行环境需要升级：6 → 7');
   await expect(page.locator('#localRuntimeHint')).toHaveText('已检测到依赖文件：9/9，尚未完成新版环境验证。');
@@ -2023,8 +2024,7 @@ test('keeps local runtime events working after the page learns that installation
   await page.locator('#asrConfigure').click();
   await page.locator('#asrProviders [data-provider="local"]').click();
   await page.locator('#asrModelDone').click();
-  await page.locator('#settingsButton').click();
-  await page.locator('#settingsRuntimeTab').click();
+  await openRuntimeSettings(page);
   await expect(page.locator('#localRuntimePanel')).toBeVisible();
 
   await page.evaluate(() => {
@@ -2132,8 +2132,7 @@ test('runtime rescan retains inventory during delayed success and failure', asyn
     } }) };
   }, config);
   await gotoLauncher(page, { reload: true });
-  await page.locator('#settingsButton').click();
-  await page.locator('#settingsRuntimeTab').click();
+  await openRuntimeSettings(page);
   await page.locator('#toggleLocalRuntimeInventory').click();
   const inventory = page.locator('#localRuntimeInventory');
   await expect(inventory).toContainText('1.0');
@@ -2193,8 +2192,7 @@ test('local runtime accepts a custom root directory in Settings', async ({ page 
   await page.locator('#asrConfigure').click();
   await page.locator('#asrProviders [data-provider="local"]').click();
   await page.locator('#asrModelDone').click();
-  await page.locator('#settingsButton').click();
-  await page.locator('#settingsRuntimeTab').click();
+  await openRuntimeSettings(page);
   await expect(page.locator('#localRuntimePath')).toBeVisible();
 
   await page.locator('#localRuntimePath').fill('D:\\Demo\\custom-runtime');

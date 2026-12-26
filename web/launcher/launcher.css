@@ -1040,25 +1040,6 @@ body:not(.launcher-ready) .shell {
   color: #d49a4a;
 }
 
-.local-runtime-panel {
-  display: grid;
-  gap: 8px;
-  margin-top: 12px;
-  padding: 10px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  background: var(--bg-input);
-}
-
-.local-runtime-panel > .primary {
-  justify-self: start;
-}
-
-.local-runtime-panel .hint {
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-
 .runtime-paths {
   display: grid;
   gap: 2px;
@@ -1414,26 +1395,6 @@ body:not(.launcher-ready) .shell {
 /* 两列网格中无标签单元格的占位标签：与相邻列的 label 同度量，保证控件基线对齐。 */
 .field-spacer {
   visibility: hidden;
-}
-
-.ffmpeg-line {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  margin-top: 10px;
-  color: #8ecf9b;
-  font-size: 13px;
-}
-
-.ffmpeg-line span:first-child {
-  color: #8ecf9b;
-}
-
-.ffmpeg-line small {
-  color: var(--text-faint);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .field-error {
@@ -3654,25 +3615,6 @@ select[multiple] option {
   line-height: 1.55;
 }
 
-/* FFmpeg 状态行：与区块同宽的状态条，路径用等宽字体省略显示。 */
-.settings-page .ffmpeg-line {
-  margin-top: 0;
-  padding: 8px 10px;
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-md);
-  background: var(--bg-input);
-}
-
-.settings-page .ffmpeg-line small {
-  font-family: var(--font-mono);
-  flex: 1 1 auto;
-  min-width: 0;
-}
-
-.settings-page .ffmpeg-line .inline-link {
-  flex: 0 0 auto;
-}
-
 /* 通用设置：主题色板始终预览目标主题，选择框与开关复用正式偏好。 */
 .settings-themes {
   display: grid;
@@ -3803,7 +3745,7 @@ select[multiple] option {
 }
 .settings-badge[hidden] { display: none; }
 .settings-badge::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
-.settings-badge[data-state="verified"] { color: var(--green); background: color-mix(in srgb, var(--green) 12%, transparent); }
+.settings-badge:is([data-state="verified"], [data-state="ready"]) { color: var(--green); background: color-mix(in srgb, var(--green) 12%, transparent); }
 .settings-badge[data-state="failed"] { color: var(--red); background: var(--red-soft); }
 .settings-badge[data-state="edited"] { color: var(--amber-hover); background: var(--amber-soft); }
 #llmSettingsSection .settings-grid {
@@ -3850,7 +3792,74 @@ select[multiple] option {
 #segmentationField .segmentation-word-options { display: grid; gap: 8px; }
 #punctuationSettingsSection .punctuation-settings-fields { align-items: start; gap: 14px; }
 #punctuationSettingsSection textarea { min-height: 124px; line-height: 1.5; }
-#settingsRuntimePanel .settings-section { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
+#runtimeComponents { container: runtime / inline-size; }
+#runtimeComponents > .settings-heading { margin-bottom: 4px; }
+.runtime-component { min-width: 0; }
+.runtime-component + .runtime-component { border-top: 1px solid var(--border-subtle); }
+.component-row {
+  display: grid;
+  grid-template-columns: 34px minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 0;
+}
+summary.component-row { list-style: none; cursor: pointer; }
+summary.component-row::-webkit-details-marker { display: none; }
+.component-icon {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 9px;
+  color: var(--text-secondary);
+  background: var(--bg-raised);
+}
+.component-icon .i { width: 18px; height: 18px; }
+.component-copy { min-width: 0; display: grid; gap: 2px; }
+.component-copy strong { font-size: 13.5px; font-weight: 600; }
+.component-copy .hint { font-size: 13px; overflow-wrap: anywhere; }
+#ffmpegDir { font-family: var(--font-mono); }
+#ffmpegSettingsSection:has(#modalFfmpegFound.hidden) :is([data-state="ready"],#changeFfmpeg),
+#ffmpegSettingsSection:has(#modalFfmpegMissing.hidden) [data-state="missing"] { display: none; }
+#runtimeComponents .settings-badge { justify-self: start; white-space: normal; overflow-wrap: anywhere; }
+#runtimeComponents .settings-badge::before { flex: none; }
+#runtimeComponents .settings-badge:is([data-state="upgrade"],[data-state="installing"]) {
+  color: var(--amber-hover); background: var(--amber-soft);
+}
+#runtimeComponents .settings-badge[data-state="broken"] { color: var(--red); background: var(--red-soft); }
+#runtimeComponents :is(.component-row > button,.component-action) {
+  justify-self: end; min-height: 30px; height: auto; white-space: normal;
+}
+.component-action {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+  padding: 4px 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  font-size: 13px;
+  font-weight: 550;
+  color: var(--text-secondary);
+  background: var(--bg-input);
+}
+.component-action .i { width: 13px; height: 13px; }
+summary.component-row:is(:hover,:focus-visible) .component-action { background: var(--bg-raised); color: var(--text-primary); }
+.runtime-component[open] .component-action .i { transform: rotate(180deg); }
+.runtime-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
+.runtime-body, #ffmpegPathBox { padding: 4px 0 16px; }
+#settingsRuntimePanel .runtime-body .hint { overflow-wrap: anywhere; white-space: pre-wrap; }
+@container runtime (max-width: 430px) {
+  .component-row { grid-template-columns: 34px minmax(0, 1fr) auto; gap: 8px 12px; }
+  .component-copy { grid-column: 2 / -1; }
+  .component-row .settings-badge { grid-column: 1 / 3; }
+}
+@container runtime (max-width: 240px) {
+  .component-row { display: flex; flex-wrap: wrap; gap: 8px; }
+  .component-icon { display: none; }
+  .component-copy { flex-basis: 100%; }
+  .component-row :is(.component-action,button) { margin-inline-start: auto; }
+  .component-row .settings-badge { max-width: 100%; }
+}
 #settingsRuntimePanel .runtime-heading { display: flex; align-items: center; flex-wrap: wrap; justify-content: space-between; gap: 8px 14px; }
 #settingsRuntimePanel .settings-section :is(h3,.hint,.field,.local-status-row,.task-progress,#installOcrRuntime) { margin: 0; }
 #settingsRuntimePanel .field .hint { margin-top: 8px; }
@@ -3863,8 +3872,9 @@ select[multiple] option {
 #settingsRuntimePanel :is(.settings-actions, .repair-row) button { min-height: 30px; }
 #settingsRuntimePanel :is(#installLocalRuntime, #installOcrRuntime) { min-height: 36px; padding-block: 8px; }
 #settingsRuntimePanel .repair-row .hint { flex: 1 1 230px; }
-#settingsRuntimePanel .ffmpeg-line :is(span,small), #settingsRuntimePanel .local-status.ready { color: var(--green); }
-[data-theme="light"] :is(#settingsRuntimePanel .ffmpeg-line span, #settingsRuntimePanel .ffmpeg-line small, #settingsRuntimePanel .local-status.ready, .settings-badge[data-state="verified"]) {
+#settingsRuntimePanel .local-status.ready { color: var(--green); }
+[data-theme="light"] #runtimeComponents .runtime-inventory-item.ready :is(.runtime-inventory-item-marker, .runtime-inventory-item-state),
+[data-theme="light"] :is(#settingsRuntimePanel .local-status.ready, .settings-badge[data-state="verified"], .settings-badge[data-state="ready"]) {
   color: #186640;
 }
 #settingsRuntimePanel #installOcrRuntime { justify-self: start; }

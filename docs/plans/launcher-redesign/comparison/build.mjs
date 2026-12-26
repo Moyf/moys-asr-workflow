@@ -66,20 +66,18 @@ const {code}=await buildLauncher(root,{transform(file,s){
     s=s.replace(pattern,()=>groups.shift());
   }
  }
- if(integrated && ['launcher/boot/launcher-workbench.js','launcher/forms/launcher-prefs-zoom.js'].includes(file))return read('web/'+file);
+ if(integrated && ['launcher/boot/launcher-workbench.js','launcher/forms/launcher-prefs-zoom.js','launcher/local/launcher-local-models.js'].includes(file))return read('web/'+file);
  if(integrated && file==='launcher/boot/launcher-theme-bridge.js'){
   const apply=/function applyTheme\(\)[\s\S]*?(?=function setTheme)/;
   s=replace(s,s.match(apply)[0],livePart(file,apply));
  }
  if(integrated && file==='launcher/boot/launcher-notify-backend.js'){
+  const runtime=livePart(file,/\$\("manageAlignmentModels"\)\.addEventListener[\s\S]*?\$\("ffmpegPath"\)\.focus\(\);\n}\);/);
+  s=replace(s,s.match(/^\$\("changeFfmpeg"\)\.addEventListener.+/m)[0],runtime);
   const split=livePart(file,/const segmentationInputs = [\s\S]*?(?=\$\("testRun"\)\.addEventListener)/);
   s=replace(s,s.match(/^\["gapSplit", "minLen".+\n/m)[0],split);
   const controls=livePart(file,/\$\("interfaceLanguage"\)\.addEventListener[\s\S]*?(?=\$\("themeLight"\)\.addEventListener)/);
   s=replace(s,s.match(/document\.querySelectorAll\("\[data-ui-language\]"\)[\s\S]*?(?=\$\("themeLight"\)\.addEventListener)/)[0],controls);
- }
- if(integrated && file==='launcher/local/launcher-local-models.js'){
-  const hint=/function renderOcrRuntimeHint[\s\S]*?(?=function renderLocalRuntimeHint)/;
-  s=replace(s,s.match(hint)[0],livePart(file,hint));
  }
  if(integrated && file==='launcher/forms/launcher-provider-language.js'){
   const language=livePart(file,/\$\("interfaceLanguage"\)\.value = state\.langPreference;/);
@@ -211,6 +209,10 @@ const {code}=await buildLauncher(root,{transform(file,s){
  }
  // 只在离线评审页放行无媒体场景，保留工程本身的错误检查和已有的服务切换确认。
  if(file==='launcher/boot/launcher-settings-startup.js'){
+  const navigation=/function selectSettingsTab[\s\S]*?(?=function closeSettings)/;
+  const settings=livePart(file,navigation);
+  // P1 tracks the active page directly, before separate AI/toolbox navigation.
+  s=replace(s,s.match(navigation)[0],replace(settings,'settingsReturnPage = currentNavPage();','settingsReturnPage = activePage;'));
   s=replace(s,`      if (mediaState.status !== "verification_needed" && (!mediaState.hasMedia || !mediaState.mediaExists) && !requestedPayload.mediaPath) {
         expandServer("serverMediaPath");
         return fail("serverMediaPath", errText("server_media_missing", ""));

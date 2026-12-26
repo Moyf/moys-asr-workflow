@@ -95,6 +95,7 @@ test('OCR threshold, model status, report and settings remain usable at narrow w
   await page.screenshot({ path: info.outputPath('stacked.png') });
   await page.locator('#openOcrSettings').click();
   await expect(page.locator('#ocrSettingsSection')).toBeVisible();
+  await expect(page.locator('#ocrRuntimePath')).toBeVisible();
 });
 
 test('OCR passes only valid edits to the task and localizes the preview', async ({ page }, info) => {

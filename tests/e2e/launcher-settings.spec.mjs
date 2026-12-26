@@ -187,6 +187,8 @@ test('settings keep model controls, split rules and runtime actions separated ac
       await page.locator('#settings' + tab + 'Tab').click();
       if (tab === 'Llm') await page.locator('#llmProvider').selectOption(width === 1040 ? 'custom' : 'deepseek');
       if (tab === 'Runtime') {
+        await page.locator('#ocrSettingsSection > summary').click();
+        await page.locator('#localRuntimePanel > summary').click();
         const hint = await page.locator('[data-i18n=settings_ocr_hint]').innerText();
         expect((await page.locator('#ocrSettingsSection').innerText()).split(hint)).toHaveLength(2);
         await page.locator('#toggleLocalRuntimeInventory').click();
@@ -225,7 +227,126 @@ test('settings keep model controls, split rules and runtime actions separated ac
         await page.screenshot({ path: info.outputPath('model-list-' + width + '.png') });
         await options.locator('[role=option]').first().click();
       }
-      if (tab === 'Runtime') await page.locator('#toggleLocalRuntimeInventory').click();
+      if (tab === 'Runtime') {
+        await page.locator('#toggleLocalRuntimeInventory').click();
+        await page.locator('#localRuntimePanel > summary').click();
+        await page.locator('#ocrSettingsSection > summary').click();
+      }
     }
+  }
+});
+
+test('runtime overview supports keyboard disclosure, FFmpeg paths and focus on alignment settings', async ({ page }, info) => {
+  await general(page);
+  const runtime = page.locator('#runtimeComponents');
+  const entries = runtime.locator('.component-row');
+  for (const [width, locale] of [[1040, 'en'], [884, 'zh'], [660, 'ja'], [390, 'zh-TW'], [320, 'en']]) {
+    await page.setViewportSize({ width, height: 850 });
+    await page.locator('#settingsGeneralTab').click();
+    await page.locator('#interfaceLanguage').selectOption(locale);
+    await page.locator(width === 1040 || width === 390 ? '#themeDark' : '#themeLight').click();
+    await page.locator('#settingsRuntimeTab').click();
+    await expect(entries).toHaveCount(4);
+    await expect(runtime.locator('details[open]')).toHaveCount(0);
+    await expect(page.locator('#ffmpegDir')).toContainText('FFmpeg');
+    await expect(runtime.locator('.settings-badge:visible')).toHaveCount(4);
+    const dimensions = await entries.evaluateAll(nodes => nodes.map(el => {
+      const rect = selector => el.querySelector(selector).getBoundingClientRect();
+      const icon = rect('.component-icon'), copy = rect('.component-copy');
+      const status = [...el.querySelectorAll('.settings-badge')].find(node => node.offsetWidth);
+      const badge = status.getBoundingClientRect(), action = rect('.component-action,button');
+      const gap = (a, b) => Math.max(b.left - a.right, b.top - a.bottom);
+      return { icon: icon.width, gaps: [gap(copy, badge), gap(badge, action)],
+        overflow: el.scrollWidth - el.clientWidth, labelHeight: badge.height };
+    }));
+    console.log('Runtime components', width, dimensions);
+    await page.screenshot({ path: info.outputPath('components-' + width + '.png') });
+    for (const row of dimensions) {
+      expect(row.icon).toBe(width === 320 ? 0 : 34);
+      expect(row.overflow).toBeLessThanOrEqual(1);
+      expect(row.labelHeight).toBeLessThan(32);
+      expect(Math.min(...row.gaps)).toBeGreaterThanOrEqual(8);
+    }
+  }
+  const summary = page.locator('#ocrSettingsSection > summary');
+  await summary.press('Enter');
+  await expect(page.locator('#ocrRuntimePath')).toBeVisible();
+  await summary.press('Space');
+  await expect(page.locator('#ocrRuntimePath')).toBeHidden();
+  await page.locator('#changeFfmpeg').click();
+  await expect(page.locator('#ffmpegPath')).toBeFocused();
+  await page.locator('#ffmpegPath').fill('D:/Demo/ffmpeg');
+  await page.locator('#saveFfmpeg').click();
+  await expect(page.locator('#ffmpegPathBox')).toBeHidden();
+  await page.locator('#manageAlignmentModels').click();
+  await expect(page.locator('#settingsLlmTab')).toHaveAttribute('aria-selected', 'true');
+  await expect(page.locator('#alignmentSettingsTitle')).toBeFocused();
+  await expect(page.locator('#alignmentSettingsTitle')).toBeInViewport();
+});
+
+test('runtime overview reflects missing FFmpeg, OCR events and actual alignment dependencies', async ({ page }) => {
+  await openLauncherStorageFixture(page, launcherFixtureUrl());
+  const initial = await page.evaluate(() => window.MAWLauncher.config);
+  await page.addInitScript(config => {
+    const models = config.alignmentModels.map((model, index) => ({
+      ...model, installed: true, runtimeAvailable: index === 0, status: 'ready',
+    }));
+    let directory = '';
+    window.pywebview = { api: new Proxy({}, { get: (_target, method) => method === 'then' ? undefined : async payload => {
+      if (method === 'get_config') return config;
+      if (method === 'get_alignment_models') return { ok: true, models };
+      if (method === 'install_ocr_runtime') return { ok: true, installing: true, taskId: 'd'.repeat(32) };
+      if (method === 'get_ocr_runtime') return { ok: true, ready: Boolean(window.ocrInstalled), status: window.ocrInstalled ? 'ready' : 'missing' };
+      if (method === 'check_ffmpeg') return { ok: true, found: Boolean(directory), directory };
+      if (method === 'save_ffmpeg_path') directory = payload.path;
+      return { ok: true };
+    } }) };
+  }, initial);
+  await page.reload();
+  await completeStaticLauncherDiscovery(page);
+  await page.locator('#settingsButton').click();
+  await page.locator('#settingsRuntimeTab').click();
+  await expect(page.locator('#alignmentComponentStatus')).toHaveText('1/2 就绪');
+  await expect(page.locator('#modalFfmpegMissing')).toBeVisible();
+  await expect(page.locator('#changeFfmpeg')).toBeHidden();
+  await page.locator('#ffmpegPath').fill('D:/Demo/ffmpeg');
+  await page.locator('#saveFfmpeg').click();
+  await expect(page.locator('#ffmpegDir')).toHaveText('D:/Demo/ffmpeg');
+  await expect(page.locator('#changeFfmpeg')).toBeVisible();
+  const ocr = page.locator('#ocrComponentStatus');
+  await expect(ocr).toHaveText('未安装');
+  const toggle = page.locator('#ocrSettingsSection > summary');
+  await toggle.click();
+  await page.locator('#installOcrRuntime').click();
+  await toggle.click();
+  await expect(ocr).toHaveText('安装中');
+  await page.evaluate(() => {
+    window.ocrInstalled = true;
+    window.MAWLauncher.onBackendEvent({
+      type: 'ocrRuntimeReady', taskId: 'd'.repeat(32), runtime: { ready: true, status: 'ready' }, models: [],
+    });
+  });
+  await expect(ocr).toHaveText('已就绪');
+  await expect(page.locator('#ocrSettingsSection')).not.toHaveAttribute('open');
+});
+
+test('runtime links reveal the expanded component without scrolling the settings shell, including at 125%', async ({ page }) => {
+  await openLauncherStorageFixture(page, launcherFixtureUrl());
+  for (const [width, zoom, component, field] of [
+    [320, '100', 'localRuntimePanel', 'localRuntimePath'],
+    [480, '125', 'ocrSettingsSection', 'ocrRuntimePath'],
+    [480, '125', 'localRuntimePanel', 'localRuntimePath'],
+  ]) {
+    await page.setViewportSize({ width, height: 760 });
+    await page.locator('#settingsButton').click();
+    await page.locator('#settingsGeneralTab').click();
+    await page.locator('#interfaceZoom').selectOption(zoom);
+    await page.locator('#navTranscribe').click();
+    await page.evaluate(id => window.MAWLauncher.openSettings(id), component);
+    await expect(page.locator('#' + component)).toHaveJSProperty('open', true);
+    await expect(page.locator('#' + field)).toBeInViewport({ ratio: 0.99 });
+    await expect(page.locator('#settingsRuntimeTab')).toBeInViewport();
+    await expect(page.locator('.settings-page')).toHaveJSProperty('scrollTop', 0);
+    await page.locator('#navTranscribe').click();
   }
 });

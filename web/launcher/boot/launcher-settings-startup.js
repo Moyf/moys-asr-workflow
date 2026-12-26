@@ -5,7 +5,7 @@ function selectSettingsTab(tabName) {
   const tab = tabs.find((item) => item.dataset.settingsTab === tabName);
   if (!tab) return;
   activeSettingsTab = tabName;
-  if (tabName === "llm" && state.config && !state.alignmentPreparing) void refreshAlignmentModels();
+  if ((tabName === "llm" || tabName === "runtime") && state.config && !state.alignmentPreparing) void refreshAlignmentModels();
   tabs.forEach((item) => {
     const active = item === tab;
     item.classList.toggle("active", active);
@@ -40,6 +40,9 @@ function moveSettingsFocus(event) {
 }
 function openSettings(sectionId = "", focusId = "") {
   selectSettingsTab(settingsTabForSection(sectionId) || activeSettingsTab);
+  // Jump straight to the controls when a tool asks for one runtime.
+  const component = $(sectionId)?.closest("details.runtime-component");
+  if (component) component.open = true;
   if (activePage !== "settings") settingsReturnPage = currentNavPage();
   showPage("settings");
   const settings = $("pageSettings");
@@ -81,7 +84,12 @@ function openSettings(sectionId = "", focusId = "") {
       // 把分区导航顶出视野，区块位于容器顶部时表现为下坠一小段。
       const section = $(sectionId);
       const scroll = section?.closest(".settings-scroll");
-      if (section && scroll) scroll.scrollTo({ top: Math.max(0, section.offsetTop - scroll.offsetTop), behavior: "smooth" });
+      if (section && scroll) {
+        // 组件可嵌套在有独立定位上下文的卡片里，两个 offsetTop 不一定共用原点。
+        const distance = section.getBoundingClientRect().top - scroll.getBoundingClientRect().top;
+        const top = scroll.scrollTop + viewportPixelsToPage(distance);
+        scroll.scrollTo({ top: Math.max(0, top), behavior: "smooth" });
+      }
       if (focusId) requestAnimationFrame(() => {
         if (activePage === "settings" && !settings.contains(notice)) $(focusId)?.focus();
       });

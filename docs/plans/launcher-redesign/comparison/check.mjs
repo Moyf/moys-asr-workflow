@@ -317,8 +317,17 @@ try {
   await $('#llmModel').fill('preview-model');
   assert.equal(await $('#llmVerification').innerText(),'未保存');
   await $('#settingsRuntimeTab').click();
+  assert.equal(await $('#runtimeComponents .component-row').count(),4);
+  await $('#ffmpegDir').waitFor();
+  await $('#ocrSettingsSection > summary').click();
+  await $('#ocrRuntimePath').waitFor();
   const ocrHint=await $('[data-i18n=settings_ocr_hint]').innerText();
   assert.equal((await $('#ocrSettingsSection').innerText()).split(ocrHint).length,2);
+  await $('#ocrSettingsSection > summary').click();
+  await $('#localRuntimePanel > summary').click();
+  await $('#localRuntimePath').waitFor();
+  await $('#manageAlignmentModels').click();
+  await $('#alignmentSettingsTitle').waitFor();
   await $('#settingsGeneralTab').click();
   console.log('Integrated settings: appearance, preferences, segmentation, AI verification and runtime');
   await page.selectOption('#scene','startup');
