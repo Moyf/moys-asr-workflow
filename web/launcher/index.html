@@ -43,6 +43,8 @@
        U+FE0F/U+20E3，部分 Linux 发行版会渲染成「3x」，改为 SVG 后全平台一致。 -->
   <svg class="keycap-sprite" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
     <symbol id="keycap-1" viewBox="0 0 64 64"><rect class="keycap-bg" x="3" y="3" width="58" height="58" rx="16"></rect><text class="keycap-num" x="32" y="44" text-anchor="middle" font-size="34" font-weight="700">1</text></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="i-grip" viewBox="0 0 24 24"><circle cx="9" cy="6" r="1"/><circle cx="15" cy="6" r="1"/><circle cx="9" cy="12" r="1"/><circle cx="15" cy="12" r="1"/><circle cx="9" cy="18" r="1"/><circle cx="15" cy="18" r="1"/></symbol>
     <symbol id="i-film" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 4v16M17 4v16M3 9h4M3 15h4M17 9h4M17 15h4"/></symbol>
     <symbol id="i-chev" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
     <symbol id="i-key" viewBox="0 0 24 24"><circle cx="8" cy="15" r="4"/><path d="m10.8 12.2 9.2-9.2M17 6l3 3M15 8l2 2"/></symbol>
@@ -253,27 +255,6 @@
         <input id="generateHtml" type="checkbox">
         <span data-i18n="generate_html">同时生成单文件版网页编辑器（html）</span>
       </label>
-      </div>
-      <div id="batchMediaFields" class="batch-media hidden">
-        <div class="batch-toolbar">
-          <div>
-            <strong data-i18n="batch_queue">文件队列</strong>
-            <span id="batchQueueCount" class="batch-count" aria-live="polite">0</span>
-          </div>
-          <div class="batch-toolbar-actions">
-            <button id="batchAddFiles" class="ghost" type="button" data-i18n="batch_add">添加文件</button>
-            <button id="batchClear" class="ghost" type="button" data-i18n="batch_clear">清空</button>
-          </div>
-        </div>
-        <p class="hint" data-i18n="batch_drop_hint">处理多个文件，所有文件共用下方识别设置。</p>
-        <p id="batchDropNotice" class="hint warn hidden" aria-live="polite"></p>
-        <div id="batchQueue" class="batch-queue" role="list" aria-label="批量转写队列" data-i18n-aria-label="batch_queue_label"></div>
-        <div id="batchEmpty" class="batch-empty" data-i18n="batch_empty">尚未添加媒体文件。</div>
-        <label class="check-field batch-srt-only" for="batchSrtOnly">
-          <input id="batchSrtOnly" type="checkbox">
-          <span data-i18n="batch_srt_only">只生成字幕</span>
-        </label>
-        <p id="batchReviewSrtHint" class="hint hidden" role="status" data-i18n="review_srt_hint">仅改文字时只生成 SRT。核验中若添加标记、调整局部样式或剪辑，还会另存工程。</p>
       </div>
     </section>
 
@@ -606,10 +587,38 @@
     </section>
     <section id="pageBatch" class="page hidden" data-page="batch" aria-labelledby="pageBatchTitle">
       <div class="page-scroll">
-        <header class="page-header"><h2 id="pageBatchTitle" class="page-title" data-i18n="nav_batch">批量</h2><p class="page-sub" data-i18n="redesign_batch_desc">队列中的文件依次处理，共用转写设置。</p></header>
-        <section class="card batch-shared-settings"><div id="batchRecognitionSummary" class="summary-chips"></div><p id="batchPostprocessSummary" class="hint"></p>
-      <p id="batchManuscriptNotice" class="toolbox-notice hidden" role="note" data-i18n="batch_manuscript_disabled">批量模式不支持逐文件文稿映射。本次批量运行会跳过文稿匹配；单文件设置保持不变。</p><button id="batchEditSettings" class="inline-link" type="button" data-i18n="redesign_edit_shared_settings">到转写页调整设置</button></section>
-        <section id="batchQueueCard" class="card"><div id="batchDropZone" class="drop-zone" tabindex="0" role="button" data-i18n="batch_drop_zone">拖入视频或音频，添加到批量队列</div><div id="batchQueueMount"></div></section>
+        <header class="page-header">
+          <h2 id="pageBatchTitle" class="page-title" data-i18n="batch_title">批量转写</h2>
+          <p class="page-sub" data-i18n="redesign_batch_desc">按队列顺序逐个处理，所有文件共用本次批量设置。</p>
+        </header>
+        <section id="batchQueueCard" class="card">
+          <div id="batchMediaFields" class="batch-media">
+            <div class="batch-toolbar">
+              <div>
+                <h2 data-i18n="batch_queue">文件队列</h2>
+                <span id="batchQueueCount" class="batch-chip" aria-live="polite"></span>
+              </div>
+              <div class="batch-toolbar-actions">
+                <button id="batchAddFiles" class="ghost" type="button"><svg class="i" aria-hidden="true"><use href="#i-plus"></use></svg><span data-i18n="batch_add">添加文件</span></button>
+                <button id="batchClear" class="ghost" type="button" data-i18n="batch_clear">清空</button>
+              </div>
+            </div>
+            <p id="batchDropNotice" class="hint warn hidden" aria-live="polite"></p>
+            <div id="batchQueue" class="batch-queue" role="list" aria-label="批量转写队列" data-i18n-aria-label="batch_queue_label"></div>
+            <button id="batchDropZone" class="drop-zone" type="button"><svg class="i" aria-hidden="true"><use href="#i-upload"></use></svg><span id="batchDropLabel" data-i18n="batch_drop_zone">拖入视频或音频，或点击添加文件</span></button>
+          </div>
+        </section>
+        <section class="card batch-shared-settings">
+          <div id="batchRecognitionSummary" class="summary-chips"></div>
+          <p id="batchPostprocessSummary" class="hint"></p>
+          <button id="batchEditSettings" class="inline-link" type="button" data-i18n="redesign_edit_shared_settings">到转写页调整设置</button>
+          <label class="check-field batch-srt-only" for="batchSrtOnly">
+            <span><strong data-i18n="batch_srt_only">只生成字幕</strong><small data-i18n="batch_srt_description">仅输出 SRT，跳过工程和波形。</small></span>
+            <input id="batchSrtOnly" type="checkbox" class="auto-head-switch">
+          </label>
+          <p id="batchReviewSrtHint" class="hint hidden" role="status" data-i18n="review_srt_hint">仅改文字时只生成 SRT。核验中若添加标记、调整局部样式或剪辑，还会另存工程。</p>
+          <p id="batchManuscriptNotice" class="toolbox-notice hidden" role="note"><svg class="i" aria-hidden="true"><use href="#i-doc"></use></svg><span data-i18n="batch_manuscript_disabled">批量不支持逐文件指定文稿，将跳过文稿匹配。单文件设置不受影响。</span></p>
+        </section>
         <div id="batchFeedbackMount"></div>
       </div>
     </section>

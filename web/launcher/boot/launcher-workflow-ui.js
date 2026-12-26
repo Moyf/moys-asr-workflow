@@ -131,7 +131,6 @@ function initializeLauncherWorkflow() {
   const footer = document.querySelector("#pageTranscribe > .actions");
   const singleScroll = document.querySelector("#pageTranscribe > .shell-scroll");
   const batchScroll = document.querySelector("#pageBatch > .page-scroll");
-  $("batchQueueMount").append($("batchMediaFields"));
   $("status").classList.add("workflow-status-detail");
   const footerStatus = footer.querySelector(".workflow-footer-status");
   footerStatus.append($("status"), $("progress"));
@@ -232,9 +231,6 @@ function initializeLauncherWorkflow() {
     navigateTo("transcribe"); setExpanded(true); $("recognitionCard").scrollIntoView({ block: "start" });
   });
   $("batchDropZone").addEventListener("click", () => $("batchAddFiles").click());
-  $("batchDropZone").addEventListener("keydown", (event) => {
-    if (["Enter", " "].includes(event.key)) { event.preventDefault(); $("batchAddFiles").click(); }
-  });
   const optionsText = (id) => [...$(id).selectedOptions].map((option) => option.textContent).join(" / ");
   // 胶囊只显示主名：后端 label 的「（备注）」拆到悬浮提示，避免胶囊过长。
   function chipEntry(value) {

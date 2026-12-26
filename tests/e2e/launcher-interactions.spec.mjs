@@ -3438,7 +3438,12 @@ test('batch start delegates output allocation and batchDone reconciles every ter
   }));
 
   // Then: no preallocation call occurred and the single-file paths stay out of the shared settings.
-  const calls = await page.evaluate(() => window.__batchCalls);
+  const allCalls = await page.evaluate(() => window.__batchCalls);
+  const probes = allCalls.filter(call => call.method === 'get_audio_tracks');
+  expect(probes.map(call => call.payload)).toEqual(['first', 'second', 'third'].map(name => ({
+    mediaPath: 'D:\\Demo\\' + name + '.mp3', includeMetadata: true,
+  })));
+  const calls = allCalls.filter(call => call.method !== 'get_audio_tracks');
   expect(calls.map(({ method }) => method)).toEqual(['start_batch_transcription', 'cancel_batch_transcription']);
   expect(calls[1].payload).toEqual({ taskId: 'd'.repeat(32) });
   expect(calls[0].payload.items).toEqual([

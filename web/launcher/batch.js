@@ -1,8 +1,8 @@
-export function initLauncherBatch(launcherRuntime) {
+export function initLauncherBatch(launcherRuntime, extensions) {
   "use strict";
 
+  const { mediaExtensions, videoExtensions } = extensions;
   const $ = (id) => document.getElementById(id);
-  const MEDIA_EXTENSIONS = new Set([".mp4", ".mkv", ".avi", ".mov", ".wmv", ".flv", ".webm", ".ts", ".m4v", ".mp3", ".wav", ".m4a", ".flac", ".aac", ".ogg"]);
   const state = { mode: "single", running: false, cancelling: false, taskId: "", items: [], nextId: 1, progress: { total: 0, finished: 0, done: 0, failed: 0 } };
 
   let runNumber = 0;
@@ -89,14 +89,131 @@ export function initLauncherBatch(launcherRuntime) {
     return t(key);
   }
 
-  function actionButton(labelKey, action, disabled = false) {
+  function icon(id) {
+    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    svg.setAttribute("class", "i");
+    svg.setAttribute("aria-hidden", "true");
+    const use = document.createElementNS(svg.namespaceURI, "use");
+    use.setAttribute("href", "#i-" + id);
+    svg.append(use);
+    return svg;
+  }
+
+  function actionButton(labelKey, action, symbol) {
     const button = document.createElement("button");
     button.type = "button";
-    button.className = "inline-link";
-    button.textContent = t(labelKey);
-    button.disabled = disabled;
+    const label = t(labelKey);
+    if (symbol) {
+      button.className = "batch-icon-button";
+      button.title = label;
+      button.setAttribute("aria-label", label);
+      button.append(icon(symbol));
+    } else {
+      button.className = "inline-link";
+      button.textContent = label;
+    }
     button.addEventListener("click", action);
     return button;
+  }
+
+  function moveItem(item, to) {
+    const from = item.index;
+    if (state.running || state.items[from] !== item || !state.items[to] || to === from) return;
+    state.items.splice(to, 0, state.items.splice(from, 1)[0]);
+    renderQueue();
+    const grip = $("batchQueue").children[to].querySelector(".batch-grip");
+    grip.focus({ preventScroll: true });
+    grip.closest(".batch-row").scrollIntoView({ block: "nearest" });
+  }
+
+  function reorderHandle(item) {
+    const grip = document.createElement("button");
+    grip.className = "batch-grip";
+    grip.type = "button";
+    grip.disabled = state.running || state.items.length < 2;
+    grip.setAttribute("aria-label", t("batch_reorder").replace("{name}", () => fileName(item.mediaPath)));
+    grip.setAttribute("aria-keyshortcuts", "ArrowUp ArrowDown");
+    grip.append(icon("grip"));
+    if (grip.disabled) return grip;
+    grip.title = t("batch_move_help");
+    grip.onkeydown = event => {
+      if (!["ArrowUp", "ArrowDown"].includes(event.key)) return;
+      event.preventDefault();
+      moveItem(item, item.index + (event.key === "ArrowDown" ? 1 : -1));
+    };
+    // Pointer capture keeps in-app sorting separate from the native file drop bridge.
+    grip.onpointerdown = event => {
+      if (event.button !== 0 || !event.isPrimary) return;
+      const queue = $("batchQueue");
+      grip.setPointerCapture(event.pointerId);
+      let target;
+      const mark = e => {
+        target?.classList.remove("batch-drag-over");
+        const bounds = queue.getBoundingClientRect();
+        if (e.clientY < bounds.top + 12) queue.scrollTop -= 10;
+        if (e.clientY > bounds.bottom - 12) queue.scrollTop += 10;
+        target = document.elementFromPoint(e.clientX, e.clientY)?.closest("#batchQueue .batch-row");
+        if (target && !target.contains(grip)) target.classList.add("batch-drag-over");
+      };
+      grip.onpointermove = mark;
+      grip.onlostpointercapture = () => {
+        target?.classList.remove("batch-drag-over");
+        grip.onpointermove = grip.onpointerup = grip.onlostpointercapture = null;
+      };
+      grip.onpointerup = e => {
+        mark(e);
+        if (target) moveItem(item, [...queue.children].indexOf(target));
+      };
+    };
+    return grip;
+  }
+
+  function durationText(seconds) {
+    const total = Math.round(seconds);
+    const parts = [Math.floor(total / 60) % 60, total % 60].map(n => String(n).padStart(2, "0"));
+    if (total >= 3600) parts.unshift(String(Math.floor(total / 3600)));
+    return parts.join(":");
+  }
+
+  function updateCount() {
+    const count = state.items.length;
+    const chip = $("batchQueueCount");
+    chip.hidden = !count;
+    let text = t(count === 1 ? "batch_one_file" : "batch_file_count").replace("{count}", String(count));
+    if (count && state.items.every(item => item.duration)) {
+      const total = state.items.reduce((sum, item) => sum + item.duration, 0);
+      text += " · " + t("batch_total_duration").replace("{duration}", durationText(total));
+    }
+    if (chip.textContent !== text) chip.textContent = text;
+  }
+
+  function itemSummary(item) {
+    const result = item.result?.srtPath || item.result?.jsonPath || item.result?.videoPath;
+    const detail = result ? "→ " + fileName(result)
+      : item.status === "queued" ? t("batch_waiting") : item.mediaPath;
+    return item.duration ? durationText(item.duration) + " · " + detail : detail;
+  }
+
+  // Probe serially so large drops never start a process per file at once.
+  // Duration is optional and cannot delay Start or disturb a grip being dragged.
+  let probing = false;
+  async function readDurations() {
+    if (probing) return;
+    probing = true;
+    try {
+      let item;
+      while ((item = state.items.find(entry => entry.duration === undefined))) {
+        const result = await launcherRuntime.callBackend("get_audio_tracks", { mediaPath: item.mediaPath, includeMetadata: true });
+        if (state.items[item.index] !== item) continue;
+        const seconds = result?.ok && result.metadata?.durationSeconds;
+        item.duration = Number.isFinite(seconds) && seconds > 0 ? seconds : null;
+        const row = $("batchQueue").children[item.index];
+        if (row) row.querySelector(".batch-path").textContent = itemSummary(item);
+      }
+      updateCount();
+    } finally {
+      probing = false;
+    }
   }
 
   function renderQueue() {
@@ -114,14 +231,12 @@ export function initLauncherBatch(launcherRuntime) {
       row.dataset.itemId = item.id;
       row.setAttribute("role", "listitem");
 
-      const number = document.createElement("span");
-      number.className = "batch-index";
-      number.textContent = String(index + 1);
+      const thumb = document.createElement("span");
+      thumb.className = "batch-thumb";
+      thumb.append(icon(videoExtensions.has(extension(item.mediaPath)) ? "film" : "music"));
 
       const body = document.createElement("div");
       body.className = "batch-row-body";
-      const heading = document.createElement("div");
-      heading.className = "batch-row-heading";
       const name = document.createElement("strong");
       name.className = "batch-file-name";
       name.textContent = fileName(item.mediaPath);
@@ -129,13 +244,14 @@ export function initLauncherBatch(launcherRuntime) {
       const status = document.createElement("span");
       status.className = `batch-status ${item.status}`;
       status.textContent = statusLabel(item);
-      heading.append(name, status);
+      status.classList.add("batch-chip");
+      if (item.status === "done") status.prepend(icon("check"));
 
       const path = document.createElement("span");
       path.className = "batch-path";
-      path.textContent = item.mediaPath;
+      path.textContent = itemSummary(item);
       path.title = item.mediaPath;
-      body.append(heading, path);
+      body.append(name, path);
 
       if (item.detail || item.logs.length) {
         const details = document.createElement("details");
@@ -151,6 +267,7 @@ export function initLauncherBatch(launcherRuntime) {
 
       const actions = document.createElement("div");
       actions.className = "batch-row-actions";
+      actions.append(status);
       if (item.result?.jsonPath) actions.append(actionButton("batch_open_project", () => {
         launcherRuntime.setJsonPath(item.result.jsonPath);
         void launcherRuntime.openServerEditor();
@@ -158,35 +275,40 @@ export function initLauncherBatch(launcherRuntime) {
       if (item.result?.videoPath) actions.append(actionButton("batch_open_video", () => launcherRuntime.callBackend("open_file", { path: item.result.videoPath })));
       if (item.result?.srtPath || item.result?.jsonPath || item.result?.videoPath) {
         const resultPath = item.result.videoPath || item.result.jsonPath || item.result.srtPath;
-        actions.append(actionButton("batch_open_folder", () => launcherRuntime.callBackend("open_containing_folder", { path: resultPath })));
+        actions.append(actionButton("batch_open_folder", () => launcherRuntime.callBackend("open_containing_folder", { path: resultPath }), "folder"));
       }
       if (!state.running) {
         actions.append(actionButton("batch_remove", () => {
           state.items = state.items.filter((candidate) => candidate.id !== item.id);
           renderQueue();
-        }));
+          const next = queue.children[Math.min(index, state.items.length - 1)];
+          (next?.querySelector(".batch-row-actions button:last-child") || $("batchAddFiles")).focus();
+        }, "x"));
       }
-      row.append(number, body, actions);
+      row.append(reorderHandle(item), thumb, body, actions);
       queue.append(row);
     });
-    $("batchEmpty").classList.toggle("hidden", state.items.length > 0);
-    $("batchQueueCount").textContent = String(state.items.length);
+    updateCount();
+    const label = $("batchDropLabel");
+    label.dataset.i18n = state.items.length ? "batch_append" : "batch_drop_zone";
+    label.textContent = t(label.dataset.i18n);
     const badge = $("navBatchCount");
     badge.textContent = String(state.items.length);
     badge.classList.toggle("hidden", !state.running || !state.items.length);
-    $("batchDropZone").setAttribute("aria-disabled", String(state.running));
+    $("batchDropZone").hidden = state.running;
     $("batchClear").disabled = state.running || state.items.length === 0;
     $("startBatch").disabled = state.running || state.items.length === 0;
   }
 
   function addPaths(paths) {
+    if (state.running) return;
     const existing = new Set(state.items.map((item) => item.mediaPath.toLocaleLowerCase()));
     let rejected = 0;
     let duplicate = 0;
     paths.forEach((rawPath) => {
       const mediaPath = String(rawPath || "").trim();
       const key = mediaPath.toLocaleLowerCase();
-      if (!mediaPath || !MEDIA_EXTENSIONS.has(extension(mediaPath))) {
+      if (!mediaPath || !mediaExtensions.has(extension(mediaPath))) {
         rejected += 1;
         return;
       }
@@ -199,6 +321,7 @@ export function initLauncherBatch(launcherRuntime) {
       state.nextId += 1;
     });
     renderQueue();
+    void readDurations();
     const notices = [];
     if (rejected) notices.push(t("batch_rejected").replace("{count}", String(rejected)));
     if (duplicate) notices.push(`${t("batch_duplicate")}${duplicate > 1 ? ` ×${duplicate}` : ""}`);
@@ -220,6 +343,8 @@ export function initLauncherBatch(launcherRuntime) {
         control.disabled = locked;
       });
     });
+    $("batchSrtOnly").disabled = locked;
+    $("batchEditSettings").disabled = locked;
     $("startBatch").classList.toggle("hidden", state.mode !== "batch" || locked);
     $("stopBatch").classList.toggle("hidden", state.mode !== "batch" || !locked);
     $("stopBatch").disabled = state.cancelling || admitting;
@@ -237,7 +362,6 @@ export function initLauncherBatch(launcherRuntime) {
     $("singleMode").setAttribute("aria-pressed", String(!batch));
     $("batchMode").classList.toggle("active", batch);
     $("batchMode").setAttribute("aria-pressed", String(batch));
-    $("batchMediaFields").classList.remove("hidden");
     $("start").classList.toggle("hidden", batch);
     $("startBatch").classList.toggle("hidden", !batch);
     $("modeHint").textContent = t(batch ? "mode_batch_hint" : "mode_single_hint");
@@ -426,7 +550,12 @@ export function initLauncherBatch(launcherRuntime) {
     $("singleMode").addEventListener("click", () => setMode("single"));
     $("batchMode").addEventListener("click", () => setMode("batch"));
     $("batchAddFiles").addEventListener("click", chooseFiles);
-    $("batchClear").addEventListener("click", () => { state.items = []; renderQueue(); });
+    $("batchClear").addEventListener("click", () => {
+      state.items = [];
+      $("batchDropNotice").classList.add("hidden");
+      renderQueue();
+      $("batchAddFiles").focus();
+    });
     $("startBatch").addEventListener("click", startBatch);
     $("stopBatch").addEventListener("click", stopBatch);
     $("mediaCard").addEventListener("drop", handleDrop, true);
@@ -445,7 +574,7 @@ export function initLauncherBatch(launcherRuntime) {
       if (state.mode !== "batch" || state.running || !path) return false;
       if (launcherRuntime.getActivePage?.() === "workbench") {
         // The static drop listener sees project files too; leave them to the project router.
-        if (!MEDIA_EXTENSIONS.has(extension(path))) return false;
+        if (!mediaExtensions.has(extension(path))) return false;
         launcherRuntime.showPage("batch");
       }
       addPaths([path]);
