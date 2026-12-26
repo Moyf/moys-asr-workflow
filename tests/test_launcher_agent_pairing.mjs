@@ -128,7 +128,7 @@ async function launch(response, state = {}, browser = {ok: true}, agentPairing =
   const context = vm.createContext({
     state, serverRestartProjectPath: '', serverStatusRequest: 0, launcherProjects: null,
     $: () => ({value: '', classList: {add() {}, remove() {}}}),
-    clearErrors() {}, renderServerButton() {}, showPage() {}, setServerStatus() {},
+    clearErrors() {}, renderServerButton() {}, showPage() {}, setServerStatus() {}, resetServerMediaSelection() {},
     t: key => key, serverPayload: () => ({jsonPath: ''}),
     showErrorNotice: message => events.push(message),
     applyErrorResult: result => events.push(result.code),
@@ -141,6 +141,7 @@ async function launch(response, state = {}, browser = {ok: true}, agentPairing =
         return browser;
       }
       assert.equal(payload.allowBlank, true);
+      assert.equal(payload.blank, true);
       return response;
     },
   });

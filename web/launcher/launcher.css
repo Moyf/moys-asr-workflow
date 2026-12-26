@@ -3817,6 +3817,7 @@ select[multiple] option {
 .settings-resources > .hint:not(:empty) { margin-top: 8px; }
 .settings-resources > .field { padding-top: 14px; border-top: 1px solid var(--border-subtle); }
 #recentProjectsSettings { padding-bottom: 4px; }
+#recentProjectsSettings .settings-toggle + .settings-toggle { border-top: 1px solid var(--border-subtle); }
 #launcherUpdateSettings .settings-actions { margin-top: 8px; align-items: center; flex-wrap: wrap; }
 
 @media (max-width: 540px) {

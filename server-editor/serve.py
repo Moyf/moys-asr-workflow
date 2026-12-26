@@ -2765,7 +2765,7 @@ class EditorServer(ThreadingHTTPServer):
             print("[settings] 无法更新最近工程，已保留原设置。", file=sys.stderr)
         if opened and self.launcher_history is not None:
             try:
-                self.launcher_history.update({"action": "remember", "path": str(project_path)})
+                self.launcher_history.update({"action": "opened", "path": str(project_path)})
             except (OSError, ValueError) as error:
                 print(f"[settings] Launcher 最近工程记录失败: {error}", file=sys.stderr)
 
@@ -6154,8 +6154,9 @@ def main(*, protocol_uri: str | None = None, protocol_launch_lock: BinaryIO | No
     protocol_browser = open_protocol_browser if protocol_launch_lock is not None and not args.no_open else None
     with server, editor_protocol_inbox(port, protocol_uri, protocol_launch_lock, before_ready=protocol_browser) as inbox:
         server.protocol_inbox = inbox
-        if window_runner is not None:
+        if (window_runner is not None or args.from_launcher) and not args.sample_session:
             server.launcher_history = RecentProjects(default_app_data_root() / "launcher-recent-projects.json")
+        if window_runner is not None:
             window_runner(server, args.lang)
             return 0
         if native_host is not None:

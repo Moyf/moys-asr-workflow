@@ -128,12 +128,17 @@ function initializeLauncherProjects() {
     $("recentProjectEmpty").textContent = t(query ? "redesign_no_search_results" : history.enabled ? "redesign_no_recent_projects" : "project_off");
     $("recordRecentProjects").checked = history.enabled;
     $("recordRecentProjects").disabled = updating;
+    const resume = $("reopenLastProject");
+    resume.disabled = updating || !history.enabled;
+    resume.checked = history.enabled && history.reopenLast !== false;
+    $("reopenLastProjectHint").textContent = t(!history.enabled ? "project_resume_disabled"
+      : resume.checked ? "project_resume_on" : "project_resume_off");
     $("clearRecentProjects").disabled = updating || !history.entries.length;
     renderServer();
   }
   function syncWorkbench(result) {
     if (typeof renderWorkbenchRecent === "function") {
-      renderWorkbenchRecent(result?.ok && result.enabled !== false && Array.isArray(result.entries) ? result.entries : []);
+      renderWorkbenchRecent(result?.ok && result.enabled !== false && Array.isArray(result.entries) ? result.entries : [], result?.lastEditedPath);
     }
   }
   async function load() {
@@ -159,6 +164,7 @@ function initializeLauncherProjects() {
   }
   $("recentProjectSearch").addEventListener("input", render);
   $("recordRecentProjects").addEventListener("change", () => { void update({ action: "enabled", enabled: $("recordRecentProjects").checked }); });
+  $("reopenLastProject").addEventListener("change", () => { void update({ action: "reopenLast", enabled: $("reopenLastProject").checked }); });
   $("clearRecentProjects").addEventListener("click", async () => { if (await confirmAction(t("redesign_clear_recent_confirm"))) await update({ action: "clear" }); });
   $("projectOpenEditor").addEventListener("click", () => { void openServerEditor({ allowBlank: state.serverRunning || Boolean(state.detectedServerUrl) }); });
   $("projectOpenAgentEditor").addEventListener("click", () => { void openServerEditor({ allowBlank: true, agentPairing: true }); });

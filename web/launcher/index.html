@@ -1662,9 +1662,16 @@
           <label for="recordRecentProjects" class="check-field settings-toggle">
             <span class="settings-toggle-copy">
               <span id="recordRecentProjectsLabel" data-i18n="redesign_record_recent">记录最近工程</span>
-              <span id="recordRecentProjectsHint" class="hint" data-i18n="redesign_recent_privacy">仅记录本机路径和时间，不上传内容；最多保留 30 个。可在设置 → 通用关闭或清除。</span>
+              <span id="recordRecentProjectsHint" class="hint" data-i18n="redesign_recent_privacy">只在本机保存工程路径和时间，最多保留 30 条。</span>
             </span>
             <input id="recordRecentProjects" class="auto-head-switch" type="checkbox" checked aria-labelledby="recordRecentProjectsLabel" aria-describedby="recordRecentProjectsHint">
+          </label>
+          <label for="reopenLastProject" class="check-field settings-toggle">
+            <span class="settings-toggle-copy">
+              <span id="reopenLastProjectLabel" data-i18n="project_resume">打开编辑器时恢复上次编辑的工程</span>
+              <span id="reopenLastProjectHint" class="hint"></span>
+            </span>
+            <input id="reopenLastProject" class="auto-head-switch" type="checkbox" checked aria-labelledby="reopenLastProjectLabel" aria-describedby="reopenLastProjectHint">
           </label>
           <button id="clearRecentProjects" class="ghost small" type="button" data-i18n="redesign_clear_recent">清除记录</button>
         </div>

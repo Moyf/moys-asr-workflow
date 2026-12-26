@@ -180,10 +180,8 @@ test('project stop failures show the actionable error report on the Projects pag
   await page.reload();
   await page.waitForFunction(() => document.body.dataset.workflowReady === 'true');
   await page.locator('#openMawe').click();
-  await expect(page.locator('#jsonPathError')).toHaveText('请先选择或拖入工程文件，再打开编辑器。');
-  await expect(page.locator('#projectStopServer')).toBeHidden();
-  await page.keyboard.press('Escape');
-  await page.locator('#projectOpenBlank').click();
+  await page.locator('#navProjects').click();
+  await expect(page.locator('#jsonPathError')).toBeHidden();
   await page.locator('#projectStopServer').click();
   await page.waitForFunction(() => window.stopRequested);
   const alert = page.locator('#pageProjects').getByRole('alert');

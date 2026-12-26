@@ -34,7 +34,7 @@ from send2trash import send2trash
 
 from maw.project_tracks import get_main_track, make_project
 from maw.editor_entry_policy import RETIREMENT_MESSAGE, standalone_editor_supported
-from maw.app_paths import DEFAULT_EDITOR_PORT, EDITOR_SERVICE, application_directory, default_app_data_root
+from maw.app_paths import DEFAULT_EDITOR_PORT, EDITOR_SERVICE, application_directory, default_app_data_root, default_server_settings_path
 from maw.web_build import BundlePreflightError, ensure_bundle
 from maw.asr_presets import (
     MAX_NAME_LENGTH,
@@ -705,7 +705,8 @@ class LauncherApi:
         self.alignment_gap_remove: dict[str, int | float] | None = None
         self._media_tool_lock = Lock()
         self.launcher_recent_projects = RecentProjects(
-            default_app_data_root() / "launcher-recent-projects.json", load_recent_projects
+            default_app_data_root() / "launcher-recent-projects.json", load_recent_projects,
+            editor_settings=default_server_settings_path(),
         )
         self.media_tool_process: subprocess.Popen[str] | None = None
         self.media_tool_cancel_event: Event | None = None

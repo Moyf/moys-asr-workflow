@@ -2878,7 +2878,7 @@ test('server timeout diagnostics are visible and copied with the error report', 
   expect(report).toContain('Connection refused');
 });
 
-test('launcher points to the required project instead of opening an empty editor', async ({ page }, testInfo) => {
+test('explicit project launch still validates the required project path', async ({ page }, testInfo) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await gotoLauncher(page);
   const input = page.locator('#jsonPath');
@@ -2889,7 +2889,7 @@ test('launcher points to the required project instead of opening an empty editor
     window.open = (url) => { window.__openUrlCalls.push(String(url)); return null; };
   });
 
-  await page.locator('#openMawe').click();
+  await page.evaluate(() => window.MAWLauncher.openServerEditor());
   await expect(error).toHaveText('请先选择或拖入工程文件，再打开编辑器。');
   await expect(input).toBeFocused();
   await expect(input).toHaveClass(/invalid/);

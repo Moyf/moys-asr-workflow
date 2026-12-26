@@ -104,14 +104,21 @@ function closeSettings() {
   if (activePage !== "settings") return;
   navigateTo(settingsReturnPage);
 }
-async function openServerEditor({ allowBlank = false, agentPairing = false } = {}) {
+async function openServerEditor({ allowBlank = false, agentPairing = false, resumeLast = false } = {}) {
   if (state.serverStarting || (agentPairing && state.serverStopping)) return;
   clearErrors();
   $("htmlMenu").classList.add("hidden");
   const projectInput = $("jsonPath");
-  const requestedPayload = serverPayload();
-  const projectPath = requestedPayload.jsonPath;
-  if (!projectPath && !allowBlank) {
+  const selection = serverPayload();
+  const resume = resumeLast && !selection.jsonPath && !agentPairing;
+  if (resume && state.serverStopping) return;
+  if (resume && (state.serverRunning || state.detectedServerUrl)) {
+    await openEditorInBrowser(state.detectedServerUrl || 'http://127.0.0.1:' + currentServerPort() + '/?lang=' + state.langPreference);
+    return;
+  }
+  let requestedPayload = selection;
+  let projectPath = selection.jsonPath;
+  if (!projectPath && !allowBlank && !resume) {
     expandServer();
     setError("jsonPath", errText("server_project_required", ""));
     const scroll = document.querySelector(".shell-scroll");
@@ -148,7 +155,18 @@ async function openServerEditor({ allowBlank = false, agentPairing = false } = {
   state.serverStarting = true;
   renderServerButton();
   try {
-    if (projectPath) {
+    if (resume) {
+      // Consult the editor history without turning an implicit resume into a form selection.
+      const recent = await loadRecentProjects();
+      const path = recent?.ok && recent.enabled && recent.reopenLast !== false && recent.lastEditedPath;
+      if (path) {
+        const probe = await bridge("check_server_media", { jsonPath: path });
+        if (probe.mediaExists || probe.canEditWithoutMedia || probe.status === "verification_needed") projectPath = path;
+      }
+      if (state.serverRunning || state.detectedServerUrl || state.serverStopping ||
+          JSON.stringify(serverPayload()) !== JSON.stringify(selection)) return;
+      requestedPayload = { ...selection, jsonPath: projectPath, mediaPath: "", rememberMedia: false };
+    } else if (projectPath) {
       const mediaState = await refreshServerMedia();
       // The form stays editable during media probing; never start an unconfirmed target.
       if (JSON.stringify(serverPayload()) !== JSON.stringify(requestedPayload)) return;
@@ -170,7 +188,7 @@ async function openServerEditor({ allowBlank = false, agentPairing = false } = {
       webviewEditorRequestId = requestId;
       setStatus(t("webview_editor_requested"));
       $("projectWebviewStatus").classList.remove("hidden");
-      const result = await bridge("open_webview_editor", { ...requestedPayload, blank: allowBlank, requestId });
+      const result = await bridge("open_webview_editor", { ...requestedPayload, blank: !projectPath, requestId });
       if (!result.ok) {
         webviewEditorRequestId = previousRequestId;
         $("projectWebviewStatus").classList.add("hidden");
@@ -184,7 +202,7 @@ async function openServerEditor({ allowBlank = false, agentPairing = false } = {
       return;
     }
     serverStatusRequest += 1;
-    const payload = allowBlank ? { ...requestedPayload, allowBlank: true } : requestedPayload;
+    const payload = !projectPath ? { ...requestedPayload, allowBlank: true, blank: true } : requestedPayload;
     const result = agentPairing ? await bridge("start_server_with_agent", payload) : await bridge("start_server", payload);
     if (agentPairing && (result.agentPairingError || result.serverAlreadyRunning)) {
       if (result.agentPairingError === "cancelled") return;

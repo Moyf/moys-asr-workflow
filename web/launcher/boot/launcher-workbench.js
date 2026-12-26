@@ -2,8 +2,9 @@
 let workbenchRecent = null;
 let workbenchStatusKey = "";
 
-function renderWorkbenchRecent(projects) {
-  workbenchRecent = projects.find((p) => p && p.exists !== false && typeof p.path === "string" && p.path.trim()) || null;
+function renderWorkbenchRecent(projects, lastEditedPath) {
+  const available = (p) => p && p.exists !== false && typeof p.path === "string" && p.path.trim();
+  workbenchRecent = projects.find((p) => available(p) && p.path === lastEditedPath) || projects.find(available) || null;
   $("workbenchContinue").classList.toggle("hidden", !workbenchRecent);
   $("workbenchProjectName").textContent = workbenchRecent ? workbenchRecent.name || baseName(workbenchRecent.path) : "";
   $("workbenchProjectName").title = workbenchRecent?.path || "";

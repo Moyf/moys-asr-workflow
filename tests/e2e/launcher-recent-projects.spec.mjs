@@ -17,6 +17,7 @@ async function openLauncher(page, entries = projects, webviewEditor = false) {
   await page.addInitScript(({config, entries}) => {
     window.__recentProjects = entries;
     window.__recentReads = 0;
+    window.__recentPrefs = {enabled: true, reopenLast: true, lastEditedPath: ''};
     window.__statusReads = 0;
     window.__projectReady = false;
     window.__serverStarted = false;
@@ -28,10 +29,14 @@ async function openLauncher(page, entries = projects, webviewEditor = false) {
       if (method === 'get_config') return config;
       if (method === 'get_recent_projects') {
         window.__recentReads++;
-        return {ok: true, enabled: true, entries: window.__recentProjects.map(entry => ({exists:true, ...entry}))};
+        return {ok: true, ...window.__recentPrefs, entries: window.__recentProjects.map(entry => ({exists:true, ...entry}))};
       }
       if (method === 'update_recent_projects') {
         window.__recentUpdates.push(payload);
+        if (['reopenLast', 'enabled'].includes(payload.action)) {
+          window.__recentPrefs[payload.action] = payload.enabled;
+          return {ok: true, ...window.__recentPrefs, entries: window.__recentProjects};
+        }
         return {ok: true, enabled: true, entries: []};
       }
       if (method === 'check_server_media') {
@@ -76,6 +81,62 @@ async function openLauncher(page, entries = projects, webviewEditor = false) {
   await page.locator('#navProjects').click();
   await page.waitForFunction(() => window.__recentReads > 0);
 }
+
+for (const desktop of [false, true]) {
+  test('default editor resumes the last opened project, preserving an explicit blank request ' + desktop, async ({page}) => {
+    const last = 'D:/Demo/captions.mosp';
+    await openLauncher(page, [...projects, {path: last}], desktop);
+    await page.evaluate(path => { window.__recentPrefs.lastEditedPath = path; }, last);
+    await page.locator('#navWorkbench').click();
+    await expect(page.locator('#workbenchProjectName')).toHaveText('captions.mosp');
+    await page.locator('#navTranscribe').click();
+    await page.locator('#openMawe').click();
+    const request = () => page.evaluate(() => window.__webviewOpens.at(-1) || window.__browserRequest);
+    await expect.poll(request).toMatchObject({jsonPath: last, mediaPath: '', rememberMedia: false});
+    await expect(page.locator('#jsonPath')).toHaveValue('');
+    if (!desktop) {
+      await page.locator('#openMawe').click();
+      await expect.poll(() => page.evaluate(() => window.__browserOpens.length)).toBe(2);
+      expect(await page.evaluate(() => window.__mediaChecks)).toEqual([last]);
+    }
+    await page.locator('#navProjects').click();
+    await page.locator('#projectOpenBlank').click();
+    if (!desktop) await page.locator('#batchConfirmYes').click({timeout: 2500});
+    await expect.poll(request).toMatchObject({blank: true, jsonPath: ''});
+  });
+}
+
+test('default editor opens blank when history is off, the target is unavailable, or resume is off', async ({page}, testInfo) => {
+  await openLauncher(page, projects, true);
+  await page.evaluate(() => { window.__recentPrefs.lastEditedPath = 'D:/Demo/missing.mosp'; });
+  await page.locator('#navTranscribe').click();
+  await page.locator('#openMawe').click();
+  await expect.poll(() => page.evaluate(() => window.__webviewOpens[0])).toMatchObject({blank: true, jsonPath: ''});
+  await page.evaluate(() => { window.__recentPrefs.lastEditedPath = 'D:/Demo/current.mosp'; });
+  await page.locator('#navProjects').click();
+  await page.locator('#manageHistory').click();
+  const toggle = page.locator('#reopenLastProject');
+  await expect(toggle).toBeChecked();
+  await toggle.uncheck();
+  await expect(page.locator('#reopenLastProjectHint')).toHaveText('没有指定工程时，直接打开空白编辑器。');
+  await page.locator('#recordRecentProjects').uncheck();
+  await expect(toggle).toBeDisabled();
+  await expect(toggle).not.toBeChecked();
+  await expect(page.locator('#reopenLastProjectHint')).toContainText('先开启');
+  await page.locator('#recentProjectsSettings').screenshot({path: testInfo.outputPath('history-off.png')});
+  await page.locator('#navTranscribe').click();
+  await page.locator('#openMawe').click();
+  await expect.poll(() => page.evaluate(() => window.__webviewOpens[1])).toMatchObject({blank: true, jsonPath: ''});
+  await page.locator('#navProjects').click();
+  await page.locator('#manageHistory').click();
+  await page.locator('#recordRecentProjects').check();
+  await expect(toggle).toBeEnabled();
+  await expect(toggle).not.toBeChecked();
+  await page.locator('#navTranscribe').click();
+  await page.locator('#openMawe').click();
+  await expect.poll(() => page.evaluate(() => window.__webviewOpens[2])).toMatchObject({blank: true, jsonPath: ''});
+  expect(await page.evaluate(() => window.__mediaChecks)).toEqual(['D:/Demo/missing.mosp']);
+});
 
 test('opt-in opens the selected project in desktop mode instead of starting the browser server', async ({page}, testInfo) => {
   await openLauncher(page, projects, true);

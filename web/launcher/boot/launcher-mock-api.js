@@ -128,7 +128,9 @@ function mockApi() {
   }
   let recentHistory = { enabled: true, entries: [] };
   try { const raw = JSON.parse(localStorage.getItem("maw.launcher.mock.recent_projects")); if (raw && Array.isArray(raw.entries)) recentHistory = raw; } catch (_) { /* 默认空记录。 */ }
-  const recentPayload = () => ({ ok: true, enabled: recentHistory.enabled !== false, entries: recentHistory.entries.map((entry) => ({ ...entry, exists: true })), limit: 30 });
+  const recentPayload = () => ({ ok: true, enabled: recentHistory.enabled !== false,
+    reopenLast: recentHistory.reopenLast !== false, lastEditedPath: recentHistory.enabled ? recentHistory.lastEditedPath || "" : "",
+    entries: recentHistory.entries.map((entry) => ({ ...entry, exists: true })), limit: 30 });
   let saved = { apiKey: "", region: "beijing", language: "", workspaceId: "", guiLang: localStorage.getItem("maw.launcher.ui-language") || "", customDisplayName: "", openaiBaseUrl: "https://api.openai.com/v1", openaiModel: "whisper-1", postprocessApiKeys: {}, postprocessVerified: {}, theme: null, outputSubfolder: true, perVideoSubfolder: false, attachModelName: false, notifyOnComplete: false, gapSplit: "", minLen: "", maxLen: "", minWords: "", maxWords: "" };
   const chainedPath = (path, operation, fallback) => path
     ? path.replace(/(\.[^.\\/]+)$/u, `.${operation}$1`)
@@ -175,7 +177,9 @@ function mockApi() {
     ...mockAsrPresets(),
     get_recent_projects: async () => recentPayload(),
     update_recent_projects: async (payload) => {
-      if (payload.action === "clear") recentHistory.entries = [];
+      if (payload.action === "clear") { recentHistory.entries = []; recentHistory.lastEditedPath = ""; }
+      if (payload.action === "reopenLast") recentHistory.reopenLast = payload.enabled;
+      if (payload.action === "remove" && payload.path === recentHistory.lastEditedPath) recentHistory.lastEditedPath = "";
       if (payload.action === "enabled") recentHistory.enabled = payload.enabled;
       if (["remember", "relocate", "remove"].includes(payload.action)) {
         if (!/\.(?:mosp|json)$/iu.test(payload.path || "")) return { ok: false, code: "recent_projects_failed" };
@@ -581,7 +585,11 @@ save_local_settings: async ({ runtimePath }) => { state.config.localRuntime = { 
      start_alignment_server: async ({ projectPath, scriptPath, mediaPath, gapRemove, guiLang }) => ({ ok: true, url: `http://127.0.0.1:8260/?lang=${guiLang || "zh"}`, projectPath, scriptPath, mediaPath: mediaPath || "D:\\Demo\\clip.mp4", gapRemove }),
      stop_alignment_server: async () => ({ ok: true, stopped: true }),
      check_server_media: async ({ jsonPath }) => ({ ok: Boolean(jsonPath), hasMedia: Boolean(jsonPath), mediaPath: "D:\\Demo\\clip.mp4", mediaExists: Boolean(jsonPath) }),
-    start_server: async () => { setTimeout(() => launcherRuntime.onBackendEvent({ type: "log", message: "[mock] would open http://127.0.0.1:8350/ after server responds" }), 120); return { ok: true, url: "http://127.0.0.1:8350/" }; },
+    start_server: async ({ jsonPath } = {}) => {
+      if (jsonPath && recentHistory.enabled) recentHistory.lastEditedPath = jsonPath;
+      setTimeout(() => launcherRuntime.onBackendEvent({ type: "log", message: "[mock] would open http://127.0.0.1:8350/ after server responds" }), 120);
+      return { ok: true, url: "http://127.0.0.1:8350/" };
+    },
     start_workbench_blank: async () => ({ ok: false, code: "sample_project_mock" }),
     start_sample_project: async () => ({ ok: false, code: "sample_project_mock" }),
     get_server_status: async ({ port = "8350" }) => ({ ok: true, running: false, url: `http://127.0.0.1:${port}/` }),

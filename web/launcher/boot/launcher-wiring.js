@@ -56,7 +56,7 @@ $("retryPostprocess").addEventListener("click", async () => {
   $("retryPostprocess").classList.add("hidden");
   await submitLauncherTask(undefined, () => bridge("retry_postprocess"));
 });
-$("openMawe").addEventListener("click", openServerEditor);
+$("openMawe").addEventListener("click", () => { void openServerEditor({ resumeLast: true }); });
 $("openSampleProject")?.addEventListener("click", openSampleProject); $("stopServer").addEventListener("click", stopEditorServer); $("openFolder").addEventListener("click", () => bridge("open_output_folder")); $("openLogFolder").addEventListener("click", () => bridge("open_log_folder"));
 $("openMenu").addEventListener("click", () => $("htmlMenu").classList.toggle("hidden")); $("openHtml").addEventListener("click", () => { $("htmlMenu").classList.add("hidden"); bridge("open_html"); }); $("openBlankHtml").addEventListener("click", () => { $("htmlMenu").classList.add("hidden"); bridge("open_blank_html"); }); document.addEventListener("click", (event) => { if (!event.target.closest(".split-wrap")) $("htmlMenu").classList.add("hidden"); });
 $("mediaCard").addEventListener("dragenter", onDragEnter); $("mediaCard").addEventListener("dragleave", onDragLeave);
