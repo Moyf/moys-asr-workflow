@@ -132,6 +132,7 @@ function handleBackendEvent(event) {
   if (event.type === "postprocess_status") launcherRuntime?.onPostprocessStatus?.(event);
   if (event.type === "postprocess_stream") launcherRuntime?.onPostprocessStream?.(event);
   if (event.type === "postprocess_pipeline") launcherRuntime?.onPostprocessPipeline?.(event);
+  if (event.type === "media_tool_stage") launcherRuntime?.onMediaToolStage?.(event);
   if (event.type === "media_tool_log") launcherRuntime?.onMediaToolLog?.(event);
   if (event.type === "modelProgress") {
     if (!state.localPreparing) return;
