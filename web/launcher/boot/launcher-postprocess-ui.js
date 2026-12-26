@@ -97,11 +97,6 @@ function createLauncherPostprocessUI({ steps, checkboxes, tools, panels, label, 
   titleRow.append(llmTitle, $("postprocessProviderStatus"));
   llmPanel.prepend(titleRow);
   llmPanel.setAttribute("aria-labelledby", llmTitle.id);
-  const commonFooter = document.createElement("div"); commonFooter.className = "llm-common-footer";
-  const comparison = document.querySelector('label[for="postprocessGenerateComparison"]');
-  const comparisonHint = document.querySelector('[data-i18n="toolbox_generate_comparison_hint"]');
-  commonFooter.append($("toolboxReviewOptions"), comparison, comparisonHint, llmPanel.querySelector(".toolbox-settings-hint"));
-  llmPanel.append(commonFooter);
   $("postprocessPrompt").closest(".adv-group").querySelector("h3").classList.add("hidden");
   // 追加要求在前，内置提示词折叠放在后；两个入口移动同一组控件。
   details.before($("postprocessPrompt").closest(".field"));

@@ -1343,11 +1343,13 @@
           </div>
           <p id="postprocessCleanupScriptPathError" class="field-error"></p>
           <p class="hint" style="margin-top: 8px;" data-i18n="toolbox_cleanup_task_hint">整理重录、真重复与句内磕巴，保留原始文字；删除写为空隙，存疑写为待核查区段。</p>
-          <label class="check-field" for="postprocessCleanupReviewEnabled" style="margin-top: 12px;">
-            <input id="postprocessCleanupReviewEnabled" class="auto-head-switch" type="checkbox" role="switch">
-            <span data-i18n="toolbox_cleanup_review">追加 AI 复查</span>
-          </label>
-          <p class="hint" style="margin-top: 8px;" data-i18n="toolbox_cleanup_review_hint">默认关闭。开启后追加漏清扫描与剪后安全审计，会增加请求次数；每个阶段均保存本地记录。</p>
+          <div class="ai-options">
+            <label class="ai-option" for="postprocessCleanupReviewEnabled">
+              <span id="cleanupReviewTitle" data-i18n="toolbox_cleanup_review">追加 AI 复查</span>
+              <span id="cleanupReviewHint" class="hint" data-i18n="toolbox_cleanup_review_hint">默认关闭。开启后追加漏清扫描与剪后安全审计，会增加请求次数；每个阶段均保存本地记录。</span>
+              <input id="postprocessCleanupReviewEnabled" class="auto-head-switch" type="checkbox" role="switch" aria-labelledby="cleanupReviewTitle" aria-describedby="cleanupReviewHint">
+            </label>
+          </div>
         </div>
         <div id="postprocessResegmentOptions" class="hidden" style="margin-top: 16px;">
           <label for="postprocessResegmentMaxChars" data-i18n="toolbox_resegment_max_chars">每条字幕最大字数（可选）</label>
@@ -1355,46 +1357,31 @@
           <p id="postprocessResegmentMaxCharsError" class="field-error"></p>
           <p class="hint" style="margin-top: 8px;" data-i18n="toolbox_resegment_max_hint">留空按自然语义断句；中文、英文和标点逐字符计数，空白不计。无法安全拆分的超长词项或缺时间码段会保留并提示。</p>
         </div>
-        <div style="margin-top: 16px;">
-          <div id="toolboxReviewOptions" class="review-options">
-            <label class="check-field" for="postprocessManualReview">
-              <input id="postprocessManualReview" class="auto-head-switch" type="checkbox" role="switch" aria-describedby="toolboxReviewHint">
-              <span data-i18n="review_manual">人工核验</span>
-            </label>
-            <p id="toolboxReviewHint" class="hint" data-i18n="review_hint">生成建议后暂停，确认后再输出。</p>
-          </div>
-          <label class="check-field" for="postprocessGenerateComparison">
-            <input id="postprocessGenerateComparison" class="auto-head-switch" type="checkbox" role="switch" aria-describedby="postprocessGenerateComparisonHint">
-            <span data-i18n="toolbox_generate_comparison">生成处理前后对比结果</span>
-          </label>
-          <p id="postprocessGenerateComparisonHint" class="hint" style="margin-top: 8px;" data-i18n="toolbox_generate_comparison_hint">同时生成本地 HTML，可查看原文、处理结果及待核查原因。</p>
-        </div>
         <div id="postprocessTranslationOptions" class="toolbox-translation-options hidden">
-          <div class="toolbox-merge-row">
-            <label class="check-field" for="postprocessMergeBilingual">
-              <input id="postprocessMergeBilingual" class="auto-head-switch" type="checkbox" role="switch">
-              <span data-i18n="toolbox_merge_bilingual">合并双语字幕</span>
+          <div class="ai-options">
+            <div>
+              <label class="ai-option" for="postprocessMergeBilingual">
+                <span id="mergeBilingualTitle" data-i18n="toolbox_merge_bilingual">合并双语字幕</span>
+                <span id="mergeBilingualHint" class="hint" data-i18n="merge_bilingual_hint">SRT 将原文与译文上下合并；MOSP 始终保留可编辑的主副双轨。</span>
+                <input id="postprocessMergeBilingual" class="auto-head-switch" type="checkbox" role="switch" aria-labelledby="mergeBilingualTitle" aria-describedby="mergeBilingualHint">
+              </label>
+              <select id="postprocessBilingualOrder" class="hidden" aria-labelledby="mergeBilingualTitle">
+                <option value="translation_first" data-i18n="bilingual_order_translation_first">译文在上</option>
+                <option value="original_first" data-i18n="bilingual_order_original_first">原文在上</option>
+              </select>
+            </div>
+            <label class="ai-option" for="postprocessBackfill">
+              <span id="backfillTitle" data-i18n="toolbox_backfill_subtitles">只翻译外文语句</span>
+              <span id="backfillHint" class="hint" data-i18n="backfill_subtitles_hint">适用于仅有少量语音需要翻译的情况，将翻译后文本直接回填替换。例如7句中文+3句英文，选择「翻译成中文」并启用回填，将得到10句中文字幕。</span>
+              <input id="postprocessBackfill" class="auto-head-switch" type="checkbox" role="switch" aria-labelledby="backfillTitle" aria-describedby="backfillHint">
             </label>
-            <select id="postprocessBilingualOrder" class="hidden">
-              <option value="translation_first" data-i18n="bilingual_order_translation_first">译文在上</option>
-              <option value="original_first" data-i18n="bilingual_order_original_first">原文在上</option>
-            </select>
-          </div>
-          <p class="hint" data-i18n="merge_bilingual_hint">SRT 将原文与译文上下合并；MOSP 始终保留可编辑的主副双轨。</p>
-          <label class="check-field" for="postprocessBackfill">
-            <input id="postprocessBackfill" class="auto-head-switch" type="checkbox" role="switch">
-            <span data-i18n="toolbox_backfill_subtitles">只翻译外文语句</span>
-          </label>
-          <p class="hint" data-i18n="backfill_subtitles_hint">适用于仅有少量语音需要翻译的情况，将翻译后文本直接回填替换。例如7句中文+3句英文，选择「翻译成中文」并启用回填，将得到10句中文字幕。</p>
-          <div class="translation-skip-target">
-            <label class="check-field" for="postprocessSkipTarget">
-              <input id="postprocessSkipTarget" class="auto-head-switch" type="checkbox" role="switch" checked>
-              <span data-i18n="translation_skip_target">跳过已是目标语言的字幕</span>
+            <label class="ai-option" for="postprocessSkipTarget">
+              <span id="skipTargetTitle" data-i18n="translation_skip_target">跳过已是目标语言的字幕</span>
+              <span id="skipTargetHint" class="hint" data-i18n="translation_skip_target_hint">关闭后将所有非空字幕交给模型翻译；遇到误判时可关闭。</span>
+              <input id="postprocessSkipTarget" class="auto-head-switch" type="checkbox" role="switch" aria-labelledby="skipTargetTitle" aria-describedby="skipTargetHint" checked>
             </label>
-            <p class="hint" data-i18n="translation_skip_target_hint">关闭后将所有非空字幕交给模型翻译；遇到误判时可关闭。</p>
           </div>
         </div>
-        <p class="toolbox-settings-hint"><span id="postprocessProviderStatus" class="hint"></span> <button id="openLlmSettings" class="inline-link" type="button" data-i18n="toolbox_open_settings" aria-haspopup="dialog" aria-controls="asrApiSheet">配置 AI 模型</button></p>
       </div>
       <div class="adv-group">
         <h3 data-i18n="toolbox_group_llm_prompt">提示词</h3>
@@ -1409,6 +1396,21 @@
           <p class="hint" data-i18n="toolbox_prompt_hint">可按需追加要求；留空则只使用预设提示词。</p>
           <p id="postprocessPromptError" class="field-error"></p>
         </div>
+      </div>
+      <div class="llm-common-footer">
+        <div class="ai-options">
+          <label id="toolboxReviewOptions" class="ai-option" for="postprocessManualReview">
+            <span id="toolboxReviewTitle" data-i18n="review_manual">人工核验</span>
+            <span id="toolboxReviewHint" class="hint" data-i18n="review_hint">生成建议后暂停，确认后再输出。</span>
+            <input id="postprocessManualReview" class="auto-head-switch" type="checkbox" role="switch" aria-labelledby="toolboxReviewTitle" aria-describedby="toolboxReviewHint">
+          </label>
+          <label class="ai-option" for="postprocessGenerateComparison">
+            <span id="comparisonTitle" data-i18n="toolbox_generate_comparison">生成处理前后对比结果</span>
+            <span id="postprocessGenerateComparisonHint" class="hint" data-i18n="toolbox_generate_comparison_hint">同时生成本地 HTML，可查看原文、处理结果及待核查原因。</span>
+            <input id="postprocessGenerateComparison" class="auto-head-switch" type="checkbox" role="switch" aria-labelledby="comparisonTitle" aria-describedby="postprocessGenerateComparisonHint">
+          </label>
+        </div>
+        <p class="toolbox-settings-hint"><span id="postprocessProviderStatus" class="hint"></span> <button id="openLlmSettings" class="inline-link" type="button" data-i18n="toolbox_open_settings" aria-haspopup="dialog" aria-controls="asrApiSheet">配置 AI 模型</button></p>
       </div>
     </section>
 

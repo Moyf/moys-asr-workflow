@@ -181,6 +181,18 @@ try {
         const hint = $('#toolHeading + .toolbox-panel-hint');
         assert.equal(await hint.isVisible(),nav==='navAI',key);
         if (nav==='navAI') {
+          if (name==='Combo') {
+            const title = await $('.combo-tasks legend').boundingBox(), options = await $('.combo-task-options').boundingBox();
+            assert.ok(options.y-title.y-title.height >= 8 && Math.abs(title.x-options.x) < 1,key);
+          }
+          const rows = await $('#toolboxLlmPanel .ai-option:visible').evaluateAll(labels=>labels.map(label=>{
+            const [title,desc,control] = [...label.children].map(node=>node.getBoundingClientRect());
+            return Math.abs(title.x-desc.x) < 1 && desc.top-title.bottom >= 8 &&
+              control.left-Math.max(title.right,desc.right) >= 8 &&
+              Math.abs(control.top+control.bottom-title.top-desc.bottom) < 2;
+          }));
+          assert.equal(rows.length,name==='Llm'?5:name==='Cleanup'?3:2,key);
+          assert.ok(rows.every(Boolean),key);
           assert.equal(await $('#toolboxLlmPanel > .toolbox-panel-hint').count(),0,key);
           assert.match(await hint.innerText(),/\p{Script=Han}/u,key);
           const titleBox = await $('#toolHeading').boundingBox(), hintBox = await hint.boundingBox();

@@ -115,59 +115,8 @@ window.addEventListener("mawlauncherready", () => requestAnimationFrame(() => {
   new MutationObserver(syncModel).observe(provider, {attributes:true,attributeFilter:["disabled"]});
   window.addEventListener("mawpagechange", render);
 
-  // Option rows follow the transcription card: label | hint | switch.
-  function liftSwitch(container, input) {
-    const label = input?.closest("label");
-    if (!label || !input) return;
-    if (!label.htmlFor) label.setAttribute("for", input.id);
-    input.classList.add("auto-head-switch", "p2-switch");
-    container.append(input);
-  }
-  function optionRow(label, hint) {
-    const row = document.createElement("div");
-    row.className = "p2-option";
-    label.before(row);
-    row.append(label);
-    liftSwitch(row, label.querySelector('input[type="checkbox"]'));
-    if (hint) row.append(hint);
-    return row;
-  }
-  const llmPanel = byId("toolboxLlmPanel");
-  const reviewBox = byId("toolboxReviewOptions");
-  if (reviewBox) {
-    reviewBox.classList.add("p2-option");
-    liftSwitch(reviewBox, byId("postprocessManualReview"));
-    const comparison = llmPanel.querySelector('label[for="postprocessGenerateComparison"]');
-    if (comparison) optionRow(comparison, byId("postprocessGenerateComparisonHint"));
-    reviewBox.parentElement.classList.add("p2-group");
-  }
   const promptGroup = byId("postprocessPrompt")?.closest(".adv-group");
   promptGroup?.classList.add("p2-prompt");
-  const translation = byId("postprocessTranslationOptions");
-  if (translation) {
-    translation.classList.add("p2-group");
-    const merge = translation.querySelector(".toolbox-merge-row");
-    const mergeHint = merge?.nextElementSibling?.matches("p.hint") ? merge.nextElementSibling : null;
-    if (merge) {
-      const input = merge.querySelector('input[type="checkbox"]');
-      const label = input?.closest("label");
-      const order = byId("postprocessBilingualOrder");
-      if (label && input) {
-        label.setAttribute("for", input.id);
-        input.classList.add("p2-switch");
-        merge.replaceChildren(label, input, order);
-      }
-      merge.classList.add("p2-option", "p2-merge-option");
-      if (mergeHint) merge.append(mergeHint);
-    }
-    const backfill = byId("postprocessBackfill")?.closest("label");
-    if (backfill) optionRow(backfill, backfill.nextElementSibling?.matches("p.hint") ? backfill.nextElementSibling : null);
-    const skip = byId("postprocessSkipTarget")?.closest(".translation-skip-target");
-    if (skip) {
-      skip.classList.add("p2-option");
-      liftSwitch(skip, byId("postprocessSkipTarget"));
-    }
-  }
   byId("postprocessComboOptions")?.classList.add("p2-combo");
   function labelPunctLink() {
     const link = byId("openPunctSettings");

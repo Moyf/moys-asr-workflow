@@ -42,6 +42,12 @@ test('startup migrates legacy cleanup memory, preserves newer choices and restor
   const gap = await page.locator('#postprocessGenerateComparisonHint').evaluate(hint =>
     hint.getBoundingClientRect().top - hint.previousElementSibling.getBoundingClientRect().bottom);
   expect(gap).toBe(8);
+  const comparison = page.locator('#postprocessGenerateComparison');
+  await expect(comparison).toHaveAccessibleName('生成处理前后对比结果');
+  await page.locator('#postprocessGenerateComparisonHint').click();
+  await expect(comparison).not.toBeChecked();
+  await comparison.press('Space');
+  await expect(comparison).toBeChecked();
   console.log(`Comparison switch → hint spacing: ${gap}px`);
   await page.locator('#toolboxLlmPanel').screenshot({ path: testInfo.outputPath('ai-processing-copy.png') });
   await page.locator('#postprocessGenerateComparisonHint').locator('xpath=..').screenshot({

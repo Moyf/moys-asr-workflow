@@ -1254,11 +1254,12 @@ test('translation language filter defaults on, persists, syncs and reaches reque
   await page.locator('#toolboxInputPath').fill('source.mosp');
   await page.locator('#runLlmPostprocess').click();
   await expect.poll(() => page.evaluate(() => window.__filterRequests.at(-1)?.skipTargetLanguage)).toBe(false);
-  const manualGap = await page.locator('#postprocessSkipTarget').evaluate(input => {
-    const label = input.closest('label');
-    return label.nextElementSibling.getBoundingClientRect().top - label.getBoundingClientRect().bottom;
+  const filterGap = () => page.locator('#postprocessSkipTarget').evaluate(input => {
+    const title = document.getElementById(input.getAttribute('aria-labelledby'));
+    const hint = document.getElementById(input.getAttribute('aria-describedby'));
+    return hint.getBoundingClientRect().top - title.getBoundingClientRect().bottom;
   });
-  expect(manualGap).toBeGreaterThanOrEqual(8);
+  expect(await filterGap()).toBeGreaterThanOrEqual(8);
   await page.locator('#postprocessSkipTarget').scrollIntoViewIfNeeded();
   await page.screenshot({ path: '.artifacts/translation-filter-manual.png' });
   await page.locator('#navTranscribe').click();
@@ -1276,12 +1277,7 @@ test('translation language filter defaults on, persists, syncs and reaches reque
   await expect(page.locator('#postprocessSkipTarget')).toBeChecked();
   await expect.poll(() => page.evaluate(() => window.__filterPlans.at(-1)?.steps
     .find(s => s.id === 'translate')?.skipTargetLanguage)).toBe(true);
-  const autoGap = await page.locator('#postprocessSkipTarget').evaluate(input => {
-    const group = input.closest('.translation-skip-target');
-    const [label, hint] = group.children;
-    return hint.getBoundingClientRect().top - label.getBoundingClientRect().bottom;
-  });
-  expect(autoGap).toBeGreaterThanOrEqual(8);
+  expect(await filterGap()).toBeGreaterThanOrEqual(8);
   await page.locator('#postprocessSkipTarget').scrollIntoViewIfNeeded();
   await page.screenshot({ path: '.artifacts/translation-filter-auto.png' });
   await page.locator('#postprocessSheetDone').click();

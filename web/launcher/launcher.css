@@ -1377,11 +1377,6 @@ body:not(.launcher-ready) .shell {
   gap: 10px;
 }
 
-/* 提示语贴近它所属的选项；组与组之间保持 gap 间距（GUI 留白原则）。 */
-.toolbox-translation-options .hint {
-  margin: -4px 0 0;
-}
-
 .translation-skip-target {
   display: grid;
   gap: 8px;
@@ -1393,12 +1388,7 @@ body:not(.launcher-ready) .shell {
 }
 
 /* 启用双语字幕后，在开关下方显示行序。 */
-.toolbox-merge-row {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 10px;
-  min-width: 0;
-}
+#postprocessBilingualOrder { display: block; width: auto; max-width: 100%; margin: 0 0 12px; }
 
 #autoTranslateBilingualOrder {
   flex: 0 1 170px;
@@ -3834,6 +3824,21 @@ input:not([type="checkbox"]):not([type="radio"]), select:not([multiple]) { min-h
 .llm-title-row > h3 { flex: 1; }
 .llm-title-row > span { font-size: 13px; color: var(--text-muted); }
 .llm-common-footer { margin-top: 18px; }
+.ai-options, .combo-task-options {
+  min-width: 0; padding: 0 14px; border-radius: 12px; background: var(--bg-raised);
+}
+#postprocessCleanupOptions .ai-options { margin-top: 12px; }
+.ai-options > * + * { border-top: 1px solid var(--border-subtle); }
+#postprocessSheet #toolboxReviewOptions + .ai-option { border-top: 0; }
+.ai-option {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 8px 14px;
+  margin: 0; padding: 12px 0; font-size: 14px; line-height: 1.45; font-weight: 550;
+  color: var(--text-primary); cursor: pointer; overflow-wrap: anywhere;
+}
+.ai-option .hint { grid-column: 1; margin: 0; line-height: 1.5; font-weight: 400; }
+.ai-option .auto-head-switch { grid-column: 2; grid-row: 1 / 3; margin: 0; padding: 0; }
+.ai-option:has(:disabled) { cursor: not-allowed; }
+.ai-option input:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 .postprocess-sheet-body .llm-title-row { margin-bottom: 14px; }
 .postprocess-sheet-body .llm-title-row > span { font-size: 13px; }
 .toolbox-panel .adv-group { margin-top: 18px; }
@@ -4898,7 +4903,12 @@ button.workbench-tile { display: flex; align-items: flex-start; gap: 10px; margi
 .task-history-meta { display: block; margin-top: 8px; color: var(--text-secondary); font-size: 12px; }
 
 .combo-tasks { min-width: 0; margin: 16px 0 0; padding: 0; border: 0; color: var(--text-primary); }
-.combo-tasks legend { padding: 0; }
-.combo-task-options { display: grid; gap: 10px; margin-top: 8px; }
-.combo-task-options .check-field { min-width: 0; height: auto; min-height: 30px; white-space: normal; }
+.combo-tasks legend { padding: 0; font-size: 14px; font-weight: 550; }
+.combo-task-options { display: grid; gap: 8px; margin-top: 8px; padding-block: 6px; }
+#postprocessComboOptions .combo-task-options .check-field {
+  position: relative; min-width: 0; height: auto; min-height: 36px; white-space: normal;
+}
+.combo-task-options .check-field + .check-field::before {
+  content: ""; position: absolute; inset: -4px 0 auto; border-top: 1px solid var(--border-subtle);
+}
 .combo-task-options .check-field span { overflow-wrap: anywhere; }
