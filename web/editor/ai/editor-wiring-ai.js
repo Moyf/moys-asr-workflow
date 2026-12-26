@@ -6,6 +6,7 @@ import { MaweHint } from '../ui/editor-hint.js';
 import { MaweSettingsPanels } from '../ui/editor-settings-panels.js';
 import { MaweAiSettings } from './editor-ai-settings.js';
 import { MaweAiTasks } from './editor-ai-tasks.js';
+import { MAWE_I18N } from '../../shared/editor-i18n.js';
 
 export let MaweAi;
 
@@ -68,7 +69,7 @@ export function initMaweAiWiring() {
       toggle.checked = MaweSettings.EDITOR_SETTINGS.aiEnabled === true;
       toggle.addEventListener('change', () => {
         MaweSettings.updateEditorSettings({ aiEnabled: toggle.checked });
-        MaweHint.flashHint(toggle.checked ? '已启用 AI 功能' : '已关闭 AI 功能', 'success');
+        MaweHint.flashHint(MAWE_I18N.translateText(toggle.checked ? '已启用内置 AI 功能' : '已关闭内置 AI 功能；外部访问需另行撤销授权'), 'success');
       });
     }
 

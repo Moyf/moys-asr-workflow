@@ -70,7 +70,9 @@ function initializeLauncherProjects() {
     $("projectStopServer").disabled = state.serverStarting || state.serverStopping;
     $("projectOpenEditor").classList.toggle("hidden", !running && !$("jsonPath").value.trim());
     $("projectOpenEditor").disabled = state.serverStarting;
+    $("projectOpenAgentEditor").disabled = state.serverStarting || state.serverStopping;
     $("projectOpenSelected").disabled = state.serverStarting || !$("jsonPath").value.trim();
+    $("projectOpenSelectedAgent").disabled = $("projectOpenSelected").disabled || state.serverStopping;
     $("projectOpenPortable").classList.toggle("hidden", state.config?.standaloneEditorSupported === false);
   }
   async function openProject(path) {
@@ -151,14 +153,18 @@ function initializeLauncherProjects() {
   $("recentProjectSearch").addEventListener("input", render);
   $("recordRecentProjects").addEventListener("change", () => { void update({ action: "enabled", enabled: $("recordRecentProjects").checked }); });
   $("clearRecentProjects").addEventListener("click", async () => { if (await confirmAction(t("redesign_clear_recent_confirm"))) await update({ action: "clear" }); });
-  $("projectOpenEditor").addEventListener("click", () => { void openServerEditor(); });
+  $("projectOpenEditor").addEventListener("click", () => { void openServerEditor({ allowBlank: state.serverRunning || Boolean(state.detectedServerUrl) }); });
+  $("projectOpenAgentEditor").addEventListener("click", () => { void openServerEditor({ allowBlank: true, agentPairing: true }); });
   $("projectStopServer").addEventListener("click", () => { void stopEditorServer(); });
   // Let Open perform the media check. A blur check on pointer-down can resize
   // the dialog and move the button away before the click is delivered.
-  $("projectOpenSelected").addEventListener("mousedown", (event) => {
-    if (event.button === 0 && document.activeElement === $("jsonPath")) event.preventDefault();
-  });
+  for (const id of ["projectOpenSelected", "projectOpenSelectedAgent"]) {
+    $(id).addEventListener("mousedown", (event) => {
+      if (event.button === 0 && document.activeElement === $("jsonPath")) event.preventDefault();
+    });
+  }
   $("projectOpenSelected").addEventListener("click", () => { dialog.close(); void openProject($("jsonPath").value.trim()); });
+  $("projectOpenSelectedAgent").addEventListener("click", () => { dialog.close(); void openServerEditor({ agentPairing: true }); });
   $("projectOpenBlank").addEventListener("click", () => { void openProject(""); });
   $("projectOpenPortable").addEventListener("click", async () => {
     if (state.config?.standaloneEditorSupported === false) return;

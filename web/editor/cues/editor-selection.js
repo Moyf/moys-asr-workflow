@@ -24,7 +24,10 @@ export function initMaweSelection() {
     if (sticker.rel) {
       if (MaweBoot.STICKER_URL_PREFIX) {
         const url = `${MaweBoot.STICKER_URL_PREFIX.replace(/\/$/, '')}/${sticker.rel.split('/').map(encodeURIComponent).join('/')}`;
-        return MaweStickerOverlay.stickerAssetRevision ? `${url}?root=${MaweStickerOverlay.stickerAssetRevision}` : url;
+        const params = new URLSearchParams();
+        if (MaweStickerOverlay.stickerAssetRevision) params.set('root', String(MaweStickerOverlay.stickerAssetRevision));
+        if (MaweBoot.SERVER_CONFIG?.stickerRevision) params.set('stickerRevision', MaweBoot.SERVER_CONFIG.stickerRevision);
+        return params.size ? `${url}?${params}` : url;
       }
       if (!MaweBoot.STICKER_ROOT) return sticker.rel;
       let root = MaweBoot.STICKER_ROOT;

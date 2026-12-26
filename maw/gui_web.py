@@ -7,6 +7,7 @@ import json
 import os
 import platform
 import re
+import secrets
 import shutil
 import socket
 import subprocess
@@ -496,6 +497,72 @@ def default_paths() -> LauncherPaths:
     return LauncherPaths(root=root, env_path=DEFAULT_ENV_PATH, launcher_html=root / "web" / "launcher" / "index.html")
 
 
+def _copy_agent_approval_windows(window: object, value: str) -> None:
+    """Use only the confirmed Launcher's WinForms HWND as clipboard owner."""
+    import ctypes
+    from ctypes import wintypes
+
+    try:
+        form = window.native
+        if not form.IsHandleCreated:
+            raise OSError("Launcher window unavailable")
+        hwnd = form.Handle.ToInt64()
+    except Exception:
+        raise OSError("Launcher window unavailable") from None
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    user = ctypes.WinDLL("user32")
+    user.IsWindow.argtypes = [wintypes.HWND]
+    user.IsWindow.restype = wintypes.BOOL
+    user.GetWindowThreadProcessId.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.DWORD)]
+    user.GetWindowThreadProcessId.restype = wintypes.DWORD
+    pid = wintypes.DWORD()
+    if (not hwnd or not user.IsWindow(hwnd)
+            or not user.GetWindowThreadProcessId(hwnd, ctypes.byref(pid)) or pid.value != os.getpid()):
+        raise OSError("Invalid Launcher window")
+    kernel.GlobalAlloc.restype = wintypes.HGLOBAL
+    kernel.GlobalAlloc.argtypes = [wintypes.UINT, ctypes.c_size_t]
+    kernel.GlobalLock.restype = ctypes.c_void_p
+    kernel.GlobalLock.argtypes = [wintypes.HGLOBAL]
+    kernel.GlobalUnlock.argtypes = [wintypes.HGLOBAL]
+    kernel.GlobalUnlock.restype = wintypes.BOOL
+    kernel.GlobalFree.argtypes = [wintypes.HGLOBAL]
+    kernel.GlobalFree.restype = wintypes.HGLOBAL
+    user.OpenClipboard.argtypes = [wintypes.HWND]
+    user.OpenClipboard.restype = wintypes.BOOL
+    user.EmptyClipboard.argtypes = []
+    user.EmptyClipboard.restype = wintypes.BOOL
+    user.CloseClipboard.argtypes = []
+    user.CloseClipboard.restype = wintypes.BOOL
+    user.SetClipboardData.argtypes = [wintypes.UINT, wintypes.HANDLE]
+    user.SetClipboardData.restype = wintypes.HANDLE
+    data = (value + "\0").encode("utf-16-le")
+    handle = kernel.GlobalAlloc(2, len(data))
+    if not handle:
+        raise OSError("Clipboard allocation failed")
+    try:
+        pointer = kernel.GlobalLock(handle)
+        if not pointer:
+            raise OSError("Clipboard lock failed")
+        try:
+            ctypes.memmove(pointer, data, len(data))
+        finally:
+            # A final unlock returns zero with NO_ERROR.
+            if kernel.GlobalUnlock(handle) or ctypes.get_last_error():
+                raise OSError("Clipboard unlock failed")
+        if not user.OpenClipboard(hwnd):
+            raise OSError("Clipboard unavailable")
+        try:
+            if not user.EmptyClipboard() or not user.SetClipboardData(13, handle):
+                raise OSError("Clipboard write failed")
+            handle = None  # Clipboard now owns the allocation.
+        finally:
+            if not user.CloseClipboard():
+                raise OSError("Clipboard close failed")
+    finally:
+        if handle:
+            kernel.GlobalFree(handle)
+
+
 def _independent_app_child_environment() -> dict[str, str]:
     """为独立运行的 MAW 子进程构建环境。
 
@@ -504,6 +571,7 @@ def _independent_app_child_environment() -> dict[str, str]:
     和外部 Python 解释器维持原行为。
     """
     environment = _child_environment(os.environ, "", provider="")
+    environment.pop("MAW_EDITOR_AGENT_APPROVAL", None)
     if getattr(sys, "frozen", False):
         environment["PYINSTALLER_RESET_ENVIRONMENT"] = "1"
     return environment
@@ -2375,7 +2443,14 @@ class LauncherApi:
                 except PermissionError:
                     return _error_result("port", "server_stop_pending")
                 url = parts._replace(fragment=f"maw-burn-host={grant}").geturl()
-        _open_external(url)
+        try:
+            opened = _open_external(url)
+        except (OSError, webbrowser.Error):
+            if payload.get("editor") is not True:
+                raise
+            opened = False
+        if opened is False and payload.get("editor") is True:
+            return {"ok": False, "code": "editor_browser_failed"}
         return {"ok": True}
 
     def open_file(self, payload: Mapping[str, object]) -> dict[str, object]:
@@ -2445,7 +2520,65 @@ class LauncherApi:
     def start_server(self, payload: Mapping[str, object]) -> dict[str, object]:
         return self._start_server(payload)
 
-    def _start_server(self, payload: Mapping[str, object], *, replace_running: bool = True) -> dict[str, object]:
+    def start_server_with_agent(self, payload: Mapping[str, object]) -> dict[str, object]:
+        """Require a native confirmation; never return the approval code to JavaScript."""
+        if not isinstance(payload, Mapping) or not self._is_trusted_launcher_source():
+            return {"ok": False, "agentPairingError": "unavailable"}
+        if self.server_process is not None and self.server_process.poll() is None:
+            return {"ok": False, "agentPairingError": "running"}
+        en = _gui_lang(payload) == "en"
+        title = "External AI pairing" if en else "外部 AI 配对"
+        prompt = ("Start a new editor with external AI pairing enabled? Only approve agents you trust."
+                  if en else "为新启动的编辑器启用外部 AI 配对？请只授权你信任的 Agent。")
+        try:
+            window = self.window_getter()
+            confirm = window.create_confirmation_dialog
+            accepted = confirm(title, prompt)
+        except Exception:
+            return {"ok": False, "agentPairingError": "unavailable"}
+        if accepted is not True:
+            return {"ok": False, "agentPairingError": "cancelled"}
+        if not self._is_trusted_launcher_source():
+            return {"ok": False, "agentPairingError": "unavailable"}
+        approval = secrets.token_urlsafe(32)
+        result = self._start_server(payload, replace_running=False, agent_approval=approval)
+        if not result.get("ok"):
+            return result
+        if result.get("serverAlreadyRunning"):
+            return {"ok": False, "agentPairingError": "running"}
+        if not self._is_trusted_launcher_source():
+            return {**result, "agentPairingError": "display_failed"}
+
+        grouped = " ".join(approval[i:i + 4] for i in range(0, len(approval), 4))
+        message = (f"Approval code (case-sensitive, omit spaces):\n{grouped}\nFor manual entry, write it down before closing."
+                   if en else f"批准码（区分大小写，输入时去掉空格）：\n{grouped}\n如需手动输入，请在关闭前记录。")
+        try:
+            if sys.platform != "win32":
+                if type(confirm(title, message)) is not bool:
+                    return {**result, "agentPairingError": "display_failed"}
+                return result
+            question = ("OK copies the code to the clipboard. Cancel keeps pairing enabled without copying."
+                        if en else "确定将批准码复制到剪贴板。取消则不复制，仍可手动输入。")
+            while True:
+                decision = confirm(title, f"{message}\n{question}")
+                if decision is False:
+                    break
+                if decision is not True:
+                    return {**result, "agentPairingError": "display_failed"}
+                if not self._is_trusted_launcher_source():
+                    return {**result, "agentPairingError": "display_failed"}
+                try:
+                    _copy_agent_approval_windows(window, approval)
+                    break
+                except Exception:
+                    question = ("Copy failed. OK retries. Cancel closes without retrying."
+                                if en else "复制失败。确定重试，取消关闭此窗口。")
+        except Exception:
+            # A native exception may include the complete dialog text.
+            return {**result, "agentPairingError": "display_failed"}
+        return result
+
+    def _start_server(self, payload: Mapping[str, object], *, replace_running: bool = True, agent_approval: str | None = None) -> dict[str, object]:
         json_text = str(payload.get("jsonPath") or "").strip()
         if not json_text and payload.get("allowBlank") is not True:
             return _error_result("jsonPath", "server_project_required")
@@ -2454,6 +2587,8 @@ class LauncherApi:
         launch_url = f"{url}?lang={_gui_lang(payload)}"
 
         owned_server_running = self.server_process is not None and self.server_process.poll() is None
+        if agent_approval is not None and owned_server_running:
+            return {"ok": False, "agentPairingError": "running"}
         if _wait_for_server(
             url,
             timeout=EDITOR_HEALTH_PROBE_TIMEOUT,
@@ -2461,6 +2596,8 @@ class LauncherApi:
             probe_timeout=EDITOR_HEALTH_PROBE_TIMEOUT,
             retry=False,
         ):
+            if agent_approval is not None:
+                return {"ok": False, "agentPairingError": "running"}
             if not _is_editor_listener(url, port):
                 return _error_result("port", "server_port_occupied", url)
             if not json_text:
@@ -2486,31 +2623,36 @@ class LauncherApi:
             if self._stop_owned_server() is None:
                 return _error_result("port", "server_stop_pending")
         elif self.server_process is not None:
-            # The sample action must not end a working editor session, even
-            # if a normal Editor launch arrives while staging the sample.
+            # A normal Editor launch may have arrived during preparation.
             if self.server_process.poll() is None:
+                if agent_approval is not None:
+                    return {"ok": False, "agentPairingError": "running"}
                 return _error_result("", "sample_project_editor_active")
             if self._stop_owned_server() is None:
                 return _error_result("port", "server_stop_pending")
-        self.server_log_file = tempfile.TemporaryFile(mode="w+b")
+        # Never forward a paired child's startup output to JS or persisted diagnostics.
+        self.server_log_file = tempfile.TemporaryFile(mode="w+b") if agent_approval is None else None
         try:
             environment = _independent_app_child_environment()
+            if agent_approval is not None:
+                environment["MAW_EDITOR_AGENT_APPROVAL"] = agent_approval
             picker = self._native_burn_picker
             if picker is not None:
                 self._native_burn_host = BurnHost(picker)
                 self._native_burn_port = port
                 environment.update(self._native_burn_host.environment())
-            self.server_process = popen_process_tree(
+            launched_process = popen_process_tree(
                 command,
-                stdout=self.server_log_file,
+                stdout=self.server_log_file if self.server_log_file is not None else subprocess.DEVNULL,
                 stderr=subprocess.STDOUT,
                 text=True,
                 env=environment,
                 cwd=str(self.paths.root),
                 **process_group_kwargs(),
             )
+            self.server_process = launched_process
             if self._native_burn_host is not None:
-                process, host = self.server_process, self._native_burn_host
+                process, host = launched_process, self._native_burn_host
 
                 def close_burn_host_after_exit() -> None:
                     process.wait()
@@ -2519,15 +2661,18 @@ class LauncherApi:
                 threading.Thread(target=close_burn_host_after_exit, name="maw-burn-host-watch", daemon=True).start()
         except OSError as error:
             _ = self._stop_owned_server()
-            detail = f"{url} | {error}"
+            detail = f"{url} | {error}" if agent_approval is None else url
             context = self._persist_start_failure("server_start_failed", detail)
             return _error_result("port", "server_start_failed", detail, context=context)
-        if not _wait_for_server(
+        responding = _wait_for_server(
             url,
             timeout=SERVER_START_TIMEOUT,
             probe_path=EDITOR_HEALTH_PROBE_PATH,
             probe_timeout=EDITOR_HEALTH_PROBE_TIMEOUT,
-        ):
+        )
+        if agent_approval is not None and self.server_process is not launched_process:
+            return _error_result("port", "server_start_failed", url)
+        if not responding:
             exit_code = self.server_process.poll() if self.server_process else None
             if exit_code is not None:
                 detail = redact_sensitive_text(self._read_server_log())
@@ -2549,6 +2694,12 @@ class LauncherApi:
             result = _error_result("port", "server_no_response", url, context=context)
             result["diagnostics"] = diagnostics
             return result
+        if agent_approval is not None and (
+            self.server_process is None or self.server_process.poll() is not None
+            or (self._native_burn_host is not None and not self._native_burn_host.owns_editor(port))
+        ):
+            self._stop_owned_server()
+            return _error_result("port", "server_start_failed", url)
         if not _is_editor_listener(url, port):
             self._stop_owned_server()
             return _error_result("port", "server_port_occupied", url)
@@ -4620,6 +4771,8 @@ def run_app(*, debug: bool = False, devtools: bool = False, server_port: int | N
         text_select=True,
     )
     if window is not None:
+        # Keep native pairing prompts bound to the same window as the URL check.
+        api.window_getter = lambda: window
         api._native_burn_picker = partial(_pick_burn_target, window)
         window.events.closing += lambda: api.shutdown()
         # 在窗口首次显示时就同步标题栏颜色，避免内容尚未绘制时露出白色原生标题栏。
@@ -5655,12 +5808,12 @@ def _stop_external_maw_server(port: int) -> bool:
     return result.returncode == 0
 
 
-def _open_external(target: str) -> None:
+def _open_external(target: str) -> bool:
     if sys.platform == "linux" and getattr(sys, "frozen", False):
         env = restore_host_library_path(os.environ.copy())
         subprocess.Popen(["xdg-open", target], env=env)
-    else:
-        webbrowser.open(target)
+        return True
+    return webbrowser.open(target)
 
 
 def _open_existing_path(path: Path) -> dict[str, object]:

@@ -71,6 +71,10 @@ from maw.ffmpeg import resolve_ffmpeg_tools  # noqa: E402
 from maw.github_star import check_maw_starred, star_maw  # noqa: E402
 from maw.burn_diagnostics import burn_error_kind, ffmpeg_diagnostic, ffmpeg_failure_kind, ffmpeg_version  # noqa: E402
 from maw.diagnostics import app_version  # noqa: E402
+from maw.editor_agent_bridge import (  # noqa: E402
+    AGENT_BEARER, EDITOR_ACTION_FIELDS, MAX_REPLY_BYTES, PREFIX as AGENT_BRIDGE_PREFIX,
+    BridgeError, EditorAgentBridge, denied, invalid,
+)
 from maw.media_jobs import (  # noqa: E402
     MEDIA_JOB_ADMISSION_TTL, MEDIA_JOB_DOWNLOAD_WRITE_TIMEOUT_S, MediaJob, MediaJobBusy, MediaJobCancelled,
     MediaJobManager, MediaJobUnavailable,
@@ -241,6 +245,32 @@ class ProjectMutationInProgressError(RuntimeError):
 
 class StickerExportInProgressError(RuntimeError):
     """Another portable sticker export currently owns the sticker lock."""
+
+
+class StickerRevisionChangedError(ValueError):
+    pass
+
+
+def check_sticker_revision(request: dict, revision: str) -> None:
+    if "stickerRevision" in request and (not isinstance(request["stickerRevision"], str)
+            or not request["stickerRevision"].isascii() or not request["stickerRevision"]
+            or not secrets.compare_digest(request["stickerRevision"], revision)):
+        raise StickerRevisionChangedError("sticker_revision_changed")
+
+
+def timeline_has_stickers(value) -> bool:
+    pending = [value]
+    while pending:
+        item = pending.pop()
+        if isinstance(item, dict):
+            metadata = item.get("metadata")
+            moy = metadata.get("moy") if isinstance(metadata, dict) else None
+            if item.get("OTIO_SCHEMA") == "Clip.2" and isinstance(moy, dict) and isinstance(moy.get("sticker_rel"), str) and moy["sticker_rel"].strip():
+                return True
+            pending.extend(item.values())
+        elif isinstance(item, list):
+            pending.extend(item)
+    return False
 
 
 class TimelineOtiozExportInProgressError(RuntimeError):
@@ -1742,6 +1772,8 @@ def build_server_page(
     defer_reapeaks: bool = True,
     project_binding: dict[str, object] | None = None,
     native_burn: bool = False,
+    agent_bridge: bool = False,
+    sticker_revision: str = "",
 ) -> bytes:
     """Render with current web/ assets on every page request to prevent UI drift.
 
@@ -1825,9 +1857,11 @@ def build_server_page(
         server_config_json=json.dumps({
             "saveUrl": "/api/project",
             "requestToken": request_token,
+            "agentBridge": agent_bridge,
             "githubStarUrl": "/api/github-star",
             "projectSwitchPageId": secrets.token_urlsafe(24),
             "stickerRootUrl": "/api/stickers/root",
+            "stickerRevision": sticker_revision,
             "portableStickerExportUrl": "/api/exports/sticker-otio",
             "otiozStickerExportUrl": "/api/exports/sticker-otioz",
             "otiozTimelineExportUrl": "/api/exports/timeline-otioz",
@@ -1969,12 +2003,16 @@ class EditorServer(ThreadingHTTPServer):
         if self.defer_reapeaks:
             project = without_deferred_reapeaks(project)
         self.project = project
+        self.sticker_revision = secrets.token_urlsafe(24)
         self.settings = settings or ServerSettings()
         self.settings_path = settings_path
         self.stickers_dir = stickers_dir
         self.no_waveform = no_waveform
         self.peaks_per_second = peaks_per_second
         self.request_token = secrets.token_urlsafe(32)
+        self.agent_bridge = EditorAgentBridge(
+            os.environ.get("MAW_EDITOR_AGENT_APPROVAL", "") if address[0] == "127.0.0.1" else "",
+        )
         self.save_lock = threading.Lock()
         self.sticker_lock = threading.Lock()
         self.timeline_otioz_lock = threading.Lock()
@@ -2048,12 +2086,15 @@ class EditorServer(ThreadingHTTPServer):
 
     def _bind_project_locked(self, project: ServerProject) -> None:
         """Publish a new binding while settings_lock is held, even on reopen."""
+        self.agent_bridge.revoke_all()
         self.loudness_analyzer.invalidate()
         with self.media_jobs.lock:
             if self.media_jobs.active:
                 self.media_jobs.cancel(self.media_jobs.active.id)
         if self.native_burn is not None:
             self.native_burn.targets.clear()
+        if (self.project.sticker_root, self.project.stickers) != (project.sticker_root, project.stickers):
+            self.sticker_revision = secrets.token_urlsafe(24)
         self.project = project
         self.binding_generation += 1
         self.source_media_id = secrets.token_urlsafe(24)
@@ -2250,6 +2291,8 @@ class EditorServer(ThreadingHTTPServer):
         with self.sticker_lock:
             root, stickers = validate_sticker_root(raw_path) if raw_path else (None, [])
             with self.settings_lock:
+                if (self.project.sticker_root, self.project.stickers) != (root, stickers):
+                    self.sticker_revision = secrets.token_urlsafe(24)
                 self.project = replace(self.project, sticker_root=root, stickers=stickers)
             return root, stickers
 
@@ -2290,6 +2333,7 @@ class EditorServer(ThreadingHTTPServer):
             process.kill()
         except ProcessLookupError:
             pass
+
 
     def _cancel_waveform_process_locked(self) -> None:
         if self.waveform_process is not None:
@@ -3262,14 +3306,20 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
         return self.server  # type: ignore[return-value]
 
     def do_GET(self) -> None:  # noqa: N802
-        self.handle_request(include_body=True)
+        if not self.reject_agent_credentials(include_body=True):
+            self.handle_request(include_body=True)
 
     def do_HEAD(self) -> None:  # noqa: N802
-        self.handle_request(include_body=False)
+        if not self.reject_agent_credentials(include_body=False):
+            self.handle_request(include_body=False)
 
     def do_POST(self) -> None:  # noqa: N802
         path = urlsplit(self.path).path
-        if path in ("/api/thumbnails/demand", "/api/thumbnails/release"):
+        if path.startswith(AGENT_BRIDGE_PREFIX):
+            self.agent_bridge_request(path.removeprefix(AGENT_BRIDGE_PREFIX))
+        elif self.reject_agent_credentials(include_body=True):
+            return
+        elif path in ("/api/thumbnails/demand", "/api/thumbnails/release"):
             self.thumbnail_request(path, mutate=True)
         elif path == "/api/shutdown":
             self.shutdown_server()
@@ -3352,6 +3402,76 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
             self.export_ograf()
         else:
             self.send_localized_error(HTTPStatus.NOT_FOUND, "未知 API")
+
+    def reject_agent_credentials(self, *, include_body: bool) -> bool:
+        for value in self.headers.get_all("Authorization", []):
+            parts = value.lower().split()
+            if len(parts) >= 2 and parts[0] == "bearer" and parts[1].startswith(AGENT_BEARER):
+                self.send_json(HTTPStatus.FORBIDDEN, {"ok": False, "error": "forbidden"},
+                               include_body=include_body, close_connection=True)
+                return True
+        return False
+
+    def agent_bridge_request(self, route: str) -> None:
+        bridge = self.editor_server.agent_bridge
+        port = self.editor_server.server_address[1]
+        authorities = {f"127.0.0.1:{port}"}
+        if port == 80:
+            # Browsers serialize the default HTTP port without an explicit port.
+            authorities.add("127.0.0.1")
+        hosts = self.headers.get_all("Host", [])
+        allowed_origins = {f"http://{authority}" for authority in authorities}
+        previous_timeout = self.connection.gettimeout()
+        try:
+            if (not bridge.enabled or self.client_address[0] != "127.0.0.1"
+                    or len(hosts) != 1 or hosts[0] not in authorities or self.path != AGENT_BRIDGE_PREFIX + route):
+                raise denied()
+            authorization = self.headers.get_all("Authorization", [])
+            origins = self.headers.get_all("Origin", [])
+            agent = route == "agent/request"
+            channel, _, action = route.partition("/")
+            if agent:
+                if (origins or any(name.lower().startswith("sec-fetch-") for name in self.headers)
+                        or len(authorization) != 1 or not authorization[0].startswith("Bearer " + AGENT_BEARER)):
+                    raise denied()
+            else:
+                if (authorization or len(origins) != 1 or origins[0] not in allowed_origins
+                        or self.headers.get_all("Sec-Fetch-Site", []) not in ([], ["same-origin"])):
+                    raise denied()
+                tokens = self.headers.get_all("X-MAW-Request-Token", [])
+                if len(tokens) != 1:
+                    raise denied()
+                self._check_request_token({"requestToken": tokens[0]})
+                if channel != "editor" or (action != "register" and action not in EDITOR_ACTION_FIELDS):
+                    raise denied()
+            if (self.headers.get_all("Content-Type") != ["application/json"]
+                    or self.headers.get("Transfer-Encoding") is not None
+                    or len(self.headers.get_all("Content-Length", [])) != 1):
+                raise invalid()
+            self.connection.settimeout(3)
+            body = self.read_json_request(max_bytes=MAX_REPLY_BYTES if action == "reply" or agent else 4096)
+            if agent:
+                def send_result(receipt):
+                    try:
+                        self.send_json(HTTPStatus.OK, receipt)
+                    except TimeoutError:
+                        self.close_connection = True  # A partly written receipt cannot be replaced.
+
+                bridge.request(authorization[0].removeprefix("Bearer "), body, send_result)
+                return
+            elif action == "register":
+                result = bridge.register(body)
+            else:
+                result = bridge.editor(action, body)
+            self.send_json(HTTPStatus.OK, result)
+        except BridgeError as error:
+            self.send_json(error.status, {"ok": False, "error": str(error)}, close_connection=True)
+        except PermissionError:
+            self.send_json(HTTPStatus.FORBIDDEN, {"ok": False, "error": "forbidden"}, close_connection=True)
+        except (ValueError, TimeoutError, RecursionError):
+            self.send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": "invalid_request"}, close_connection=True)
+        finally:
+            self.connection.settimeout(previous_timeout)
 
     def github_star_request(self, *, write: bool) -> None:
         """Accept only a local authenticated request; repo and command are fixed server-side."""
@@ -3591,6 +3711,14 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
         try:
             request = self.read_json_request()
             self._check_request_token(request)
+            if "checkRevision" in request:
+                if request.keys() != {"requestToken", "checkRevision"}:
+                    raise ValueError("invalid_request")
+                with self.editor_server.settings_lock:
+                    revision = self.editor_server.sticker_revision
+                    check_sticker_revision({"stickerRevision": request["checkRevision"]}, revision)
+                self.send_json(HTTPStatus.OK, {"ok": True, "stickerRevision": revision})
+                return
             path = request.get("path")
             if not isinstance(path, str):
                 raise ValueError("表情包根目录格式不正确")
@@ -3599,10 +3727,17 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
                 raise ValueError("表情包目录应用方式格式不正确")
             if activate:
                 root, stickers = self.editor_server.set_sticker_root(path)
+                with self.editor_server.settings_lock:
+                    revision = self.editor_server.sticker_revision
+                    if (self.editor_server.project.sticker_root, self.editor_server.project.stickers) != (root, stickers):
+                        raise StickerRevisionChangedError("sticker_revision_changed")
             else:
                 root, stickers = validate_sticker_root(path) if path else (None, [])
         except PermissionError as error:
             self.send_json(HTTPStatus.FORBIDDEN, {"ok": False, "error": str(error)})
+            return
+        except StickerRevisionChangedError as error:
+            self.send_json(HTTPStatus.CONFLICT, {"ok": False, "error": str(error)})
             return
         except (UnicodeDecodeError, json.JSONDecodeError, OSError, ValueError) as error:
             self.send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": str(error)})
@@ -3612,6 +3747,7 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
             "root": root.as_posix() if root else "",
             "count": len(stickers),
             "stickers": stickers,
+            **({"stickerRevision": revision} if activate else {}),
         })
 
     def export_sticker_otio(self) -> None:
@@ -3625,7 +3761,9 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
             if not self.editor_server.sticker_lock.acquire(blocking=False):
                 raise StickerExportInProgressError("另一个表情包导出操作正在进行")
             try:
-                project = self.editor_server.project
+                with self.editor_server.settings_lock:
+                    check_sticker_revision(request, self.editor_server.sticker_revision)
+                    project = self.editor_server.project
                 root = project.sticker_root
                 if root is None:
                     raise ValueError("尚未验证表情包根目录")
@@ -3637,7 +3775,7 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
         except PermissionError as error:
             self.send_json(HTTPStatus.FORBIDDEN, {"ok": False, "error": str(error)})
             return
-        except StickerExportInProgressError as error:
+        except (StickerExportInProgressError, StickerRevisionChangedError) as error:
             self.send_json(HTTPStatus.CONFLICT, {"ok": False, "error": str(error)})
             return
         except (UnicodeDecodeError, json.JSONDecodeError, ValueError) as error:
@@ -3665,7 +3803,9 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
             if not self.editor_server.sticker_lock.acquire(blocking=False):
                 raise StickerExportInProgressError("另一个表情包导出操作正在进行")
             try:
-                project = self.editor_server.project
+                with self.editor_server.settings_lock:
+                    check_sticker_revision(request, self.editor_server.sticker_revision)
+                    project = self.editor_server.project
                 root = project.sticker_root
                 if root is None:
                     raise ValueError("尚未验证表情包根目录")
@@ -3677,7 +3817,7 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
         except PermissionError as error:
             self.send_json(HTTPStatus.FORBIDDEN, {"ok": False, "error": str(error)})
             return
-        except StickerExportInProgressError as error:
+        except (StickerExportInProgressError, StickerRevisionChangedError) as error:
             self.send_json(HTTPStatus.CONFLICT, {"ok": False, "error": str(error)})
             return
         except (UnicodeDecodeError, json.JSONDecodeError, ValueError) as error:
@@ -3704,16 +3844,19 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
             if not self.editor_server.timeline_otioz_lock.acquire(blocking=False):
                 raise TimelineOtiozExportInProgressError("另一个时间线 OTIOZ 导出操作正在进行")
             try:
+                with self.editor_server.settings_lock:
+                    if timeline_has_stickers(timeline):
+                        check_sticker_revision(request, self.editor_server.sticker_revision)
+                    project = self.editor_server.project
                 zip_bytes, otio_name = export_timeline_otioz(
-                    self.editor_server.project, kind, timeline,
-                    self.editor_server.project.sticker_root,
+                    project, kind, timeline, project.sticker_root,
                 )
             finally:
                 self.editor_server.timeline_otioz_lock.release()
         except PermissionError as error:
             self.send_json(HTTPStatus.FORBIDDEN, {"ok": False, "error": str(error)})
             return
-        except TimelineOtiozExportInProgressError as error:
+        except (TimelineOtiozExportInProgressError, StickerRevisionChangedError) as error:
             self.send_json(HTTPStatus.CONFLICT, {"ok": False, "error": str(error)})
             return
         except (UnicodeDecodeError, json.JSONDecodeError, ValueError) as error:
@@ -3869,8 +4012,11 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
             limit = MAX_SRT_BURN_TEXT_BYTES if subtitle_format == "srt" else MAX_ASS_TEXT_BYTES
             if len(ass_text.encode("utf-8")) > limit:
                 raise ValueError(f"{subtitle_format.upper()} 字幕内容超过 {limit // (1024 * 1024)} MB")
-            stickers = _parse_burn_sticker_inputs(
-                request.get("stickers"), self.editor_server.project.sticker_root)
+            with self.editor_server.settings_lock:
+                if request.get("stickers"):
+                    check_sticker_revision(request, self.editor_server.sticker_revision)
+                stickers = _parse_burn_sticker_inputs(
+                    request.get("stickers"), self.editor_server.project.sticker_root)
             raw_intervals = request.get("intervals")
             if raw_intervals is None:
                 intervals = []
@@ -3937,7 +4083,7 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
                 self.send_json(HTTPStatus.SERVICE_UNAVAILABLE, {
                     "ok": False, "code": "permission", "error": "无法创建烧录任务，请检查源媒体目录的写入权限",
                 })
-        except (ProjectBindingChangedError, MediaJobBusy) as error:
+        except (ProjectBindingChangedError, MediaJobBusy, StickerRevisionChangedError) as error:
             self.send_json(HTTPStatus.CONFLICT, {"ok": False, "error": str(error)})
         except MediaJobCancelled as error:
             self.send_json(HTTPStatus.CONFLICT, {"ok": False, "error": str(error), "cleanupComplete": True})
@@ -4669,6 +4815,7 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
                 project = self.editor_server.project
                 settings = self.editor_server.settings
                 project_binding = self.editor_server._project_binding_payload_locked()
+                sticker_revision = self.editor_server.sticker_revision
             page = build_server_page(
                 project,
                 settings,
@@ -4676,6 +4823,8 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
                 self.editor_server.startup_status_payload(),
                 defer_reapeaks=self.editor_server.defer_reapeaks,
                 project_binding=project_binding,
+                agent_bridge=self.editor_server.agent_bridge.enabled,
+                sticker_revision=sticker_revision,
                 native_burn=self.editor_server.native_burn is not None,
             )
             self.send_response(HTTPStatus.OK)
@@ -4708,7 +4857,18 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
                 self.send_localized_error(HTTPStatus.NOT_FOUND, "资源不存在")
             return
         if path.startswith("/stickers/"):
-            sticker_path = self.sticker_path(path[len("/stickers/"):])
+            query = parse_qs(urlsplit(self.path).query, keep_blank_values=True)
+            try:
+                with self.editor_server.settings_lock:
+                    if "stickerRevision" in query:
+                        values = query["stickerRevision"]
+                        if len(values) != 1:
+                            raise StickerRevisionChangedError("sticker_revision_changed")
+                        check_sticker_revision({"stickerRevision": values[0]}, self.editor_server.sticker_revision)
+                    sticker_path = self.sticker_path(path[len("/stickers/"):])
+            except StickerRevisionChangedError as error:
+                self.send_json(HTTPStatus.CONFLICT, {"ok": False, "error": str(error)}, include_body=include_body)
+                return
             if sticker_path:
                 self.send_file(sticker_path, include_body)
             else:
@@ -4868,6 +5028,8 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
         return parts[1] == "200"
 
     def log_message(self, format: str, *args: object) -> None:
+        if getattr(self, "path", "").startswith(AGENT_BRIDGE_PREFIX):
+            return
         message = format % args
         if self._is_quiet_poll_response(message):
             return

@@ -4324,6 +4324,7 @@ html[data-theme="light"] .mawe-tooltip .mawe-tooltip-text {
 #projectMenuActions { display: grid; gap: 8px; margin-top: 18px; }
 #projectMenuActions button { height: auto; min-height: 40px; justify-content: flex-start; padding: 10px 12px; font-size: 14px; }
 .project-dialog .project-open-actions { justify-content: flex-end; margin-top: 18px; }
+#projectDialog .project-open-actions button { max-width: 100%; min-height: 34px; height: auto; padding-block: 6px; overflow-wrap: anywhere; }
 #projectOpenPortable { margin-top: 14px; }
 #projectDialog .field { margin-top: 16px; }
 #projectDialog .field-error:not(:empty) { margin-top: 8px; }

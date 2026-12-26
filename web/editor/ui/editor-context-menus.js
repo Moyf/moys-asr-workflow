@@ -1,4 +1,6 @@
 import { MaweAi } from '../ai/editor-wiring-ai.js';
+import { openAgentTask } from '../io/editor-agent-bridge.js';
+import { MAWE_I18N } from '../../shared/editor-i18n.js';
 import { MaweBoot } from '../boot/editor-boot.js';
 import { addExtensionAtWaveformTime, addCueAtWaveformTime } from '../cues/editor-add-cue.js';
 import { unbindSelectedSubtitlePair, alignExtensionToMainTimeRange, bindSelectedSubtitlePair, beginPendingExtensionBinding } from '../cues/editor-binding-align.js';
@@ -602,6 +604,11 @@ export function initMaweContextMenus() {
   // 「左右添加字符」与「高级操作」同组不加分隔线（账本 #31）；组前的
   // 分隔线已由上方各分支在 addWrapCharsSubmenu 之前画好。
   MaweDom.ctxmenu.appendChild(advanced);
+  addSep();
+  addItem(MAWE_I18N?.language === 'en' ? 'Send to external AI…' : '交给外部 AI…', '', () => {
+    const track = AsrEditorUtils.getMainTrack(MaweBoot.DATA);
+    openAgentTask(targetIdxs.map(i => ({ track_id: track.id, segment_id: track.segments[i].id })));
+  });
   // AI 处理分组：功能总开关关闭（或模块缺失）时整组隐藏；单选/多选共用
   // 同一分组，条目由 AI 模块按选中字幕集合构建。
   if (MaweAi?.aiEnabled()) {
@@ -663,6 +670,8 @@ export function initMaweContextMenus() {
       altClickHint(),
     );
     const deleteIndices = extensionSelectionOnly ? [...MaweSelection.selectedExtensionIdxs] : [index];
+    addItem(MAWE_I18N?.language === 'en' ? 'Send to external AI…' : '交给外部 AI…', () =>
+      openAgentTask(deleteIndices.map(i => ({ track_id: track.id, segment_id: track.segments[i].id }))));
     addItem(deleteIndices.length > 1 ? `删除 ${deleteIndices.length} 条副字幕` : '删除副字幕',
       () => MaweSegmentOps.deleteExtensionSegments(deleteIndices, track), true, false, 'Delete');
     if (binding) addItem('对齐主字幕时间范围', () => alignExtensionToMainTimeRange(index, track), false, false, 'H');
@@ -808,6 +817,8 @@ export function showOverlayContextMenu(x, y, index) {
   }
   const selectedOverlay = MaweState.selection.indices('overlay');
   const speakerTargets = selectedOverlay.has(index) ? [...selectedOverlay] : [index];
+  addItem(MAWE_I18N?.language === 'en' ? 'Send to external AI…' : '交给外部 AI…', () =>
+    openAgentTask(speakerTargets.map(i => ({ track_id: overlay.id, segment_id: overlay.segments[i].id }))));
   MaweContextMenus.addWrapCharsSubmenu({ kind: 'overlay', segment });
   addSep();
   MaweContextMenus.addSpeakerSubmenu(overlay, speakerTargets, segment, 'overlay');

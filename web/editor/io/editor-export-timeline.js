@@ -1,4 +1,5 @@
 import { AsrGapRemoveCore } from '../../shared/gap-remove-core.js';
+import { stickerRevisionFields, timelineHasSticker, stickerRevisionError } from './editor-sticker-revision.js';
 import { MaweBoot } from '../boot/editor-boot.js';
 import { MaweHost } from '../boot/editor-host.js';
 import { MaweInlineEdit } from '../cues/editor-inline-edit.js';
@@ -695,6 +696,8 @@ export function initExportTimelineModule() {
     if (MaweInlineEdit.editingState) MaweInlineEdit.finishEdit(true);
     const payload = buildTimeline();
     if (!payload) return;
+    const timeline = JSON.parse(payload);
+    const revision = stickerRevisionFields(MaweBoot.SERVER_CONFIG, timelineHasSticker(timeline));
     if (!MaweBoot.SERVER_CONFIG?.canOtozStickerExport || !MaweBoot.SERVER_CONFIG?.otiozStickerExportUrl) {
       MaweHint.flashHint(tr('当前工程无法导出表情包 OTIOZ（需要以 server-editor 打开并绑定工程文件）'), 'warning');
       return;
@@ -707,12 +710,13 @@ export function initExportTimelineModule() {
         body: JSON.stringify({
           requestToken: MaweBoot.SERVER_CONFIG.requestToken,
           kind,
-          timeline: JSON.parse(payload),
+          timeline,
+          ...revision,
         }),
       });
       if (!response.ok) {
         const err = await response.json().catch(() => ({}));
-        throw new Error(err.error || `服务器返回 ${response.status}`);
+        throw new Error(stickerRevisionError(err.error, MAWE_I18N?.language) || err.error || `服务器返回 ${response.status}`);
       }
       const blob = await response.blob();
       MaweHint.flashHint(tr('OTIOZ 已生成，图片已打包进 zip'), 'success');
@@ -731,6 +735,8 @@ export function initExportTimelineModule() {
     if (MaweInlineEdit.editingState) MaweInlineEdit.finishEdit(true);
     const payload = buildTimeline();
     if (!payload) return false;
+    const timeline = JSON.parse(payload);
+    const revision = stickerRevisionFields(MaweBoot.SERVER_CONFIG, timelineHasSticker(timeline));
     if (!MaweBoot.SERVER_CONFIG?.canOtozTimelineExport || !MaweBoot.SERVER_CONFIG?.otiozTimelineExportUrl) {
       MaweHint.flashHint(tr('当前工程无法导出时间线 OTIOZ（需要以 server-editor 打开并绑定工程文件）'), 'warning');
       return false;
@@ -743,12 +749,13 @@ export function initExportTimelineModule() {
         body: JSON.stringify({
           requestToken: MaweBoot.SERVER_CONFIG.requestToken,
           kind,
-          timeline: JSON.parse(payload),
+          timeline,
+          ...revision,
         }),
       });
       if (!response.ok) {
         const error = await response.json().catch(() => ({}));
-        throw new Error(error.error || `服务器返回 ${response.status}`);
+        throw new Error(stickerRevisionError(error.error, MAWE_I18N?.language) || error.error || `服务器返回 ${response.status}`);
       }
       const blob = await response.blob();
       MaweHint.flashHint(tr('时间线 OTIOZ 已生成，媒体已打包进 zip'), 'success');

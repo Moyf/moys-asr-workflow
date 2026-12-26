@@ -231,6 +231,45 @@ __WAVEFORM_CSS__
   </div>
 </dialog>
 
+<dialog class="modal" id="agent-bridge-dialog" aria-labelledby="agent-bridge-title">
+  <form id="agent-bridge-form">
+    <h3 id="agent-bridge-title" data-agent-en="External AI connection" data-agent-zh="外部 AI 连接">外部 AI 连接</h3>
+    <p data-agent-en="Allow a local agent to read the main and overlay tracks and their selection in this window, and send read-only probes, for up to 10 minutes. Reading and actions are limited to the chosen scope; writing and notifications require separate authorization." data-agent-zh="允许本机 Agent 读取此窗口的主轨、拓展轨及其选区并发送只读探测，有效期 10 分钟。读取和操作受所选范围限制；写入与通知须分别授权。">允许本机 Agent 读取此窗口的主轨、拓展轨及其选区并发送只读探测，有效期 10 分钟。读取和操作受所选范围限制；写入与通知须分别授权。</p>
+    <p data-agent-en="Start a new editor with external AI pairing from the Launcher and enter its local approval code here." data-agent-zh="在启动器中选择启用外部 AI 配对并打开新编辑器，然后在此输入本机批准码。">在启动器中选择启用外部 AI 配对并打开新编辑器，然后在此输入本机批准码。</p>
+    <p data-agent-en="Canceling Open Project before choosing a file keeps access. Once loading begins (even if it fails or is canceled), or when this window closes or reloads, it stops replying and requests revocation." data-agent-zh="打开工程时，没选文件就取消会保留授权。进入工程加载后（即使失败或取消）、关闭或刷新时，本窗口会停发回执并请求撤销。">打开工程时，没选文件就取消会保留授权。进入工程加载后（即使失败或取消）、关闭或刷新时，本窗口会停发回执并请求撤销。</p>
+    <details>
+      <summary data-agent-en="About revocation and delivery" data-agent-zh="撤销与传输说明">撤销与传输说明</summary>
+      <p data-agent-en="The server rejects the old grant once revocation takes effect or the lease expires. While revocation is unconfirmed, requests already sent can still be processed. The server waits up to 5 seconds for valid delivery confirmation, not for end-to-end delivery. Revocation confirmation waits for the server to finish writing or fail; the client may still be reading. Data already handed to the transport cannot be recalled." data-agent-zh="撤销生效或租约到期后，服务端才拒绝原授权；撤销未确认时，已发出的请求仍可能被处理。服务端最多等待 5 秒接收有效交付确认，这不是端到端时限。撤销确认会等待服务端写入完成或失败，不代表客户端已读完；已交给传输的内容无法收回。">撤销生效或租约到期后，服务端才拒绝原授权；撤销未确认时，已发出的请求仍可能被处理。服务端最多等待 5 秒接收有效交付确认，这不是端到端时限。撤销确认会等待服务端写入完成或失败，不代表客户端已读完；已交给传输的内容无法收回。</p>
+    </details>
+    <label><span data-agent-en="Local approval code" data-agent-zh="本机批准码">本机批准码</span> <input id="agent-bridge-approval" type="password" autocomplete="off" maxlength="256" required></label>
+    <label class="modal-check-row"><input id="agent-bridge-secondary" type="checkbox"><span data-agent-en="Allow the bilingual track named in each request, even if hidden or disabled" data-agent-zh="允许读取每次请求指定的双语轨（即使隐藏或停用）">允许读取每次请求指定的双语轨（即使隐藏或停用）</span></label>
+    <label><span data-agent-en="Scope for reading and actions" data-agent-zh="读取和操作范围">读取和操作范围</span> <select id="agent-bridge-scope"><option value="tracks" data-agent-en="All subtitles in authorized tracks" data-agent-zh="当前授权轨道的全部字幕">当前授权轨道的全部字幕</option><option value="selection" data-agent-en="Only currently selected subtitles (fixed at authorization)" data-agent-zh="仅限当前选中的字幕（授权时固定）">仅限当前选中的字幕（授权时固定）</option></select></label>
+    <fieldset class="agent-bridge-permissions"><legend data-agent-en="Allowed actions (optional)" data-agent-zh="允许的操作（可不选）">允许的操作（可不选）</legend>
+      <label><input type="checkbox" value="replace_text"> <span data-agent-zh="修改字幕文字" data-agent-en="Edit subtitle text">修改字幕文字</span></label><label><input type="checkbox" value="set_color"> <span data-agent-zh="设置颜色" data-agent-en="Set color">设置颜色</span></label><label><input type="checkbox" value="add_review"> <span data-agent-zh="添加复核标记" data-agent-en="Add review marker">添加复核标记</span></label><label><input type="checkbox" value="add_marker"> <span data-agent-zh="添加标记" data-agent-en="Add marker">添加标记</span></label><label><input type="checkbox" value="add_gap"> <span data-agent-zh="建议空隙" data-agent-en="Suggest gap">建议空隙</span></label><label><input type="checkbox" value="bind_sticker"> <span data-agent-zh="绑定表情包" data-agent-en="Bind sticker">绑定表情包</span></label><label><input type="checkbox" value="notify"> <span data-agent-zh="发送通知" data-agent-en="Send notifications">发送通知</span></label>
+    </fieldset>
+    <div class="actions">
+      <button type="submit" class="primary" data-agent-en="Authorize this window" data-agent-zh="授权此窗口">授权此窗口</button>
+      <button type="button" id="agent-bridge-close" data-agent-en="Close" data-agent-zh="关闭">关闭</button>
+    </div>
+  </form>
+  <p id="agent-bridge-status" role="status"></p>
+  <p id="agent-bridge-task-status" role="status"></p>
+  <div class="actions"><button type="button" id="agent-bridge-task-open" disabled data-agent-en="Send task" data-agent-zh="发送任务">发送任务</button><button type="button" id="agent-bridge-task-cancel" disabled data-agent-en="Cancel task" data-agent-zh="取消任务">取消任务</button><button type="button" id="agent-bridge-records" data-agent-en="Show records" data-agent-zh="查看记录">查看记录</button></div>
+  <div id="agent-bridge-record-list"></div>
+  <div class="actions"><button type="button" id="agent-bridge-retry" hidden data-agent-en="Retry revocation" data-agent-zh="重试撤销">重试撤销</button></div>
+  <div id="agent-bridge-grant" hidden>
+    <p id="agent-bridge-grant-summary"></p>
+    <label><span data-agent-en="Pairing credential (share only with a trusted agent)" data-agent-zh="配对凭据（仅提供给你信任的 Agent）">配对凭据（仅提供给你信任的 Agent）</span>
+      <textarea id="agent-bridge-pairing" readonly rows="3" spellcheck="false"></textarea>
+    </label>
+    <div class="actions"><button type="button" id="agent-bridge-copy" data-agent-en="Copy credential" data-agent-zh="复制配对凭据">复制配对凭据</button><button type="button" id="agent-bridge-revoke" data-agent-en="Revoke access" data-agent-zh="撤销授权">撤销授权</button></div>
+  </div>
+</dialog>
+<div class="agent-bridge-notice" hidden><strong id="agent-bridge-notice-source"></strong><span id="agent-bridge-notification" role="status" aria-live="polite"></span><button type="button" id="agent-bridge-dismiss" data-agent-en="Dismiss" data-agent-zh="关闭">关闭</button></div>
+<dialog class="modal agent-bridge-task" id="agent-bridge-task-dialog">
+  <form id="agent-bridge-task-form"><h3 data-agent-en="Send selected subtitles to external AI" data-agent-zh="将选中字幕交给外部 AI">将选中字幕交给外部 AI</h3><label><span data-agent-en="Instructions" data-agent-zh="任务要求">任务要求</span><textarea id="agent-bridge-prompt" maxlength="2000" required></textarea></label><p id="agent-bridge-task-error" role="status"></p><div class="actions"><button type="submit" data-agent-en="Send" data-agent-zh="发送">发送</button><button type="button" id="agent-bridge-task-close" data-agent-en="Close" data-agent-zh="关闭">关闭</button></div></form>
+</dialog>
+
 <!-- 可拖动的非模态静音空隙工具窗 -->
 <aside class="gap-remove-panel" id="gap-remove-panel" role="dialog" aria-modal="false" aria-hidden="true" aria-labelledby="gap-remove-panel-title">
   <header class="gap-remove-panel-header" id="gap-remove-drag-handle">
@@ -1877,8 +1916,8 @@ __WAVEFORM_CSS__
 <span class="editor-settings-group-heading" id="default-sticker-root-title">默认文件夹</span>
 <div class="editor-settings-group" role="group" aria-labelledby="default-sticker-root-title"><div class="editor-settings-sub-group"><label class="editor-settings-item" for="sticker-root-input">默认目录</label><div class="sticker-root-controls"><input type="text" id="sticker-root-input" placeholder="输入绝对路径" autocomplete="off" aria-describedby="sticker-root-status"><button type="button" id="sticker-root-read">应用</button></div><p class="editor-settings-hint" id="sticker-root-status" role="status" aria-live="polite"></p><small class="editor-settings-hint">工程设置中的覆盖目录优先；清空覆盖后恢复使用默认目录。</small></div></div>
 </div>
-  <div class="editor-settings-page" id="editor-settings-page-ai" role="tabpanel" aria-labelledby="editor-settings-tab-ai" hidden><span class="editor-settings-group-heading" id="ai-feature-title">AI 辅助</span>
-<div class="editor-settings-group" role="group" aria-labelledby="ai-feature-title"><div class="editor-settings-sub-group"><label class="toggle editor-settings-item" title="开启后，右键菜单提供「AI 处理」入口；关闭时所有 AI 入口隐藏"><input type="checkbox" id="ai-feature-toggle"> 启用 AI 功能</label>
+  <div class="editor-settings-page" id="editor-settings-page-ai" role="tabpanel" aria-labelledby="editor-settings-tab-ai" hidden><div class="editor-settings-group agent-bridge-preferences"><label class="toggle editor-settings-item"><input type="checkbox" id="agent-bridge-review-internal"> <span data-agent-en="Review internal AI suggestions before applying" data-agent-zh="内置 AI 建议应用前核对">内置 AI 建议应用前核对</span></label><label class="toggle editor-settings-item"><input type="checkbox" id="agent-bridge-review-external"> <span data-agent-en="Review external AI suggestions before applying" data-agent-zh="外部 AI 建议应用前核对">外部 AI 建议应用前核对</span></label></div><span class="editor-settings-group-heading" id="ai-feature-title">AI 辅助</span>
+<p class="editor-settings-hint" data-agent-en="Color and sticker changes still require preview, and gaps still require confirmation even when review is off. Internal review applies only to supported tasks." data-agent-zh="关闭核对后，颜色和表情包仍须预览，空隙仍须确认；内置 AI 核对仅对已支持的任务生效。">关闭核对后，颜色和表情包仍须预览，空隙仍须确认；内置 AI 核对仅对已支持的任务生效。</p><div class="editor-settings-group" role="group" aria-labelledby="ai-feature-title"><div class="editor-settings-sub-group"><label class="toggle editor-settings-item" title="开启后显示内置 AI 处理入口；关闭不影响外部 AI 连接，停止外部访问请撤销授权"><input type="checkbox" id="ai-feature-toggle"> 启用内置 AI 功能</label>
 <small class="editor-settings-hint">供应商、模型与密钥与 Launcher 工具箱共享同一份配置，改一处两边同步；密钥保存在本机 .env，不会上传。</small></div></div>
 <span class="editor-settings-group-heading" id="ai-provider-title">供应商与模型</span>
 <div class="editor-settings-group" role="group" aria-labelledby="ai-provider-title"><div class="editor-settings-sub-group">

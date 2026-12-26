@@ -717,7 +717,7 @@
       <p id="recentProjectEmpty" class="hint" data-i18n="redesign_no_recent_projects">还没有最近工程。</p>
       <div class="recent-projects-note"><span class="hint" data-i18n="project_local">仅在本机记录，最多保留 30 条。</span><button type="button" id="manageHistory" class="inline-link" data-i18n="project_manage">管理记录</button></div>
     </section>
-    <section class="card project-server-strip"><span id="projectServerState" class="hint" aria-live="polite"></span><button id="projectStopServer" class="ghost small hidden" type="button" data-i18n="server_stop">停止服务器</button><button id="projectOpenEditor" class="ghost" type="button" data-i18n="open_editor">打开编辑器</button><button id="serviceSettings" type="button" class="ghost small" data-i18n="project_service">服务设置</button></section>
+    <section class="card project-server-strip"><span id="projectServerState" class="hint" aria-live="polite"></span><button id="projectStopServer" class="ghost small hidden" type="button" data-i18n="server_stop">停止服务器</button><button id="projectOpenEditor" class="ghost" type="button" data-i18n="open_editor">打开编辑器</button><button id="projectOpenAgentEditor" class="ghost" type="button" data-i18n="agent_open_editor">启用外部 AI 配对并打开</button><button id="serviceSettings" type="button" class="ghost small" data-i18n="project_service">服务设置</button></section>
     <dialog id="serviceDialog" class="project-dialog" closedby="any" aria-labelledby="serviceTitle">
       <div class="server-card-heading"><h2 id="serviceTitle" data-i18n="project_service">服务设置</h2><button class="project-close ghost small" type="button" data-i18n-aria-label="project_close" aria-label="关闭"><svg class="i" aria-hidden="true"><use href="#i-x"></use></svg></button></div>
       <div class="field"><label for="port" data-i18n="port">端口</label><div class="port-row"><input id="port" type="number" min="1" max="65535" value="8250"><button id="refreshServerStatus" class="ghost small" type="button" data-i18n="server_refresh" title="刷新当前端口的服务器状态">刷新</button></div><p id="portError" class="field-error"></p></div>
@@ -758,7 +758,10 @@
           <p class="hint" style="margin-top: 8px" data-i18n="server_remember_media_hint">成功加载后写回媒体路径并保留备份；取消勾选则仅本次使用。</p>
           <p id="serverMediaPathError" class="field-error"></p>
         </div>
-        <div class="project-open-actions"><button id="projectOpenSelected" class="primary" type="button" data-i18n="redesign_open_selected">打开所选工程</button></div>
+        <div class="project-open-actions">
+          <button id="projectOpenSelected" class="primary" type="button" data-i18n="redesign_open_selected">打开所选工程</button>
+          <button id="projectOpenSelectedAgent" class="ghost" type="button" data-i18n="agent_open_editor" disabled>启用外部 AI 配对并打开</button>
+        </div>
       </div>
     </section>
     </dialog>

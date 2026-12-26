@@ -1,0 +1,262 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>把选中的字幕交给外部 AI · MAW 2.0 功能分支 · Draft #511</title>
+  <style>
+    :root {
+      --ink: #182c32;
+      --muted: #50656a;
+      --rule: #c3cfcc;
+      --accent: #006856;
+      --cut: #a53726;
+      --mono: Consolas, Menlo, "Liberation Mono", monospace;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      color: var(--ink);
+      background: #fafaf6;
+      font: 1rem/1.75 "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
+      overflow-wrap: anywhere;
+    }
+    main { width: min(68rem, 92%); margin: auto; padding: 2rem 0 3rem; }
+    h1, h2, p, figure, ol, dl, dd { margin: 0; }
+    .line, nav { display: flex; flex-wrap: wrap; align-items: baseline; gap: .5rem 1.2rem; }
+    .line { justify-content: space-between; }
+    .mast {
+      border-bottom: 2px solid;
+      padding-bottom: .65rem;
+      font-size: .9rem;
+      font-variant-numeric: tabular-nums;
+    }
+    .mast b { margin-right: auto; font-size: 1.05rem; }
+    .mast span, dt, summary, a { color: var(--accent); font-weight: 700; }
+    h1 { margin: .7em 0 .2em; font-size: clamp(1.8rem, 4vw, 3rem); line-height: 1.3; }
+    .lead { font-size: 1.1rem; text-wrap: pretty; }
+    figure { margin: 1.5rem 0 2rem; background: #fff; border-block: 1px solid var(--ink); }
+    figcaption, .cue { padding: .9rem 1.35rem; }
+    figcaption, .note, footer { color: var(--muted); font-size: .91rem; }
+    figcaption b { color: var(--ink); }
+    .cue {
+      display: grid;
+      align-items: center;
+      grid-template-columns: 8rem 1fr 1.5rem 1fr minmax(12rem, 1.2fr);
+      gap: .5rem;
+      border-top: 1px solid var(--rule);
+    }
+    .cue time, .cue small b { font: bold 1rem var(--mono); white-space: nowrap; color: var(--accent); }
+    .cue time { display: block; }
+    .cue span { font-size: 1.25rem; font-weight: 600; }
+    .cue small { font-size: .9rem; color: var(--muted); }
+    .arrow { color: var(--muted); }
+    .timing { padding: .7rem 1.35rem; border-top: 1px solid var(--rule); font-size: .94rem; }
+    del { color: var(--cut); background: #fae7df; text-decoration-thickness: 2px; }
+    ins { color: var(--accent); background: #d8f2e7; text-underline-offset: .15em; }
+    .columns { display: grid; grid-template-columns: 1.08fr 1fr; gap: 5%; }
+    .columns > * { min-width: 0; }
+    h2 { font-size: 1.35rem; line-height: 1.45; margin-bottom: .7rem; }
+    ol { list-style: decimal-leading-zero; padding-left: 2rem; }
+    li { padding-left: .35rem; }
+    li::marker { color: var(--accent); font: bold .96rem var(--mono); }
+    li + li, dt:not(:first-child) { margin-top: .9rem; }
+    details, .note, aside p { margin-top: .6rem; }
+    summary { width: fit-content; cursor: pointer; text-decoration: underline dotted; text-underline-offset: .3em; }
+    details p { margin-top: .45rem; }
+    code { font: .92em/1.55 var(--mono); }
+    pre { margin: .5rem 0; padding: .7rem .9rem; background: #e9efec; white-space: pre-wrap; overflow-wrap: anywhere; user-select: all; }
+    pre code { font-size: .88rem; }
+    .policy dt { display: flex; flex-wrap: wrap; gap: .2rem 1rem; justify-content: space-between; align-items: baseline; }
+    .policy dt span { color: var(--muted); font-size: .9rem; }
+    .warning { color: var(--cut); }
+    aside section + section, footer { margin-top: 1.35rem; padding-top: 1.15rem; border-top: 1px solid var(--rule); }
+    .phases { display: grid; grid-template-columns: max-content 1fr; gap: .55rem .9rem; }
+    .phases dt { margin-top: 0; }
+    footer p + p { margin-top: .25rem; }
+    nav { margin-top: .75rem; }
+    a { text-underline-offset: .25em; }
+    a:hover, summary:hover { color: var(--cut); }
+    :focus-visible { outline: 3px solid var(--accent); outline-offset: 4px; }
+    @media screen and (prefers-color-scheme: dark) {
+      :root {
+        color-scheme: dark;
+        --ink: #edf5f2;
+        --muted: #bbcfcb;
+        --rule: #4e6768;
+        --accent: #83e0c4;
+        --cut: #ffb09d;
+      }
+      body { background: #102025; }
+      figure { background: #182c30; }
+      pre { background: #20373b; }
+      del { background: #502e28; }
+      ins { background: #11473e; }
+    }
+    @media screen and (max-width: 58rem) {
+      main { width: min(40rem, 90%); padding-top: 1.25rem; }
+      .columns { display: block; }
+      aside { margin-top: 1.75rem; }
+      .cue { grid-template-columns: 1fr auto 1fr; gap: .45rem; }
+      .cue small { grid-column: 1 / -1; }
+      .cue time { display: inline; }
+      .cue span { font-size: clamp(1rem, 4.4vw, 1.25rem); }
+      .cue, figcaption, .timing { padding: .85rem 1rem; }
+      .mast b { flex-basis: 100%; }
+      .mast { gap: .15rem .75rem; }
+      ol { padding-left: 1.7rem; }
+      pre { padding-inline: .65rem; }
+    }
+    @media screen and (max-width: 24rem) {
+      .cue, figcaption, .timing { padding-inline: .65rem; }
+      .cue { gap: .25rem; }
+      .mast { font-size: .82rem; }
+    }
+    @page { size: A4 portrait; margin: 12mm; }
+    @media print {
+      :root { font-size: 9pt; }
+      body { background: white; line-height: 1.38; }
+      main { width: 100%; padding: 0; }
+      h1 { font-size: 21pt; margin-top: .35em; }
+      h2 { margin-bottom: .45rem; font-size: 1.2rem; }
+      figure { margin: .7rem 0 .9rem; }
+      .cue { grid-template-columns: 11rem 1fr 1.5rem 1fr 14rem; }
+      .cue time { display: inline; }
+      .cue time, .cue small b { font-size: .94rem; }
+      .cue span { font-size: 1.1rem; }
+      .cue, figcaption, .timing { padding: .3rem .65rem; }
+      .columns { gap: 3%; grid-template-columns: 1.16fr 1fr; }
+      details, .note, aside p, details p, nav { margin-top: .3rem; }
+      li + li, .policy dt:not(:first-child) { margin-top: .55rem; }
+      aside section + section, footer { margin-top: .8rem; padding-top: .75rem; }
+      summary, .supplement { display: none; }
+      details:not([open])::details-content { content-visibility: visible; }
+      details, .note, footer { font-size: .9rem; }
+      pre { padding: .25rem .4rem; margin: .3rem 0; }
+      pre code { line-height: 1.25; }
+      li, figure, pre, footer { break-inside: avoid; }
+      a { color: inherit; }
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <div class="line mast">
+        <b>MAW　字幕编辑器</b>
+        <span>面向 2.0 · Draft #511</span>
+        <time datetime="2026-12-25">2026-12-25</time>
+      </div>
+      <h1>把选中的字幕交给外部 AI</h1>
+      <p class="lead">在编辑器里选两句发给本机客户端，或由客户端主动提建议。整批改动可一次撤销。</p>
+      <p class="note">第二至第四阶段已接入 #511 功能分支，目标为 2.0dev，尚未合入，未发布。启动器只负责开启配对服务。</p>
+    </header>
+
+    <figure>
+      <figcaption class="line"><b>字幕校样 · 主轨两句</b><span>合成字幕实测　原文 → 普通 SRT</span></figcaption>
+      <div class="cue">
+        <small>原句起点 <time datetime="PT3.2S">00:03.200</time></small>
+        <span><del>我</del>我想说奥卡</span><b class="arrow">→</b><span>我想说奥卡</span>
+        <small>导出时段 <b>3.500–5.000</b> 秒</small>
+      </div>
+      <div class="cue">
+        <small>原句起点 <time datetime="PT5.6S">00:05.600</time></small>
+        <span>它能<del>较</del>对字幕</span><b class="arrow">→</b><span>它能<ins>校</ins>对字幕</span>
+        <small>导出时段 <b>5.600–7.400</b> 秒</small>
+      </div>
+      <p class="timing">第一个「我」占 3.200–3.500 秒。普通 SRT 保留原时轴，第一句从第二个「我」开始，工程原文仍在。第二句直接改字，时间不变。</p>
+    </figure>
+
+    <div class="columns">
+      <section>
+        <h2>用工程副本试一次</h2>
+        <ol>
+          <li>
+            <strong>开启配对。</strong>已有普通服务时，先保存并关闭工程，再停止服务。在启动器「工程」页点「打开工程…」，选带字词时间的副本，点「启用外部 AI 配对并打开」，在系统窗口确认。
+            <p class="note">也可留空路径，点工程页的同名按钮，再从空白编辑器载入副本。「打开所选工程」和最近工程的普通「打开」都不会启用配对。</p>
+            <details class="supplement">
+              <summary>怎样输入本机批准码？</summary>
+              <p>批准码每四个字符一组，手输时去掉空格，保留大小写。Windows 在批准码窗口点「确定」才会复制，失败可重试或取消复制、改用手输。macOS 和 Linux 需有可信的原生确认窗口，只能手输。</p>
+            </details>
+          </li>
+          <li>
+            <strong>只授权这两句。</strong>配对默认关闭。启用后默认只读，初始范围是主轨和拓展轨的全部字幕。选中两句，按 Ctrl+K 或 ⌘K 搜 <code>pair</code>，输入批准码。
+            <p>选「仅限当前选中的字幕（授权时固定）」，勾选「修改字幕文字」和「建议空隙」，点「授权此窗口」→「复制配对凭据」。</p>
+            <p class="note">未手选范围时，勾选操作会自动切到固定选区。改选不扩大授权。需要整轨时可手动指定。双语轨须另行允许，客户端每次都要指定轨道 ID。</p>
+            <details class="supplement">
+              <summary>哪些情况需要重新配对？</summary>
+              <p>授权最长 10 分钟。固定选区里的字幕删掉再建，即使沿用同一编号也要重新配对。只在文件选择器里取消会保留授权。一旦开始加载工程，即使失败也会撤销授权。</p>
+            </details>
+          </li>
+          <li>
+            <strong>启动本机示例客户端。</strong>在同版源码根目录运行，保持终端开启。
+            <pre><code>python -X utf8 -u examples/orca_editor_agent.py --listen</code></pre>
+            <p class="warning">配对 JSON 只粘贴到可信客户端的隐藏输入处，别贴进聊天、日志或命令行参数。</p>
+          </li>
+          <li>
+            <strong>右键选「交给外部 AI…」。</strong>输入「第一句跳过第一个我，第二句把较对改成校对」，点「发送」。脚本领取任务，你可以手动回答，无需调用模型。
+            <details>
+              <summary>手动交回这两项的 JSONL 示例</summary>
+              <p>本机地址来自配对信息。收到 <code>task</code> 后，用实际 <code>taskId</code> 替换 <code>t1</code>，核对轨道、字幕和字词 ID。确认 <code>w0</code> 对应第一个「我」，按实际内容调整后在同一终端回复一行。</p>
+              <pre><code>{"taskId":"t1","operations":[{"id":"a","action":"add_gap","target":{"track_id":"main","segment_id":"s1"},"wordIds":["w0"]},{"id":"b","action":"replace_text","target":{"track_id":"main","segment_id":"s2"},"text":"它能校对字幕"}]}</code></pre>
+              <p>无需修改时，替换任务 ID 后回复 <code>{"taskId":"t1","operations":[]}</code>。主动提交至少要有一项。</p>
+            </details>
+          </li>
+          <li>
+            <strong>核对再应用。</strong>看到 <code>pending</code>，回编辑器核对轨道和原文，勾选后点「应用已选 2 项」。看清时段再点「确认应用」。监听器自动查回执。两项都生效后，撤销一次就能还原，想保留则重做并保存。
+          </li>
+        </ol>
+      </section>
+
+      <aside>
+        <section>
+          <h2>哪些建议会停下来等你？</h2>
+          <dl class="policy">
+            <dt>改文字、加标记、加复核 <span>默认核对</span></dt>
+            <dd>标记落在句首，复核覆盖整句。在「全局设置 → AI 功能」可分别控制内置和外部核对。仅含这三类的批次，发起和提交时都关闭「外部 AI 建议应用前核对」，有效项就可直接应用。</dd>
+            <dt>改颜色、绑定贴纸 <span>必须先看预览</span></dt>
+            <dd>点「预览效果」逐项查看，贴纸预览失败会跳过该项。只用已加载的贴纸。为避免误用同名图片，换库后要重新加载，让客户端重读素材再提交。</dd>
+            <dt>移除间隙（Gap） <span>单独确认时段</span></dt>
+            <dd>只处理主轨一句内的连续完整字词。用 <code>wordIds</code> 区分两个「我」。时间码不可靠时默认不勾选，手动勾选后仍无法定位就跳过。原媒体不变，开启「播放时跳过空隙」才会跳过，去空隙导出才压缩时间。</dd>
+          </dl>
+          <p><strong>为什么分两句？</strong>改字可能改变字词位置。同一句同时选改字和移除间隙，会跳过间隙建议，避免误删。</p>
+          <details class="supplement">
+            <summary>预览和实际播放有什么区别？</summary>
+            <p>颜色预览是示意。普通播放时副字幕仍用基础色，关闭颜色预览也只改标注。ASS 播放效果取决于样式。颜色和贴纸依赖 v2 分组，会牵连其他字幕的操作会跳过。</p>
+          </details>
+        </section>
+
+        <section>
+          <h2>中途改了字幕怎么办？</h2>
+          <p>点「稍后查看」，完成手动编辑后，从主工具栏点「查看 AI 建议」→「重新检查」。若收到 <code>busy</code>，先结束拖动或按 Tab 离开输入框，再重启监听器重试。手改和 AI 建议可分开撤销。</p>
+          <p class="note">失联先到连接窗口点「查看记录」，别重复提交。记录只留在本次工程会话。要停止等待点「取消任务」，用完点「撤销授权」。</p>
+        </section>
+
+        <section>
+          <h2>这次接入了哪些操作？</h2>
+          <dl class="phases">
+            <dt>第二阶段</dt>
+            <dd>内置加粗和 Emoji 共用逐项校验、核对和整批撤销。翻译要写入副字幕，智能合并会改变分句，保留各自的核对流程。</dd>
+            <dt>第三阶段</dt>
+            <dd>按窗口授权。主动提交时去掉 <code>--listen</code> 单独运行，先读字幕，再用这次快照提建议，不填任务 ID。「发送通知」需单独授权，只显示提示。</dd>
+            <dt>第四阶段</dt>
+            <dd>右键发任务，客户端交回建议、查回执。未新增常驻插件。接入 AI 时，宿主须保持监听进程运行，持续读取任务并写回应答。</dd>
+          </dl>
+        </section>
+      </aside>
+    </div>
+
+    <footer>
+      <p><strong>本机验收</strong>　真实 Orca 会话监听、客户端主动请求、两句校样导出与撤销重做、启动器创建服务子进程及英文配对状态已验证。协作相关浏览器测试 47 项通过，其中 1 项用测试页面发送真实请求。</p>
+      <p><strong>全量测试</strong>　Chromium 首跑 19 项失败，对照复测未发现只在本分支失败的用例。Node 的 ASS 测试文件加载失败、Python 的 Windows 权限错误在基线也能复现。另有用例因平台条件或缺少样例跳过。</p>
+      <p><strong>验证边界</strong>　内置 AI 服务、原生弹窗、系统浏览器启动和剪贴板使用替身。其他平台和其他 AI 宿主未实测。本机结果不能替代 GitHub 正式检查。</p>
+      <nav aria-label="同版源码文档">
+        <a href="../../../user/EXTERNAL_AI.md">外部 AI 使用指南</a>
+        <a href="../../../../examples/orca_editor_agent.md">客户端示例</a>
+        <a href="../../../engineering/EDITOR_AGENT_PROTOCOL.md">协议与回执</a>
+        <a href="REVIEW_FINDINGS.md">审查记录、测试明细与复现步骤</a>
+      </nav>
+    </footer>
+  </main>
+</body>
+</html>
