@@ -90,14 +90,15 @@ test('all editor-open entries confirm before replacing the current project', asy
     await window.MAWLauncher.openServerEditor();
   });
   await page.locator('#navProjects').click();
-  await page.locator('#projectChoose').click();
   await page.locator('#jsonPath').fill('D:\\Demo\\next.mosp');
   await page.keyboard.press('Escape');
   await page.locator('#projectOpenEditor').click();
+  await expect(page.locator('#batchConfirmModal')).toBeHidden();
+  await expect(page.locator('#projectServerState')).toContainText('current.mosp');
+  await page.locator('#projectOpenSelected').click();
   await expect(page.locator('#batchConfirmModal')).toBeVisible();
   expect(await page.evaluate(() => window.serverStarts)).toEqual(['D:\\Demo\\current.mosp']);
   await page.locator('#batchConfirmNo').click();
-  await page.locator('#projectChoose').click();
   await page.locator('#projectOpenSelected').click();
   await expect(page.locator('#batchConfirmModal')).toBeVisible();
   await page.locator('#batchConfirmNo').click();
@@ -127,13 +128,11 @@ test('all editor-open entries confirm before replacing the current project', asy
   expect(await page.evaluate(() => window.serverStarts)).toHaveLength(2);
   // A changed target during an awaited probe must not bypass that confirmation.
   await page.locator('#navProjects').click();
-  await page.locator('#projectChoose').click();
   await page.locator('#jsonPath').fill('D:\\Demo\\approved.mosp');
   await page.evaluate(() => { window.holdMediaCheck = true; });
   await page.locator('#projectOpenSelected').click();
   await page.locator('#batchConfirmYes').click();
   await page.waitForFunction(() => typeof window.finishMediaCheck === 'function');
-  await page.locator('#projectChoose').click();
   await page.locator('#jsonPath').fill('D:\\Demo\\unapproved.mosp');
   await page.evaluate(() => { window.holdMediaCheck = false; window.finishMediaCheck(); });
   await expect(page.locator('#projectOpenEditor')).toBeEnabled();

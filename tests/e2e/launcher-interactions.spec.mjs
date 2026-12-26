@@ -2903,9 +2903,8 @@ test('explicit project launch still validates the required project path', async 
   await page.screenshot({ path: testInfo.outputPath('launcher-required-project.png') });
 
   await page.emulateMedia({ reducedMotion: 'no-preference' });
-  const openProject = page.locator('#projectOpenEditor');
-  const pulseDurations = await openProject.evaluate((button) => {
-    button.click();
+  const pulseDurations = await page.evaluate(async () => {
+    await window.MAWLauncher.openServerEditor();
     return document.getElementById('jsonPath').getAnimations()
       .map(animation => animation.effect.getTiming().duration);
   });
@@ -2995,7 +2994,7 @@ test('restarting after a server disconnect does not reopen the editor page', asy
   });
 
   // 先让服务器上线，使监控启动并处于 connected 状态。
-  const openProject = page.locator('#projectOpenEditor');
+  const openProject = page.locator('#projectOpenSelected');
   const serverState = page.locator('#projectServerState');
   await page.locator('#projectChoose').click();
   await page.locator('#jsonPath').fill('D:/Demo/clip.mosp');

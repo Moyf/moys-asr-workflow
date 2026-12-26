@@ -103,6 +103,7 @@ for (const desktop of [false, true]) {
     await page.locator('#projectOpenBlank').click();
     if (!desktop) await page.locator('#batchConfirmYes').click({timeout: 2500});
     await expect.poll(request).toMatchObject({blank: true, jsonPath: ''});
+    if (!desktop) expect((await request()).replaceOpenProject).toBe(true);
   });
 }
 
@@ -249,6 +250,77 @@ test('previous WebView exit survives a rejected replacement request', async ({pa
   await expect(page.locator('#errorNotice')).toContainText('7');
 });
 
+test('recent project preview expands, searches all files and routes the inline drop area', async ({page}, info) => {
+  const now = new Date();
+  const entries = [...projects, ...Array.from({length: 10}, (_,i) => ({
+    path: 'D:/Demo/long-folder-name/课程-第' + i + '讲-很长的工程名称-长文件名.mosp', exists: true,
+    openedAt: new Date(now.getTime() - i * 86400000).toISOString(),
+  }))];
+  await page.setViewportSize({width: 1120, height: 950});
+  await openLauncher(page, entries);
+  const rows = page.locator('.recent-project-row');
+  const more = page.locator('#showMoreProjects');
+  await expect(rows).toHaveCount(4);
+  await expect(more).toHaveText('显示更多（12）');
+  await expect(page.locator('#serverMediaPath')).toBeDisabled();
+  await expect(page.locator('#projectDrop')).toBeVisible();
+  const layout = await page.locator('#pageProjects').evaluate(node => {
+    const rect = selector => node.querySelector(selector).getBoundingClientRect();
+    return {
+      width: rect('#serverCard').width,
+      gaps: [
+        rect('.recent-projects-card').top - rect('.project-server-strip').bottom,
+        rect('#serverCard').top - rect('.recent-projects-card').bottom,
+        rect('#projectDrop').top - rect('.server-card-heading').bottom,
+        rect('#serverMediaField').top - rect('#projectDrop').bottom,
+        rect('.project-open-actions').top - rect('#serverMediaField').bottom,
+        rect('#pickServerMedia').left - rect('#serverMediaPath').right,
+      ],
+    };
+  });
+  expect(layout.width).toBe(760);
+  for (const gap of layout.gaps) expect(gap).toBeGreaterThanOrEqual(8);
+  await page.locator('#pageProjects').screenshot({animations: 'disabled', path: info.outputPath('project-preview-light.png')});
+  await more.click();
+  await expect(rows).toHaveCount(12);
+  await expect(more).toHaveAttribute('aria-expanded','true');
+  await more.click();
+  await expect(rows).toHaveCount(4);
+  await page.locator('#recentProjectSearch').fill('第9讲');
+  await expect(rows).toHaveCount(1);
+  await expect(more).toBeHidden();
+  await page.locator('#recentProjectSearch').clear();
+  await expect(rows).toHaveCount(4);
+  await page.locator('#themeToggle').click();
+  await page.locator('#pageProjects').screenshot({animations: 'disabled', path: info.outputPath('project-preview-dark.png')});
+  await page.evaluate(() => window.MAWLauncher.onBackendEvent({
+    type: 'dropJson', path: 'D:/Demo/offline.mosp', fileCount: 1, targetId: 'projectDrop',
+  }));
+  await expect(page.locator('#jsonPath')).toHaveValue('D:/Demo/offline.mosp');
+  await expect(page.locator('#projectDrop')).toBeHidden();
+  await expect(page.locator('#serverMediaPath')).toBeEnabled();
+  await expect(page.locator('#serverMediaHint')).toContainText('未找到关联媒体');
+  await page.locator('#serviceSettings').click();
+  await expect(page.locator('#projectServiceTarget')).toHaveText('D:/Demo/offline.mosp');
+  await expect(page.locator('#projectOpenSelectedAgent')).toBeVisible();
+  await expect(page.locator('#projectOpenAgentEditor')).toBeHidden();
+  await page.keyboard.press('Escape');
+  await page.setViewportSize({width: 460, height: 780});
+  for (const lang of ['zh','en','ja','zh-TW']) {
+    await page.locator('#interfaceLanguage').selectOption(lang, { force: true });
+    await expect(page.locator('#projectOpenSelected')).toBeEnabled();
+    const overflow = await page.locator('#pageProjects .page-scroll').evaluate(node =>
+      [node,...node.querySelectorAll('.card,.recent-project-actions,.path-row,.project-port')]
+        .filter(el => el.scrollWidth > el.clientWidth + 1).map(el => el.id || el.className));
+    expect(overflow, lang).toEqual([]);
+  }
+  await page.locator('#serverCard').scrollIntoViewIfNeeded();
+  await page.screenshot({animations: 'disabled', path: info.outputPath('project-preview-narrow.png')});
+  expect(await page.evaluate(() => window.__serverStarted)).toBe(false);
+  await rows.nth(1).locator('.project-icon').first().click();
+  await expect.poll(() => page.evaluate(() => window.__recentUpdates.at(-1))).toEqual({action: 'remove', path: projects[1].path});
+});
+
 test('recent projects select paths, check media and translate missing badges', async ({page}, testInfo) => {
   await openLauncher(page);
   const rows = page.locator('#recentProjectList .recent-project-row');
@@ -279,15 +351,19 @@ test('recent projects select paths, check media and translate missing badges', a
 });
 
 async function fillRecent(page, index) {
-  if (await page.locator('#projectDialog').isVisible()) await page.keyboard.press('Escape');
   await page.locator('.project-more').nth(index).click();
   await page.locator('#projectMenuActions button').first().click();
 }
 
-test('project chooser routes MOSP drops on its folder button and dismisses only outside', async ({page}) => {
+test('inline project chooser supports keyboard dismissal when empty and keeps a dropped target', async ({page}) => {
   await openLauncher(page);
   await page.locator('#projectChoose').click();
-  const dialog = page.locator('#projectDialog');
+  const form = page.locator('#projectPathField');
+  await expect(page.locator('#jsonPath')).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(form).toBeHidden();
+  await expect(page.locator('#projectChoose')).toBeFocused();
+  await page.locator('#projectChoose').click();
   const picker = page.getByRole('button', { name: '选择工程文件' });
   await expect(picker.locator('svg')).toBeVisible();
   const gap = await picker.evaluate(node =>
@@ -301,12 +377,10 @@ test('project chooser routes MOSP drops on its folder button and dismisses only 
   });
   await expect(page.locator('#jsonPath')).toHaveValue('D:/Demo/demo.mosp');
   await expect(page.locator('#projectOpenSelected')).toBeEnabled();
-  const box = await dialog.boundingBox();
-  await page.mouse.click(box.x+10, box.y+20);
-  await expect(dialog).toBeVisible();
-  await page.mouse.click(12, 160);
-  await expect(dialog).toBeHidden();
-  await expect(page.locator('#projectChoose')).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(form).toBeVisible();
+  await expect(page.locator('#projectDrop')).toBeHidden();
+  await expect(page.locator('#jsonPath')).toHaveValue('D:/Demo/demo.mosp');
 });
 
 for (const webviewEditor of [false, true]) {

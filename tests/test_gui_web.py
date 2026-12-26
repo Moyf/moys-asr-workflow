@@ -2063,7 +2063,7 @@ class GuiWebBridgeTests(CompactContainerAssertions, unittest.TestCase):
         self.assertGreater(waveform_action, html.index('class="toolbox-footer"'))
         self.assertIn("generate_waveform_project", script)
         self.assertIn('const mediaPath = $("toolboxUtilityMediaPath").value.trim()', script)
-        self.assertIn('id="toolboxGenerateSpectral" type="checkbox"', html)
+        self.assertIn('id="toolboxGenerateSpectral" class="auto-head-switch" type="checkbox" role="switch"', html)
         self.assertIn('generateSpectral: $("toolboxGenerateSpectral").checked', script)
         self.assertIn("audioTrack: selectedToolboxAudioTrack()", script)
         self.assertIn("defaultAudioTrack: defaultToolboxAudioTrack()", script)
@@ -4003,6 +4003,26 @@ class GuiWebBridgeTests(CompactContainerAssertions, unittest.TestCase):
         self.assertTrue(result["serverAlreadyRunning"])
         spawn.assert_not_called()
 
+    def test_blank_editor_only_replaces_an_owned_project_after_confirmation(self) -> None:
+        payload = {"jsonPath": "", "port": "9876", "allowBlank": True, "blank": True}
+        process = mock.Mock()
+        process.poll.return_value = None
+        with (
+            mock.patch("maw.gui_web._wait_for_server", return_value=True),
+            mock.patch("maw.gui_web._is_editor_listener", return_value=True),
+            mock.patch("maw.gui_web.popen_process_tree", return_value=process) as spawn,
+            mock.patch.object(self.api, "_stop_owned_server", return_value=True) as stop,
+        ):
+            confirmed = {**payload, "replaceOpenProject": True}
+            self.assertFalse(self.api.start_server(confirmed)["ok"])  # External editor.
+            self.api.server_process = process
+            self.assertFalse(self.api.start_server(payload)["ok"])
+            stop.assert_not_called()
+            spawn.assert_not_called()
+            self.assertTrue(self.api.start_server(confirmed)["ok"])
+            stop.assert_called_once()
+            self.assertIn("--blank", spawn.call_args.args[0])
+
     def test_start_server_accepts_slow_editor_identity_after_launch(self) -> None:
         class Handler(BaseHTTPRequestHandler):
             def do_GET(self) -> None:  # noqa: N802
@@ -4030,7 +4050,7 @@ class GuiWebBridgeTests(CompactContainerAssertions, unittest.TestCase):
             with mock.patch("maw.gui_web._maw_server_process_id", return_value=None), \
                     mock.patch("maw.gui_web.popen_process_tree", side_effect=spawn), \
                     mock.patch.object(self.api, "_stop_owned_server") as stop, \
-                    mock.patch.object(self.api, "check_server_media", return_value={"hasMedia": True, "mediaExists": True}):
+                    mock.patch.object(self.api, "check_server_media", return_value={"ok": True, "hasMedia": True, "mediaExists": True}):
                 result = self.api.start_server({"jsonPath": str(self.root / "captions.mosp"), "port": str(server.server_port)})
             self.assertTrue(result["ok"], result)
             self.assertEqual(stop.call_count, 1)  # Only the pre-launch cleanup.
@@ -7029,7 +7049,7 @@ class LauncherAssetContractTests(CompactContainerAssertions, unittest.TestCase):
         self.assertIn('<span data-i18n="start_server_editor">打开编辑器</span>', editor_button)
         self.assertNotIn('id="openMose"', page)
         self.assertNotIn("在 MOSE 中打开", page)
-        self.assertIn('$("openMawe").addEventListener("click", openServerEditor)', script)
+        self.assertIn('$("openMawe").addEventListener("click", () => { void openServerEditor({ resumeLast: true }); })', script)
         self.assertNotIn("openMose", script)
         self.assertNotIn("open_mose", script)
         self.assertFalse(hasattr(LauncherApi, 'open_mose'))
@@ -7294,7 +7314,7 @@ class LauncherAssetContractTests(CompactContainerAssertions, unittest.TestCase):
         self.assertNotIn('<use href="#keycap-5"></use>', page)
         projects = page[page.index('id="pageProjects"'):page.index('id="pageToolbox"')]
         self.assertIn('id="serverCard" class="card"', projects)
-        self.assertIn('<h2 id="serverTitle" data-i18n="project_open">打开工程</h2>', projects)
+        self.assertIn('<h2 id="serverTitle" data-i18n="project_open_other">打开其他工程</h2>', projects)
         self.assertIn('id="keycap-1"', page)
         # 改版令牌：卡片标题 15px、主文字色（docs/plans/LAUNCHER_REDESIGN.md 字号规则）。
         self.assertIn(".card h2 {\n  margin: 0 0 12px;\n  color: var(--text-primary);\n  font-size: 15px;", stylesheet)
@@ -7334,8 +7354,8 @@ class LauncherAssetContractTests(CompactContainerAssertions, unittest.TestCase):
         self.assertIn('id="openLogFolder" class="inline-link" type="button" data-i18n="open_log_folder">打开日志文件夹', page)
         self.assertNotIn("📁 打开日志文件夹", page)
         self.assertLess(page.index('<pre id="log"'), page.index('id="openLogFolder"'))
-        self.assertIn('<div class="field"><label for="port"', page)
-        self.assertNotIn('<div class="field compact"><label for="port"', page)
+        self.assertRegex(page, r'<div class="project-port">\s*<label for="port"')
+        self.assertLess(page.index('id="serverCard"'), page.index('id="port"'))
         self.assertIn('data-i18n="error_open_faq">查看常见问题', page)
         self.assertIn('data-i18n="error_open_issue">打开项目主页', page)
         self.assertIn('error_open_faq: "View FAQ"', script)

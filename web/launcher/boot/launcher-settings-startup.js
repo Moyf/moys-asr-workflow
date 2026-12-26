@@ -139,16 +139,23 @@ async function openServerEditor({ allowBlank = false, agentPairing = false, resu
     return;
   }
   const webviewEditor = !agentPairing && state.config?.webviewEditor === true;
+  let confirmedSwitch = false;
   if (!webviewEditor) {
     const currentUrl = state.detectedServerUrl || `http://127.0.0.1:${$("port").value || "8350"}/?lang=${state.langPreference}`;
-    if (!requestedPayload.mediaPath && ((state.serverRunning && projectPath === state.serverProjectPath) || (state.detectedServerUrl && !projectPath))) { await openEditorInBrowser(currentUrl); return; }
+    if (!requestedPayload.mediaPath && state.serverRunning && projectPath === state.serverProjectPath) {
+      await openEditorInBrowser(currentUrl);
+      return;
+    }
     // All browser entry points share this guard, including result cards and batch outputs.
-    if (state.detectedServerUrl && projectPath) {
+    if (state.detectedServerUrl) {
       $("recentProjectStatus").textContent = t("redesign_external_server_warning");
       showPage("projects");
       return;
     }
-    if (state.serverRunning && state.serverProjectPath !== projectPath && !(await confirmAction(t("redesign_switch_project_warning")))) return;
+    if (state.serverRunning && state.serverProjectPath !== projectPath) {
+      confirmedSwitch = await confirmAction(t("redesign_switch_project_warning"));
+      if (!confirmedSwitch) return;
+    }
   }
   if (state.serverStarting || JSON.stringify(serverPayload()) !== JSON.stringify(requestedPayload)) return;
   const restartProjectPath = serverRestartProjectPath;
@@ -202,7 +209,7 @@ async function openServerEditor({ allowBlank = false, agentPairing = false, resu
       return;
     }
     serverStatusRequest += 1;
-    const payload = !projectPath ? { ...requestedPayload, allowBlank: true, blank: true } : requestedPayload;
+    const payload = !projectPath ? { ...requestedPayload, allowBlank: true, blank: true, replaceOpenProject: confirmedSwitch } : requestedPayload;
     const result = agentPairing ? await bridge("start_server_with_agent", payload) : await bridge("start_server", payload);
     if (agentPairing && (result.agentPairingError || result.serverAlreadyRunning)) {
       if (result.agentPairingError === "cancelled") return;

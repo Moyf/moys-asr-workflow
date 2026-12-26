@@ -71,7 +71,7 @@ test('first launch guides a new user without the release popup and can be skippe
   await go(page, 'edit');
   await page.screenshot({ path: info.outputPath('editor.png') });
   await go(page, 'project');
-  await expect(page.locator('#projectDialog')).toBeVisible();
+  await expect(page.locator('#projectPathField')).toBeVisible();
   expect(await page.evaluate(() => window.calls)).toEqual([]);
 });
 

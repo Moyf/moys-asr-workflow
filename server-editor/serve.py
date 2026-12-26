@@ -1739,14 +1739,15 @@ def load_project(
 
     report("preparing_media", 35)
     media_value = data.get("media")
+
     def verify(percent: int) -> None:
         report("verifying_media", 35 + percent // 20)
 
-    resolution = resolve_project_media(json_path, data, explicit_media, progress=verify)
-    # Preserve the reference for a future relink. Missing is distinct from ambiguous
-    # or unverified media, which must still pass the normal identity checks.
-    if (explicit_media is None and resolution.status == MediaStatus.MISSING
-            and (allow_missing_media or not isinstance(media_value, str) or not media_value.strip())):
+    caption_only = explicit_media is None and (not isinstance(media_value, str) or not media_value.strip())
+    resolution = None if caption_only else resolve_project_media(json_path, data, explicit_media, progress=verify)
+    # Preserve the reference for a future relink. Ambiguous or unverified sources
+    # must still pass identity checks. Pure subtitle projects need no media work.
+    if resolution is None or (allow_missing_media and explicit_media is None and resolution.status == MediaStatus.MISSING):
         report("finalizing", 95)
         media_metadata = data.get("media_metadata")
         selected_audio_track = selected_audio_track_from_metadata(media_metadata)

@@ -6,7 +6,7 @@ import vm from 'node:vm';
 const source = readFileSync(new URL('../web/launcher/boot/launcher-settings-startup.js', import.meta.url), 'utf8');
 const url = 'http://127.0.0.1:8250/?lang=en';
 
-function projectDialog(media = {hasMedia: true, mediaExists: true}) {
+function projectForm(media = {hasMedia: true, mediaExists: true}) {
   const controls = new Map();
   const calls = [];
   const element = () => ({
@@ -58,9 +58,9 @@ function projectDialog(media = {hasMedia: true, mediaExists: true}) {
 
 test('selected project pairing is secondary, requires a path and prevents blur or duplicate startup', async () => {
   const html = readFileSync(new URL('../web/launcher/index.html', import.meta.url), 'utf8');
-  const dialog = html.match(/<dialog id="projectDialog"[^]*?<\/dialog>/)[0];
+  const dialog = html.match(/<dialog id="serviceDialog"[^]*?<\/dialog>/)[0];
   assert.match(dialog, /id="projectOpenSelectedAgent" class="ghost" type="button" data-i18n="agent_open_editor"/);
-  const {$, state, calls, settle} = projectDialog();
+  const {$, state, calls, settle} = projectForm();
   const pair = $('projectOpenSelectedAgent');
   $('projectChoose').click();
   assert.equal(pair.disabled, true);
@@ -69,10 +69,12 @@ test('selected project pairing is secondary, requires a path and prevents blur o
   $('jsonPath').input();
   assert.equal(pair.disabled, false);
   let prevented = false;
-  pair.mousedown({button: 0, preventDefault() { prevented = true; }});
+  $('projectOpenSelected').mousedown({button: 0, preventDefault() { prevented = true; }});
   assert.equal(prevented, true);
+  $('serviceSettings').click();
+  assert.equal($('serviceDialog').open, true);
   pair.click();
-  assert.equal($('projectDialog').open, false);
+  assert.equal($('serviceDialog').open, false);
   assert.equal(pair.disabled, true);
   assert.equal($('projectOpenSelected').disabled, true);
   $('projectOpenAgentEditor').click();
@@ -86,12 +88,12 @@ test('selected project pairing is secondary, requires a path and prevents blur o
 });
 
 test('recent project fill allows pairing, while both ordinary open actions stay unpaired', async () => {
-  const {$, context, calls, settle} = projectDialog();
+  const {$, context, calls, settle} = projectForm();
   await context.loadRecentProjects();
-  const [ordinary, more] = $('recentProjectList').children[0].children.at(-1).children;
+  const [, ordinary, more] = $('recentProjectList').children[0].children.at(-1).children;
   more.click();
   $('projectMenuActions').children[0].click();
-  assert.equal($('projectDialog').open, true);
+  assert.equal($('projectPathField').hidden, false);
   assert.equal($('projectOpenSelectedAgent').disabled, false);
   $('projectOpenSelectedAgent').click();
   await settle();
@@ -110,13 +112,13 @@ test('selected pairing restores focus and reports invalid project or missing med
     [{field: 'jsonPath', code: 'missing'}, 'jsonPath', 'missing'],
     [{hasMedia: false}, 'serverMediaPath', 'server_media_missing'],
   ]) {
-    const {$, calls, document, settle} = projectDialog(media);
+    const {$, calls, document, settle} = projectForm(media);
     $('projectChoose').click();
     $('jsonPath').value = 'test.mosp';
     $('jsonPath').input();
     $('projectOpenSelectedAgent').click();
     await settle();
-    assert.equal($('projectDialog').open, true);
+    assert.equal($('projectPathField').hidden, false);
     assert.equal(document.activeElement, $(field));
     assert.deepEqual(calls.map(([method]) => method), ['check_server_media', field]);
     assert.equal(calls.at(-1)[1], error);

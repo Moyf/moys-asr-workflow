@@ -2889,7 +2889,9 @@ class LauncherApi:
         with self._server_start_lock:
             if self._editor_closing:
                 return _error_result("port", "server_stop_pending")
-            return self._start_server(payload)
+            # Only an explicit, confirmed switch may replace a running project with a blank one.
+            replace = payload.get("blank") is not True or payload.get("replaceOpenProject") is True
+            return self._start_server(payload, replace_running=replace)
 
     def start_server_with_agent(self, payload: Mapping[str, object]) -> dict[str, object]:
         """Require a native confirmation; never return the approval code to JavaScript."""
@@ -2976,7 +2978,7 @@ class LauncherApi:
                 return _error_result("port", "server_port_occupied", url)
             if not replace_running:
                 return _error_result("", "sample_project_editor_active")
-            if not json_text:
+            if not json_text and payload.get("blank") is not True:
                 return {"ok": True, "url": launch_url, "serverAlreadyRunning": True}
             if not owned_server_running:
                 return _error_result("port", "server_media_busy", "")

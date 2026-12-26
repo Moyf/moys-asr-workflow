@@ -214,7 +214,7 @@ test('Workbench routes all intents without starting a cloud job', async ({ page 
   await page.locator('#workbenchOpenSample').click();
   await expect(page.locator('#workbenchStatus')).toHaveText('请在桌面版打开编辑器。');
   await page.locator('#workbenchPickProject').click();
-  await expect(page.locator('#projectDialog')).toBeVisible();
+  await expect(page.locator('#projectPathField')).toBeVisible();
   await page.keyboard.press('Escape');
   await page.locator('#settingsButton').click();
   await page.locator('#interfaceLanguage').selectOption('en');

@@ -92,6 +92,8 @@
     <symbol id="i-bell" viewBox="0 0 24 24"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9M10 21h4"/></symbol>
     <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 7V4h6l3 3h9v13H3z"/></symbol>
     <symbol id="i-x" viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"></circle><path d="m15 15 6 6"></path></symbol>
+    <symbol id="i-external" viewBox="0 0 24 24"><path d="M13 4h7v7m0-7L10 14M9 5H4v15h15v-5"></path></symbol>
     <symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 16V4M7 9l5-5 5 5M4 16v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/></symbol>
   </svg>
   <main class="shell" inert aria-busy="true">
@@ -648,22 +650,37 @@
     <div class="page-scroll">
     <header class="page-header project-toolbar">
       <h2 id="pageProjectsTitle" class="page-title" data-i18n="page_projects_title">工程</h2>
-      <button id="openSampleProject" class="ghost small" type="button" data-i18n="open_sample_project">打开示例工程</button>
-      <button id="projectOpenBlank" class="ghost" type="button" data-i18n="open_blank_html">打开空白编辑器</button>
-      <button id="projectChoose" class="primary" type="button"><svg class="i" aria-hidden="true"><use href="#i-folder"></use></svg><span data-i18n="project_choose">打开工程…</span></button>
+      <p class="hint" data-i18n="projects_intro">继续编辑已有工程，或打开空白编辑器后再导入工程或字幕。</p>
     </header>
+    <section class="card project-server-strip">
+      <span id="projectServerState" class="hint" aria-live="polite"></span>
+      <button id="projectStopServer" class="ghost small hidden" type="button" data-i18n="server_stop">停止服务器</button>
+      <button id="projectOpenEditor" class="ghost hidden" type="button"><svg class="i" aria-hidden="true"><use href="#i-external"></use></svg><span data-i18n="project_open_browser">在浏览器打开</span></button>
+    </section>
     <p id="projectWebviewStatus" class="hint hidden" role="status" data-i18n="webview_editor_requested">已请求打开独立 WebView 编辑器。</p>
     <section class="card recent-projects-card" aria-labelledby="recentProjectsTitle">
-      <div class="recent-projects-heading"><h2 id="recentProjectsTitle" data-i18n="redesign_recent_projects">最近工程</h2><span id="projectCount"></span><input id="recentProjectSearch" type="search" data-i18n-placeholder="redesign_search_projects" data-i18n-aria-label="redesign_search_projects" placeholder="搜索文件名" aria-label="搜索文件名"></div>
+      <div class="recent-projects-heading">
+        <h2 id="recentProjectsTitle" data-i18n="redesign_recent_projects">最近工程</h2>
+        <label class="project-search">
+          <svg class="i" aria-hidden="true"><use href="#i-search"></use></svg>
+          <input id="recentProjectSearch" type="search" data-i18n-placeholder="redesign_search_projects" data-i18n-aria-label="redesign_search_projects" placeholder="搜索文件名或路径" aria-label="搜索文件名或路径">
+        </label>
+      </div>
       <p id="recentProjectStatus" class="hint" role="status" aria-live="polite"></p>
       <div id="recentProjectList" class="recent-project-list"></div>
       <p id="recentProjectEmpty" class="hint" data-i18n="redesign_no_recent_projects">还没有最近工程。</p>
-      <div class="recent-projects-note"><span class="hint" data-i18n="project_local">仅在本机记录，最多保留 30 条。</span><button type="button" id="manageHistory" class="inline-link" data-i18n="project_manage">管理记录</button></div>
+      <div class="recent-projects-note">
+        <span class="hint"><span data-i18n="project_history_note">记录仅保存在本机。</span> <button type="button" id="manageHistory" class="inline-link" data-i18n="project_history_link">设置 → 通用</button></span>
+        <button type="button" id="showMoreProjects" class="inline-link" aria-controls="recentProjectList" aria-expanded="false" hidden></button>
+      </div>
     </section>
-    <section class="card project-server-strip"><span id="projectServerState" class="hint" aria-live="polite"></span><button id="projectStopServer" class="ghost small hidden" type="button" data-i18n="server_stop">停止服务器</button><button id="projectOpenEditor" class="ghost" type="button" data-i18n="open_editor">打开编辑器</button><button id="projectOpenAgentEditor" class="ghost" type="button" data-i18n="agent_open_editor">启用外部 AI 配对并打开</button><button id="serviceSettings" type="button" class="ghost small" data-i18n="project_service">服务设置</button></section>
     <dialog id="serviceDialog" class="project-dialog" closedby="any" aria-labelledby="serviceTitle">
       <div class="server-card-heading"><h2 id="serviceTitle" data-i18n="project_service">服务设置</h2><button class="project-close ghost small" type="button" data-i18n-aria-label="project_close" aria-label="关闭"><svg class="i" aria-hidden="true"><use href="#i-x"></use></svg></button></div>
-      <div class="field"><label for="port" data-i18n="port">端口</label><div class="port-row"><input id="port" type="number" min="1" max="65535" value="8350"><button id="refreshServerStatus" class="ghost small" type="button" data-i18n="server_refresh" title="刷新当前端口的服务器状态">刷新</button></div><p id="portError" class="field-error"></p></div>
+      <p class="hint" id="projectServiceTarget"></p>
+      <div class="project-service-actions">
+        <button id="projectOpenAgentEditor" class="ghost" type="button" data-i18n="agent_open_editor">启用外部 AI 配对并打开</button>
+        <button id="projectOpenSelectedAgent" class="ghost" type="button" data-i18n="agent_open_editor" disabled>启用外部 AI 配对并打开</button>
+      </div>
       <button id="projectOpenPortable" class="inline-link" type="button" data-i18n="redesign_open_portable">便携编辑器</button>
     </dialog>
     <dialog id="projectMenu" class="project-dialog" closedby="any" aria-labelledby="projectMenuTitle">
@@ -671,18 +688,22 @@
       <p class="hint" id="projectMenuPath"></p>
       <div id="projectMenuActions"></div>
     </dialog>
-    <dialog id="projectDialog" class="project-dialog" closedby="any" aria-labelledby="serverTitle">
     <section id="serverCard" class="card" aria-labelledby="serverTitle">
       <div class="server-card-heading">
-        <h2 id="serverTitle" data-i18n="project_open">打开工程</h2>
-        <button class="project-close ghost small" type="button" data-i18n-aria-label="project_close" aria-label="关闭"><svg class="i" aria-hidden="true"><use href="#i-x"></use></svg></button>
+        <h2 id="serverTitle" data-i18n="project_open_other">打开其他工程</h2>
+        <button id="projectChoose" class="inline-link" type="button" aria-controls="projectPathField" aria-expanded="false" data-i18n="project_enter_path">输入路径</button>
       </div>
       <div id="serverBody">
-        <div class="field">
+        <button type="button" id="projectDrop">
+          <svg class="i" aria-hidden="true"><use href="#i-upload"></use></svg>
+          <span data-i18n="project_drop_prompt">拖入 .mosp / .json 工程，或</span><span data-i18n="project_choose_file">选择文件</span>
+        </button>
+        <div id="projectPathField" class="field" hidden>
           <label for="jsonPath" data-i18n="json_project">工程文件</label>
           <div class="path-row" id="projectDropZone">
-            <input id="jsonPath" autofocus type="text" autocomplete="off" aria-describedby="jsonPathError" data-i18n-placeholder="project_drop">
+            <input id="jsonPath" type="text" autocomplete="off" aria-describedby="jsonPathError" data-i18n-placeholder="project_drop">
             <button id="pickJson" class="ghost" type="button" data-i18n-aria-label="project_pick" data-i18n-title="project_pick" aria-label="选择工程文件"><svg class="i" aria-hidden="true"><use href="#i-folder"></use></svg></button>
+            <button id="projectOpenSelected" class="primary" type="button" data-i18n="redesign_open_project" disabled>打开</button>
           </div>
           <p id="jsonPathError" class="field-error"></p>
         </div>
@@ -704,12 +725,18 @@
           <p id="serverMediaPathError" class="field-error"></p>
         </div>
         <div class="project-open-actions">
-          <button id="projectOpenSelected" class="primary" type="button" data-i18n="redesign_open_selected">打开所选工程</button>
-          <button id="projectOpenSelectedAgent" class="ghost" type="button" data-i18n="agent_open_editor" disabled>启用外部 AI 配对并打开</button>
+          <button id="projectOpenBlank" class="ghost" type="button"><svg class="i" aria-hidden="true"><use href="#i-doc"></use></svg><span data-i18n="open_blank_html">打开空白编辑器</span></button>
+          <button id="openSampleProject" class="ghost small" type="button" data-i18n="open_sample_project">打开示例工程</button>
+          <div class="project-port">
+            <label for="port" data-i18n="port">端口</label>
+            <input id="port" type="number" min="1" max="65535" value="8350" aria-describedby="portError">
+            <button id="refreshServerStatus" class="ghost small" type="button" data-i18n="project_status_refresh">刷新状态</button>
+            <button id="serviceSettings" type="button" class="ghost project-icon" data-i18n-aria-label="project_service" data-i18n-title="project_service" aria-haspopup="dialog" aria-label="服务设置"><svg class="i" aria-hidden="true"><use href="#i-sliders"></use></svg></button>
+          </div>
         </div>
+        <p id="portError" class="field-error"></p>
       </div>
     </section>
-    </dialog>
     </div>
     </section>
     <section id="pageToolbox" class="page hidden" data-page="toolbox" aria-labelledby="workspaceHeading">

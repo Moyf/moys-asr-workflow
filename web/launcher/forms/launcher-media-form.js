@@ -190,8 +190,8 @@ function setupScrollbarFlash() {
 }
 function expandServer(field = "jsonPath") {
   showPage("projects");
-  const panel = $("projectDialog");
-  if (!panel.open) panel.showModal();
+  launcherProjects?.expandPath();
+  $("serverCard").scrollIntoView?.({ block: "nearest" });
   $(field).focus();
 }
 

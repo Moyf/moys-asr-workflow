@@ -7,7 +7,7 @@ function onDragEnter(event) { if (!hasFileDrag(event) || !isInsideMediaCard(even
 function onDragLeave(event) { if (!isInsideMediaCard(event.target)) return; if (isInsideMediaCard(event.relatedTarget)) return; dragState.depth = Math.max(0, dragState.depth - 1); if (dragState.depth === 0) setDropHighlight(false); }
 function bindDropField(id, target, controlId) { const field = $(id); const control = $(controlId || id); field.addEventListener("dragenter", (event) => { if (!hasFileDrag(event) || control.getAttribute("aria-disabled") === "true") return; event.preventDefault(); state.dropTarget = target; control.classList.add("drag-over"); }); field.addEventListener("dragover", (event) => { if (!hasFileDrag(event) || control.getAttribute("aria-disabled") === "true") return; event.preventDefault(); state.dropTarget = target; control.classList.add("drag-over"); }); field.addEventListener("dragleave", (event) => { if (!field.contains(event.relatedTarget)) { control.classList.remove("drag-over"); if (state.dropTarget === target) state.dropTarget = ""; } }); }
 function handleRoutedDrop(path, fileCount, targetId) {
-  const target = fileCount === 1 && ["jsonPath", "projectDropZone", "pickJson"].includes(targetId) ? "json"
+  const target = fileCount === 1 && ["jsonPath", "projectDrop", "projectDropZone", "pickJson"].includes(targetId) ? "json"
     : fileCount === 1 && targetId === "mediaPath" ? "media" : state.dropTarget;
   const droppedOnMedia = (targetId === "dropZone" || targetId === "mediaPath") && !$('singleMediaFields').classList.contains('hidden');
   clearDropState();
@@ -106,7 +106,10 @@ function handleRoutedDrop(path, fileCount, targetId) {
     if (PROJECT_EXTS.has(suffix)) {
       setJsonPath(value);
       setStatus(t("json_project"));
-    } else setError("jsonPath", t("drop_reject_json"));
+    } else {
+      expandServer();
+      setError("jsonPath", t("drop_reject_json"));
+    }
     return;
   }
   if (target === "text" || target === "file") {

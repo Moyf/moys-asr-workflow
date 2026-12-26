@@ -63,6 +63,7 @@ $("mediaCard").addEventListener("dragenter", onDragEnter); $("mediaCard").addEve
 bindDropField("mediaPath", "media");
 bindDropField("qwenAudioHotwordsTextField", "text", "qwenAudioHotwords");
 bindDropField("qwenAudioHotwordsFileField", "file", "qwenAudioHotwordsFile");
+bindDropField("projectDrop", "json", "jsonPath");
 bindDropField("projectDropZone", "json", "jsonPath");
 bindDropField("serverMediaPath", "serverMedia");
 bindDropField("localModelCachePath", "localModelCache");
