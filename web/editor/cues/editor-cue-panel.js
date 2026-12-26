@@ -78,11 +78,9 @@ export function initMaweCuePanel() {
   rows.sort((a, b) => a.start - b.start || a.order - b.order);
   rows.forEach((row) => cueFragment.appendChild(row.el));
   MaweCoreState.container.appendChild(cueFragment);
-  MaweDisplaySettings.applyCueListDisplaySettings({ preserveCueListScroll: false });
+  MaweDisplaySettings.applyCueListDisplaySettings({ preserveCueListScroll: false, renderingCues: true });
   refreshColorFilterUi();
-  MaweDom.totalCountEl.textContent = multiVisible && displayMode === 'extension'
-    ? (MaweMultiSubtitleCore.getActiveExtensionTrack()?.segments.length || 0) + overlaySegments.length
-    : MaweBoot.DATA.segments.length + overlaySegments.length;
+  MaweDom.totalCountEl.textContent = rows.length;
   // buildCueEl/buildMultiCueColumn 已经按当前搜索词生成了文本；这里仅
   // 计算隐藏状态和数量，避免长工程 renderAll() 再逐行重建一遍文本节点。
   applySearch(MaweDom.searchEl.value, { refreshText: false, preserveCueListScroll: false });

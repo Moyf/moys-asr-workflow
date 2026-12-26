@@ -154,10 +154,12 @@ export function initMaweServerSave() {
     if (!segment || !segments[segmentIndex]) return;
 
     // 校验错误不能因为用户当前的筛选状态而再次变得不可见。
-    if (MaweDom.hideDisabled && segment.disabled) {
+    const unhideDisabled = MaweDom.hideDisabled && segment.disabled;
+    if (unhideDisabled) {
       MaweDom.hideDisabled = false;
       MaweDom.hideDisabledToggle.checked = false;
       MaweCoreState.container.classList.remove('hide-disabled');
+      MaweSearch.applySearch(MaweDom.searchEl.value, { refreshText: false });
     }
     const cueSelector = target.kind === 'extension'
       ? `.cue[data-ext-idx="${segmentIndex}"]`

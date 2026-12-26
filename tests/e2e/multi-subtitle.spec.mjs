@@ -1127,6 +1127,7 @@ test('disabling a main cue disables its bound extension cue, while extension dis
 });
 
 test('Ctrl-clicking an extension waveform cue keeps the extension as the active editor target', async ({ page }) => {
+  await prepareAlignmentPage(page);
   const project = {
     segments: [
       { id: 'main-001', start: 0, end: 2000, text: 'main one' },
@@ -1281,6 +1282,7 @@ test('marquee selection includes secondary waveform cues', async ({ page }) => {
 });
 
 test('shows and edits the last clicked main or extension cue in the current subtitle editor', async ({ page }) => {
+  await prepareAlignmentPage(page);
   await importPair(page);
   await page.locator('#multi-subtitle-import-result-confirm').click();
 
@@ -1340,6 +1342,7 @@ test('extension cue editor saves at either edge but opens the split dialog insid
 });
 
 test('applies text processing to selected extension subtitles', async ({ page }) => {
+  await prepareAlignmentPage(page);
   const project = {
     segments: [{ id: 'main-text-process-001', start: 0, end: 2000, text: 'main cue' }],
     waveform: generateWaveformPayload(3000),
@@ -1484,6 +1487,7 @@ test('keeps inline edits after switching to another dual-column subtitle', async
 });
 
 test('imports an extension SRT with 300ms preview, dual columns, split dialog, and secondary-only Delete', async ({ page }) => {
+  await prepareAlignmentPage(page);
   await importPair(page);
   await expect(page.locator('#multi-subtitle-import-description')).toHaveText('请选择你要执行的行为：');
   await expect(page.locator('#multi-subtitle-import-preview')).toContainText('自动绑定 2 条');
@@ -2524,6 +2528,7 @@ test('disables rebinding until the existing extension binding is removed', async
 });
 
 test('merges selected extension cues from the context menu and C, with undo', async ({ page }) => {
+  await prepareAlignmentPage(page);
   await importPair(page);
   await page.locator('#multi-subtitle-import-extension').click();
   await page.locator('#multi-subtitle-import-result-confirm').click();
@@ -2534,16 +2539,17 @@ test('merges selected extension cues from the context menu and C, with undo', as
   await first.click();
   await second.click({ modifiers: ['ControlOrMeta'] });
   await expect(page.locator('#sel-count')).toHaveText('4');
-  await page.evaluate(() => {
-    const player = document.getElementById('player');
-    player.currentTime = 0.5;
-    player.dispatchEvent(new Event('timeupdate'));
-  });
+  // Selecting the second cue moved the subtitle-only cursor independently of the media element.
+  await page.locator('#media-seek').fill('0.5');
+  await expect(page.locator('#now')).toHaveText('00:00.500');
+  await expect(page.locator('#overlay-main-text')).toHaveText('Hello world.');
   await expect(page.locator('#overlay-extension-text')).toHaveText('你好，世界。');
   await second.click({ button: 'right' });
   await expect(page.locator('#ctxmenu .item').filter({ hasText: '合并副字幕块' })).toBeVisible();
   await page.locator('#ctxmenu .item').filter({ hasText: '合并副字幕块' }).click();
   await expect(page.locator('#overlay-extension-text')).toHaveText('你好，世界。第二句。');
+  await expect(page.locator('#overlay-main-text')).toHaveText('Hello world.');
+  await expect(page.locator('.multi-cue-column.extension.unbound .text').last()).toHaveText('unmatched');
   await expect(page.locator('.multi-cue-column.extension').filter({ hasText: '你好，世界。第二句。' })).toHaveCount(1);
   await expect(page.locator('.multi-cue-column.extension:not(.multi-cue-empty)')).toHaveCount(2);
 
@@ -2791,6 +2797,7 @@ test('Delete removes the full mixed selection but no unselected cue', async ({ p
 });
 
 test('hides the extension preview while the playhead is in its timing gap', async ({ page }) => {
+  await prepareAlignmentPage(page);
   await importPair(page);
   await page.locator('#multi-subtitle-import-extension').click();
   await page.locator('#multi-subtitle-import-result-confirm').click();
@@ -2814,6 +2821,7 @@ test('hides the extension preview while the playhead is in its timing gap', asyn
 });
 
 test('keeps extension selection, timing, disabled, and hide shortcuts in parity with main cues', async ({ page }) => {
+  await prepareAlignmentPage(page);
   await importPair(page);
   await page.locator('#multi-subtitle-import-extension').click();
   await page.locator('#multi-subtitle-import-result-confirm').click();
@@ -3023,6 +3031,7 @@ test('拼合主字幕时同步延展绑定副字幕并支持撤销', async ({ pa
 });
 
 test('bilingual switch refreshes a paused preview and undo redo', async ({ page }) => {
+  await prepareAlignmentPage(page);
   await importPair(page);
   await page.locator('#multi-subtitle-import-extension').click();
   await page.locator('#multi-subtitle-import-result-confirm').click();
@@ -3570,6 +3579,27 @@ test.describe('alignment scope', () => {
       expect((await ranges(page)).length).toBe(3);
     });
   }
+
+  test('H keeps the trimmed unselected member colored when its group head is removed', async ({ page }) => {
+    await setup(page, true);
+    await page.evaluate(() => {
+      const segments = MaweMultiSubtitleCore.getActiveExtensionTrack().segments;
+      segments[1].color = { name: 'green', value: '#2ecc71', start: segments[1].start, end: segments[3].end };
+      for (const i of [2, 3]) segments[i].color_ref = { name: 'green', headIdx: 1 };
+      MaweMultiSubtitleCore.markMultiSubtitleDirty();
+    });
+    const before = await state(page);
+    const original = await extensionColorRefState(page);
+    page.once('dialog', dialog => dialog.accept());
+    await page.keyboard.press('h');
+    expect(await ranges(page)).toEqual([['sub0', 1000, 2500], ['sub2', 5000, 6500], ['sub3', 6500, 7100]]);
+    expect((await extensionColorRefState(page)).invalid).toEqual([]);
+    expect(await page.evaluate(() => MaweMultiSubtitleCore.getActiveExtensionTrack().segments[2].color))
+      .toEqual({ name: 'green', value: '#2ecc71', start: 6500, end: 7100 });
+    await page.keyboard.press('ControlOrMeta+z');
+    expect(await extensionColorRefState(page)).toEqual(original);
+    expect((await state(page)).project).toEqual(before.project);
+  });
 
   test('mixed binding selection aligns only bound cues even when opening the menu on the unbound member', async ({ page }) => {
     await setup(page, false);
