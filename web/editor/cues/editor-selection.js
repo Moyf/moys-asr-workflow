@@ -237,6 +237,7 @@ export function initMaweSelection() {
       && !(kind === 'main' && MaweState.selection.isPassiveMain(index))
       && !(kind === 'extension' && MaweState.selection.isPassiveExtension(index));
     if (current && active(current.kind, current.index)) {
+      commitCuePanelEdit();
       renderCurrentCuePanel();
       return;
     }
@@ -359,8 +360,11 @@ export function initMaweSelection() {
   hideCueSplitPreview();
   releaseTemporaryVisibleSplitCuesUnless('main', b);
   const lo = Math.min(a, b), hi = Math.max(a, b);
+  // 屏外行仍在 DOM 中（content-visibility 只跳过渲染），按过滤后的行选择。
+  const visibleIndices = new Set([...MaweCoreState.container.querySelectorAll(':scope > .cue:not(.hidden)')]
+    .map(el => Number(el.dataset.mainIdx ?? el.dataset.idx)));
   for (let i = lo; i <= hi; i++) {
-    if (isHiddenDisabled(i)) continue;  // 跳过隐藏禁用项
+    if (!visibleIndices.has(i) || isHiddenDisabled(i)) continue;
     MaweState.selection.add('main', i);
     syncBoundSelection('main', i);
   }
@@ -564,6 +568,7 @@ export function selectedIdxs(...args) { return window.MaweSelection.selectedIdxs
 export function selectedExtensionIdxs(...args) { return window.MaweSelection.selectedExtensionIdxs(...args); }
 export function temporaryVisibleSplitCueKeys(...args) { return window.MaweSelection.temporaryVisibleSplitCueKeys(...args); }
 export function isHiddenDisabled(...args) { return window.MaweSelection.isHiddenDisabled(...args); }
+export function pruneHiddenSelections() { return window.MaweSelection.pruneHiddenSelections(); }
 export function cancelPendingExtensionBinding(...args) { return window.MaweSelection.cancelPendingExtensionBinding(...args); }
 export function clearSelection(...args) { return window.MaweSelection.clearSelection(...args); }
 export function updateMultiSelectionClasses(...args) { return window.MaweSelection.updateMultiSelectionClasses(...args); }

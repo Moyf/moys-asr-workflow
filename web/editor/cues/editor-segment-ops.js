@@ -78,10 +78,12 @@ export function initMaweSegmentOps() {
       MaweMultiSubtitleCore.getMainSubtitleSplitMode({ text: segs.map((s) => s.text || '').join('\n') }),
     );
     const assRule = MaweSettings.EDITOR_SETTINGS.assSpecialSymbolRule;
-    const mainJoin = window.AsrEditorUtils.joinSegmentTextsMassFold(segs, separator, assRule);
+    const mainJoin = window.AsrEditorUtils.joinSegmentTextsMassFold(segs, separator, assRule, {
+      deduplicate: MaweSettings.EDITOR_SETTINGS.mergeIdenticalCaptions !== false,
+    });
     // The linked secondary merge has its own language and separator. This
     // correction concerns only the main cue the person explicitly merged.
-    const correction = manual
+    const correction = manual && !mainJoin.deduplicated
       ? window.AsrEditorUtils.planInsertedMergeSeparator(segs, separator, assRule, mainJoin)
       : null;
     const merged = {
@@ -112,6 +114,7 @@ export function initMaweSegmentOps() {
           text: extensionMergeSegments.map((s) => s.text || '').join('\n'),
         })),
         MaweSettings.EDITOR_SETTINGS.assSpecialSymbolRule,
+        { deduplicate: MaweSettings.EDITOR_SETTINGS.mergeIdenticalCaptions !== false },
       );
       mergedExtension = {
         id: window.AsrEditorUtils.uniqueStableSegmentId(
@@ -218,7 +221,7 @@ export function initMaweSegmentOps() {
     // 合并完成后选中合并结果，方便继续对这句新字幕操作
     selectOnly(sorted[0]);
     MaweViewUpdates.invalidate({ preview: 'update' });
-    MaweHint.flashHint(`已合并 ${sorted.length} 条`, 'success');
+    MaweHint.flashHint(sorted.length === 2 ? '已合并两条字幕' : `已合并 ${sorted.length} 条`, 'success');
     return { ...result, record };
   }, { captureView: true });
   showForgeSeam(forgeSeam);
@@ -255,8 +258,11 @@ export function initMaweSegmentOps() {
       MaweMultiSubtitleCore.getExtensionSubtitleSplitMode(track, { text: segments.map((s) => s.text || '').join('\n') }),
     );
     const assRule = MaweSettings.EDITOR_SETTINGS.assSpecialSymbolRule;
-    const extensionJoin = window.AsrEditorUtils.joinSegmentTextsMassFold(segments, separator, assRule);
-    const correction = window.AsrEditorUtils.planInsertedMergeSeparator(segments, separator, assRule, extensionJoin);
+    const extensionJoin = window.AsrEditorUtils.joinSegmentTextsMassFold(segments, separator, assRule, {
+      deduplicate: MaweSettings.EDITOR_SETTINGS.mergeIdenticalCaptions !== false,
+    });
+    const correction = extensionJoin.deduplicated ? null
+      : window.AsrEditorUtils.planInsertedMergeSeparator(segments, separator, assRule, extensionJoin);
     // 副轨段可带颜色组（JSON_SCHEMA §1.6）：颜色按有效颜色名继承（同组沿用组
     // 引用、跨组同色物化自持 head）；未继承时 splice 前按切点拆组。
     const colorGroup = window.AsrEditorUtils.resolveMergedColorInheritance(track.segments, sorted);
@@ -269,6 +275,7 @@ export function initMaweSegmentOps() {
       start: segments[0].start,
       end: segments[segments.length - 1].end,
       text: extensionJoin.text,
+      ...(extensionJoin.deduplicated && extensionJoin.items.length ? { items: extensionJoin.items } : {}),
       ...(segments[0].assOverride ? { assOverride: window.AsrEditorUtils.normalizeAssOverride(segments[0].assOverride) } : {}),
       color: colorGroup.head,
       color_ref: colorGroup.ref,
@@ -808,7 +815,7 @@ export function initMaweSegmentOps() {
       overlay?.apply();
       clearSelection({ silent: true });
       MawePlaybackLoop.lastActive = -1;
-      command.commit({ cueList: true, ...(overlay ? { waveform: 'full' } : {}) }, { text: `已删除 ${count} 条`, undo: count > 1 });
+      command.commit({ cueList: true, ...(overlay ? { waveform: 'full' } : {}) }, { text: `已删除 ${count} 条字幕`, undo: count > 1 });
     }, { captureView: true });
   }
 
@@ -831,7 +838,7 @@ export function initMaweSegmentOps() {
       const detail = removedBindings.length
         ? `${message}，已解除 ${removedBindings.length} 组绑定，主字幕已保留` : message;
       command.commit({ cueList: true, ...(overlay ? { waveform: 'full' } : {}) }, {
-        text: overlay ? `已删除 ${count} 条` : detail, undo: count > 1,
+        text: overlay ? `已删除 ${count} 条字幕` : detail, undo: count > 1,
       });
     }, { captureView: true });
   }

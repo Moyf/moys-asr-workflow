@@ -62,6 +62,7 @@ function showOverlayContextMenu(x, y, index) {
   // 试听：只播放该叠加字幕自身的时间范围，到终点自动暂停。
   addItem('试听', () => MaweMediaPlayback.auditionRange(segment.start, segment.end));
   addItem('拆分此叠加字幕', () => window.MaweOverlaySplitMerge.openOverlaySplitModal(index, null));
+  MaweContextMenus.addSplitMergeSubmenu('overlay', index, { track: overlay });
   addItem(scope.batch ? '仅将此条转为主字幕' : '转为主字幕', () => convertOverlayCueToMain(index), { disabled: mainOccupied });
   addSep();
   // 组 2：外观（表情包与颜色），交互与主字幕菜单对齐（1~5 快捷键同源）。
@@ -72,7 +73,7 @@ function showOverlayContextMenu(x, y, index) {
     const pickerLabel = groupHead ? '更换此组表情包…' : (scope.batch ? '仅为此条分配表情包…' : '分配表情包…');
     addItem(pickerLabel, () => MaweStickerPicker.openStickerPicker([index], false, { overlay: true }));
     if (segment.sticker || segment.sticker_ref) {
-      addItem(scope.batch ? '仅删除此条表情包' : '删除表情包', () => clearOverlaySticker(index));
+      addItem(scope.batch ? '仅移除此条表情包' : '移除表情包', () => clearOverlaySticker(index));
     }
   }
   const colorRow = document.createElement('div');

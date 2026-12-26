@@ -143,6 +143,17 @@ test('overlay sticker picker clearly targets just the clicked item, while T keep
   await page.locator('#sticker-grid .sticker-item').click();
   await editor.row('overlay', 0).click({ button: 'right' });
   await expect(menu(page, '更换此组表情包')).toHaveCount(1);
+  await expect(menu(page, '仅移除此条表情包')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await page.evaluate(() => window.MAWE_I18N.applyLanguage('en', false));
+  await editor.row('overlay', 0).click({ button: 'right' });
+  await menu(page, 'Remove sticker from this subtitle only').click();
+  const group = () => page.evaluate(() => MaweBoot.DATA.overlay_track.segments.map(
+    cue => cue.sticker?.name ?? cue.sticker_ref?.headIdx ?? null,
+  ));
+  expect(await group()).toEqual([null, null, 'sample', null]);
+  await page.keyboard.press('ControlOrMeta+z');
+  expect(await group()).toEqual(['sample', null, 0, null]);
 });
 
 test('new menu labels and the actual change count are translated', async ({ page, editor }) => {

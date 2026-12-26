@@ -110,6 +110,7 @@ for (const withMain of [true, false]) {
     const count = String(withMain ? 4 : 3);
     await expect(page.locator('#sel-count')).toHaveText(count);
     await page.keyboard.press('Delete');
+    await expect(page.locator('.hint-card').filter({ hasText: `已删除 ${count} 条字幕` }).locator('.hint-undo')).toBeVisible();
     const after = {
       main: withMain ? original.main.slice(1) : original.main,
       extension: ['sub0', 'sub2', 'sub3'],

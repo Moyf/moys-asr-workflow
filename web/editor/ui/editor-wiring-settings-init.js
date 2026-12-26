@@ -124,6 +124,13 @@ const quickEditSplitFocusNextToggle = document.getElementById('quick-edit-split-
 if (quickEditSplitFocusNextToggle) quickEditSplitFocusNextToggle.checked = MaweSettings.EDITOR_SETTINGS.quickEditSplitFocusNext;
 const quickEditAfterMergeToggle = document.getElementById('quick-edit-after-merge');
 if (quickEditAfterMergeToggle) quickEditAfterMergeToggle.checked = MaweSettings.EDITOR_SETTINGS.showQuickEditAfterMerge;
+const mergeIdenticalCaptions = /** @type {HTMLInputElement|null} */ (document.getElementById("merge-identical-captions"));
+if (mergeIdenticalCaptions) {
+  mergeIdenticalCaptions.checked = MaweSettings.EDITOR_SETTINGS.mergeIdenticalCaptions !== false;
+  mergeIdenticalCaptions.addEventListener("change", () => {
+    MaweSettings.updateEditorSettings({ mergeIdenticalCaptions: mergeIdenticalCaptions.checked });
+  });
+}
 if (MaweDom.multiSubtitleSplitAutoSubmit) MaweDom.multiSubtitleSplitAutoSubmit.checked = MaweSettings.EDITOR_SETTINGS.splitAutoSubmit;
 MaweDisplaySettings.applyPlatformKeyLabels();
 MaweSplitMode.refreshSplitKeyHelp();
@@ -177,6 +184,9 @@ if (MaweDom.timelineTimecodeSeparatorInput) {
 }
 if (MaweDom.autoSnapAdjacentCuesToggle) {
   MaweDom.autoSnapAdjacentCuesToggle.checked = MaweSettings.EDITOR_SETTINGS.autoSnapAdjacentCues;
+}
+if (MaweDom.allowCueDragOverlapToggle) {
+  MaweDom.allowCueDragOverlapToggle.checked = MaweSettings.EDITOR_SETTINGS.allowCueDragOverlap;
 }
 if (MaweDom.adjacentBoundaryModeSelect) MaweDom.adjacentBoundaryModeSelect.value = MaweSettings.EDITOR_SETTINGS.adjacentBoundaryMode;
 MaweTimeline.refreshAdjacentBoundaryModeUi();
