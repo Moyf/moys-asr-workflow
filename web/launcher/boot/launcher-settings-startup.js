@@ -322,6 +322,8 @@ async function init() {
   syncTestRun(); syncThumbnailFields(); renderLanguage({ syncPaths: true });
   appendLog(launcherRuntime.backend === "real" ? "MAW launcher ready." : "[mock] Static browser demo mode enabled.");
   setStatus(t("ready"));
+  // 在首帧可见前应用普通启动偏好。首次引导和显式的文件打开仍可接管导航。
+  if (state.config.startupPage === "workbench" && activePage === "transcribe") showPage("workbench");
   revealLauncher();
   initializeLauncherOnboarding();
   window.dispatchEvent(new CustomEvent("mawlauncherready"));

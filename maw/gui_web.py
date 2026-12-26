@@ -58,6 +58,7 @@ from maw.prepare_recovery import attempt_marker, mark_pending, recovery_info, tr
 from maw.gui_config import (
     DEFAULT_ENV_PATH,
     DEFAULT_MODEL_ID,
+    LAUNCHER_STARTUP_PAGES,
     MODELS,
     OPENAI_ASR_MODEL_ID,
     OPENAI_ASR_DEFAULT_BASE_URL,
@@ -1016,6 +1017,7 @@ class LauncherApi:
             "lastModel": config.last_model,
             "lastLanguage": config.last_language,
             "theme": config.theme,
+            "startupPage": config.startup_page,
             "notifyOnComplete": config.notify_on_complete,
             "localRuntime": local_runtime,
             "ocrRuntime": ocr_runtime,
@@ -1220,6 +1222,11 @@ class LauncherApi:
             )
         if "theme" in payload:
             updates["MAW_GUI_THEME"] = _gui_theme(str(payload.get("theme") or "")) or "system"
+        if "startupPage" in payload:
+            page = payload["startupPage"]
+            if not isinstance(page, str) or page not in LAUNCHER_STARTUP_PAGES:
+                return _error_result("startupPage", "config_save_failed", "Invalid Launcher startup page")
+            updates["MAW_GUI_STARTUP_PAGE"] = page
         if "zoomPercent" in payload:
             from maw.gui_config import normalize_zoom_percent
 

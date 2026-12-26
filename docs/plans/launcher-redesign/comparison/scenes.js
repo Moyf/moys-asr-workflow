@@ -1,6 +1,16 @@
 // Compiled alongside the real Launcher. Only the sandboxed review frames load this file.
 const reviewMedia = "D:\\Videos\\访谈\\访谈-第三期-完整版.mp4";
 const reviewDemoKey = "sk-" + "x".repeat(28) + "demo";
+// Each scene gets a fresh sandbox. Only the selected startup page survives in the review window.
+window.addEventListener("mawlauncherready", () => {
+  state.config.startupPage = window.reviewOptions.startupPage;
+  const save = api.save_prefs;
+  api.save_prefs = async payload => {
+    const result = await save(payload);
+    if (result?.ok && payload.startupPage) parent.postMessage({reviewStartupPage:payload.startupPage},"*");
+    return result;
+  };
+}, {once:true});
 window.addEventListener("mawlauncherready", () => queueMicrotask(() => {
   const { scene, theme } = window.reviewOptions;
   // P2 uses the working tree's progress renderer. Only P1 has the synthetic
@@ -107,6 +117,8 @@ window.addEventListener("mawlauncherready", () => queueMicrotask(() => {
       result:status==="done"?{srtPath:"D:\\Demo\\访谈-第三期.srt"}:undefined}));
   } else if (scene === "onboarding") {
     $("helpOnboarding").click();
+  } else if (scene === "startup") {
+    navigateTo(state.config.startupPage);
   } else if (["settings", "runtime", "llm"].includes(scene)) {
     $("settingsButton").click();
     if (scene !== "settings") $(scene==="runtime"?"settingsRuntimeTab":"settingsLlmTab").click();
@@ -168,5 +180,12 @@ window.addEventListener("mawlauncherready", () => queueMicrotask(() => {
   if(version==="integrated")observer.observe($("postprocessSheet"),{attributes:true,attributeFilter:["class"]});
 }));
 window.addEventListener("message",event=>{
-  if(event.source===parent && ["dark","light"].includes(event.data?.theme)) setTheme(event.data.theme);
+  if(event.source!==parent)return;
+  if(["dark","light"].includes(event.data?.theme))setTheme(event.data.theme);
+  // A parked frame keeps its own form draft, but startup preferences belong to the review window.
+  const page=event.data?.startupPage;
+  if(state.config && ["workbench","transcribe"].includes(page) && page!==state.config.startupPage){
+    state.config.startupPage=page;
+    renderStartupPageSetting(page);
+  }
 });

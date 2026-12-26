@@ -133,6 +133,7 @@
     <section id="pageOnboarding" class="page hidden" data-page="onboarding" aria-labelledby="guideTitle"></section>
     <section id="pageWorkbench" class="page hidden" data-page="workbench" aria-labelledby="workbenchTitle">
       <div class="page-scroll workbench">
+        <img class="workbench-logo" src="../../assets/show.webp" width="136" height="136" alt="" draggable="false">
         <header class="page-header">
           <h2 id="workbenchTitle" class="page-title" tabindex="-1" data-i18n="workbench_heading">你手头有什么？</h2>
           <p class="page-sub" data-i18n="workbench_intro">先选素材，再进入对应的工作流程。常用工具仍可从侧栏直达。</p>
@@ -1540,6 +1541,14 @@
           <button type="button" class="segment" id="themeSystem" data-i18n="theme_system">自动</button>
         </div>
       </div>
+      <section id="startupPageSettings" class="settings-section">
+        <h3 id="startupPageTitle" data-i18n="settings_startup_page">启动时打开页面</h3>
+        <div id="startupPage" class="segmented" role="group" aria-labelledby="startupPageTitle" aria-describedby="startupPageError">
+          <button type="button" class="segment" data-startup-page="workbench" data-i18n="workbench_title">工作台</button>
+          <button type="button" class="segment" data-startup-page="transcribe" data-i18n="nav_transcribe">转写</button>
+        </div>
+        <p id="startupPageError" class="field-error" role="alert"></p>
+      </section>
       <div id="settingsLanguageSection" class="settings-section">
         <h3 data-i18n="settings_language">语言</h3>
         <div class="settings-language-switch">

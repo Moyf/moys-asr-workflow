@@ -41,7 +41,40 @@ async function openWorkbenchEditor(sample) {
   }
 }
 
+function renderStartupPageSetting(page) {
+  document.querySelectorAll("[data-startup-page]").forEach(button => {
+    const active = button.dataset.startupPage === page;
+    button.classList.toggle("active", active);
+    button.setAttribute("aria-pressed", String(active));
+  });
+}
+
+function initializeStartupPageSetting() {
+  state.config.startupPage = state.config.startupPage === "workbench" ? "workbench" : "transcribe";
+  renderStartupPageSetting(state.config.startupPage);
+  let lastWrite = Promise.resolve();
+  document.querySelectorAll("[data-startup-page]").forEach(button => button.addEventListener("click", async () => {
+    if (button.getAttribute("aria-pressed") === "true") return;
+    const startupPage = button.dataset.startupPage;
+    setError("startupPage", "");
+    renderStartupPageSetting(startupPage);
+    // 按点击顺序保存，只让最后一次请求更新选中态或报错。
+    const write = lastWrite.then(() => bridge("save_prefs", { startupPage }));
+    lastWrite = write;
+    const result = await write;
+    if (result.ok) state.config.startupPage = startupPage;
+    if (write !== lastWrite) return;
+    if (result.ok) {
+      setStatus(t("saved"));
+    } else {
+      renderStartupPageSetting(state.config.startupPage);
+      setError("startupPage", errText(result.code || "config_save_failed", result.detail || ""));
+    }
+  }));
+}
+
 function initializeLauncherWorkbench() {
+  initializeStartupPageSetting();
   document.querySelectorAll("#pageWorkbench [data-intent]").forEach((button) => {
     button.addEventListener("click", () => {
       switch (button.dataset.intent) {

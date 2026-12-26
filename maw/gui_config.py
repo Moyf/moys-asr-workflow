@@ -169,7 +169,10 @@ class EffectiveConfig:
     max_len: str = ""
     min_words: str = ""
     max_words: str = ""
+    startup_page: str = "transcribe"
 
+
+LAUNCHER_STARTUP_PAGES: Final = ("workbench", "transcribe")
 
 REGIONS: Final[tuple[tuple[str, str], ...]] = (
     ("beijing", "北京（华北 2，默认）"),
@@ -996,6 +999,7 @@ def effective_config(path: Path = DEFAULT_ENV_PATH, environ: Mapping[str, str] |
         return None
 
     segmentation = segmentation_prefs(path, env)
+    startup_page = pick("MAW_GUI_STARTUP_PAGE")
 
     return EffectiveConfig(
         api_key=pick(MODELS[0].env_key),
@@ -1013,6 +1017,7 @@ def effective_config(path: Path = DEFAULT_ENV_PATH, environ: Mapping[str, str] |
         model_cache_root=pick("MAW_MODEL_CACHE_ROOT").strip(),
         zoom_percent=normalize_zoom_percent(pick("MAW_GUI_ZOOM_PERCENT", "100")),
         theme=_gui_theme(pick_optional("MAW_GUI_THEME")),
+        startup_page=startup_page if startup_page in LAUNCHER_STARTUP_PAGES else "transcribe",
         notify_on_complete=_env_bool(pick("MAW_GUI_NOTIFY_ON_COMPLETE"), default=False),
         auto_check_updates=_env_bool(pick("MAW_GUI_AUTO_CHECK_UPDATES"), default=True),
         include_beta_updates=_env_bool(pick("MAW_GUI_INCLUDE_BETA_UPDATES")),

@@ -47,6 +47,14 @@ async function desktop(page, overrides = {}) {
 
 const go = (page, action) => page.locator('#pageOnboarding [data-go="' + action + '"]').click();
 
+test('a first-run guide takes precedence and returns to the selected startup page when skipped', async ({ page }) => {
+  await desktop(page, { firstLauncherRun: true, startupPage: 'workbench' });
+  await expect(page.locator('#pageOnboarding')).toBeVisible();
+  await go(page, 'skip');
+  await expect(page.locator('#navWorkbench')).toHaveAttribute('aria-current', 'page');
+  await expect(page.locator('#pageWorkbench')).toBeVisible();
+});
+
 test('first launch guides a new user without the release popup and can be skipped and reopened', async ({ page }, info) => {
   await page.setViewportSize({ width: 1080, height: 820 });
   await desktop(page);
@@ -159,7 +167,10 @@ test('quick tasks route to their matching tools and custom endpoints stay in ful
   await go(page, 'asr');
   await expect(page.locator('#guideProvider option[value="openai"]')).toHaveCount(0);
   await go(page, 'advanced');
-  await expect(page.locator('#provider')).toBeVisible();
+  await expect(page.locator('#asrModelSheet')).toBeVisible();
+  await page.locator('#asrProviders [data-provider="openai"]').click();
+  await expect(page.locator('#openaiBaseUrl')).toBeVisible();
+  await expect(page.locator('#openaiBaseUrl')).toHaveValue('https://relay.example/v1');
   expect(await page.evaluate(() => window.calls)).toEqual([]);
 });
 

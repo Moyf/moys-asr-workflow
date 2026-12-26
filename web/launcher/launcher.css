@@ -4884,6 +4884,15 @@ html[data-theme="light"] .mawe-tooltip .mawe-tooltip-text {
 }
 
 /* Workbench reuses Launcher cards, colors and focus styling. */
+.workbench-logo { display: block; width: clamp(88px, min(17vh, 30vw), 136px); height: auto; margin: 0 auto 12px; }
+#startupPageSettings { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px 14px; }
+#startupPageSettings h3 { margin: 0; letter-spacing: normal; text-transform: none; }
+#startupPageError { flex-basis: 100%; }
+#startupPage { margin-inline-start: auto; flex-wrap: wrap; background: var(--bg-base); }
+#startupPage .segment { flex: 1 0 auto; min-width: 62px; }
+#startupPage .segment.active { background: var(--accent-tint); }
+[data-theme="light"] #startupPage { background: #e3e3e7; border-color: var(--border-subtle); }
+[data-theme="light"] #startupPage .segment.active { background: var(--bg-panel); color: var(--text-primary); }
 .workbench-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-bottom: 14px; }
 button.workbench-tile { display: flex; align-items: flex-start; gap: 10px; margin: 0; padding: 14px; text-align: start; }
 .workbench-tile strong, .workbench-tile small { display: block; overflow-wrap: anywhere; }

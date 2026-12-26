@@ -1426,6 +1426,21 @@ class GuiWebBridgeTests(CompactContainerAssertions, unittest.TestCase):
             self.assertEqual(config["gapSplit"], expected_gap_split)
             self.assertEqual([config[key] for key in fields if key != "gapSplit"], [""] * 4)
 
+    def test_startup_page_defaults_to_transcribe_and_accepts_only_supported_pages(self) -> None:
+        with mock.patch.dict(os.environ, {}, clear=False):
+            os.environ.pop("MAW_GUI_STARTUP_PAGE", None)
+            self.assertEqual(self.api.get_config()["startupPage"], "transcribe")
+            self.assertTrue(self.api.save_prefs({"startupPage": "workbench"})["ok"])
+            self.assertEqual(self.api.get_config()["startupPage"], "workbench")
+            for invalid in ("projects", "ai", "", None, ["transcribe"]):
+                with self.subTest(invalid=invalid):
+                    self.assertFalse(self.api.save_prefs({"startupPage": invalid})["ok"])
+            self.assertEqual(self.api.get_config()["startupPage"], "workbench")
+            self.assertTrue(self.api.save_prefs({"startupPage": "transcribe"})["ok"])
+            self.assertEqual(self.api.get_config()["startupPage"], "transcribe")
+            os.environ["MAW_GUI_STARTUP_PAGE"] = "unknown"
+            self.assertEqual(self.api.get_config()["startupPage"], "transcribe")
+
     def test_notify_preference_defaults_off_and_round_trips(self) -> None:
         """Given the completion-notification toggle, When saved, Then .env and config reflect it."""
         os.environ.pop("MAW_GUI_NOTIFY_ON_COMPLETE", None)

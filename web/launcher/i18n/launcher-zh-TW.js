@@ -778,6 +778,7 @@ STRINGS["zh-TW"] = {
   "settings_tab_processing": "斷句與標點",
   "settings_tab_runtime": "執行環境",
   "settings_appearance": "外觀",
+  "settings_startup_page": "啟動時開啟的頁面",
   "theme_light": "淺色",
   "theme_dark": "深色",
   "theme_system": "自動",

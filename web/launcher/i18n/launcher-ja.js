@@ -778,6 +778,7 @@ STRINGS["ja"] = {
   "settings_tab_processing": "文区切りと句読点",
   "settings_tab_runtime": "実行環境",
   "settings_appearance": "外観",
+  "settings_startup_page": "起動時に開くページ",
   "theme_light": "ライト",
   "theme_dark": "ダーク",
   "theme_system": "自動",

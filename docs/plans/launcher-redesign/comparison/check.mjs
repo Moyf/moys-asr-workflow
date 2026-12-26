@@ -263,6 +263,32 @@ try {
     await page.waitForFunction(() => document.querySelector('#scene').value === 'ai8');
   }
   console.log('Current ↔ integrated: same tool, one set of controls, narrow selection visible');
+  await page.setViewportSize({width:1040,height:920});
+  await page.selectOption('#scene','settings');
+  await $('[data-startup-page=transcribe][aria-pressed=true]').waitFor();
+  await page.locator('[data-version=current]').click();
+  await $('[data-startup-page=workbench]').click();
+  await page.locator('[data-version=integrated]').click();
+  await $('[data-startup-page=workbench][aria-pressed=true]').waitFor();
+  await screenshot('startup-settings');
+  await page.selectOption('#scene','startup');
+  await $('#pageWorkbench').waitFor();
+  const logo = await $('.workbench-logo').evaluate(async img => {
+    await img.decode();
+    const box = img.getBoundingClientRect(), title = document.querySelector('#workbenchTitle').getBoundingClientRect();
+    return {width:box.width, offset:(box.left+box.right-title.left-title.right)/2, gap:title.top-box.bottom};
+  });
+  assert.ok(logo.width >= 120 && Math.abs(logo.offset) < 1 && logo.gap >= 8,JSON.stringify(logo));
+  await screenshot('startup-workbench');
+  await page.locator('[data-version=current]').click();
+  await $('#pageWorkbench').waitFor();
+  await $('#settingsButton').click();
+  await $('[data-startup-page=transcribe]').click();
+  await page.selectOption('#scene','startup');
+  await $('#pageTranscribe').waitFor();
+  await page.locator('[data-version=integrated]').click();
+  await $('#pageTranscribe').waitFor();
+  console.log('Startup preference and centered Workbench logo',logo);
   assert.deepEqual(errors,[]);
 } finally {
   await browser.close();

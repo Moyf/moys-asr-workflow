@@ -24,8 +24,21 @@ async function launcherPage(variant) {
 const integrated=variant==='integrated', p2=variant==='p2';
 const root=integrated?snapshot:process.cwd();
 const base=resolve(root,'web/launcher');
-const original=read(resolve(base,'index.html'));
+let original=read(resolve(base,'index.html'));
+// P1 仍演示旧转写流程，只同步工作台标志和启动页偏好。
+let startupStyles='';
+if(integrated){
+  const live=read('web/launcher/index.html');
+  const logo=live.match(/<img class="workbench-logo"[^>]+>/)[0];
+  const preference=live.match(/<section id="startupPageSettings"[\s\S]*?<\/section>/)[0];
+  const bench='<div class="page-scroll workbench">';
+  const language='<div id="settingsLanguageSection"';
+  original=replace(original,bench,bench+'\n'+logo);
+  original=replace(original,language,preference+'\n'+language);
+  startupStyles=read('web/launcher/launcher.css').match(/\.workbench-logo \{[\s\S]*?(?=\.workbench-grid \{)/)[0];
+}
 const {code}=await buildLauncher(root,{transform(file,s){
+ if(integrated && file==='launcher/boot/launcher-workbench.js')return read('web/'+file);
  if(file==='launcher/boot/launcher-wiring.js'){
   if(integrated)s=replace(s,'$("openMawe").addEventListener("click", openServerEditor);',
     '$("openMawe").addEventListener("click", () => launcherRuntime.reviewEditor.open());');
@@ -42,6 +55,7 @@ const {code}=await buildLauncher(root,{transform(file,s){
   if(file==='launcher/i18n/launcher-strings.js'){
    if(p2)s=replace(s,'行内代码和 ==高亮== 标记','行内代码和高亮标记');
    const words=JSON.parse(local('labels.json'));
+   if(integrated)words.settings_startup_page=['启动时打开页面','Open on startup'];
    for(const [i,label] of ['查看内置提示词','View built-in prompt'].entries()){
     const marker='redesign_builtin_prompt: "' +label+ '",';
     s=replace(s,marker,marker+'\n  '+Object.entries(words).map(([k,v])=>k+': '+JSON.stringify(v[i])+',').join('\n  '));
@@ -253,7 +267,7 @@ const {code}=await buildLauncher(root,{transform(file,s){
  }
  return s;
 }});
-const rules=integrated?[workspaceStyles,...['guide','transcribe','recognition','ai-drawer','library','step-progress','task-panel','editor-preview'].map(name=>local(name+'.css'))].join('\n'):p2?local('changes.css')+'\n'+local('p2.css'):'';
+const rules=integrated?[workspaceStyles,startupStyles,...['guide','transcribe','recognition','ai-drawer','library','step-progress','task-panel','editor-preview'].map(name=>local(name+'.css'))].join('\n'):p2?local('changes.css')+'\n'+local('p2.css'):'';
 const startup=(p2?'window.p2Preview=true;\n':'')+local('storage.js')+'\n'+local('live-bridge.js');
 // The sandbox blocks page-load autofocus. expandServer focuses this field on opening the dialog.
 let app=original.replace('id="jsonPath" autofocus','id="jsonPath"').replace('<head>','<head><script>'+startup+'</script>').replace(/<link rel="stylesheet" href="([^"]+)">/g,(_,path)=>'<style>'+read(resolve(base,path))+'</style>').replace('</head>',()=>'<style>'+rules+'</style></head>').replace(/<script src="([^"]+)"([^>]*)><\/script>/g,(_,path,attrs)=>'<script'+attrs+'>'+(path.includes('bundle')?code:read(resolve(base,path))).replace(/<\/script/gi,'<\\/script')+'</script>').replaceAll('../../assets/show.webp','data:image/webp;base64,'+readFileSync('assets/show.webp').toString('base64')).replaceAll('../../assets/support-qr.png','data:image/png;base64,'+readFileSync('assets/support-qr.png').toString('base64'));

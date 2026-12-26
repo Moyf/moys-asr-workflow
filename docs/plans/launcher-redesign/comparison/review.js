@@ -9,13 +9,13 @@ const scenes=[
   ["empty","未选择文件"],["ready","已选择文件"],["nokey","缺少密钥"],["sheet","配置处理步骤"],
   ["running","转写中"],["postprocess","后处理中"],["done","已完成"],["batch","批量队列"],["queue","批量处理中"],
   ...toolScenes,["settings","通用设置"],
-  ["runtime","运行环境"],["llm","AI 模型设置"],["projects","工程"],["workbench","工作台"],["onboarding","新手引导"]
+  ["runtime","运行环境"],["llm","AI 模型设置"],["projects","工程"],["workbench","工作台"],["startup","按启动设置打开"],["onboarding","新手引导"]
 ];
 const batches=[
  ["P0","评审工具","四版切换、场景直达、明暗主题和窗口宽度。","本地工具"],
  ["P1","转写","转写页和任务进度已进入正式源码（d764e95d4）。已补齐固定替换、人工核验开关，仍待整体验收。","已实现，待验收"],
  ["P2","工具箱与 AI 处理","正式版已有独立导航、书签、选项组、AI 配置抽屉和双栏开关。共享字幕选择、本次模型与密钥状态、结果对照和接续翻译仍在评审。","部分已实现"],
- ["P3","设置中心","主题预览、偏好开关、模型与运行环境列表。","待设计"],
+ ["P3","设置中心","已接入启动页选择。主题预览、其他偏好、模型与运行环境列表待评审。","局部已实现"],
  ["P4","批量与任务","队列、预设、进度与结果交付。","部分已有样稿"],
  ["P5","工作台与工程","首次使用、素材分流、最近工程与继续编辑。","已有功能待评审"]
 ];
@@ -35,7 +35,8 @@ const notes={
  batch:"添加文件或拖动排序，直接选用当前转写配置或识别预设。本次选择不改动转写页。",
  queue:"示例停在第二个文件的识别阶段。停止后可重新选择配置并开始批量转写。",
  projects:"搜索或管理最近工程。点击「打开空白编辑器」后可拖入工程或字幕，也可以点击最近工程继续。",
- settings:"「通用 → 最近工程」可设置是否在打开编辑器时恢复上次编辑的工程，默认开启。此偏好在当前对照稿窗口内有效。",
+ settings:"在「通用 → 启动时打开页面」选择工作台或转写，再切换到「按启动设置打开」查看效果。下方的「最近工程」单独控制编辑器恢复。演示偏好仅在当前对照稿窗口有效。",
+ startup:"模拟普通启动。可在「设置 → 通用」选择工作台或转写。指定其他场景时仍直接进入该场景。",
  onboarding:"当前版使用当前工作树引导，整合后保留评审引导。可在演示中模拟验证失败。",
 };
 const previousScenes=new Set(["empty","ready","done","batch","projects","ocr","ai5","burn"]);
@@ -43,6 +44,7 @@ let version="integrated";
 const cached=new Map();
 let parkedDraft=null;
 let reopenLast=true;
+let startupPage="transcribe";
 for(const [id,label] of scenes)$("scene").add(new Option(label,id));
 const linkedPanel=()=>["#models","#presets","#options","#config","#terms","#api","#subtitles","#editor","#blank","#editor-settings"].includes(location.hash)?location.hash.slice(1):"";
 const linkedScene=()=>{
@@ -55,7 +57,7 @@ function supported(v,scene){
  if(toolScenes.some(([id])=>scene===id) && !previousScenes.has(scene))return ["current","integrated"].includes(v);
  if(scene==="postprocess")return v==="integrated";
  if(v==="previous")return previousScenes.has(scene);
- return v!=="early"||!["onboarding","workbench"].includes(scene);
+ return v!=="early"||!["onboarding","workbench","startup"].includes(scene);
 }
 function render(force=false,open="",resume=null){
  const scene=$("scene").value,theme=$("theme").value;
@@ -79,7 +81,7 @@ function render(force=false,open="",resume=null){
    parkedDraft?.frame.remove();
    parkedDraft=null;
  }
- if(entry && (entry.scene!==scene || force)){
+ if(entry && (entry.scene!==scene || force || (scene==="startup" && entry.startupPage!==startupPage))){
    entry.frame.remove();cached.delete(version);entry=null;
  }
  if(!entry){
@@ -88,12 +90,12 @@ function render(force=false,open="",resume=null){
    frame.setAttribute("sandbox",version==="previous"?"allow-scripts allow-downloads":"allow-scripts");
    const opensPanel=version==="integrated" && (scene==="sheet" || ["models","terms","presets","api","editor","blank"].includes(open));
    frame.addEventListener("load",()=>frame.contentWindow.postMessage({theme:$("theme").value},"*"));
-   $("stage").append(frame);entry={frame,opensPanel,resume};cached.set(version,entry);
+   $("stage").append(frame);entry={frame,opensPanel,resume,startupPage};cached.set(version,entry);
  }
  entry.frame.hidden=false;
  if(entry.scene!==scene || force){
    const compact=location.hash==="#"+scene+"-compact";
-   const options=JSON.stringify({scene,theme,version,open,compact,reopenLast});
+   const options=JSON.stringify({scene,theme,version,open,compact,reopenLast,startupPage});
    const initial=scene==="empty"?"transcribe":scene;
     const toolDemo=version==="integrated" && toolScenes.some(([id])=>scene===id);
     let source=toolDemo?pages.p2:pages[version];
@@ -111,7 +113,7 @@ function render(force=false,open="",resume=null){
     entry.frame.srcdoc=source.replace("<head>",()=>"<head><script>window.reviewOptions="+options+"<\/script>")
     .replace("/*INITIAL_ROUTE*/",()=>JSON.stringify(initial));
    entry.scene=scene;
- }else entry.frame.contentWindow.postMessage({theme,...resume},"*");
+ }else entry.frame.contentWindow.postMessage({theme,startupPage,...resume},"*");
 }
 document.querySelectorAll("[data-version]").forEach(button=>button.onclick=()=>{version=button.dataset.version;render()});
 $("scene").onchange=()=>render(true);
@@ -136,6 +138,10 @@ $("rejectProbe").onchange=()=>cached.get("integrated")?.frame.contentWindow.post
 window.addEventListener("message",event=>{
  // A hidden preview can finish while the other version is on screen.
  const entry=[...cached.values()].find(item=>event.source===item.frame.contentWindow);
+ if(entry && !entry.frame.hidden && ["transcribe","workbench"].includes(event.data?.reviewStartupPage)){
+   startupPage=event.data.reviewStartupPage;
+   return;
+ }
  if(entry && entry===cached.get("integrated") && !entry.frame.hidden && event.data?.reviewNav){
    const {reviewNav,scene,visibleSteps}=event.data;
    if(!scenes.some(([id])=>id===scene) || !Array.isArray(visibleSteps))return;

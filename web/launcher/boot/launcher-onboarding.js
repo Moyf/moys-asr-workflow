@@ -361,8 +361,7 @@ function initializeLauncherOnboarding() {
     }
     if (action === "advanced") {
       navigateTo("transcribe");
-      if ($("recognitionExpand").getAttribute("aria-expanded") !== "true") $("recognitionExpand").click();
-      $("provider").focus();
+      launcherWorkflow.openModel();
     }
     if (action === "obtain") obtain();
     if (action === "probe") void probe();

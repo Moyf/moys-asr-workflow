@@ -4,9 +4,91 @@ import { copyFileSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { cleanupTempDir, disableOnboarding, findFreePort, getMainTrack, makeTempDir, startServer } from './helpers.mjs';
 import { launcherFixtureUrl } from '../helpers/launcher-browser-fixture.mjs';
-import { completeStaticLauncherDiscovery, disableLauncherStartupCard } from './launcher-ready.mjs';
+import { completeStaticLauncherDiscovery, disableLauncherStartupCard, openLauncherStorageFixture } from './launcher-ready.mjs';
 
 test.use({ viewport: { width: 1093, height: 614 }, deviceScaleFactor: 1.25 });
+
+test('the two startup choices apply on the next launch and the Workbench logo stays centered', async ({ page }, info) => {
+  await disableLauncherStartupCard(page);
+  await openLauncherStorageFixture(page, launcherFixtureUrl());
+  const restart = async () => {
+    await page.reload();
+    await completeStaticLauncherDiscovery(page);
+    await page.locator('body.launcher-ready').waitFor();
+  };
+  const workbench = page.locator('[data-startup-page=workbench]');
+  const transcribe = page.locator('[data-startup-page=transcribe]');
+  await expect(page.locator('#navTranscribe')).toHaveAttribute('aria-current', 'page');
+  await page.locator('#settingsButton').click();
+  await expect(page.locator('#startupPage')).toHaveAccessibleName('启动时打开页面');
+  await expect(page.locator('#startupPage button')).toHaveText(['工作台', '转写']);
+  await expect(transcribe).toHaveAttribute('aria-pressed', 'true');
+  await workbench.press('Space');
+  await expect(workbench).toHaveAttribute('aria-pressed', 'true');
+  await expect(transcribe).toHaveAttribute('aria-pressed', 'false');
+  await expect(page.locator('#pageSettings')).toBeVisible();
+  await page.screenshot({ path: info.outputPath('startup-page.png') });
+  await page.locator('#settingsButton').click();
+  await expect(page.locator('#pageTranscribe')).toBeVisible();
+  await restart();
+  await expect(page.locator('#navWorkbench')).toHaveAttribute('aria-current', 'page');
+  for (const width of [1093, 390, 320]) {
+    await page.setViewportSize({ width, height: 800 });
+    const metrics = await page.locator('.workbench-logo').evaluate(async img => {
+      await img.decode();
+      const box = img.getBoundingClientRect(), heading = document.getElementById('workbenchTitle').getBoundingClientRect();
+      return { center: (box.left + box.right - heading.left - heading.right) / 2, gap: heading.top - box.bottom };
+    });
+    expect(Math.abs(metrics.center)).toBeLessThan(1);
+    expect(metrics.gap).toBeGreaterThanOrEqual(8);
+  }
+  await page.locator('#settingsButton').click();
+  await expect(workbench).toHaveAttribute('aria-pressed', 'true');
+  await transcribe.click();
+  await restart();
+  await expect(page.locator('#navTranscribe')).toHaveAttribute('aria-current', 'page');
+});
+
+async function openSettingsWithFirstStartupWriteFailing(page) {
+  await disableLauncherStartupCard(page);
+  await page.addInitScript(() => {
+    const save = Storage.prototype.setItem;
+    let failOnce = true;
+    Storage.prototype.setItem = function (key, value) {
+      if (key === 'maw.launcher.startup-page' && failOnce) {
+        failOnce = false;
+        throw new Error('Preference unavailable');
+      }
+      return save.call(this, key, value);
+    };
+  });
+  await openLauncherStorageFixture(page, launcherFixtureUrl());
+  await page.locator('#settingsButton').click();
+}
+
+test('failed startup preference writes restore the saved choice', async ({ page }) => {
+  await openSettingsWithFirstStartupWriteFailing(page);
+  await page.locator('[data-startup-page=workbench]').click();
+  await expect(page.locator('#startupPageError')).toBeVisible();
+  await expect(page.locator('#startupPageError')).toContainText('无法保存本地配置');
+  await expect(page.locator('[data-startup-page=transcribe]')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('[data-startup-page=workbench]')).toHaveAttribute('aria-pressed', 'false');
+  await page.locator('[data-startup-page=workbench]').click();
+  await expect(page.locator('#startupPageError')).toBeHidden();
+  await expect(page.locator('[data-startup-page=workbench]')).toHaveAttribute('aria-pressed', 'true');
+});
+
+test('a delayed failure cannot undo a later selection of the same startup page', async ({ page }) => {
+  await openSettingsWithFirstStartupWriteFailing(page);
+  await page.locator('#startupPage').evaluate(group => {
+    for (const name of ['workbench', 'transcribe', 'workbench']) {
+      group.querySelector('[data-startup-page=' + name + ']').click();
+    }
+  });
+  await page.waitForFunction(() => localStorage.getItem('maw.launcher.startup-page') === 'workbench');
+  await expect(page.locator('[data-startup-page=workbench]')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('#startupPageError')).toBeHidden();
+});
 
 test('Workbench reveals the destination of dropped media and projects without submitting either', async ({ page }) => {
   await disableLauncherStartupCard(page);
