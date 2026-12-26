@@ -584,8 +584,8 @@ body:not(.launcher-ready) .shell {
   text-align: right;
 }
 
-#pageBatch .page-scroll { padding-inline: max(24px, calc((100% - 760px) / 2)); }
-#pageBatch .card { padding: 18px 20px; container-type: inline-size; line-height: 1.55; }
+#pageBatch .page-scroll { padding-inline: max(24px, calc((100% - 760px) / 2)); line-height: 1.55; }
+#pageBatch .card { padding: 18px 20px; container-type: inline-size; }
 #pageBatch .card h2 { margin: 0; font-weight: 650; }
 #pageBatch [hidden] { display: none !important; }
 .batch-queue:empty { display: none; }

@@ -114,9 +114,9 @@ function setupReviewRecognition({make,button,icon}) {
     presets.set(name,{name,description,binding,options:copyPresetOptions(options),modified:Math.floor(Date.now()/1000),valid:true});
     return {ok:true,name};
   }
-  storePreset("口播默认","自动识别语言，使用默认断句设置。",base);
-  storePreset("术语访谈","为技术访谈加入 3 个常用热词。",{...base,qwenAudioHotwordsMode:"text",qwenAudioHotwords:"Obsidian\nGodot\nMAW"},reviewModel());
-  storePreset("两分钟试转","只转写开头两分钟，检查识别效果。",{...base,testRun:true});
+  for(const {name,description,options,binding} of reviewPresetSamples(base,reviewModel())) {
+    storePreset(name,description,options,binding);
+  }
   state.config.asrPresetRootConfigured = true;
   api.asr_preset_library = async () => ({ok:true,items:[...presets.values()]});
   api.recognition_presets = async ({action,name,newName,description,options,suffix,binding}) => {

@@ -23,12 +23,14 @@ test('upstream standalone script alignment remains a visible keyboard-accessible
   await expect(page.locator('#toolboxBurnSubtitleTab')).toBeFocused();
 });
 
-test('leaving settings by sidebar invalidates delayed automatic-step verification', async ({ page }) => {
+test('leaving the AI drawer and switching pages invalidates delayed automatic-step verification', async ({ page }) => {
   await open(page);
   await page.locator('#autoPostprocessEnabled').check();
-  // Unconfigured steps intentionally revert the click before opening settings.
+  // The unconfigured step opens a prompt, then a modal containing the shared settings form.
   await page.locator('#autoStepTranslate').click();
-  await expect(page.locator('#pageSettings')).toBeVisible();
+  await expect(page.locator('#autoStepTranslate')).not.toBeChecked();
+  await page.locator('#asrApiPrompt button').click();
+  await expect(page.locator('#asrApiSheet')).toBeVisible();
   await page.locator('#llmApiKey').fill('demo-key');
   await page.locator('#llmBaseUrl').fill('https://demo.example/v1');
   await page.locator('#llmModel').fill('demo-model');
@@ -44,9 +46,14 @@ test('leaving settings by sidebar invalidates delayed automatic-step verificatio
   });
   await page.locator('#testLlmConnection').click();
   await page.waitForFunction(() => typeof window.finishLateVerification === 'function');
-  await page.locator('#navTranscribe').click();
+  await page.locator('#asrApiSheet footer button').click();
+  await expect(page.locator('#asrApiSheet')).toBeHidden();
+  await page.locator('#navBatch').click();
+  await expect(page.locator('#pageBatch')).toBeVisible();
   await page.evaluate(() => window.finishLateVerification());
   await expect(page.locator('#testLlmConnection')).toBeEnabled();
+  await expect(page.locator('#pageBatch')).toBeVisible();
+  await page.locator('#navTranscribe').click();
   await expect(page.locator('#autoStepTranslate')).not.toBeChecked();
   expect(await page.evaluate(() => window.MAWLauncher.getAutoPostprocessPayload().steps.find(s => s.id === 'translate').enabled)).toBe(false);
 });
@@ -97,8 +104,9 @@ test('all editor-open entries confirm before replacing the current project', asy
   // The completed-transcription entry must use the same guard, not bypass it.
   await page.locator('#navTranscribe').click();
   await page.evaluate(() => window.MAWLauncher.onBackendEvent({ type: 'dropMedia', path: 'D:\\Demo\\result.wav' }));
-  await page.locator('#recognitionExpand').click();
+  await page.locator('#asrConfigure').click();
   await page.locator('#apiKey').fill('test-key');
+  await page.locator('#asrModelDone').click();
   await page.locator('#start').click();
   await page.evaluate(() => window.MAWLauncher.onBackendEvent({ type: 'done', result: { jsonPath: 'D:\\Demo\\result.mosp' } }));
   await page.locator('#reviewTranscription').click();
@@ -106,6 +114,17 @@ test('all editor-open entries confirm before replacing the current project', asy
   expect(await page.evaluate(() => window.serverStarts)).toHaveLength(1);
   await page.locator('#batchConfirmYes').click();
   await expect.poll(() => page.evaluate(() => window.serverStarts)).toEqual(['D:\\Demo\\current.mosp', 'D:\\Demo\\result.mosp']);
+  // Opening a delivered batch project goes through the same switch guard.
+  await page.evaluate(() => {
+    const api = window.MAWLauncher;
+    api.addBatchPaths(['D:\\Demo\\batch.wav']);
+    api.onBackendEvent({ type: 'batch_started', total: 1 });
+    api.onBackendEvent({ type: 'batch_done', outcomes: [{ index: 0, status: 'done', jsonPath: 'D:\\Demo\\batch.mosp' }] });
+  });
+  await page.locator('#batchQueue .batch-row-actions .inline-link').click();
+  await expect(page.locator('#batchConfirmModal')).toBeVisible();
+  await page.locator('#batchConfirmNo').click();
+  expect(await page.evaluate(() => window.serverStarts)).toHaveLength(2);
   // A changed target during an awaited probe must not bypass that confirmation.
   await page.locator('#navProjects').click();
   await page.locator('#projectChoose').click();

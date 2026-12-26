@@ -1,5 +1,18 @@
 // Compiled alongside the real Launcher. Only the sandboxed review frames load this file.
 const reviewMedia = "D:\\Videos\\访谈\\访谈-第三期-完整版.mp4";
+// Use identical sample media and presets in the design and the current Launcher.
+const reviewQueueMedia = new Map([
+  ["D:\\Videos\\访谈\\访谈-第一期.mp4",1421],["D:\\Videos\\访谈\\访谈-第二期.mp4",1502],
+  ["E:\\Podcast\\播客-番外.m4a",1405],[reviewMedia,1421],["D:\\Demo\\clip.mp4",86]
+]);
+function reviewPresetSamples(base,binding) {
+  return [
+    {name:"口播默认",description:"自动识别语言，使用默认断句设置。",options:base},
+    {name:"术语访谈",description:"为技术访谈加入 3 个常用热词。",binding,
+      options:{...base,qwenAudioHotwordsMode:"text",qwenAudioHotwords:"Obsidian\nGodot\nMAW"}},
+    {name:"两分钟试转",description:"只转写开头两分钟，检查识别效果。",options:{...base,testRun:true}}
+  ];
+}
 const reviewDemoKey = "sk-" + "x".repeat(28) + "demo";
 // Each scene gets a fresh sandbox. Only the selected startup page survives in the review window.
 window.addEventListener("mawlauncherready", () => {
@@ -11,7 +24,7 @@ window.addEventListener("mawlauncherready", () => {
     return result;
   };
 }, {once:true});
-window.addEventListener("mawlauncherready", () => queueMicrotask(() => {
+window.addEventListener("mawlauncherready", () => queueMicrotask(async () => {
   const { scene, theme } = window.reviewOptions;
   // P2 uses the working tree's progress renderer. Only P1 has the synthetic
   // step timeline, estimate helpers and batch preview installed.
@@ -95,11 +108,16 @@ window.addEventListener("mawlauncherready", () => queueMicrotask(() => {
     return {ok:true};
   };
   setTheme(theme);
-  const reviewBatch = version==="integrated" && ["batch","queue"].includes(scene);
+  const reviewBatch = ["batch","queue"].includes(scene);
   if (["ready", "nokey", "running", "done", "sheet"].includes(scene) || reviewBatch || postDemo) {
     setMedia(media);
-    if (scene !== "nokey") $("apiKey").value = version==="integrated" ? reviewDemoKey : "sk-" + "x".repeat(32);
+    if (scene !== "nokey") $("apiKey").value = version==="integrated" || reviewBatch ? reviewDemoKey : "sk-" + "x".repeat(32);
     launcherWorkflow.refresh();
+  }
+  if (reviewBatch && version==="current") {
+    for (const sample of reviewPresetSamples(collectAsrPreset(),currentModelBinding())) {
+      await api.recognition_presets({action:"create",...sample});
+    }
   }
   const reviewSheet=scene==="sheet" && version==="integrated";
   if (scene === "sheet" && !reviewSheet) {
@@ -110,11 +128,6 @@ window.addEventListener("mawlauncherready", () => queueMicrotask(() => {
     emit({type:"done", result:{
       jsonPath:media.replace(/\.mp4$/,".mosp"), srtPath:media.replace(/\.mp4$/,".srt"), segmentCount:412
     }});
-  } else if (scene === "queue" && !reviewBatch) {
-    emit({type:"dropMediaBatch", paths:[media, "D:\\Demo\\访谈-第四期.mp4", "D:\\Demo\\片尾.wav"]});
-    emit({type:"batchStarted",total:3});
-    ["done","running"].forEach((status,index)=>emit({type:"batchItem",index,itemId:"batch-"+(index+1),status,
-      result:status==="done"?{srtPath:"D:\\Demo\\访谈-第三期.srt"}:undefined}));
   } else if (scene === "onboarding") {
     $("helpOnboarding").click();
   } else if (scene === "startup") {
@@ -150,6 +163,26 @@ window.addEventListener("mawlauncherready", () => queueMicrotask(() => {
       emit({type:"done",result:{...reviewResult(srt,configured.length,true,formPayload()),reviewElapsedSeconds:98}});
     }
     if (scene==="running" || postDemo) requestAnimationFrame(()=>$("start").click());
+  }
+  if (reviewBatch && version==="current") {
+    const paths=[...reviewQueueMedia.keys()].slice(0,3);
+    provider().apiKey=$("apiKey").value;
+    provider().maskedApiKey="••••demo";
+    const probe=api.get_audio_tracks;
+    api.get_audio_tracks=async request=>{
+      const result=await probe(request);
+      const seconds=reviewQueueMedia.get(request.mediaPath);
+      if(seconds)result.metadata.durationSeconds=seconds;
+      return result;
+    };
+    launcherRuntime.addBatchPaths(paths);
+    if (scene==="queue") {
+      emit({type:"batch_started",total:paths.length});
+      emit({type:"batch_item",index:0,status:"done",srtPath:paths[0].replace(/\.mp4$/,".srt")});
+      emit({type:"batch_item",index:1,status:"running"});
+      emit({type:"batch_item_stage",index:1,stage:"prepare",postprocess:true});
+      emit({type:"batch_item_stage",index:1,stage:"asr"});
+    }
   }
   parent.postMessage({reviewReady:true},"*");
   function reportScene() {

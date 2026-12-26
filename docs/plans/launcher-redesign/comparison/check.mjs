@@ -82,6 +82,56 @@ try {
       assert.ok(result.widths[0]>0 && Math.abs(result.widths[0]-result.widths[1])<=1,selector);
     }
   };
+  // Compare the same media using the production queue and the original integrated design.
+  await page.goto(url+'?version=current#batch');
+  await $('#batchQueueCount:has-text("1:12:08")').waitFor();
+  const names = () => $('#batchQueue .batch-file-name').allTextContents();
+  const batchLayout = () => $('#pageBatch').evaluate(root =>
+    ['#batchQueueCard','#batchQueue','.batch-row','#batchDropZone','.batch-shared-settings'].map(selector => {
+      const {x,y,width,height} = root.querySelector(selector).getBoundingClientRect();
+      return [x,y,width,height];
+    }));
+  const samples = ['访谈-第一期.mp4','访谈-第二期.mp4','播客-番外.m4a'];
+  assert.deepEqual(await names(), samples);
+  assert.ok(await $('#batchSource').isEnabled());
+  assert.equal(await $('#batchKeyStatus').getAttribute('data-state'),'configured');
+  const currentLayout = await batchLayout();
+  await screenshot('p4-batch-current');
+  await $('#batchSource').selectOption('术语访谈');
+  await $('#batchOptions:has-text("热词")').waitFor();
+  await $('#batchSource').selectOption('两分钟试转');
+  await $('#batchOptions.limited').waitFor();
+  assert.equal(await $('#testRun').isChecked(),false);
+  await $('#batchSource').selectOption('');
+  await $('#batchQueue .batch-grip').first().press('ArrowDown');
+  assert.deepEqual(await names(), [samples[1],samples[0],samples[2]]);
+  await page.locator('[data-version=integrated]').click();
+  await $('#reviewBatchSource').waitFor();
+  assert.deepEqual(await names(), samples);
+  const referenceLayout = await batchLayout();
+  const deviation = Math.max(...currentLayout.flatMap((box,i) => box.map((v,j)=>Math.abs(v-referenceLayout[i][j]))));
+  assert.ok(deviation<=1, JSON.stringify({currentLayout,referenceLayout}));
+  console.log('P4 desktop layout: largest difference from design', deviation, 'px');
+  await screenshot('p4-batch-integrated');
+  await page.goto(url+'?version=current#queue');
+  await $('#batchQueue .running progress[value="3"]').waitFor();
+  assert.equal(await $('#batchSource').isEnabled(),false);
+  assert.equal(await $('#batchQueue .done').first().isVisible(),true);
+  await page.selectOption('#theme','dark');
+  await $('html:not([data-theme="light"])').waitFor();
+  await $('#pageBatch').evaluate(async node => {
+    await Promise.allSettled(node.getAnimations({subtree:true}).filter(a=>a instanceof CSSTransition).map(a=>a.finished));
+  });
+  await screenshot('p4-queue-current');
+  await $('#stopBatch').click();
+  await $('#startBatch').waitFor();
+  assert.equal(await $('#batchQueue .batch-row.cancelled').count(),2);
+  await $('#startBatch').click();
+  await $('#batchConfirmYes').click();
+  await $('#batchOpenReport').waitFor({timeout:10000});
+  assert.equal(await $('#batchQueue .batch-row.done').count(),3);
+  console.log('P4: shared samples, production sorting, stages, cancellation and skip-completed restart');
+
   await open('match');
   assert.equal(await page.locator('#theme').inputValue(),'light');
   await $('#matchOptions[open]').waitFor();

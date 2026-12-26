@@ -1,8 +1,4 @@
-// Only the integrated review uses these samples. Unrecognised files have no invented durations.
-const reviewQueueMedia = new Map([
-  ["D:\\Videos\\访谈\\访谈-第一期.mp4",1421],["D:\\Videos\\访谈\\访谈-第二期.mp4",1502],
-  ["E:\\Podcast\\播客-番外.m4a",1405],[reviewMedia,1421],["D:\\Demo\\clip.mp4",86]
-]);
+// Only the integrated snapshot needs this adapter. The current Launcher has its own queue.
 function reviewDuration(seconds) {
   return [Math.floor(seconds/3600)||null,Math.floor(seconds/60)%60,seconds%60]
     .filter(v=>v!==null).map((v,i,a)=>String(v).padStart(!i&&a.length===3?1:2,"0")).join(":");

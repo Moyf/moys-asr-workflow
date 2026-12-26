@@ -16,7 +16,7 @@ const batches=[
  ["P1","转写","转写页和任务进度已进入正式源码（d764e95d4）。已补齐固定替换、人工核验开关，仍待整体验收。","已实现，待验收"],
  ["P2","工具箱与 AI 处理","正式版已有独立导航、书签、选项组、AI 配置抽屉和双栏开关。「处理字幕」可回选原稿或结果，「AI 模型」按任务记忆并单独显示密钥状态。校对对照和接续翻译暂用静态示例。","部分已实现"],
  ["P3","设置中心","已接入通用、断句与标点、AI 模型、运行环境和关于与支持。可切换主题和缩放，重置断句参数，查看模型验证状态与依赖清单。","待整体验收"],
- ["P4","批量与任务","队列、预设、进度与结果交付。","部分已有样稿"],
+ ["P4","批量与任务","正式版已接入队列排序、时长、批量预设和逐文件进度。可打开字幕、工程及批量报告，或只重试失败项。","已实现，待验收"],
  ["P5","工作台与工程","首次使用、素材分流、最近工程与继续编辑。","已有功能待评审"]
 ];
 const notes={
@@ -32,8 +32,8 @@ const notes={
  done:"「整合后」收起结果仍可查看日志、转写下一个或重新生成。预估转写费仅按本次模拟转写用量计算，不含 AI 后处理。",
  sheet:"配置抽屉复用工具箱表单，支持上一步、下一步和返回转写。",
  postprocess:"点击进度面板上的步骤名定位到当前行，展开该行查看本次配置和用时。面板收起后仍可定位，重置场景可重播四步演示。",
- batch:"添加文件或拖动排序，直接选用当前转写配置或识别预设。本次选择不改动转写页。",
- queue:"示例停在第二个文件的识别阶段。停止后可重新选择配置并开始批量转写。",
+ batch:"两版使用相同的三份示例。拖动手柄或按 ↑ ↓ 排序，切换本次识别预设。选择「当前 Launcher」可体验正式界面。",
+ queue:"示例停在第二个文件的识别阶段。「当前 Launcher」的进度按处理阶段显示。停止后可重新选择配置，再次开始会提示是否跳过已完成的文件。",
  projects:"搜索或管理最近工程。点击「打开空白编辑器」后可拖入工程或字幕，也可以点击最近工程继续。",
  settings:"试试三张主题色板和界面缩放。切换启动页后，选择「按启动设置打开」查看效果。通知与资源下的编辑器恢复开关仅用于演示，不影响正式版。",
  llm:"切换供应商，试试模型框旁的「获取列表」。修改参数后，留意右上角的验证状态。此页使用离线演示数据。",
@@ -42,7 +42,8 @@ const notes={
  onboarding:"当前版使用当前工作树引导，整合后保留评审引导。可在演示中模拟验证失败。",
 };
 const previousScenes=new Set(["empty","ready","done","batch","projects","ocr","ai5","burn"]);
-let version="integrated";
+const linkedVersion=()=>new URLSearchParams(location.search).get("version")==="current"?"current":"integrated";
+let version=linkedVersion();
 const cached=new Map();
 let parkedDraft=null;
 let reopenLast=true;
@@ -125,7 +126,7 @@ $("width").onchange=()=>{ $("stage").style.maxWidth=$("width").value || "none" }
 function showInfo(progress){
  const dialog=$("info"),scene=$("scene").value;
  $("infoTitle").textContent=progress?"实施进度":"改动说明 · "+$("scene").selectedOptions[0].text;
- $("description").textContent=progress?"每批设计确认后，再进入正式 Launcher 实施和验收。":notes[scene]||batches[scene==="settings"||scene==="llm"||scene==="runtime"?3:scene==="batch"?4:scene==="projects"||scene==="workbench"?5:2][2];
+ $("description").textContent=progress?"「当前 Launcher」使用本次构建的正式界面，「整合后」保留设计参照。两版均为离线演示。":notes[scene]||batches[scene==="settings"||scene==="llm"||scene==="runtime"?3:scene==="batch"?4:scene==="projects"||scene==="workbench"?5:2][2];
  $("ledger").hidden=!progress;
  $("probeRow").hidden=progress||scene!=="onboarding"||version!=="integrated";
  dialog.showModal();
@@ -170,5 +171,5 @@ window.addEventListener("message",event=>{
  if(event.data==="guide-rejected")$("rejectProbe").checked=false;
  if(event.data?.reviewReady && $("rejectProbe").checked)$("rejectProbe").onchange();
 });
-window.addEventListener("hashchange",()=>{if(linkedScene()){version="integrated";$("scene").value=linkedScene();render(true,linkedPanel())}});
+window.addEventListener("hashchange",()=>{if(linkedScene()){version=linkedVersion();$("scene").value=linkedScene();render(true,linkedPanel())}});
 render(false,linkedPanel());
