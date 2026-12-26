@@ -123,6 +123,42 @@ class ProjectBindingLifecycleTests(unittest.TestCase):
         self.assertIsInstance(errors[0], server_editor.ProjectBindingChangedError)
         self.assertEqual(self.server.project.json_path, self.paths["b"])
 
+    def test_reopening_same_path_cannot_publish_a_snapshot_read_before_save(self):
+        loaded, release = threading.Event(), threading.Event()
+        binding = self.server.project_binding_payload()
+        real_load = server_editor.load_project
+        errors = []
+        changed = self.load("a").data
+        changed["speakers"] = []
+        get_main_track(changed)["segments"][0]["text"] = "saved while reopening"
+
+        def delayed_load(*args, **kwargs):
+            project = real_load(*args, **kwargs)
+            loaded.set()
+            if not release.wait(5):
+                raise TimeoutError("test did not release the open")
+            return project
+
+        def reopen():
+            try:
+                self.server._switch_to_project(self.paths["a"], binding, {}, None)
+            except Exception as error:
+                errors.append(error)
+
+        with mock.patch.object(server_editor, "load_project", side_effect=delayed_load):
+            thread = threading.Thread(target=reopen)
+            thread.start()
+            try:
+                self.assertTrue(loaded.wait(5))
+                self.server.save_project(changed, binding=binding)
+            finally:
+                release.set()
+                thread.join(5)
+        self.assertFalse(thread.is_alive())
+        self.assertEqual(len(errors), 1)
+        self.assertIsInstance(errors[0], server_editor.ProjectBindingChangedError)
+        self.assertEqual(get_main_track(self.server.project.data)["segments"][0]["text"], "saved while reopening")
+
     def load_data(self, name):
         return json.loads(self.paths[name].read_text(encoding="utf8"))
 
@@ -199,6 +235,23 @@ class ProjectBindingLifecycleTests(unittest.TestCase):
             load.assert_not_called()
         self.assertEqual(self.post("/api/project/attach", {
             **payload, **intent, "switchGeneration": 3})[0], 200)
+
+    def test_rejected_attach_proves_only_the_original_valid_binding(self):
+        self.start_http()
+        binding = self.server.project_binding_payload()
+        payload = {**binding, "fileName": "local.mosp", "project": {"media": "relative.wav"}}
+        status, result = self.post('/api/project/attach', {**payload, "requestToken": "wrong"})
+        self.assertEqual(status, 400)
+        self.assertNotIn('notApplied', result)
+        status, result = self.post('/api/project/attach', {**payload, "requestToken": self.server.request_token})
+        self.assertEqual(status, 400)
+        self.assertIs(result['notApplied'], True)
+        self.assertEqual(result['bindingGeneration'], binding['bindingGeneration'])
+        self.assertEqual(result['sourceMediaId'], binding['sourceMediaId'])
+        stale = {**payload, 'bindingGeneration': binding['bindingGeneration'] - 1,
+                 'requestToken': self.server.request_token}
+        self.assertEqual(self.post('/api/project/attach', stale)[0], 409)
+        self.assertEqual(self.server.project_binding_payload(), binding)
 
     def test_other_pages_intents_do_not_cancel_this_page_but_binding_cas_still_applies(self):
         self.start_http()

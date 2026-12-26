@@ -37,6 +37,26 @@ function fixture(transport) {
     detached: () => detached, reloads: () => reloads };
 }
 
+test('only an explicit rejection for the original binding restores local protocol scope', async () => {
+  for (const [kind, proof, allowed] of [
+    ['validated', { notApplied: true, bindingGeneration: 1, sourceMediaId: 'original' }, true],
+    ['foreign binding', { notApplied: true, bindingGeneration: 2, sourceMediaId: 'other' }, false],
+    ['plain error', {}, false],
+    ['network loss', null, false],
+  ]) {
+    const f = fixture(async url => {
+      if (url === '/api/project/switch-intent') return response({});
+      if (proof === null) throw new Error('network lost');
+      return { ok: false, status: 400, json: async () => ({ ok: false, ...proof }) };
+    });
+    f.state.beginProjectLoad();
+    assert.equal(await f.api.attachProjectToServer('local.mosp', {}), false, kind);
+    const scope = await f.api.localProtocolScope();
+    assert.equal(Boolean(scope), allowed, kind);
+    if (scope) assert.equal(scope.sourceMediaId, 'original', kind);
+  }
+});
+
 test('local-only loads notify immediately while an older attach is still blocked', async () => {
   const entered = deferred(), release = deferred();
   const f = fixture(async url => {

@@ -43,6 +43,7 @@ export function initMaweProjectLoad() {
   const MULTI_SUBTITLE_UTILS = AsrEditorUtils;
   // Page-local project changes invalidate export operations waiting on a picker.
   let projectBindingEpoch = 0;
+  let localProtocolEpoch = null;
 
 
 
@@ -219,6 +220,8 @@ function applyCanonicalProject(data, filename, { repaired = false, loadGeneratio
         // 直接建立内存工程检查点，后续仍通过显式导出保存。
         applyCanonicalProject(project, suggestedName, { loadGeneration: generation });
         detachServerProjectSaving();
+        await markLocalProtocolProject();
+        if (!current()) return false;
         return true;
       }
       const handle = await MaweHost.files.pickSaveFile({
@@ -235,6 +238,8 @@ function applyCanonicalProject(data, filename, { repaired = false, loadGeneratio
       MaweServerSave.projectFileHandle = handle;
       // detachServerProjectSaving 内部会刷新保存控件并重启自动保存。
       detachServerProjectSaving();
+      await markLocalProtocolProject();
+      if (!current()) return false;
       return true;
     } catch (error) {
       if (!current()) return false;
@@ -251,6 +256,8 @@ function applyCanonicalProject(data, filename, { repaired = false, loadGeneratio
           if (saved && current()) {
             applyCanonicalProject(project, suggestedName, { loadGeneration: generation });
             detachServerProjectSaving();
+            await markLocalProtocolProject();
+            if (!current()) return false;
             return true;
           }
         } catch (fallbackError) {
@@ -276,6 +283,7 @@ function applyCanonicalProject(data, filename, { repaired = false, loadGeneratio
   // 便携表情包 OTIO 也随之退回引用原始素材（服务器已不跟踪当前工程）。
   function detachServerProjectSaving() {
     projectBindingEpoch += 1;
+    localProtocolEpoch = null;
     if (MaweBoot.SERVER_CONFIG) MaweBoot.SERVER_CONFIG.thumbnailBinding = '';
     MaweCoreState.waveformEditor?.setThumbnailBinding('');
     if (MaweBoot.SERVER_CONFIG) {
@@ -303,6 +311,15 @@ function applyCanonicalProject(data, filename, { repaired = false, loadGeneratio
     MaweServerSave.scheduleAutoSave();
   }
 
+  async function markLocalProtocolProject() {
+    const epoch = MaweState.projectEpoch;
+    const bindingEpoch = projectBindingEpoch;
+    const scope = await MaweServerSave.localProtocolScope();
+    if (scope && epoch === MaweState.projectEpoch && bindingEpoch === projectBindingEpoch) {
+      localProtocolEpoch = epoch;
+    }
+  }
+
 
 
   async function ensureProjectCheckpointForImport(file, { usePicker = true } = {}) {
@@ -314,6 +331,7 @@ function applyCanonicalProject(data, filename, { repaired = false, loadGeneratio
     // open a save picker as part of importing a subtitle.
     applyCanonicalProject(buildBlankProject(), suggestedProjectName(file));
     detachServerProjectSaving();
+    await markLocalProtocolProject();
     return true;
   }
 
@@ -435,6 +453,8 @@ function applyCanonicalProject(data, filename, { repaired = false, loadGeneratio
 
   MaweProjectLoad = Object.freeze({
     get projectBindingEpoch() { return projectBindingEpoch; },
+    get localProtocolEpoch() { return localProtocolEpoch; },
+    markLocalProtocolProject,
     updateUnloadedMediaLabel,
     resetLoadedMedia,
     buildBlankProject,
