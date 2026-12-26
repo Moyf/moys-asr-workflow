@@ -65,19 +65,8 @@
 .field > .choices button[aria-pressed=false]:enabled:hover { background: var(--btn-bg-hover); color: var(--text-primary); }
 .field > .segmented.choices { padding: 3px; border: 0; gap: 2px; }
 .field > .segmented.choices button { min-height: 24px; height: auto; padding: 3px 10px; line-height: 18px; border-radius: 5px; }
-/* 亮色沿用早期原型「目标语言」的 .seg，保留工具箱的等宽与换行。 */
-[data-theme="light"] .field > .choices {
-  gap: 0;
-  padding: 2px;
-  border: 1px solid var(--border-subtle);
-  border-radius: 9px;
-  background: #e3e3e7;
-}
-[data-theme="light"] .field > .choices button {
-  padding: 3px 12px;
-  line-height: 1.55;
-  border-radius: 7px;
-}
+/* 两个主题共用尺寸，亮色保留灰底和白色选中块。 */
+[data-theme="light"] .field > .choices { background: #e3e3e7; }
 [data-theme="light"] .field > .choices button[aria-pressed=true] {
   color: var(--text-primary);
   font-weight: 600;

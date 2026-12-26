@@ -90,7 +90,11 @@ function createLauncherPostprocessUI({ steps, checkboxes, tools, panels, label, 
   details.append(promptBlock);
   const llmPanel = $("toolboxLlmPanel");
   const toolHeading = $("toolHeading");
-  const llmHint = llmPanel.querySelector(".toolbox-panel-hint");
+  const panelHints = new Map();
+  for (const [tool, panel] of Object.entries(panels)) {
+    const hint = $(panel).querySelector(":scope > .toolbox-panel-hint");
+    if (hint) panelHints.set(tool, { hint, full: hint.dataset.i18n });
+  }
   const llmTitle = document.createElement("h3");
   llmTitle.id = "toolboxLlmTitle";
   const titleRow = document.createElement("div"); titleRow.className = "llm-title-row";
@@ -284,12 +288,21 @@ function createLauncherPostprocessUI({ steps, checkboxes, tools, panels, label, 
       const id = operation ? ({ ai_cleanup: "cleanup", translate: "translate" }[operation] || operation) : ({ burnSubtitle: "burn" }[button.dataset.tool] || button.dataset.tool);
       if (active) {
         toolHeading.textContent = tr(button.dataset.i18n);
-        // 转写页的配置抽屉只会移入面板，说明也要随面板返回。
-        const inline = ai && !currentStep;
-        const anchor = inline ? toolHeading : titleRow;
-        if (llmHint.previousElementSibling !== anchor) anchor.after(llmHint);
-        llmHint.dataset.i18n = inline ? `ai_hint_${id}` : "toolbox_llm_hint";
-        llmHint.textContent = tr(llmHint.dataset.i18n);
+        // 标题旁只放当前工具的短说明。切换工具或进入转写抽屉时归还原说明。
+        for (const [tool, { hint, full }] of panelHints) {
+          const inline = !currentStep && tool === currentTool;
+          if (inline) {
+            if (hint.previousElementSibling !== toolHeading) toolHeading.after(hint);
+            hint.dataset.i18n = ai ? `ai_hint_${id}` : `tool_hint_${tool}`;
+            hint.dataset.title = tr(full);
+          } else if (hint.parentElement !== $(panels[tool])) {
+            if (tool === "llm") titleRow.after(hint);
+            else $(panels[tool]).prepend(hint);
+            hint.dataset.i18n = full;
+            delete hint.dataset.title;
+          } else continue;
+          hint.textContent = tr(hint.dataset.i18n);
+        }
       }
       if (steps.includes(id) && pins.has(id)) {
         const mark = document.createElement("span");

@@ -87,7 +87,7 @@ test('production AI and Toolbox remember separate selections and keep keyboard f
   await page.setViewportSize({ width: 390, height: 840 });
   await page.locator('#navToolbox').click();
   await expect(page.locator('#toolboxScriptAlignmentTab')).toHaveAttribute('aria-selected', 'true');
-  await expect(hint).toHaveCount(0);
+  await expect(hint).toHaveText('按稿定位，不做语音识别');
   await expect(page.locator('#toolboxScriptAlignmentTab')).toBeInViewport({ ratio: 0.99 });
   await expect(page.locator('#openTranscriptCompare')).toBeVisible();
   await ai.click();
@@ -250,9 +250,12 @@ for (const theme of ['light', 'dark']) test(`production toolbox choices share se
         await expect(group.locator('[aria-pressed=true]')).toHaveCount(1);
         const idle = group.locator('[aria-pressed=false]');
         await expect(idle).toHaveCSS('box-shadow', 'none');
+        const compact = await group.evaluate(node => node.classList.contains('segmented'));
+        await expect(group).toHaveCSS('padding', compact ? '3px' : '4px');
+        await expect(group).toHaveCSS('gap', compact ? '2px' : '4px');
+        await expect(choice).toHaveCSS('padding', compact ? '3px 10px' : '8px');
         if (theme === 'light') {
           await expect(group).toHaveCSS('background-color', 'rgb(227, 227, 231)');
-          await expect(group).toHaveCSS('border', '1px solid rgb(230, 230, 233)');
           await expect(choice).toHaveCSS('background-color', 'rgb(255, 255, 255)');
           await expect(choice).toHaveCSS('color', 'rgb(29, 29, 32)');
           await expect(choice).toHaveCSS('font-weight', '600');

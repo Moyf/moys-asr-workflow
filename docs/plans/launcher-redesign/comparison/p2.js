@@ -89,7 +89,7 @@ window.addEventListener("mawlauncherready", () => requestAnimationFrame(() => {
     }
     model.value = provider.value;
     model.disabled = provider.disabled;
-    model.setAttribute("aria-label", tr("workspace_this_model"));
+    model.setAttribute("aria-label", tr("workspace_model"));
     model.title = model.selectedOptions[0]?.text || "";
     syncKeyPill();
   }

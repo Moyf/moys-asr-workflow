@@ -29,7 +29,8 @@ test('standalone script tool is before take review and leaves existing subtitle 
   await expect(page.locator('#toolboxScriptAlignmentModel')).toHaveValue('qwen3-forced-aligner-0.6b');
   await expect(page.locator('#runScriptAlignment')).toBeDisabled();
   await expect(page.locator('#checkScriptAlignment')).toBeEnabled();
-  await expect(page.locator('#toolboxScriptAlignmentPanel > .toolbox-panel-hint')).toContainText('不识别实际说了什么');
+  await expect(page.locator('#toolHeading + .toolbox-panel-hint')).toHaveText('按稿定位，不做语音识别');
+  await expect(page.locator('#toolHeading + .toolbox-panel-hint')).toHaveAttribute('data-title', /不识别实际说了什么/);
   await page.locator('#toolboxTimestampsTab').click();
   await expect(page.locator('#toolboxInputDropZone')).toBeVisible();
   await expect(page.locator('#toolboxTimestampScriptInputs')).toBeHidden();
@@ -261,7 +262,7 @@ test('script matching guidance is bilingual, spaced and opens the standalone too
   await expect(guidance).toContainText('只有录音和文稿？试试');
   await expect(guidance).toHaveRole('note');
   const spaceAbove = await guidance.evaluate((note) =>
-    note.getBoundingClientRect().top - note.previousElementSibling.getBoundingClientRect().bottom);
+    note.getBoundingClientRect().top - document.getElementById('toolboxInputDropZone').getBoundingClientRect().bottom);
   expect(spaceAbove).toBeGreaterThanOrEqual(8);
   const linkGap = await guidance.evaluate((note) => {
     const label = note.querySelector('span').getBoundingClientRect();
@@ -269,13 +270,16 @@ test('script matching guidance is bilingual, spaced and opens the standalone too
     return Math.max(link.left - label.right, link.top - label.bottom);
   });
   expect(linkGap).toBeGreaterThanOrEqual(8);
-  await expect(guidance.locator('xpath=preceding-sibling::*[1]')).toHaveText('文稿文字会替换字幕文字；原字幕时间保持不变。');
+  const hint = page.locator('#toolHeading + .toolbox-panel-hint');
+  await expect(hint).toHaveText('按稿修正，保留时间码');
+  await expect(hint).toHaveAttribute('data-title', '文稿文字会替换字幕文字；原字幕时间保持不变。');
   const gap = await guidance.evaluate((element) => element.nextElementSibling.getBoundingClientRect().top - element.getBoundingClientRect().bottom);
   expect(gap).toBeGreaterThanOrEqual(8);
   console.log(`Script guidance bottom spacing: ${gap}px`);
   await page.locator('#toolboxMatchPanel').screenshot({ path: test.info().outputPath('script-matching-guidance.png') });
   await page.evaluate(() => document.getElementById('langEn').click());
   await expect(guidance).toContainText('Have only audio and a manuscript? Try');
+  await expect(hint).toHaveText('Correct text while keeping timing');
   await expect(page.locator('#openScriptAlignmentTool')).toHaveText('Media tools / Script matching');
   await page.locator('#openScriptAlignmentTool').click();
   await expect(page.locator('#toolboxScriptAlignmentTab')).toBeFocused();

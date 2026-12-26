@@ -43,26 +43,17 @@ try {
         key+' '+JSON.stringify(layout));
     }
   };
-  // Compare the rendered light theme against the original target-language control.
+  // Check the actual button and track dimensions on both themes.
   const choiceStyle = async node => {
     await Promise.all(node.getAnimations({subtree:true}).map(animation=>animation.finished));
     const group = getComputedStyle(node);
     const selected = getComputedStyle(node.querySelector('button.on,button[aria-pressed=true]'));
-    const idle = getComputedStyle(node.querySelector('button:not(.on,[aria-pressed=true])'));
     return {
-      group:[group.backgroundColor, group.border, group.borderRadius, group.padding],
-      selected:[selected.backgroundColor, selected.color, selected.fontWeight, selected.boxShadow,
-        selected.borderRadius, selected.padding, selected.fontSize, selected.lineHeight],
-      idle:[idle.backgroundColor, idle.color, idle.fontWeight, idle.boxShadow],
+      geometry:[group.height, group.padding, group.gap, group.borderRadius,
+        selected.height, selected.borderRadius, selected.padding, selected.lineHeight],
+      colors:[group.backgroundColor, selected.backgroundColor],
     };
   };
-  await page.goto(url+'#ai5');
-  await page.locator('[data-version=early]').click();
-  await $('#tbNav [data-tool=translate]').click();
-  const original = $('[data-pane=translate] .seg').first();
-  await original.waitFor();
-  const lightStyle = await original.evaluate(choiceStyle);
-  lightStyle.group[0] = 'rgb(227, 227, 231)'; // 整合稿加深亮色选项的底色。
   const verifyChoices = async selector => {
     const group = $(selector);
     await group.waitFor();
@@ -70,7 +61,14 @@ try {
     assert.equal(await buttons.count(), 2, selector);
     for (const i of [1,0]) {
       await buttons.nth(i).click();
-      assert.deepEqual(await group.evaluate(choiceStyle),lightStyle,selector);
+      const light = await group.evaluate(choiceStyle);
+      assert.deepEqual(light.colors,['rgb(227, 227, 231)','rgb(255, 255, 255)'],selector);
+      await page.selectOption('#theme','dark');
+      await $('html:not([data-theme="light"])').waitFor();
+      const dark = await group.evaluate(choiceStyle);
+      assert.deepEqual(light.geometry,dark.geometry,selector);
+      await page.selectOption('#theme','light');
+      await $('html[data-theme="light"]').waitFor();
       const result = await group.evaluate(node => {
         const items = [...node.querySelectorAll('button')];
         return {
@@ -125,6 +123,8 @@ try {
   await $('#toolboxLlmPanel .builtin-prompt summary').click();
   await $('#postprocessTaskPrompt').waitFor();
   await $('#toolboxLlmPanel .builtin-prompt summary').click();
+  assert.equal(await $('label[for=p2File]').innerText(),'处理字幕');
+  assert.equal(await $('#p2Model').getAttribute('aria-label'),'AI 模型');
   await $('#p2Model').selectOption('qwen');
   assert.equal(await $('#postprocessProvider').inputValue(),'qwen');
   await $('#openLlmSettings').click();
@@ -197,7 +197,8 @@ try {
         const panel = await tab(name).getAttribute('aria-controls');
         assert.ok(await $('#'+panel).isVisible(),key);
         const hint = $('#toolHeading + .toolbox-panel-hint');
-        assert.equal(await hint.isVisible(),nav==='navAI',key);
+        assert.equal(await hint.isVisible(),true,key);
+        assert.equal(await $('#'+panel+' > .toolbox-panel-hint').count(),0,key);
         if (nav==='navAI') {
           if (name==='Combo') {
             const title = await $('.combo-tasks legend').boundingBox(), options = await $('.combo-task-options').boundingBox();
@@ -211,7 +212,8 @@ try {
           }));
           assert.equal(rows.length,name==='Llm'?5:name==='Cleanup'?3:2,key);
           assert.ok(rows.every(Boolean),key);
-          assert.equal(await $('#toolboxLlmPanel > .toolbox-panel-hint').count(),0,key);
+        }
+        {
           assert.match(await hint.innerText(),/\p{Script=Han}/u,key);
           const titleBox = await $('#toolHeading').boundingBox(), hintBox = await hint.boundingBox();
           if (width >= 390 || hintBox.y < titleBox.y+titleBox.height) {

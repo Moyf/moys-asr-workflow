@@ -4391,7 +4391,7 @@ html[data-theme="light"] .mawe-tooltip .mawe-tooltip-text {
 .toolbox-page > .toolbox-sticky { border-radius: 14px 14px 0 0; padding-top: 18px; max-height: 40vh; overflow-y: auto; }
 .tool-heading-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; min-height: 34px; margin-bottom: 17px; }
 #toolHeading { margin: 0; font-size: 20px; font-weight: 650; line-height: 1.45; }
-.ai-active .tool-heading-row { row-gap: 8px; }
+.tool-heading-row:has(.toolbox-panel-hint) { row-gap: 8px; }
 #toolHeading + .toolbox-panel-hint {
   flex: 1 1 max-content; min-width: 0; margin: 0; line-height: 1.5; overflow-wrap: anywhere;
 }
@@ -4509,14 +4509,13 @@ html[data-theme="light"] .mawe-tooltip .mawe-tooltip-text {
 
 /* OCR 工作区与自动后处理抽屉共用同一组选区控件。 */
 .ocr-sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-.ocr-intro, .ocr-path-icon, .ocr-folder-icon, #ocrReportHint { display: none; }
+.ocr-path-icon, .ocr-folder-icon, #ocrReportHint { display: none; }
 #toolboxOcrPanel .ocr-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
 }
-.ocr-active .ocr-intro { display: block; margin: 8px 0 18px; font-size: 14px; }
 .ocr-active #toolboxInputDropZone { margin: 0 0 18px; }
 .ocr-active #toolboxInputName:is(.empty, .same-as-input), .ocr-active #pickToolboxInput span { display: none; }
 .ocr-active #toolboxInputDropZone label, #toolboxOcrPanel .ocr-row > :is(label,h3) {

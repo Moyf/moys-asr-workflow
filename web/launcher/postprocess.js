@@ -1008,9 +1008,6 @@ export function initLauncherPostprocess(launcherRuntime) {
     renderAlignmentModelControls("toolboxTimestampModel", "toolboxTimestampModelStatus", "runTimestampAlignment");
     renderAlignmentModelControls("toolboxScriptAlignmentModel", "toolboxScriptAlignmentModelStatus", "runScriptAlignment", { scriptMode: true });
     $("checkScriptAlignment").disabled = busy;
-    const hint = $("toolboxTimestampModeHint");
-    hint.dataset.i18n = "toolbox_timestamp_existing_hint";
-    hint.textContent = t(hint.dataset.i18n);
   }
 
   function renderProvider(providerId = $("postprocessProvider").value, { syncToolbox = true } = {}) {
