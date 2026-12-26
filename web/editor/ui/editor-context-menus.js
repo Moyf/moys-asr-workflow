@@ -1,3 +1,4 @@
+import { caretInfoFromPoint } from '../cues/editor-inline-edit.js';
 // 右键菜单：字幕/副字幕/空隙/波形空白菜单与定位。
 // 由 split-cluster codemod 自 editor.js 拆出：状态为本模块私有，外部仅经
 // window.MaweContextMenus 冻结门面访问（可变状态为访问器属性，赋值语义不变）。
@@ -210,6 +211,33 @@ export function initMaweContextMenus() {
   }
 
 
+  function addSplitMergeSubmenu(kind, index, { timeMs = null, textOffset = null, track = null } = {}) {
+    const { wrapper, list } = createContextSubmenu('拆分后合并', 'split-merge-submenu');
+    const segments = kind === 'main' ? MaweBoot.DATA.segments : track?.segments;
+    for (const [direction, label] of [
+      ['previous', '左半句合并至上一条'],
+      ['next', '右半句合并至下一条'],
+    ]) {
+      const item = document.createElement('button');
+      item.type = 'button';
+      item.className = 'item';
+      item.textContent = label;
+      const target = MaweSplitCore.splitMergeTarget(kind, segments, index, direction, track);
+      if (target.reason) {
+        item.setAttribute('aria-disabled', 'true');
+        item.classList.add('disabled');
+        item.title = target.reason;
+      } else {
+        item.addEventListener('click', () => {
+          MaweDom.ctxmenu.classList.remove('show');
+          MaweSplitCore.openSplitThenMerge(kind, index, direction, { timeMs, textOffset, track });
+        });
+      }
+      list.appendChild(item);
+    }
+    MaweDom.ctxmenu.appendChild(wrapper);
+  }
+
   // 「左右添加字符」子菜单：数据驱动预设 + 自定义输入。插入一律双符号形式；
   // 「单双符号」设置只影响识别/解析，不影响这里插入的内容。
   // ASS 特殊文本格式预设仅在当前工程启用 ASS 字幕模式时展示。
@@ -411,6 +439,12 @@ export function initMaweContextMenus() {
     addItem(splitLabel, splitKbd, () => MaweSplitContext.splitFromContextMenu(
       idx, x, y, waveformTimeMs, { splitTextMode },
     ));
+    if (!splitTextMode) {
+      const textEl = MaweCoreState.container.querySelector(`.cue[data-idx="${idx}"] .text`);
+      const textOffset = !Number.isFinite(waveformTimeMs) && textEl
+        ? caretInfoFromPoint(textEl, x, y)?.offset ?? null : null;
+      addSplitMergeSubmenu('main', idx, { timeMs: waveformTimeMs, textOffset });
+    }
     // 仅「仅选中」模式提供「跳转并播放」——其它两种单击行为本身就会跳转。
     if (MaweSettings.EDITOR_SETTINGS.clickBehavior === 'select-only') {
       addItem('跳转并播放', '', () => {
@@ -543,6 +577,7 @@ export function initMaweContextMenus() {
     addItem('在鼠标位置拆分', () => MaweSplitCore.openExtensionSplitModal(index, timeMs, track), false, false, 'B');
     const extensionSelectionOnly = MaweSelection.selectedExtensionIdxs.size > 1
       && MaweSelection.selectedExtensionIdxs.has(index);
+    if (!extensionSelectionOnly) addSplitMergeSubmenu('extension', index, { timeMs, track });
     addItem(
       '合并副字幕块',
       () => MaweSegmentOps.mergeExtensionSegments([...MaweSelection.selectedExtensionIdxs], track),
@@ -640,6 +675,7 @@ export function initMaweContextMenus() {
     showExtensionContextMenu,
     showGapContextMenu,
     addWrapCharsSubmenu,
+    addSplitMergeSubmenu,
     closeContextMenuOnOutsidePointerDown
   });
 }

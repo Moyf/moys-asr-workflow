@@ -165,6 +165,16 @@ __WAVEFORM_CSS__
     <option value="cinema">大荧幕布局</option>
   </select>
   <button type="button" id="layout-edit-toggle" title="显示面板标题条和拖动预览">编辑布局</button>
+  <details id="layout-visible-control" class="layout-visible-control">
+    <summary>显示分区</summary>
+    <fieldset aria-labelledby="layout-visibility-title">
+      <span id="layout-visibility-title">至少保留一个分区</span>
+      <label><input type="checkbox" data-layout-visible="cues" checked> 字幕列表</label>
+      <label><input type="checkbox" data-layout-visible="panel" checked> 字幕编辑区</label>
+      <label><input type="checkbox" data-layout-visible="wave" checked> 波形区</label>
+      <label><input type="checkbox" data-layout-visible="player" checked> 视频预览区</label>
+    </fieldset>
+  </details>
   <button type="button" id="layout-reset" title="恢复当前内置工作区的默认状态" hidden>重置工作区</button>
   <button type="button" id="workspace-save" title="保存到当前工作区" hidden>保存工作区</button>
   <button type="button" id="workspace-save-as" title="将当前工作区另存为新的工作区" hidden>另存为工作区</button>
@@ -1767,6 +1777,9 @@ __WAVEFORM_CSS__
       <input type="checkbox" id="quick-edit-after-merge" aria-describedby="quick-edit-after-merge-hint" checked> 合并后自动打开快捷编辑
     </label>
     <small class="editor-settings-hint" id="quick-edit-after-merge-hint">关闭后，合并不会弹窗；仍可双击波形上的字幕块进行快捷编辑。</small>
+    <label class="toggle editor-settings-item">
+      <input type="checkbox" id="merge-identical-captions" checked> 合并相同字幕时只保留一次
+    </label>
     </div>
   </div>
   <span class="editor-settings-group-heading" id="merge-join-settings-title">合并字幕时插入字符</span>
