@@ -79,6 +79,35 @@ test('empty unbound draft remains visible and editable until filtered or hidden'
   await counts(page, 9, 10);
 });
 
+test('an empty new secondary cue remains editable in secondary-only mode until its text is cleared', async ({ page }) => {
+  await openProject(page);
+  await page.evaluate(() => {
+    MaweBoot.DATA.bilingual.display_mode = 'extension';
+    MaweCuePanel.renderAll();
+    MaweAddCue.addExtensionRangeFromWaveform(7000, 8000);
+  });
+  const draft = page.locator('.multi-extension-cue[data-ext-idx="3"]');
+  await expect(draft).toBeVisible();
+  await counts(page, 7, 7);
+  const quickEdit = page.locator('.waveform-cue-quick-edit textarea');
+  await expect(quickEdit).toHaveValue('');
+  await quickEdit.press('ControlOrMeta+Enter');
+  await page.locator('#search').fill('sub0');
+  await counts(page, 1, 7);
+  await page.locator('#search').fill('');
+  await counts(page, 7, 7);
+  await draft.click();
+  const text = page.locator('#cue-panel-text');
+  await text.fill('draft');
+  await text.press('Tab');
+  await expect(draft.locator('.text')).toHaveText('draft');
+  await text.fill('');
+  await text.press('Tab');
+  await expect(draft).toBeHidden();
+  await counts(page, 6, 7);
+  await expect(page.locator('#download-multi-srt')).toHaveAttribute('aria-disabled', 'false');
+});
+
 test('hidden side does not match speaker or text filters', async ({ page }) => {
   await openProject(page);
   await page.evaluate(() => {

@@ -10,6 +10,13 @@ import { colorFilterSuspended, effectiveCueColorKey, speakerMatches } from './ed
 import { getOverlayTrack } from './overlay-track.js';
 import { AsrEditorUtils } from '../../shared/editor-utils.js';
 
+// 新建副字幕在首次输入前仍可编辑。草稿只跟随当前字幕对象，不写入工程。
+const newExtensionDrafts = new WeakSet();
+
+export function markNewExtensionDraft(segment) {
+  if (!segment.text) newExtensionDrafts.add(segment);
+}
+
 // 搜索：过滤应用与防抖。
   // === 搜索 ===
 export function applySearch(query, { refreshText = true, preserveCueListScroll = true } = {}) {
@@ -49,7 +56,11 @@ export function applySearch(query, { refreshText = true, preserveCueListScroll =
           if (textEl) setTextHtml(textEl, [mainSeg?.text, extensionSeg?.text, overlaySeg?.text].filter(Boolean).join('\n'), trimmed);
         }
       }
-      if (!shownMain && !shownExtension && !shownOverlay) {
+      if (extensionSeg?.text) newExtensionDrafts.delete(extensionSeg);
+      // 独显副轨时，已清空的字幕仍保留行节点，但不占用可见行。
+      const emptySecondaryRow = shownExtension && !shownExtension.text
+        && el.classList.contains('multi-extension-cue') && !newExtensionDrafts.has(shownExtension);
+      if (emptySecondaryRow || (!shownMain && !shownExtension && !shownOverlay)) {
         el.classList.add('hidden');
         return;
       }
