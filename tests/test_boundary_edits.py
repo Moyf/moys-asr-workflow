@@ -451,6 +451,35 @@ class BoundaryEditsTests(unittest.TestCase):
         _, project = self.process(segments, lambda *_: self.fail("No editable boundary"))
         self.assertEqual([s.get("speaker") for s in project["segments"]], ["A", None, "B"])
 
+    def test_manual_main_track_split_mode_wins_over_asr_guess(self):
+        source = timed("今日は駅まで歩きます", list("今日は駅まで歩きます"))
+        metadata = {"split_mode": "word", "multi_subtitle": {"main_split_mode": "continuous"}}
+        _, project = self.process([source], lambda *_: reply(KEEP), metadata=metadata, asr_max_len=6)
+        self.assertGreater(len(project["segments"]), 1)
+
+    def test_regular_new_cuts_with_no_break_evidence_fall_back_for_review(self):
+        text = "みんなで近くの公園まで歩きました"
+        source = timed(text, list(text))
+        # Each two-item group lasts 600 ms, above the flash protection threshold.
+        for i, item in enumerate(source["items"]):
+            item.update(start=i * 300, end=(i + 1) * 300)
+        source["end"] = source["items"][-1]["end"]
+        art, project = self.process([source], lambda *_: reply({"cuts": list(range(2, 15, 2))}))
+        self.assertEqual([s["text"] for s in project["segments"]], [text])
+        self.assertTrue(any("固定词项" in w for w in art.warnings))
+        self.assertEqual(project["markers"]["items"][0]["review"]["status"], "pending")
+
+    def test_repeated_independent_sentences_keep_their_equal_width(self):
+        text = "はい。" * 8
+        _, project = self.process([timed(text, list(text))], lambda *_: reply({"cuts": list(range(3, 24, 3))}))
+        self.assertEqual([s["text"] for s in project["segments"]], ["はい。"] * 8)
+
+    def test_japanese_pause_separates_closing_words_from_verb_ending(self):
+        sources = [timed("発表", ["発", "表"]), timed("した", ["した"], 400), timed("以上", ["以上"], 1020)]
+        _, project = self.process(sources, lambda *_: reply({"cuts": [2]}))
+        self.assertEqual([(s["text"], s["start"], s["end"]) for s in project["segments"]],
+                         [("発表した", 0, 600), ("以上", 1020, 1220)])
+
     def test_japanese_ending_rebalanced_without_absorbing_next_sentence(self):
         words = ["明日の", "朝に", "荷物を", "発送"]
         first = timed("".join(words), words)
@@ -550,14 +579,19 @@ class BoundaryEditsTests(unittest.TestCase):
         self.assertEqual([c for c in calls if "词8" in c], [["词8", "词9", "词10", "词11"]])
 
     def test_empty_success_envelope_retries_only_the_failed_batch(self):
-        from maw.postprocess_llm import _response_content
+        from maw.postprocess_llm import LlmSettings
+        from maw.postprocess_resegment import complete_boundaries
 
-        def complete(_, blocks):
-            if blocks[0]["text"] == "词1":
-                _response_content({"choices": []})
-            return reply(KEEP)
-
-        art, _ = self.process(self.blocks(3), complete)
+        settings = LlmSettings("custom", "", "http://127.0.0.1:8000/v1", "test")
+        good = {"choices": [{"message": {"content": '{"cuts":[]}'}}]}
+        with patch("maw.postprocess_llm._post_completion_request") as post:
+            post.return_value.response.json.side_effect = [
+                good, [], {"choices": []}, {"choices": [{"message": {"content": None}}]}, good,
+            ]
+            art, _ = self.process(
+                self.blocks(3), lambda prompt, blocks: complete_boundaries(settings, prompt, blocks)
+            )
+        self.assertEqual(post.call_count, 5)
         self.assertEqual((art.stats["requests"], art.stats["fallbackBatches"]), (5, 1))
 
     def test_dense_automatic_checkpoint_is_reusable_in_toolbox(self):

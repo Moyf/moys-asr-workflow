@@ -539,7 +539,7 @@ def _request_completion_once(
             operation="completion",
         ) from error
     if not isinstance(body, dict):
-        raise LlmClientError("LLM response must be a JSON object")
+        raise LlmClientError("LLM response must be a JSON object", category="protocol")
     return body
 
 

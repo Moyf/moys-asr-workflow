@@ -35,6 +35,9 @@ if TYPE_CHECKING:
     from collections.abc import Callable
 
 
+_PAUSE_MS = 350
+
+
 def normalize_max_chars(value: object) -> int:
     if value is None or value == "":
         return 0
@@ -76,7 +79,8 @@ def _limit_for_project(
     saved = project.get("asr_limits")
     if not isinstance(saved, dict):
         saved = {}
-    split = project.get("split_mode")
+    multi = project.get("multi_subtitle") or {}
+    split = multi.get("main_split_mode") or project.get("split_mode")
     if split not in ("word", "continuous"):
         split = split_mode_for_text(" ".join(str(s.get("text", "")) for s in sources), project.get("language"))
     if split == "word":
@@ -325,7 +329,7 @@ def _undo_flash_splits(groups: list[list[Unit]]) -> list[list[Unit]]:
             and (not output or output[-1][-1].source != parts[0][0].source)
             and parts[-1][-1].source == parts[0][0].source
             and all(g[-1].end - g[0].start < 500 for g in parts)
-            and all(b[0].start - a[-1].end < 350 for a, b in zip(parts, parts[1:]))
+            and all(b[0].start - a[-1].end < _PAUSE_MS for a, b in zip(parts, parts[1:]))
             and not any(re.search(r"[。！？.!?]", _group_text(g)) for g in parts[:-1])
         ):
             output.append([unit for part in parts for unit in part])
@@ -477,7 +481,7 @@ def _japanese_cut_cost(left: str, right: str) -> int:
         return 0
     if right[0] in "ぁぃぅぇぉっゃゅょァィゥェォッャュョー、。！？）」』":
         return 30
-    if boundary_penalty(left, right, "ja") or re.match(r"(?:ください|ながら|[をにのがはで])", right):
+    if boundary_penalty(left, right, "ja") or re.match(r"(?:ください|ながら|[をにのがはでへ])", right):
         return 25
     if (left.endswith("な") and right.startswith(("い", "く", "けれ", "かった"))) or (
         left.endswith("ま") and right.startswith(("す", "し", "せん"))
@@ -487,6 +491,8 @@ def _japanese_cut_cost(left: str, right: str) -> int:
         r"(?:が|けど|けれど|ので|から|よ|ね|か|し|でしょう)", right
     ):
         return -19
+    if re.search(r"[ぁ-ゖ]$", left) and re.match(r"[ぁ-ゖ]", right):
+        return 18
     if re.search(r"(?:ので|たら|けれども|ですが|から|とき|ながら|ため|に伴い|あとで)$", left):
         return -14
     if re.match(r"[一-鿿ァ-ヺ]", right):
@@ -494,6 +500,8 @@ def _japanese_cut_cost(left: str, right: str) -> int:
             return -12
         if left[-1] in "はがにをとやし":
             return -4
+        if left.endswith(("への", "との", "での", "からの")):
+            return 4
         if left[-1] == "の":
             return 20
         if re.match(r"[一-鿿]{2}|[ァ-ヺー]{2}", left[-1] + right[0]):
@@ -504,7 +512,7 @@ def _japanese_cut_cost(left: str, right: str) -> int:
 
 
 def _has_break_hint(left: Unit, right: Unit) -> bool:
-    return left.text.rstrip().endswith(tuple("。！？.!?；;，,、：:")) or right.start - left.end >= 350
+    return left.text.rstrip().endswith(tuple("。！？.!?；;，,、：:")) or right.start - left.end >= _PAUSE_MS
 
 
 def limit_groups(
@@ -561,7 +569,7 @@ def limit_groups(
                 bonus = 5 if last.source != following.source else 0
                 if punctuation in "。！？.!?；;，,、：:":
                     bonus = 12
-                if following.start - last.end >= 350:
+                if following.start - last.end >= _PAUSE_MS:
                     bonus = 18
                 if has_anchors and grammar < 0:
                     grammar = max(grammar, -7)
@@ -781,6 +789,42 @@ def _edit_groups(block, edit, units):
     # The same semantic and timing guards apply to new and restored decisions.
     groups = parse_boundaries({"draft": "\n".join(f"[{units[i - 1].id}]" for i in ends)}, units)
     return _undo_flash_splits(groups)
+
+
+def _mechanical_splits(groups: list[list[Unit]]) -> bool:
+    """Catch counting patterns that discard source breaks without linguistic cues."""
+    if len(groups) < 7:
+        return False
+    # Equal-sized lines are common in lists. Only count cuts inside a cue
+    # with no pause or punctuation, and require a sustained pattern.
+    widths = [len(group) for group in groups[:-1]]
+    for _, run in groupby(enumerate(widths), key=lambda pair: pair[1]):
+        indexes = [i for i, _ in run]
+        if len(indexes) < 6:
+            continue
+        unsupported = 0
+        for i in indexes:
+            left, right = groups[i][-1], groups[i + 1][0]
+            if left.source == right.source and not _has_break_hint(left, right):
+                unsupported += 1
+        if unsupported >= 5 and unsupported * 2 > len(indexes):
+            return True
+    return False
+
+
+def _retain_pauses(groups: list[list[Unit]]) -> list[list[Unit]]:
+    """Do not swallow a clear pause between existing Japanese cues."""
+    kept = []
+    for group in groups:
+        start = 0
+        for i in range(1, len(group)):
+            a, b = group[i - 1], group[i]
+            if a.source != b.source and b.start - a.end >= _PAUSE_MS:
+                if group[start].start < a.end and b.start < group[-1].end:
+                    kept.append(group[start:i])
+                    start = i
+        kept.append(group[start:])
+    return kept
 
 
 def _save_pending(pending, batches, by_source, checkpoint):
@@ -1034,9 +1078,21 @@ def _run_resegment(
         notes, note_warnings = validate_annotations(response.get("annotations"), {f"c{i + 1:04d}": sources[i] for i in indexes})
         annotations.extend(notes)
         warnings.extend(note_warnings)
-        local_language = _batch_language(language, units) if maximum else ""
+        local_language = _batch_language(language, units)
+        if request.boundary_profile and _mechanical_splits(groups):
+            message = "模型连续按固定词项数拆分，已回到原分段并按长度检查，请复核。"
+            groups = [by_source[i] for i in indexes]
+            annotations.append({"source_ids": [row["id"] for row in batch], "kind": "review",
+                                "message": message})
+            warnings.append(f"第 {number}/{len(batches)} 批：{message}")
+        retain_pauses = request.boundary_profile and (local_language == "ja" or language == "ja")
+        if retain_pauses and maximum:
+            groups = _retain_pauses(groups)
         for group in refine_groups(groups, maximum, local_language, measure):
             parts = _protected_parts(group, maximum, measure, local_language, inherited)
+            # With no limit, check the entire proposed merge before separating pauses.
+            if retain_pauses and not maximum:
+                parts = _retain_pauses(parts)
             if (
                 maximum and local_language == "ja" and len(parts) >= 3
                 and group[0].source == group[-1].source
