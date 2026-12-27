@@ -4095,7 +4095,37 @@ class MediaToolTests(CompactContainerAssertions, unittest.TestCase):
                 ffmpeg_path=Path("ffmpeg"),
             )
 
+    def test_burn_stage_reports_actual_fallback_and_output_commit(self) -> None:
+        subtitle = self.root / "clip.ass"
+        subtitle.write_text("[Script Info]\n", encoding="utf-8")
+        stages = []
+        def report(stage, encoder):
+            if stage == "output_commit":
+                self.assertFalse((self.root / "clip.subtitled.mp4").exists())
+            stages.append((stage, encoder))
+
+        def process(command, **kwargs):
+            result = self._fake_process(command, **kwargs)
+            if "h264_nvenc" in command:
+                result.stderr = StringIO("Encoder unavailable")
+                result.wait = lambda: 1
+            return result
+
+        with mock.patch("maw.postprocess_ffmpeg._video_encoder_attempts", return_value=("nvenc", "cpu")), \
+             mock.patch("maw.postprocess_ffmpeg.subprocess.Popen", side_effect=process):
+            result = run_burn_subtitles(
+                BurnSubtitleRequest(media_path=self.media, subtitle_path=subtitle),
+                ffmpeg_path=Path("ffmpeg"), on_stage=report,
+            )
+        self.assertEqual(stages, [
+            ("encoder_probe", ""), ("subtitle_prep", ""), ("encoding", "nvenc"),
+            ("encoding_retry", "cpu"), ("output_commit", ""),
+        ])
+        self.assertTrue(result.media_path.is_file())
+        self.assertEqual(result.video_encoder, "cpu")
+
     def test_extract_audio_probes_selected_stream_and_writes_m4a(self) -> None:
+        stages = []
         probe_result = mock.Mock(
             returncode=0,
             stderr="",
@@ -4106,8 +4136,10 @@ class MediaToolTests(CompactContainerAssertions, unittest.TestCase):
                 ExtractAudioRequest(media_path=self.media, audio_index=1),
                 ffmpeg_path=Path("ffmpeg"),
                 ffprobe_path=Path("ffprobe"),
+                on_stage=lambda stage, encoder: stages.append(stage),
             )
 
+        self.assertEqual(stages, ["media_probe", "extracting", "output_commit"])
         command = popen.call_args.args[0]
         self.assertEqual(command[command.index("-map") + 1], "0:2")
         self.assertEqual(result.media_path.name, "clip.audio.m4a")
