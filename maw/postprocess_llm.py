@@ -1395,6 +1395,15 @@ def _close_truncated_json(value: str) -> str | None:
     return repaired + "".join(closer_for[opener] for opener in reversed(stack))
 
 
+def _unique_fields(pairs: list[tuple[str, JsonValue]]) -> dict[str, JsonValue]:
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise json.JSONDecodeError("Duplicate JSON field", "", 0)
+        result[key] = value
+    return result
+
+
 def _loads_with_trailing_repair(content: str) -> JsonValue:
     """json.loads with one best-effort repair for truncated JSON suffixes.
 
@@ -1404,12 +1413,12 @@ def _loads_with_trailing_repair(content: str) -> JsonValue:
     protocol retry still happens.
     """
     try:
-        return json.loads(content)
+        return json.loads(content, object_pairs_hook=_unique_fields)
     except json.JSONDecodeError as error:
         repaired = _close_truncated_json(content)
         if repaired is not None:
             try:
-                return json.loads(repaired)
+                return json.loads(repaired, object_pairs_hook=_unique_fields)
             except json.JSONDecodeError:
                 pass
         raise error from None

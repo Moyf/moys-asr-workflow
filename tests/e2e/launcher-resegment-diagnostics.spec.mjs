@@ -1,9 +1,10 @@
-import { completeStaticLauncherDiscovery } from './launcher-ready.mjs';
+import { completeStaticLauncherDiscovery, dismissLauncherIntro } from './launcher-ready.mjs';
 import { test, expect } from '@playwright/test';
 
 const launcherUrl = new URL('../../web/launcher/index.html', import.meta.url).href;
 
 test('boundary retry shows logical batch with retry number and keeps actionable failure detail', async ({ page }, testInfo) => {
+  await dismissLauncherIntro(page);
   await page.goto(launcherUrl);
   await completeStaticLauncherDiscovery(page);
   await page.waitForFunction(() => window.MAWLauncher?.config?.postprocessProviders?.length);

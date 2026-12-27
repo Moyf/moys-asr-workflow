@@ -23,7 +23,7 @@ def _canonical_test_path(value: str | os.PathLike[str]) -> str:
 from maw.gui_web import LauncherApi, LauncherPaths  # noqa: E402
 from maw.gui_workflow import TranscriptionRequest, TranscriptionResult  # noqa: E402
 from maw.launcher_batch import BatchItem, manifest_payload, run_batch  # noqa: E402
-from maw.postprocess_pipeline import PostprocessCancelled  # noqa: E402
+from maw.postprocess_pipeline import PipelineResult, PostprocessCancelled  # noqa: E402
 
 
 class BatchRunnerTests(unittest.TestCase):
@@ -339,6 +339,30 @@ class BatchRunnerTests(unittest.TestCase):
                 messages = [event.get("message", "") for event in events if event.get("type") == "batch_item_log"]
                 self.assertTrue(any("耗时汇总" in message for message in messages))
                 self.assertEqual(any("全程耗时为媒体时长的" in message for message in messages), duration is not None)
+
+    def test_partial_postprocess_keeps_outputs_with_actionable_batch_log(self):
+        plan = {"enabled": True, "steps": [{"id": "resegment", "enabled": True}]}
+        events = []
+        path = self.root / "manifest.json"
+        item = BatchItem("test", replace(self._items(1)[0].request, postprocess_plan=plan))
+
+        def postprocess(plan, **kwargs):
+            for detail in ({"attempt": 2}, {"wait": 2}, {"fallback": 1}):
+                kwargs["on_event"]({"stage": "detail", "step": "resegment", "current": 2, "total": 5, **detail})
+            return PipelineResult(self.root / "ok.mosp", self.root / "ok.srt", self.root,
+                                  ("resegment",), fallback_batches=1)
+
+        result = run_batch(
+            (item,), settings={}, manifest_path=path, cancel_event=threading.Event(),
+            on_event=events.append, postprocess=postprocess,
+            transcribe=lambda r, **kw: TranscriptionResult(r.srt_path, r.srt_path.with_suffix(".mosp"), None),
+        )
+        self.assertEqual(result["postprocessStatus"], "partial")
+        self.assertEqual(result["outcomes"][0]["fallbackBatches"], 1)
+        self.assertEqual(json.loads(path.read_text(encoding="utf8"))["items"][0]["postprocessStatus"], "partial")
+        log = " ".join(e["message"] for e in events if e["type"] == "batch_item_log")
+        for phrase in ("2/5", "第 2 次尝试", "2 秒后重试", "断点校验失败", "部分完成"):
+            self.assertIn(phrase, log)
 
     def test_batch_passes_ocr_runtime_root_and_routes_pipeline_logs(self) -> None:
         plan = {"enabled": True, "steps": [{"id": "ocr", "enabled": True}]}

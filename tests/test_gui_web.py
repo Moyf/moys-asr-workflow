@@ -2515,7 +2515,7 @@ class GuiWebBridgeTests(CompactContainerAssertions, unittest.TestCase):
     def test_resegment_bridge_uses_boundary_transport_and_forwards_max_chars(self) -> None:
         project = self.root / "resegment.mosp"
         project.write_text(json.dumps({"segments": [{"start": 0, "end": 1000, "text": "介绍方法", "items": [{"start": 0, "end": 400, "text": "介绍"}, {"start": 400, "end": 1000, "text": "方法"}]}]}, ensure_ascii=False), encoding="utf-8")
-        with mock.patch("maw.postprocess_resegment.complete_boundaries", return_value={"draft": "[c0001a0002]"}) as complete:
+        with mock.patch("maw.postprocess_resegment.complete_boundaries", return_value={"draft": '{"add":[],"remove":[]}'}) as complete:
             result = self.api.run_llm_postprocess({"projectPath": str(project), "outputMode": "both", "operation": "resegment", "providerId": "deepseek", "apiKey": "test-key", "baseUrl": "https://example.test/v1", "model": "test", "maxChars": "2"})
         self.assertTrue(result["ok"], result)
         self.assertEqual([s["text"] for s in json.loads(Path(result["projectPath"]).read_text(encoding="utf-8"))["segments"]], ["介绍", "方法"])
@@ -5247,6 +5247,21 @@ class GuiWebBridgeTests(CompactContainerAssertions, unittest.TestCase):
         self.assertEqual(request.max_words, "11")
         self.assertEqual(request.min_words, "2")
         self.assertEqual(request.gap_split, "800")
+
+    def test_request_captures_live_transcription_limits_for_automatic_resegment(self) -> None:
+        media = self.root / "capture.mp3"
+        media.write_bytes(b"media")
+        plan = {"enabled": True, "steps": [{"id": "resegment", "enabled": True,
+                                           "asrMaxLen": 77, "asrMaxWords": 66}]}
+        with mock.patch("maw.postprocess_pipeline._llm_provider_error", return_value=None), \
+             mock.patch("maw.gui_web.snapshot_postprocess_llm_settings", return_value={}):
+            request = _request_from_payload({
+                "mediaPath": str(media), "srtPath": str(self.root / "out.srt"),
+                "apiKey": "sk-test", "maxLen": "22", "maxWords": "10", "autoPostprocess": plan,
+            }, self.env_path)
+        actual = next(s for s in request.postprocess_plan["steps"] if s["id"] == "resegment")
+        self.assertEqual((actual["limitMode"], actual["asrMaxLen"], actual["asrMaxWords"]), ("inherit", 22, 10))
+        self.assertEqual(plan["steps"][0]["asrMaxLen"], 77)
 
     def test_request_from_payload_rejects_invalid_segmentation_options(self) -> None:
         media = self.root / "clip.mp3"

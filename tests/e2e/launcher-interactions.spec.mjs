@@ -1,4 +1,4 @@
-import { completeStaticLauncherDiscovery } from './launcher-ready.mjs';
+import { completeStaticLauncherDiscovery, dismissLauncherIntro } from './launcher-ready.mjs';
 import { test, expect } from '@playwright/test';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -1048,7 +1048,29 @@ test('waveform tool sends the selected and container-default audio tracks', asyn
   });
 });
 
+test('unsupported translation target survives loading until a language is selected', async ({ page }) => {
+  await dismissLauncherIntro(page);
+  await gotoLauncher(page);
+  const config = await page.evaluate(() => window.MAWLauncher.config);
+  config.postprocessAutoPlan = { enabled: true, steps: [{ id: 'translate', enabled: true, target: 'ja' }] };
+  await page.addInitScript(initial => {
+    window.pywebview = { api: new Proxy({}, { get: (_, method) => method === 'then' ? undefined :
+      async () => method === 'get_config' ? initial : { ok: true } }) };
+  }, config);
+  await gotoLauncher(page, { reload: true });
+  const target = page.locator('#autoTranslateTarget');
+  await expect(target).toHaveValue('ja');
+  const current = () => page.evaluate(() => window.MAWLauncher.getAutoPostprocessPayload().steps.find(s => s.id === 'translate').target);
+  expect(await current()).toBe('ja');
+  await page.locator('#autoPostprocessStepsToggle').click();
+  await expect(target).toBeVisible();
+  await expect(target.locator('option:checked')).toBeDisabled();
+  await target.selectOption('en');
+  expect(await current()).toBe('en');
+});
+
 test('translation merge option follows manual and automatic translation controls', async ({ page }) => {
+  await dismissLauncherIntro(page);
   await openLauncher(page);
   await page.evaluate(() => document.getElementById('langZh').click());
   await page.locator('#toolboxLlmTab').click();
@@ -1315,6 +1337,7 @@ test('single transcription notifications report completion and failure', async (
 });
 
 test('batch failure notifications summarize outcomes', async ({ page }) => {
+  await dismissLauncherIntro(page);
   await gotoLauncher(page);
   await page.evaluate(() => document.getElementById('langZh').click());
   await page.evaluate(() => {
@@ -1344,6 +1367,26 @@ test('batch failure notifications summarize outcomes', async ({ page }) => {
 
   await expect.poll(() => page.evaluate(() => window.__mockNotifications || [])).toEqual([
     { title: '批量转写失败', message: '成功 1 个，失败 1 个。' },
+  ]);
+});
+
+test('batch notifications distinguish partial post-processing with and without final outcomes', async ({ page }) => {
+  await gotoLauncher(page);
+  await page.evaluate(() => {
+    document.getElementById('langZh').click();
+    window.MAWLauncher.config.notifyOnComplete = true;
+    window.__mockNotifications = [];
+    const emit = window.MAWLauncher.onBackendEvent;
+    const item = { id: 'batch-1', status: 'done', postprocessStatus: 'partial' };
+    emit({ type: 'batch_started', total: 2 });
+    emit({ type: 'batch_done', status: 'done', outcomes: [item, { id: 'batch-2', status: 'done' }] });
+    emit({ type: 'batch_started', total: 2 });
+    emit({ type: 'batch_item', ...item });
+    emit({ type: 'batch_done', status: 'failed' });
+  });
+  await expect.poll(() => page.evaluate(() => window.__mockNotifications)).toEqual([
+    { title: '批量转写完成', message: '批量结束：成功 1 个，后处理部分完成 1 个，失败 0 个。' },
+    { title: '批量转写失败', message: '批量结束：成功 0 个，后处理部分完成 1 个，失败 1 个。' },
   ]);
 });
 
@@ -2774,6 +2817,7 @@ test('batch mode disables manuscript matching without changing its saved single-
 });
 
 test('batch start delegates output allocation and batchDone reconciles every terminal outcome', async ({ page }) => {
+  await dismissLauncherIntro(page);
   // Given: three queued files and a bridge spy that leaves allocation to the batch backend.
   await gotoLauncher(page);
   await page.locator('#batchMode').click();
@@ -2798,7 +2842,7 @@ test('batch start delegates output allocation and batchDone reconciles every ter
     type: 'batch_done',
     status: 'cancelled',
     outcomes: [
-      { id: 'batch-1', status: 'done', result: { srt_path: 'D:\\Demo\\first.srt', json_path: 'D:\\Demo\\first.mosp' } },
+      { id: 'batch-1', status: 'done', postprocessStatus: 'partial', result: { srt_path: 'D:\\Demo\\first.srt', json_path: 'D:\\Demo\\first.mosp' } },
       { id: 'batch-2', status: 'cancelled', error: 'Cancelled before start' },
     ],
   }));
@@ -2819,6 +2863,7 @@ test('batch start delegates output allocation and batchDone reconciles every ter
   const rows = page.locator('.batch-row');
   await expect(rows).toHaveCount(3);
   await expect(rows.nth(0)).toHaveClass(/done/);
+  await expect(rows.nth(0).locator('.batch-status')).toHaveText('后处理部分完成');
   await expect(rows.nth(1)).toHaveClass(/cancelled/);
   await expect(rows.nth(2)).toHaveClass(/cancelled/);
   await expect(rows.nth(2).locator('.batch-status')).toHaveText('已取消');
@@ -2828,6 +2873,7 @@ test('batch start delegates output allocation and batchDone reconciles every ter
 });
 
 test('batchDone fails rows that never reported when the batch was not cancelled', async ({ page }) => {
+  await dismissLauncherIntro(page);
   // Given: two queued files started in batch mode.
   await gotoLauncher(page);
   await page.locator('#batchMode').click();
@@ -2847,12 +2893,13 @@ test('batchDone fails rows that never reported when the batch was not cancelled'
   await page.evaluate(() => window.MAWLauncher.onBackendEvent({
     type: 'batchDone',
     status: 'done',
-    outcomes: [{ id: 'batch-1', status: 'done', srtPath: 'D:\\Demo\\first.srt', jsonPath: 'D:\\Demo\\first.mosp' }],
+    outcomes: [{ id: 'batch-1', status: 'done', postprocessStatus: 'partial', srtPath: 'D:\\Demo\\first.srt', jsonPath: 'D:\\Demo\\first.mosp' }],
   }));
 
   // Then: the unreported row cannot remain queued and explains its failure.
   const rows = page.locator('.batch-row');
   await expect(rows).toHaveCount(2);
+  await expect(page.locator('#status')).toContainText('成功 0 个，后处理部分完成 1 个，失败 1 个');
   await expect(rows.nth(0)).toHaveClass(/done/);
   await expect(rows.nth(1)).toHaveClass(/failed/);
   await expect(rows.nth(1).locator('.batch-status')).toHaveText('失败');

@@ -146,7 +146,7 @@ class ResegmentTests(unittest.TestCase):
     def test_pause_boundary_is_readonly_context_in_separate_requests(self):
         first = timed("前半", ["前半"])
         second = timed("後半", ["後半"], start=1700)
-        third = timed("次の話", ["次の話"], start=3401)
+        third = timed("次の話", ["次の", "話"], start=3401)
         calls = []
 
         def complete(prompt, rows):
@@ -164,7 +164,7 @@ class ResegmentTests(unittest.TestCase):
                 self.assertLessEqual(set(row), {"id", "text", "items", "contextBefore", "contextAfter"})
                 self.assertTrue(all(set(item) == {"id", "text"} for item in row["items"]))
         self.assertEqual([(s["start"], s["end"], s["text"]) for s in result], [
-            (0, 1900, "前半後半"), (3401, 3601, "次の話"),
+            (0, 1900, "前半後半"), (3401, 3801, "次の話"),
         ])
 
     def test_resegment_cannot_split_a_japanese_number_from_its_counter(self):
@@ -195,7 +195,7 @@ class ResegmentTests(unittest.TestCase):
             complete=complete,
         )
         after = read_project(artifact.project_path)
-        self.assertEqual(len(calls), 2)
+        self.assertEqual(len(calls), 1)
         self.assertEqual([s["id"] for s in after["segments"]], ["cut-cue", "plain-cue"])
         self.assertNotIn("这个这个方法", render_srt(after))
         self.assertIn("这个方法", render_srt(after))
@@ -375,7 +375,7 @@ class ResegmentTests(unittest.TestCase):
 
                 with self.assertRaises(ValueError):
                     self.run_case([timed("介绍方法", ["介绍", "方法"])], complete)
-                self.assertEqual(len(calls), 2)
+                self.assertEqual(len(calls), 3)
                 self.assertFalse(list(self.root.glob("*.srt")))
 
     def test_disabled_speaker_and_long_pause_are_barriers(self):
@@ -393,7 +393,7 @@ class ResegmentTests(unittest.TestCase):
             return self.last_boundary(prompt, rows)
 
         result, _ = self.run_case(sources, complete)
-        self.assertEqual(len(calls), 4)
+        self.assertEqual(calls, [])
         self.assertEqual([r["text"] for r in result], [s["text"] for s in sources])
         self.assertTrue(result[1]["disabled"])
 
@@ -406,26 +406,27 @@ class ResegmentTests(unittest.TestCase):
 
         with mock.patch("maw.postprocess.MAX_LLM_CUES_PER_REQUEST", 1):
             result, _ = self.run_case(
-                [timed("介绍", ["介绍"]), timed("方法", ["方法"], 200)], complete
+                [timed("介绍", ["介", "绍"]), timed("方法", ["方", "法"], 400)], complete
             )
         self.assertEqual(seen[0][0]["contextAfter"], "方法")
         self.assertEqual(seen[1][0]["contextBefore"], "介绍")
         self.assertNotIn("start", seen[0][0]["items"][0])
         self.assertEqual(len(result), 2)
 
-    def test_transient_failure_retains_original_metadata_and_words(self):
+    @mock.patch("maw.postprocess_resegment._backoff")
+    def test_transient_failure_retains_original_metadata_and_words(self, delay):
         calls = 0
 
         def complete(prompt, rows):
             nonlocal calls
             calls += 1
-            if calls == 1:
+            if calls <= 3:
                 raise LlmClientError("offline", category="network")
             return self.last_boundary(prompt, rows)
 
         sources = [
-            timed("第一句", ["第一句"], note="保留"),
-            timed("第二句", ["第二句"], 200),
+            timed("第一句", ["第一","句"], note="保留"),
+            timed("第二句", ["第二","句"], 400),
         ]
         with mock.patch("maw.postprocess.MAX_LLM_CUES_PER_REQUEST", 1):
             result, artifact = self.run_case(sources, complete)

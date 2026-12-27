@@ -107,6 +107,7 @@ test('opening and serializing a legacy project adds v1 and preserves transcripti
     language: 'en',
     language_source: 'detected',
     split_mode: 'word',
+    asr_limits: { max_len: 23, max_words: 9 },
     timestamp_granularity: 'segment',
     future_optional_metadata: { producer: 'research-build' },
     segments: [{ start: 100, end: 1900, text: 'metadata' }],
@@ -125,6 +126,7 @@ test('opening and serializing a legacy project adds v1 and preserves transcripti
   expect(serialized.schema).toBe('moy.asr.project.v1');
   expect(serialized.language_source).toBe('detected');
   expect(serialized.split_mode).toBe('word');
+  expect(serialized.asr_limits).toEqual(project.asr_limits);
   expect(serialized.timestamp_granularity).toBe('segment');
   expect(serialized.future_optional_metadata).toEqual({ producer: 'research-build' });
 });
