@@ -2,6 +2,7 @@ import { expect, test } from '@playwright/test';
 import { copyFileSync, readFileSync, renameSync, writeFileSync, existsSync, mkdirSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { join } from 'node:path';
+import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { cleanupTempDir, findFreePort, makeTempDir, startServer } from './helpers.mjs';
 
@@ -61,6 +62,69 @@ test('opens a temporary sample without replacing the chosen project', async ({ p
   await page.locator('#serverCard').screenshot({ path: testInfo.outputPath('sample-project-launcher.png') });
   await page.evaluate(() => document.getElementById('langEn').click());
   await expect(page.getByRole('button', { name: 'Open sample project' })).toBeVisible();
+});
+
+test('a sample with an imported VBR MP3 exports, saves and reopens the converted recording', async ({ page }) => {
+  const root = makeTempDir('sample-vbr');
+  const project = join(root, 'sample.mosp');
+  const media = join(root, 'sample.mp4');
+  const vbr = join(root, 'recording.mp3');
+  const env = { MAW_APP_DATA_ROOT: join(root, 'userdata') };
+  const requested = [];
+  let server, reopened;
+  try {
+    copyFileSync(new URL('../../assets/sample-project/sample.mosp', import.meta.url), project);
+    const original = readFileSync(project, 'utf8');
+    copyFileSync(new URL('../../assets/sample-project/sample.mp4', import.meta.url), media);
+    execFileSync('ffmpeg', ['-nostdin', '-v', 'error', '-f', 'lavfi', '-i', 'sine=frequency=600:duration=2',
+      '-c:a', 'libmp3lame', '-q:a', '2', vbr], { timeout: 15000 });
+    await page.addInitScript(() => {
+      window.showSaveFilePicker = async () => ({
+        name: 'retained.mosp',
+        createWritable: async () => ({
+          write: async blob => { window.writtenProject = JSON.parse(await blob.text()); },
+          close: async () => {},
+        }),
+      });
+    });
+    server = await startServer(project, media, await findFreePort(), { sampleSession: true, sampleExportMedia: media, env });
+    page.on('request', request => {
+      if (request.url().endsWith('/api/project/sample-media')) requested.push(request.method());
+    });
+    await page.goto(server.url);
+    await expect.poll(() => page.evaluate(() => window.MaweBoot?.SERVER_CONFIG?.sampleSession)).toBe(true);
+    await page.setInputFiles('#load-media-file', vbr);
+    await expect.poll(() => page.evaluate(() => MaweBoot.DATA.media)).toMatch(/\.m4a$/);
+    const audio = await page.evaluate(() => MaweBoot.SERVER_CONFIG.autoLoadedMediaPath);
+    for (const action of ['exportProjectToFile', 'saveProjectAsToFile', 'saveCurrentProject']) {
+      const written = await page.evaluate(async method => {
+        window.writtenProject = null;
+        if (!await MaweProjectSave[method]()) throw new Error(method);
+        return window.writtenProject;
+      }, action);
+      expect(written.media).toBe(audio);
+      writeFileSync(join(root, 'retained.mosp'), JSON.stringify(written));
+    }
+    expect(requested).toEqual([]);
+    expect(audio).toContain(join(env.MAW_APP_DATA_ROOT, 'sample-media'));
+    expect(readFileSync(audio).toString('ascii', 4, 8)).toBe('ftyp');
+    expect(readFileSync(project, 'utf8')).toBe(original);
+    await page.goto('about:blank');
+    await server.stop();
+    server = null;
+    renameSync(media, media + '.missing');
+    renameSync(vbr, vbr + '.missing');
+    reopened = await startServer(join(root, 'retained.mosp'), null, await findFreePort(), { env });
+    await page.goto(reopened.url);
+    await expect.poll(() => page.evaluate(() => MaweBoot.SERVER_CONFIG.autoLoadedMediaPath)).toBe(audio);
+    await expect.poll(() => page.evaluate(() => MaweCoreState.player.duration)).toBeCloseTo(2, 1);
+    await page.evaluate(() => MaweCoreState.player.play());
+    await expect.poll(() => page.evaluate(() => MaweCoreState.player.currentTime)).toBeGreaterThan(0);
+  } finally {
+    await reopened?.stop();
+    await server?.stop();
+    cleanupTempDir(root);
+  }
 });
 
 test('sample edits are temporary until explicitly saved as a normal project', async ({ page }) => {
