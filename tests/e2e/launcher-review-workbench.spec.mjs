@@ -73,6 +73,10 @@ test('review is independent of comparison, survives Escape and submits unfiltere
   await expect(page.locator('#reviewReturn')).toBeVisible();
   expect(await page.evaluate(() => window.reviews)).toEqual([]);
   await page.locator('#reviewReturn').click();
+  await page.mouse.click(4, 4);
+  await expect(page.locator('#reviewReturn')).toBeFocused();
+  expect(await page.evaluate(() => window.reviews)).toEqual([]);
+  await page.locator('#reviewReturn').click();
   await page.locator('#reviewApply').evaluate(el => { el.click(); el.click(); });
   await expect(page.locator('#aiReview')).not.toBeVisible();
   const answers = await page.evaluate(() => window.reviews);
@@ -870,6 +874,12 @@ test('cleanup requires a second confirmation and permits reverting individual cu
   await page.locator('#reviewApply').click();
   await expect(page.locator('#reviewCutBack')).toBeFocused();
   await expect(page.locator('#reviewCutList section')).toHaveCount(2);
+  await page.mouse.click(4, 4);
+  await expect(page.locator('#reviewCutConfirm')).toBeHidden();
+  await expect(page.locator('#aiReview')).toBeVisible();
+  await expect(cut).toBeChecked();
+  expect(await page.evaluate(() => window.reviews)).toEqual([]);
+  await page.locator('#reviewApply').click();
   await page.locator('#reviewCutBack').click();
   expect(await page.evaluate(() => window.reviews)).toEqual([]);
   await expect(cut).toBeChecked();

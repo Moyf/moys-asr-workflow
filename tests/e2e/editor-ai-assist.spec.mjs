@@ -566,6 +566,37 @@ test('自定义提示词的中英文说明都披露请求发送范围', async ({
   }
 });
 
+test('prompt dismissal protects unsaved edits and returns to the opener', async ({ page }, info) => {
+  await disableOnboarding(page);
+  await page.goto(server.url);
+  await page.waitForFunction(() => Boolean(window.MaweAiTextTasks));
+  const entry = page.locator('#command-palette-open');
+  const panel = page.locator('#ai-prompts-modal');
+  await entry.focus();
+  await page.evaluate(() => MaweAiTextTasks.openPromptsModal());
+  const input = panel.locator('#ai-prompt-bold');
+  await expect(input).toBeFocused();
+  await input.fill('尚未保存');
+  const prompts = [];
+  page.on('dialog', async dialog => {
+    prompts.push(dialog.message());
+    if (prompts.length === 1) await dialog.dismiss();
+    else await dialog.accept();
+  });
+  await page.mouse.click(4, 4);
+  await expect(panel).toBeVisible();
+  await expect(input).toHaveValue('尚未保存');
+  await panel.screenshot({ path: info.outputPath('prompt-close.png') });
+  await panel.locator('#ai-prompts-close').click();
+  await expect(panel).toBeHidden();
+  await expect(entry).toBeFocused();
+  await page.evaluate(() => MaweAiTextTasks.openPromptsModal());
+  await expect(input).toHaveValue('');
+  await page.keyboard.press('Escape');
+  await expect(panel).toBeHidden();
+  expect(prompts).toEqual(['放弃未保存的提示词修改？', '放弃未保存的提示词修改？']);
+});
+
 test('submitting cancellation failure keeps the original task recoverable', async ({ page }) => {
   await disableOnboarding(page);
   await page.goto(server.url);

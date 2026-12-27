@@ -1216,6 +1216,7 @@
   "ui.disabling.the.override.uses.the": "Disabling the override uses the ",
   "ui.discard": "Discard",
   "ui.discard.all": "Discard all",
+  "ui.discard.unsaved.prompt.changes": "Discard unsaved prompt changes?",
   "ui.discard.the.unapplied.ai.result": "Discard the unapplied AI result",
   "ui.dismiss.notification": "Dismiss notification",
   "ui.display": "Display",

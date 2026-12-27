@@ -5,7 +5,7 @@
 import { MaweDom } from '../ui/editor-dom.js';
 import { MaweHint } from '../ui/editor-hint.js';
 import { renderAll } from './editor-cue-panel.js';
-import { MaweStickerPicker } from './editor-sticker-picker.js';
+import { MaweStickerPicker, closeStickerModal } from './editor-sticker-picker.js';
 import { overlaySticker } from './overlay-track.js';
 
 export function initOverlayActionsWiring() {
@@ -17,19 +17,25 @@ export function initOverlayActionsWiring() {
 document.getElementById('sticker-filter')?.addEventListener('input', (e) => {
   MaweStickerPicker.renderStickerGrid(e.target.value);
 });
-document.getElementById('sticker-cancel')?.addEventListener('click', () => MaweDom.stickerModal.classList.remove('show'));
+for (const [modal, id] of [[MaweDom.stickerModal, 'sticker-cancel'], [MaweDom.stickerPreviewModal, 'sticker-preview-close']]) {
+  document.getElementById(id)?.addEventListener('click', () => closeStickerModal(modal));
+  modal?.addEventListener('click', event => { if (event.target === modal) closeStickerModal(modal); });
+}
+document.addEventListener('keydown', event => {
+  if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing || document.querySelector('dialog[open]')) return;
+  const top = [...document.querySelectorAll('.modal-mask.show')].at(-1);
+  if (!top || (top !== MaweDom.stickerModal && top !== MaweDom.stickerPreviewModal)) return;
+  event.preventDefault();
+  event.stopImmediatePropagation();
+  closeStickerModal(top);
+}, true);
 document.getElementById('sticker-clear')?.addEventListener('click', MaweStickerPicker.clearStickerOnTargets);
-MaweDom.stickerModal?.addEventListener('click', (e) => { if (e.target === MaweDom.stickerModal) MaweDom.stickerModal.classList.remove('show'); });
 
-// 表情包预览 modal
-
-document.getElementById('sticker-preview-close')?.addEventListener('click', () => MaweDom.stickerPreviewModal.classList.remove('show'));
-MaweDom.stickerPreviewModal?.addEventListener('click', (e) => { if (e.target === MaweDom.stickerPreviewModal) MaweDom.stickerPreviewModal.classList.remove('show'); });
 document.getElementById('sticker-preview-delete')?.addEventListener('click', () => {
   if (MaweStickerPicker.previewIdx < 0) return;
   // 如果删除的是 head，要把所有引用它的 sticker_ref 也清掉
   MaweStickerPicker.removeStickerCascade(MaweStickerPicker.previewIdx, { overlay: overlaySticker.previewTrack === 'overlay' });
-  MaweDom.stickerPreviewModal.classList.remove('show');
+  closeStickerModal(MaweDom.stickerPreviewModal);
   renderAll();
   MaweHint.flashHint('已删除', 'success');
 });
@@ -40,7 +46,7 @@ document.getElementById('sticker-preview-delete')?.addEventListener('click', () 
 
 document.getElementById('sticker-preview-replace')?.addEventListener('click', () => {
   if (MaweStickerPicker.previewIdx < 0) return;
-  MaweDom.stickerPreviewModal.classList.remove('show');
+  closeStickerModal(MaweDom.stickerPreviewModal);
   MaweStickerPicker.openStickerPicker([MaweStickerPicker.previewIdx], false, { overlay: overlaySticker.previewTrack === 'overlay' });
 });
 

@@ -9,6 +9,12 @@
       "exportName": "initMaweTooltip"
     },
     {
+      "file": "shared/dialog-dismiss.js",
+      "kind": "init",
+      "name": "dialog-dismiss",
+      "exportName": "initDialogDismissal"
+    },
+    {
       "file": "launcher/theme/launcher-theme-keys.js",
       "kind": "transition",
       "name": "theme_keys",

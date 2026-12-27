@@ -118,8 +118,6 @@ export function mountGallery({ surface, version, runtimeVersion, entry, shortcut
   let restarting = false;
   let deferred = false;
   let shown = false;
-  let backdropPress = null;
-  let backdropRelease = null;
   const startup = window.MawFeatureStartup;
   let timer = 0;
   let announcementTimer;
@@ -250,8 +248,6 @@ export function mountGallery({ surface, version, runtimeVersion, entry, shortcut
   }
 
   function close({ focus = true, review = false } = {}) {
-    backdropPress = null;
-    backdropRelease = null;
     remember(review);
     playback = [];
     archivePage = null;
@@ -529,36 +525,6 @@ export function mountGallery({ surface, version, runtimeVersion, entry, shortcut
   dialog.addEventListener('cancel', event => {
     event.preventDefault();
     close();
-  });
-  // A click retargets to the common ancestor when a drag starts inside and
-  // ends outside (or vice versa). Require both real pointer endpoints to be
-  // on the backdrop, outside the dialog's own bounds.
-  const onBackdrop = event => {
-    const box = dialog.getBoundingClientRect();
-    return event.target === dialog && (event.clientX < box.left || event.clientX >= box.right
-      || event.clientY < box.top || event.clientY >= box.bottom);
-  };
-  window.addEventListener('pointerdown', event => {
-    backdropPress = null;
-    backdropRelease = null;
-    if (dialog.open && event.isTrusted && event.isPrimary && event.button === 0 && onBackdrop(event)) {
-      backdropPress = event.pointerId;
-    }
-  }, true);
-  window.addEventListener('pointerup', event => {
-    backdropRelease = dialog.open && event.isTrusted && event.isPrimary && event.button === 0
-      && backdropPress === event.pointerId && onBackdrop(event) ? event.pointerId : null;
-    backdropPress = null;
-  }, true);
-  window.addEventListener('pointercancel', () => { backdropPress = null; backdropRelease = null; }, true);
-  window.addEventListener('blur', () => { backdropPress = null; backdropRelease = null; });
-  dialog.addEventListener('click', event => {
-    const closeBackdrop = dialog.open && event.target === dialog && event.isTrusted && event.button === 0
-      && event.detail > 0 && backdropRelease !== null && onBackdrop(event)
-      && (event.pointerId === undefined || event.pointerId === backdropRelease);
-    backdropRelease = null;
-    if (dialog.open && event.target === dialog) event.stopPropagation();
-    if (closeBackdrop) close();
   });
   // Intercept before host-level shortcut handlers (some run on document capture).
   window.addEventListener('keydown', event => {

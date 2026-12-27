@@ -450,6 +450,11 @@ test('conversion reviews skips and bindings, is atomic and preserves items on sa
   const confirmStyle = await page.locator('#word-conversion-confirm').evaluate((button) => getComputedStyle(button).backgroundColor);
   expect(confirmStyle).not.toBe('rgba(0, 0, 0, 0)');
   await page.locator('#word-conversion-dialog').screenshot({ path: testInfo.outputPath('word-conversion.png') });
+  const beforeCancel = await page.evaluate(() => AsrEditorUtils.snapshotProjectContent(MaweBoot.DATA));
+  await page.locator('#word-conversion-close').click();
+  await expect(page.locator('#word-conversion-dialog')).toBeHidden();
+  expect(await page.evaluate(() => AsrEditorUtils.snapshotProjectContent(MaweBoot.DATA))).toEqual(beforeCancel);
+  await page.evaluate(() => MaweWordTiming.openConversion([0, 1, 2]));
   await page.locator('#word-conversion-confirm').click();
   await expect(page.locator('#word-conversion-dialog')).not.toBeVisible();
   const converted = await page.evaluate(() => ({

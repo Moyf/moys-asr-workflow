@@ -320,6 +320,15 @@ test('Launcher background history resumes a saved task only after consent', asyn
   await expect(page.locator("#batchConfirmMessage")).toContainText("aaaaaaaa");
   await page.locator("#batchConfirmNo").click();
   expect(await page.evaluate(() => window.__taskCalls)).toEqual([]);
+  for (const dismiss of ['backdrop', 'Escape']) {
+    await resume.click();
+    await expect(page.locator('#batchConfirmModal')).toBeVisible();
+    if (dismiss === 'Escape') await page.keyboard.press('Escape');
+    else await page.mouse.click(4, 4);
+    await expect(page.locator('#batchConfirmModal')).toBeHidden();
+    await expect(resume).toBeFocused();
+    expect(await page.evaluate(() => window.__taskCalls)).toEqual([]);
+  }
   await resume.click();
   await page.locator("#batchConfirmYes").click();
   await expect(panel.getByText(/first-coffee.wav.*运行中/)).toBeVisible();

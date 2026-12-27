@@ -1,4 +1,5 @@
 import { initMaweTooltip } from '../../shared/tooltip.js';
+import { initDialogDismissal } from '../../shared/dialog-dismiss.js';
 import { initMaweAiPreview } from '../ai/editor-ai-preview.js';
 import { initMaweAiSettings } from '../ai/editor-ai-settings.js';
 import { initMaweAiStructureTasks } from '../ai/editor-ai-structure-tasks.js';
@@ -147,6 +148,7 @@ function initializeEditorRuntime() {
   initProjectValidation(AsrEditorUtils.importProject);
   initEditorI18n(MaweBoot.SERVER_CONFIG?.startupStatus);
   initMaweTooltip();
+  initDialogDismissal();
   initWaveform();
 }
 

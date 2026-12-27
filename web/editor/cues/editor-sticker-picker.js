@@ -27,6 +27,20 @@ let stickerTargetIdxs = [];
 
        // 要分配的 segment indexes
 
+let stickerOpener = null;
+
+function showStickerModal(modal, focusId) {
+  stickerOpener = document.activeElement;
+  modal.classList.add('show');
+  document.getElementById(focusId)?.focus?.({ preventScroll: true });
+}
+
+export function closeStickerModal(modal) {
+  modal.classList.remove('show');
+  if (stickerOpener?.isConnected) stickerOpener.focus({ preventScroll: true });
+  stickerOpener = null;
+}
+
 export function openStickerPicker(idxs, isMulti, { overlay = false } = {}) {
   if (!MaweBoot.STICKERS.length) {
     MaweHint.flashHint('没有可用的表情包，请先用🦊按钮配置表情包文件夹', 'invalid');
@@ -39,8 +53,7 @@ export function openStickerPicker(idxs, isMulti, { overlay = false } = {}) {
     isMulti ? `分配表情包到 ${idxs.length} 条字幕（跨时间）` : `分配表情包到${overlay ? '叠加字幕' : '第'} ${idxs[0] + 1}${overlay ? '' : ' 条'}`;
   renderStickerGrid('');
   /** @type {HTMLInputElement} */ (document.getElementById('sticker-filter')).value = '';
-  MaweDom.stickerModal.classList.add('show');
-  setTimeout(() => document.getElementById('sticker-filter').focus(), 50);
+  showStickerModal(MaweDom.stickerModal, 'sticker-filter');
 }
 
 
@@ -74,7 +87,7 @@ export function assignSticker(sticker) {
   const hadStickers = MaweBoot.DATA.subtitle_groups.sticker.length > 0;
   return MaweCommands.run('分配表情包', () => {
     AsrEditorUtils.assignSubtitleGroup(MaweBoot.DATA, segments, stickerTargetIdxs, 'sticker', sticker, null, { replaceHead: true });
-    MaweDom.stickerModal.classList.remove('show');
+    closeStickerModal(MaweDom.stickerModal);
     // 叠加轨目标：同步脏标记与保存调度，否则分配只改内存、不落盘。
     if (overlaySticker.stickerTargetTrack === 'overlay') {
       const overlay = getOverlayTrack();
@@ -106,7 +119,7 @@ export function clearStickerOnTargets() {
     // 一次性切除所有目标 idx，触发组拆分
     splitGroupsAtCutPoints(new Set(stickerTargetIdxs), 'sticker', 'sticker_ref',
       overlaySticker.stickerTargetTrack === 'overlay' ? (getOverlayTrack()?.segments || []) : AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments);
-    MaweDom.stickerModal.classList.remove('show');
+    closeStickerModal(MaweDom.stickerModal);
     refreshStickerAssignmentUi();
     MaweHint.flashHint('已清除', 'success');
   });
@@ -126,7 +139,7 @@ export function openStickerPreview(idx, { overlay = false } = {}) {
   overlaySticker.previewTrack = overlay ? 'overlay' : 'main';
   /** @type {HTMLImageElement} */ (document.getElementById('sticker-preview-img')).src = stickerUrl(sticker);
   document.getElementById('sticker-preview-name').textContent = sticker.name;
-  MaweDom.stickerPreviewModal.classList.add('show');
+  showStickerModal(MaweDom.stickerPreviewModal, 'sticker-preview-close');
 }
 
 

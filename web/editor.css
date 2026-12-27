@@ -12,6 +12,13 @@
 }
 #command-palette::backdrop { background: rgb(0 0 0 / 50%); }
 .command-palette-body { display: grid; gap: 12px; padding: 14px; }
+.command-palette-search, .dialog-heading {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+}
+.command-palette-search > input { min-width: 0; }
+dialog .dialog-heading > h3 { margin: 0; overflow-wrap: anywhere; }
+.dialog-heading { flex: none; margin-bottom: 12px; }
+.speech-range-form .dialog-heading, .subtitle-time-offset-form .dialog-heading { margin: 0; }
 #command-palette-query {
   box-sizing: border-box;
   width: 100%;
@@ -1590,14 +1597,15 @@
   }
   .editor-settings-window.dragging .editor-settings-window-header { cursor: grabbing; }
   .editor-settings-window-title { flex: 1 1 auto; color: var(--text-primary); font-size: 13px; font-weight: 600; }
-  .editor-settings-window-close {
+  .editor-settings-window-close, .dialog-dismiss-button {
     min-width: 26px; padding: 3px 8px; color: var(--btn-text); background: var(--btn-bg);
     border: 1px solid var(--btn-border); border-radius: var(--radius-sm);
     font-size: 14px; line-height: 1; cursor: pointer;
     transition: background var(--t-fast), border-color var(--t-fast);
   }
-  .editor-settings-window-close:hover { background: var(--btn-bg-hover); border-color: var(--btn-border-hover); }
-  .editor-settings-window-close:focus-visible { outline: 2px solid var(--accent-line); outline-offset: 1px; }
+  button.dialog-dismiss-button { flex: none; width: 32px; height: 32px; padding: 0; font-size: 20px; }
+  .editor-settings-window-close:hover, .dialog-dismiss-button:hover { background: var(--btn-bg-hover); border-color: var(--btn-border-hover); }
+  .editor-settings-window-close:focus-visible, .dialog-dismiss-button:focus-visible { outline: 2px solid var(--accent-line); outline-offset: 1px; }
   .editor-settings-window-body { display: flex; flex: 1 1 auto; min-height: 0; }
   .editor-settings-nav {
     display: flex; flex: 0 0 auto; flex-direction: column; align-items: stretch; gap: 2px;
@@ -5321,7 +5329,15 @@
   #agent-bridge-dialog .agent-bridge-heading {
     display: flex; justify-content: space-between; gap: 12px; align-items: center;
   }
-  #agent-bridge-dialog > .agent-bridge-heading { margin-bottom: 12px; }
+  /* The static heading receives initial focus to announce the dialog without
+     triggering a tooltip over its description. */
+  #agent-bridge-title:focus { outline: none; }
+  :is(#agent-bridge-dialog, #agent-bridge-task-dialog, #ai-prompts-modal) { scroll-padding-top: 66px; }
+  /* Keep dismissal in view on small screens and long grants. */
+  :is(#agent-bridge-dialog, #agent-bridge-task-dialog, #ai-prompts-modal) > .dialog-heading {
+    position: sticky; top: -18px; z-index: 1; background: var(--bg-overlay);
+    margin: -18px -18px 0; padding: 14px 18px 12px;
+  }
   #agent-bridge-dialog .agent-bridge-heading button {
     background: var(--btn-bg); border: 1px solid var(--btn-border); border-radius: var(--radius-sm);
     color: var(--btn-text); padding: 6px 12px; cursor: pointer; font-size: 12px;
@@ -5503,13 +5519,20 @@
   #ai-settings-status.is-error { color: var(--danger, #e5484d); }
 
   /* === AI 提示词设置模态 === */
+  #ai-prompts-modal {
+    box-sizing: border-box; min-width: 0; width: min(32rem, calc(100vw - 32px)); overflow: auto;
+    color: var(--text-primary);
+  }
+  #ai-prompts-modal::backdrop { background: rgba(0,0,0,.62); }
   .ai-prompts-fields { display: flex; flex-direction: column; gap: 12px; margin-top: 16px; }
-  .ai-prompts-field { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+  .ai-prompts-field { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
   #ai-prompts-modal .ai-prompts-field label { margin: 0; font-size: 12px; color: var(--text-muted); }
   #ai-prompts-modal .ai-prompts-field textarea {
     width: 100%; min-width: 0; box-sizing: border-box; resize: vertical;
-    font: inherit; font-size: 12px; line-height: 1.5;
+    padding: 8px 10px; border: 1px solid var(--border); border-radius: var(--radius-sm);
+    background: var(--bg-input); color: var(--text-primary); font: inherit; font-size: 12px; line-height: 1.5;
   }
+  #ai-prompts-modal textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: -1px; }
 
   /* === 统一细滚动条（字幕列表 / 波形 / 面板工具栏 / 模态预览 / 空隙面板 / 表情网格）=== */
   .cues-container,

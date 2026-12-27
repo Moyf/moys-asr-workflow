@@ -115,6 +115,7 @@ function appendRuntimeLogLines(messages) {
 }
 function confirmAction(message) {
   const modal = $("batchConfirmModal");
+  launcherRuntime.confirmOpener = document.activeElement;
   $("batchConfirmMessage").textContent = String(message || "");
   // A native model sheet makes the rest of the document inert. Keep the
   // existing confirmation controls reachable for a billable sample request.
@@ -145,5 +146,8 @@ function finishConfirm(value) {
   $("batchConfirmModal").classList.add("hidden");
   launcherRuntime.closeConfirmation?.();
   launcherRuntime.closeConfirmation = null;
+  const opener = launcherRuntime.confirmOpener;
+  launcherRuntime.confirmOpener = null;
+  if (opener?.isConnected) opener.focus({ preventScroll: true });
   resolve?.(value);
 }

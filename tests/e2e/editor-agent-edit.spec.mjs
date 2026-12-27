@@ -613,6 +613,15 @@ test('editor sends selected cues with built-in AI off, user edits or cancels, th
   await expect(taskDialog).toBeHidden();
   await expect(page.locator('#agent-bridge-dialog')).toBeHidden();
   expect(await agent.send('editor.nextTask', {})).toEqual({ status: 'idle' });
+  for (const dismiss of ['backdrop', 'button']) {
+    await openTask(0);
+    await expect(page.locator('#agent-bridge-prompt')).toBeFocused();
+    await page.locator('#agent-bridge-prompt').fill('不应发送');
+    if (dismiss === 'button') await page.locator('#agent-bridge-task-close').click();
+    else await page.mouse.click(5, 5);
+    await expect(taskDialog).toBeHidden();
+    expect(await agent.send('editor.nextTask', {})).toEqual({ status: 'idle' });
+  }
   const ids = new Set();
   for (const [index, prompt] of [[3, '检查是否需要修改'], [0, '请校对第一句'], [1, '请改写第二句']]) {
     const source = segments[index];

@@ -195,7 +195,6 @@ export function initEditorAgentBridge(MaweCommandPalette) {
     if (!taskDialog.open) taskDialog.showModal();
   };
   document.getElementById('agent-bridge-task-open').addEventListener('click', () => openTask());
-  document.getElementById('agent-bridge-task-close').addEventListener('click', () => taskDialog.close());
   document.getElementById('agent-bridge-task-cancel').addEventListener('click', () => { previousTaskStatus = null; connection?.session?.cancelTask(); showStatus('任务已取消。'); showNotice(bilingual('任务已取消。', 'Task cancelled.')); renderTask(); });
   taskDialog.addEventListener('close', () => { taskPrompt.value = ''; taskRefs = []; });
   taskForm.addEventListener('submit', async event => {
@@ -408,7 +407,6 @@ export function initEditorAgentBridge(MaweCommandPalette) {
   });
   renew.addEventListener('click', () => editGrant(true));
   keep.addEventListener('click', () => { editGrant(); renew.focus(); });
-  document.getElementById('agent-bridge-close').addEventListener('click', () => dialog.close());
   document.getElementById('agent-bridge-revoke').addEventListener('click', pause);
   retry.addEventListener('click', () => { void confirmClose(); });
 
@@ -491,7 +489,7 @@ export function initEditorAgentBridge(MaweCommandPalette) {
   });
 
   MaweCommandPalette?.register({
-    id: 'agent.read-only', title: '外部 Agent 连接与配对', category: '工程', keywords: ['Orca', 'pair', 'bridge', 'MCP'],
+    id: 'agent.read-only', title: '外部 Agent 连接与配对', category: '工程', keywords: ['外部 AI 连接', 'External AI connection', 'Orca', 'pair', 'bridge', 'MCP'],
     run: openManager,
   });
   MaweCommandPalette?.register({

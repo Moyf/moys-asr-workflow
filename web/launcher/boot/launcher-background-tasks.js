@@ -124,8 +124,18 @@ async function refreshLauncherTasks() {
       const node = document.createElement("button");
       node.type = "button"; node.className = "ghost small"; node.textContent = t(key);
       node.addEventListener("click", async () => {
+        const hadFocus = document.activeElement === node;
         node.disabled = true;
-        try { await action(); } finally { if (node.isConnected) node.disabled = false; }
+        try { await action(); } finally {
+          if (node.isConnected) {
+            node.disabled = false;
+            // A disabled opener cannot take focus while its confirmation closes.
+            const active = document.activeElement;
+            if (hadFocus && (active === document.body || active?.closest('#batchConfirmModal.hidden'))) {
+              node.focus({ preventScroll: true });
+            }
+          }
+        }
       });
       row.append(node);
     };

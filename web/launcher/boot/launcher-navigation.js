@@ -94,7 +94,7 @@ document.addEventListener("keydown", (event) => {
   $("helpButton").focus();
 });
 document.addEventListener("keydown", (event) => {
-  if (event.defaultPrevented || event.key !== "Escape" || activePage !== "settings" || !$("supportModal").classList.contains("hidden")) return;
+  if (event.defaultPrevented || event.key !== "Escape" || activePage !== "settings" || document.querySelector("dialog[open], .modal:not(.hidden)")) return;
   event.preventDefault();
   closeSettings();
   $("settingsButton").focus({ preventScroll: true });

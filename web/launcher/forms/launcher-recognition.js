@@ -181,9 +181,6 @@ function initRecognitionSheet(controls) {
   new MutationObserver(() => { rail.inert = picker.disabled; }).observe(picker, { attributeFilter: ["disabled"] });
   $("asrConfigure").onclick = () => openModel();
   $("asrModelClose").onclick = $("asrModelDone").onclick = () => sheet.close();
-  sheet.addEventListener("click", event => {
-    if (event.target === sheet && event.clientX >= sheet.getBoundingClientRect().right) sheet.close();
-  });
   sheet.addEventListener("close", () => {
     asrKey.hide();
     launcherWorkflow?.refresh();

@@ -1216,6 +1216,7 @@
   "ui.disabling.the.override.uses.the": "关闭覆盖时使用",
   "ui.discard": "丢弃",
   "ui.discard.all": "丢弃全部",
+  "ui.discard.unsaved.prompt.changes": "放弃未保存的提示词修改？",
   "ui.discard.the.unapplied.ai.result": "丢弃尚未应用的 AI 结果",
   "ui.dismiss.notification": "关闭提示",
   "ui.display": "显示",

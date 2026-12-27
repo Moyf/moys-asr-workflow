@@ -13,19 +13,6 @@ function initializeLauncherProjects() {
   const service = $("serviceDialog");
   for (const panel of [menu, service]) {
     panel.querySelector(".project-close").addEventListener("click", () => panel.close());
-    // Older desktop WebViews lack native light dismissal.
-    if (!("closedBy" in panel)) {
-      let pressedOutside = false;
-      const outside = (event) => {
-        const r = panel.getBoundingClientRect();
-        return event.target === panel && (event.clientX < r.left || event.clientX >= r.right || event.clientY < r.top || event.clientY >= r.bottom);
-      };
-      panel.addEventListener("pointerdown", (e) => { pressedOutside = e.button === 0 && outside(e); });
-      panel.addEventListener("click", (e) => {
-        if (pressedOutside && outside(e)) panel.close();
-        pressedOutside = false;
-      });
-    }
   }
   function button(key, action) {
     const node = document.createElement("button");

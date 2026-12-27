@@ -130,6 +130,13 @@ for (const lang of ['zh', 'en']) {
     expect(await page.evaluate(() => window.__probeCalls.length)).toBe(count + 1);
     await button.click();
     await page.evaluate(() => window.__finishProbe({ ok:false, errorCode:'probe_consent' }));
+    await page.locator('#batchConfirmModal .modal-backdrop').click({ position: { x: 5, y: 5 } });
+    await expect(page.locator('#batchConfirmModal')).toBeHidden();
+    await expect(page.locator('#asrModelSheet')).toBeVisible();
+    await expect(button).toBeEnabled();
+    expect(await page.evaluate(() => window.__probeCalls.length)).toBe(count + 2);
+    await button.click();
+    await page.evaluate(() => window.__finishProbe({ ok:false, errorCode:'probe_consent' }));
     await page.locator('#batchConfirmYes').click();
     await expect.poll(() => page.evaluate(() => window.__probeCalls.at(-1)?.allowSampleRequest)).toBe(true);
     await page.evaluate(() => window.__finishProbe({ ok:true, maskedApiKey:'sample…mask' }));

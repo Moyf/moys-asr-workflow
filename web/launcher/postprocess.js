@@ -3451,9 +3451,6 @@ export function initLauncherPostprocess(launcherRuntime) {
       showSheet();
     };
     sheet.querySelector("header button").onclick=sheet.querySelector("footer button").onclick=()=>sheet.close();
-    sheet.addEventListener("click",event=>{
-      if(event.target===sheet && event.clientX>=sheet.getBoundingClientRect().right)sheet.close();
-    });
     sheet.addEventListener("keydown",event=>{
       if(event.key==="Escape" || event.key==="Tab")event.stopPropagation();
     });
@@ -3906,7 +3903,7 @@ export function initLauncherPostprocess(launcherRuntime) {
     }
   }));
   document.addEventListener("keydown", (event) => {
-    if (event.defaultPrevented || event.key !== "Escape") return;
+    if (event.defaultPrevented || event.key !== "Escape" || document.querySelector("dialog[open]")) return;
     if (artifactMenuTarget) {
       event.preventDefault();
       closeArtifactMenu({ restoreFocus: true });

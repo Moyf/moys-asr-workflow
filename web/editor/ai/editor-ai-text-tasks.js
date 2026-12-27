@@ -89,38 +89,38 @@ export function initMaweAiTextTasks() {
 
   // === 提示词设置模态 ===
 
+  const promptFields = {
+    'ai-bold': 'ai-prompt-bold',
+    'ai-translate': 'ai-prompt-translate',
+    'ai-emoji': 'ai-prompt-emoji',
+  };
   function fillPromptsModal() {
-    const map = {
-      'ai-bold': 'ai-prompt-bold',
-      'ai-translate': 'ai-prompt-translate',
-      'ai-emoji': 'ai-prompt-emoji',
-    };
-    for (const [kind, inputId] of Object.entries(map)) {
+    for (const [kind, inputId] of Object.entries(promptFields)) {
       const input = promptInput(inputId);
       if (input) input.value = customPrompts[kind] || '';
     }
   }
 
-
-  function openPromptsModal() {
-    fillPromptsModal();
-    element('ai-prompts-modal')?.classList.add('show');
-    setTimeout(() => element('ai-prompt-bold')?.focus(), 50);
+  function canDiscardPrompts() {
+    const dirty = Object.entries(promptFields).some(([kind, id]) =>
+      (promptInput(id)?.value || '') !== (customPrompts[kind] || ''));
+    return !dirty || window.confirm(MAWE_I18N.translateText('放弃未保存的提示词修改？'));
   }
 
+  const promptsDialog = /** @type {HTMLDialogElement | null} */ (element('ai-prompts-modal'));
+  function openPromptsModal() {
+    if (!promptsDialog || promptsDialog.open) return;
+    fillPromptsModal();
+    promptsDialog.showModal();
+    promptInput('ai-prompt-bold')?.focus();
+  }
 
   function closePromptsModal() {
-    element('ai-prompts-modal')?.classList.remove('show');
+    promptsDialog?.close();
   }
 
-
   function savePromptsFromModal() {
-    const map = {
-      'ai-bold': 'ai-prompt-bold',
-      'ai-translate': 'ai-prompt-translate',
-      'ai-emoji': 'ai-prompt-emoji',
-    };
-    for (const [kind, inputId] of Object.entries(map)) {
+    for (const [kind, inputId] of Object.entries(promptFields)) {
       customPrompts[kind] = String(promptInput(inputId)?.value || '').trim();
     }
     saveCustomPrompts();
@@ -138,7 +138,12 @@ export function initMaweAiTextTasks() {
 
 
   function wirePromptsModal() {
-    element('ai-prompts-cancel')?.addEventListener('click', closePromptsModal);
+    promptsDialog?.addEventListener('cancel', event => {
+      if (!canDiscardPrompts()) event.preventDefault();
+    });
+    element('ai-prompts-cancel')?.addEventListener('click', () => {
+      if (canDiscardPrompts()) closePromptsModal();
+    });
     element('ai-prompts-save')?.addEventListener('click', savePromptsFromModal);
     element('ai-prompts-reset')?.addEventListener('click', resetPromptsFromModal);
   }

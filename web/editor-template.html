@@ -266,7 +266,10 @@ __WAVEFORM_CSS__
 
 <dialog id="command-palette" aria-label="命令面板">
   <div class="command-palette-body">
-    <input type="text" id="command-palette-query" role="combobox" aria-autocomplete="list" aria-controls="command-palette-results" aria-expanded="false" aria-label="搜索命令" placeholder="搜索命令…" autocomplete="off" spellcheck="false" autofocus>
+    <div class="command-palette-search">
+      <input type="text" id="command-palette-query" role="combobox" aria-autocomplete="list" aria-controls="command-palette-results" aria-expanded="false" aria-label="搜索命令" placeholder="搜索命令…" autocomplete="off" spellcheck="false" autofocus>
+      <button type="button" id="command-palette-close" class="dialog-dismiss-button" aria-label="关闭" data-tooltip-focus data-dialog-close>×</button>
+    </div>
     <ul id="command-palette-results" role="listbox" aria-label="可用命令"></ul>
     <p id="command-palette-empty" role="status" hidden>未找到匹配的命令</p>
     <footer class="command-palette-keys">
@@ -278,9 +281,9 @@ __WAVEFORM_CSS__
 </dialog>
 
 <dialog class="modal" id="agent-bridge-dialog" aria-labelledby="agent-bridge-title">
-  <div class="agent-bridge-heading">
-    <h3 id="agent-bridge-title" data-agent-en="External AI connection" data-agent-zh="外部 AI 连接">外部 AI 连接</h3>
-    <button type="button" id="agent-bridge-close" data-agent-en="Close" data-agent-zh="关闭">关闭</button>
+  <div class="dialog-heading">
+    <h3 id="agent-bridge-title" tabindex="-1" autofocus data-agent-en="External AI connection" data-agent-zh="外部 AI 连接">外部 AI 连接</h3>
+    <button type="button" id="agent-bridge-close" class="dialog-dismiss-button" aria-label="关闭" data-tooltip-focus data-dialog-close>×</button>
   </div>
   <form id="agent-bridge-form">
     <p id="agent-bridge-edit-note" hidden>正在准备新授权。提交时会撤销旧授权，选区按提交时重新固定，MCP 需要重新连接。</p>
@@ -339,8 +342,16 @@ __WAVEFORM_CSS__
   </div>
 </dialog>
 <div class="agent-bridge-notice" hidden><strong id="agent-bridge-notice-source"></strong><span id="agent-bridge-notification" role="status" aria-live="polite"></span><button type="button" id="agent-bridge-dismiss" data-agent-en="Dismiss" data-agent-zh="关闭">关闭</button></div>
-<dialog class="modal agent-bridge-task" id="agent-bridge-task-dialog">
-  <form id="agent-bridge-task-form"><h3 data-agent-en="Send selected subtitles to external AI" data-agent-zh="将选中字幕交给外部 AI">将选中字幕交给外部 AI</h3><label><span data-agent-en="Instructions" data-agent-zh="任务要求">任务要求</span><textarea id="agent-bridge-prompt" maxlength="2000" required></textarea></label><p id="agent-bridge-task-error" role="status"></p><div class="actions"><button type="submit" data-agent-en="Send" data-agent-zh="发送">发送</button><button type="button" id="agent-bridge-task-close" data-agent-en="Close" data-agent-zh="关闭">关闭</button></div></form>
+<dialog class="modal agent-bridge-task" id="agent-bridge-task-dialog" aria-labelledby="agent-bridge-task-title">
+  <div class="dialog-heading">
+    <h3 id="agent-bridge-task-title" data-agent-en="Send selected subtitles to external AI" data-agent-zh="将选中字幕交给外部 AI">将选中字幕交给外部 AI</h3>
+    <button type="button" id="agent-bridge-task-close" class="dialog-dismiss-button" aria-label="关闭" data-tooltip-focus data-dialog-close>×</button>
+  </div>
+  <form id="agent-bridge-task-form">
+    <label><span data-agent-en="Instructions" data-agent-zh="任务要求">任务要求</span><textarea id="agent-bridge-prompt" autofocus maxlength="2000" required></textarea></label>
+    <p id="agent-bridge-task-error" role="status"></p>
+    <div class="actions"><button type="submit" data-agent-en="Send" data-agent-zh="发送">发送</button></div>
+  </form>
 </dialog>
 
 <!-- 可拖动的非模态静音空隙工具窗 -->
@@ -3178,34 +3189,34 @@ __WAVEFORM_CSS__
 </div>
 
 <!-- AI 文本任务的提示词设置：留空使用内置预设，自定义内容保存在本机浏览器。 -->
-<div class="modal-mask" id="ai-prompts-modal">
-  <div class="modal" role="dialog" aria-modal="true"
-       aria-labelledby="ai-prompts-title" aria-describedby="ai-prompts-description">
+<dialog class="modal" id="ai-prompts-modal" aria-labelledby="ai-prompts-title" aria-describedby="ai-prompts-description">
+  <div class="dialog-heading">
     <h3 id="ai-prompts-title">AI 提示词设置</h3>
-    <p class="modal-desc" id="ai-prompts-description">
-      自定义提示词保存在本机浏览器。运行使用该提示词的 AI 文本任务时，它会随请求发送给所配置的 AI 供应商。留空时使用内置预设。
-    </p>
-    <div class="ai-prompts-fields">
-      <div class="ai-prompts-field">
-        <label for="ai-prompt-bold">加粗关键词</label>
-        <textarea id="ai-prompt-bold" rows="3" placeholder="留空使用内置加粗预设提示词" spellcheck="false"></textarea>
-      </div>
-      <div class="ai-prompts-field">
-        <label for="ai-prompt-translate">翻译为副字幕</label>
-        <textarea id="ai-prompt-translate" rows="3" placeholder="留空使用内置翻译预设提示词" spellcheck="false"></textarea>
-      </div>
-      <div class="ai-prompts-field">
-        <label for="ai-prompt-emoji">Emoji 点缀</label>
-        <textarea id="ai-prompt-emoji" rows="3" placeholder="留空使用内置 Emoji 预设提示词" spellcheck="false"></textarea>
-      </div>
+    <button type="button" id="ai-prompts-close" class="dialog-dismiss-button" aria-label="关闭" data-tooltip-focus data-dialog-close>×</button>
+  </div>
+  <p class="modal-desc" id="ai-prompts-description">
+    自定义提示词保存在本机浏览器。运行使用该提示词的 AI 文本任务时，它会随请求发送给所配置的 AI 供应商。留空时使用内置预设。
+  </p>
+  <div class="ai-prompts-fields">
+    <div class="ai-prompts-field">
+      <label for="ai-prompt-bold">加粗关键词</label>
+      <textarea id="ai-prompt-bold" rows="3" placeholder="留空使用内置加粗预设提示词" spellcheck="false"></textarea>
     </div>
-    <div class="actions">
-      <button type="button" id="ai-prompts-reset">恢复默认</button>
-      <button type="button" id="ai-prompts-cancel">取消</button>
-      <button type="button" id="ai-prompts-save" class="primary">保存</button>
+    <div class="ai-prompts-field">
+      <label for="ai-prompt-translate">翻译为副字幕</label>
+      <textarea id="ai-prompt-translate" rows="3" placeholder="留空使用内置翻译预设提示词" spellcheck="false"></textarea>
+    </div>
+    <div class="ai-prompts-field">
+      <label for="ai-prompt-emoji">Emoji 点缀</label>
+      <textarea id="ai-prompt-emoji" rows="3" placeholder="留空使用内置 Emoji 预设提示词" spellcheck="false"></textarea>
     </div>
   </div>
-</div>
+  <div class="actions">
+    <button type="button" id="ai-prompts-reset">恢复默认</button>
+    <button type="button" id="ai-prompts-cancel">取消</button>
+    <button type="button" id="ai-prompts-save" class="primary">保存</button>
+  </div>
+</dialog>
 
 <dialog id="protocol-link-dialog" class="modal protocol-link-dialog" aria-labelledby="protocol-link-title"
         aria-describedby="protocol-link-message protocol-link-file">
@@ -3221,7 +3232,10 @@ __WAVEFORM_CSS__
 <!-- 支持调整字幕行结构并预览字词时间码映射的纯文本编辑 MVP。 -->
 <dialog id="subtitle-time-offset-dialog" class="subtitle-time-offset-dialog" aria-labelledby="subtitle-time-offset-title">
   <form id="subtitle-time-offset-form" class="subtitle-time-offset-form">
-    <h3 id="subtitle-time-offset-title">调整字幕时间</h3>
+    <div class="dialog-heading">
+      <h3 id="subtitle-time-offset-title">调整字幕时间</h3>
+      <button type="button" id="subtitle-time-offset-close" class="dialog-dismiss-button" aria-label="关闭" data-tooltip-focus data-dialog-close>×</button>
+    </div>
     <p>对选中的字幕整体平移时间范围；正数后移，负数前移。越出媒体范围或挤占其它字幕时会整批拒绝。</p>
     <label for="subtitle-time-offset-ms">偏移量（ms）</label>
     <input type="number" id="subtitle-time-offset-ms" step="1" value="0" inputmode="numeric">
@@ -3233,7 +3247,10 @@ __WAVEFORM_CSS__
 </dialog>
 
 <dialog id="word-conversion-dialog" class="modal word-conversion-dialog" aria-labelledby="word-conversion-title" aria-describedby="word-conversion-description word-conversion-guidance word-conversion-undo">
-  <h3 id="word-conversion-title">字词拆成字幕</h3>
+  <div class="dialog-heading">
+    <h3 id="word-conversion-title">字词拆成字幕</h3>
+    <button type="button" id="word-conversion-close" class="dialog-dismiss-button" aria-label="关闭" data-tooltip-focus data-dialog-close>×</button>
+  </div>
   <p id="word-conversion-description" class="word-conversion-description">此操作会使用字词时间码来生成拆碎后的字幕块，将完整的句子变成一个一个单词逐个显示。</p>
   <p id="word-conversion-guidance" class="word-conversion-description">请确认你需要这个效果再使用。</p>
   <p id="word-conversion-undo" class="word-conversion-description">如果不满意可以撤销，或者多选字幕块后重新合并。</p>
@@ -3349,7 +3366,7 @@ __WAVEFORM_CSS__
 
 <!-- 表情包选择 modal -->
 <div class="modal-mask" id="sticker-modal">
-  <div class="modal" style="width: 720px;">
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="sticker-modal-title" style="width: 720px;">
     <h3 id="sticker-modal-title">分配表情包</h3>
     <input type="text" id="sticker-filter" placeholder="按文件名过滤..." autocomplete="off">
     <div class="sticker-grid" id="sticker-grid"></div>
@@ -3362,7 +3379,7 @@ __WAVEFORM_CSS__
 
 <!-- 表情包预览 modal -->
 <div class="modal-mask" id="sticker-preview-modal">
-  <div class="sticker-preview">
+  <div class="sticker-preview" role="dialog" aria-modal="true" aria-labelledby="sticker-preview-name">
     <img id="sticker-preview-img" alt="">
     <div id="sticker-preview-name" style="color: #aaa; font-size: 12px;"></div>
     <div style="display: flex; gap: 8px;">
@@ -3513,9 +3530,12 @@ __WAVEFORM_CSS__
 </dialog>
 <dialog class="modal" id="speech-range-dialog" aria-labelledby="speech-range-title">
   <form class="speech-range-form" id="speech-range-form">
-    <h3 id="speech-range-title">临时转写</h3>
+    <div class="dialog-heading">
+      <h3 id="speech-range-title">临时转写</h3>
+      <button type="button" id="speech-range-close" class="dialog-dismiss-button" aria-label="关闭" data-tooltip-focus data-dialog-close>×</button>
+    </div>
     <div class="speech-range-times">
-      <label>起点（秒）<input type="number" required step="0.001" min="0" id="speech-range-start"></label>
+      <label>起点（秒）<input type="number" required step="0.001" min="0" id="speech-range-start" autofocus></label>
       <label>终点（秒）<input type="number" required step="0.001" min="0" id="speech-range-end"></label>
     </div>
     <label>转写服务与模型<select id="speech-range-model" required></select></label>

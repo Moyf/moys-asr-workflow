@@ -61,6 +61,50 @@ test('production toolbox availability toggles once and re-pin does not re-enable
   await expect(page.locator('#autoStepReplace')).not.toBeChecked();
 });
 
+test('production model sheets and preset dialog dismiss on a click outside but not a drag', async ({ page }) => {
+  await openProduction(page);
+  const openSheet = page.locator('#asrConfigure');
+  await openSheet.click();
+  const sheet = page.locator('#asrModelSheet');
+  await expect(sheet).toBeVisible();
+  const title = await sheet.locator('h2').first().boundingBox();
+  const outside = page.viewportSize().width - 5;
+  await page.mouse.move(title.x + 5, title.y + 4);
+  await page.mouse.down();
+  await page.mouse.move(outside, 8, { steps: 5 });
+  await page.mouse.up();
+  await expect(sheet).toBeVisible();
+  await page.mouse.click(outside, 8);
+  await expect(sheet).toBeHidden();
+  await expect(openSheet).toBeFocused();
+
+  const choice = page.locator('#asrPresetChoice');
+  await choice.click();
+  await page.locator('#saveAsrPresetAs').click();
+  const save = page.locator('#asrSaveDialog');
+  await expect(save).toBeVisible();
+  await page.locator('#asrNewName').fill('未提交的预设');
+  await page.locator('#asrNewDescription').fill('未提交的描述');
+  await page.mouse.click(5, 5);
+  await expect(save).toBeHidden();
+  await expect(choice).toBeFocused();
+  await choice.click();
+  await page.locator('#saveAsrPresetAs').click();
+  await expect(page.locator('#asrNewName')).toHaveValue('未提交的预设');
+  await expect(page.locator('#asrNewDescription')).toHaveValue('未提交的描述');
+  await page.locator('#asrSaveCancel').click();
+  await expect(page.locator('#asrNewName')).toHaveValue('');
+
+  await page.locator('#navAI').click();
+  const settings = page.locator('#openLlmSettings');
+  await settings.click();
+  const drawer = page.locator('#asrApiSheet');
+  await expect(drawer).toBeVisible();
+  await page.mouse.click(outside, 8);
+  await expect(drawer).toBeHidden();
+  await expect(settings).toBeFocused();
+});
+
 test('production AI and Toolbox remember separate selections and keep keyboard focus in the current directory', async ({ page }) => {
   await openProduction(page);
   const tabs = page.locator('#toolboxToolNav .toolbox-tab:visible');

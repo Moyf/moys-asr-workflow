@@ -434,7 +434,14 @@ test('palette expansion respects selection, undo, redo and export cancellation',
   const originalZoom = await zoom.textContent();
   await runCommand(page, '放大波形', '放大时间轴');
   await expect(zoom).not.toHaveText(originalZoom);
+  const beforeDismiss = await page.evaluate(() => window.MaweBoot.DATA.tracks[0].segments.map(s => s.start));
   await runCommand(page, '整体平移', '调整主字幕时间');
+  await page.locator('#subtitle-time-offset-ms').fill('-300');
+  await page.mouse.click(4, 4);
+  await expect(page.locator('#subtitle-time-offset-dialog')).toBeHidden();
+  expect(await page.evaluate(() => window.MaweBoot.DATA.tracks[0].segments.map(s => s.start))).toEqual(beforeDismiss);
+  await runCommand(page, '整体平移', '调整主字幕时间');
+  await expect(page.locator('#subtitle-time-offset-ms')).toHaveValue('0');
   await page.locator('#subtitle-time-offset-ms').fill('-300');
   await page.locator('#subtitle-time-offset-apply').click();
   const times = () => page.evaluate(() => window.MaweBoot.DATA.tracks[0].segments.map(s => s.start));

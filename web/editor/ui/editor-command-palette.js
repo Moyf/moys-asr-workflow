@@ -153,6 +153,7 @@ export function initMaweCommandPalette(fileActions) {
   const dialog = document.getElementById('command-palette');
   if (!button || !dialog?.showModal) return;
   const input = document.getElementById('command-palette-query');
+  const closeButton = document.getElementById('command-palette-close');
   const list = document.getElementById('command-palette-results');
   const empty = document.getElementById('command-palette-empty');
   const translate = (text, language) => MAWE_I18N?.translateText(text, language) ?? text;
@@ -316,7 +317,6 @@ export function initMaweCommandPalette(fileActions) {
   document.addEventListener('mawe:languagechange', refreshShortcutBadge);
   button.addEventListener('click', () => open(button));
   dialog.addEventListener('cancel', event => { event.preventDefault(); close(); });
-  dialog.addEventListener('click', event => { if (event.target === dialog) close(); });
   input.addEventListener('input', () => render());
   list.addEventListener('mousedown', event => { if (event.target.closest('[role="option"]')) event.preventDefault(); });
   list.addEventListener('click', event => {
@@ -359,6 +359,8 @@ export function initMaweCommandPalette(fileActions) {
     if (composing) return;
     const key = event.key;
     if (key === 'Escape') { event.preventDefault(); close(); return; }
+    // Let the close button handle Enter and Space without running a result.
+    if (event.target === closeButton && (key === 'Enter' || key === ' ')) return;
     // Don't fall back to the browser's Save Page command when editor save is isolated.
     if ((event.ctrlKey || event.metaKey) && !event.altKey && key.toLowerCase() === 's') event.preventDefault();
     if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;

@@ -1216,6 +1216,7 @@
   "ui.disabling.the.override.uses.the": "上書きが無効なときに使用",
   "ui.discard": "破棄",
   "ui.discard.all": "すべて破棄",
+  "ui.discard.unsaved.prompt.changes": "保存していないプロンプトの変更を破棄しますか？",
   "ui.discard.the.unapplied.ai.result": "未適用のAI結果を破棄",
   "ui.dismiss.notification": "ヒントを閉じる",
   "ui.display": "表示",

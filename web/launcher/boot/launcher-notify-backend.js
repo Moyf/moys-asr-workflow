@@ -446,9 +446,12 @@ $("supportLink").addEventListener("click", () => {
   $("supportModal").classList.remove("hidden"); $("supportClose").focus();
   void supportGitHubStar.open();
 });
-$("supportClose").addEventListener("click", () => $("supportModal").classList.add("hidden"));
-$("supportBackdrop").addEventListener("click", () => $("supportModal").classList.add("hidden"));
-document.addEventListener("keydown", (event) => { if (event.key === "Escape") $("supportModal").classList.add("hidden"); });
+function closeSupportModal() {
+  $("supportModal").classList.add("hidden");
+  $("supportLink").focus({ preventScroll: true });
+}
+$("supportClose").addEventListener("click", closeSupportModal);
+$("supportBackdrop").addEventListener("click", closeSupportModal);
 $("errorNoticeClose").addEventListener("click", hideErrorNotice);
 $("errorNoticeCopy").addEventListener("click", () => { void copyErrorReport(); });
 $("errorNoticeFaq").addEventListener("click", () => { void openErrorFaq(); });
@@ -662,6 +665,15 @@ $("prepareAlignmentModel").addEventListener("click", async () => {
 });
 $("ffmpegHelp").addEventListener("click", () => bridge("open_url", { url: "https://ffmpeg.org/download.html" }));
 $("batchConfirmYes").addEventListener("click", () => finishConfirm(true)); $("batchConfirmNo").addEventListener("click", () => finishConfirm(false));
+$("batchConfirmModal").querySelector(".modal-backdrop").addEventListener("click", () => finishConfirm(false));
+document.addEventListener("keydown", event => {
+  if (event.key !== "Escape" || event.defaultPrevented || event.isComposing || document.querySelector("dialog[open]")) return;
+  if (!$("batchConfirmModal").classList.contains("hidden")) finishConfirm(false);
+  else if (!$("supportModal").classList.contains("hidden")) closeSupportModal();
+  else return;
+  event.preventDefault();
+  event.stopImmediatePropagation();
+}, true);
 $("jumpToAlignmentModels").addEventListener("click", () => {
   openSettings("alignmentModelSettingsSection", "alignmentSettingsTitle");
 });

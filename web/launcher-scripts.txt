@@ -4,6 +4,7 @@
 # 簇边界与等价性说明见 docs/logs/unversioned/2026-10-10/REFACTOR_LAUNCHER_SPLIT.md。
 shared/maw-ui-locale.js
 shared/tooltip.js
+shared/dialog-dismiss.js
 launcher/i18n/launcher-strings.js
 launcher/theme/launcher-theme-keys.js
 launcher/boot/launcher-state.js

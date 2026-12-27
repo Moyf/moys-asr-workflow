@@ -384,13 +384,22 @@ function closeAsrPresetManager() {
 }
 function openAsrSaveDialog() {
   const dialog = $("asrSaveDialog");
-  $("asrSaveForm").reset();
+  // Keep typed text after a backdrop click or Escape. Binding always
+  // refers to the current model, which can change between opens.
+  $("asrBind").checked = $("asrBind").defaultChecked;
   $("asrNewName").setCustomValidity("");
   $("asrBindingPreview").textContent = bindingLabel(currentModelBinding());
   dialog.showModal();
   $("asrNewName").focus();
 }
-$("asrSaveCancel").onclick = () => $("asrSaveDialog").close();
+function closeAsrSaveDialog() {
+  $("asrSaveForm").reset();
+  $("asrSaveDialog").close();
+}
+$("asrSaveCancel").onclick = closeAsrSaveDialog;
+$("asrSaveDialog").addEventListener("cancel", event => {
+  if ($("asrSaveApply").disabled) event.preventDefault();
+});
 $("asrNewName").oninput = () => $("asrNewName").setCustomValidity("");
 $("asrSaveForm").addEventListener("submit", async event => {
   event.preventDefault();
@@ -398,7 +407,7 @@ $("asrSaveForm").addEventListener("submit", async event => {
   if (save.disabled || !name.reportValidity()) return;
   const options = collectAsrPreset();
   const binding = $("asrBind").checked ? currentModelBinding() : null;
-  save.disabled = true;
+  save.disabled = $("asrSaveCancel").disabled = true;
   try {
     const result = await bridge("recognition_presets", {
       action: "create", name: name.value.trim(), description: $("asrNewDescription").value, options, binding,
@@ -408,7 +417,7 @@ $("asrSaveForm").addEventListener("submit", async event => {
       name.reportValidity();
       return;
     }
-    $("asrSaveDialog").close();
+    closeAsrSaveDialog();
     setCurrentAsrPreset(result.name, options, binding);
     const message = t("preset_saved") + " · " + result.name;
     if (!$("asrPresetModal").classList.contains("hidden")) {
@@ -417,7 +426,7 @@ $("asrSaveForm").addEventListener("submit", async event => {
       selectAsrPreset(result.name);
       setPresetManagerStatus(message);
     } else showAsrPresetStatus(message);
-  } finally { save.disabled = false; }
+  } finally { save.disabled = $("asrSaveCancel").disabled = false; }
 });
 let presetLoadId = 0;
 async function loadAsrPresetByName(name, manager = false) {

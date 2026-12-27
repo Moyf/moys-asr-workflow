@@ -233,7 +233,7 @@ function createLauncherPostprocessUI({ steps, checkboxes, tools, panels, label, 
     selectTool($("toolboxMatchTab").disabled ? "replace" : "match");
   });
   document.addEventListener("keydown", (event) => {
-    if (!currentStep || $("asrApiSheet")?.open) return;
+    if (!currentStep || document.querySelector("dialog[open], .modal:not(.hidden)")) return;
     if (event.key === "Escape") { event.preventDefault(); close(); return; }
     if (event.key !== "Tab") return;
     const controls = [...$("postprocessSheet").querySelectorAll('button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), summary, [tabindex="0"]')].filter((node) => node.getClientRects().length);

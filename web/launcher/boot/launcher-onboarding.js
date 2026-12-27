@@ -214,16 +214,7 @@ function initializeLauncherOnboarding() {
       <li>${t("guide_copy_key")}</li></ol>
       <div class="guide-actions">${secondary("close", t("guide_close"))}${primary("console", t("guide_get_key"))}</div>`;
     box.querySelector("strong").textContent = selected().keyButtonLabel || label("provider", selected());
-    const outside = e => {
-      const r = box.getBoundingClientRect();
-      return e.target === box && (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom);
-    };
-    let down = false;
-    box.onpointerdown = e => { down = outside(e); };
-    box.onclick = e => {
-      if ((down && outside(e)) || e.target.closest('[data-go="close"]')) box.close();
-      down = false;
-    };
+    box.querySelector('[data-go="close"]').onclick = () => box.close();
     box.onclose = () => { box.remove(); refreshGuideLanguage(); };
     guide.append(box); box.showModal();
   }
@@ -412,17 +403,8 @@ function initializeLauncherOnboarding() {
     if ($("guideKey")) $("guideKey").value = "";
   });
 
-  const confirm = $("batchConfirmModal");
-  confirm.querySelector(".modal-backdrop").addEventListener("click", event => {
-    if (active() && pending && event.target === event.currentTarget) finishConfirm(false);
-  });
   document.addEventListener("keydown", event => {
     if (event.key !== "Escape" || event.defaultPrevented || !active()) return;
-    if (pending && !confirm.classList.contains("hidden")) {
-      event.preventDefault();
-      finishConfirm(false);
-      return;
-    }
     if (pending || document.querySelector("dialog[open], .modal:not(.hidden)") || !$("helpMenu").classList.contains("hidden")) return;
     event.preventDefault();
     if (step === "home") leave();
