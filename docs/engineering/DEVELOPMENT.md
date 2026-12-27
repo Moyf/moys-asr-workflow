@@ -104,7 +104,7 @@ Editor 跨模块通信使用静态 import 与工厂注入。共享工具、i18n 
 
 Agent 调试与测试使用[有界输出与分层调试](DEBUG_WORKFLOW.md)中的入口：默认按模块依赖与功能选择消费者，完整日志落盘并保留退出码。维护目标和验收准则见[2.0dev 测试治理](https://github.com/Moyf/moys-asr-workflow/blob/2.0dev/docs/engineering/TEST_GOVERNANCE.md)。
 
-环境准备以当前分支的 [Node 和 pnpm 配置](../../package.json)与锁文件为准，使用 `pnpm install --frozen-lockfile`。开发者用 `uv sync --group dev` 准备 Python 开发依赖。涉及真实媒体夹具时加 `--group test` 准备 NumPy。Agent 使用已准备环境并给 `uv run` 加 `--no-sync`。下面是各层常用入口，按改动选择。
+环境准备以当前分支的 [Node 和 pnpm 配置](../../package.json)与锁文件为准，使用 `pnpm install --frozen-lockfile`。开发者用 `uv sync --group dev` 准备 Python 开发依赖。涉及真实媒体夹具时加 `--group test` 准备 NumPy。Agent 使用已准备环境并给 `uv run` 加 `--no-sync`。以下命令按需选用。Python 测试示例只运行指定模块，省略目标会运行完整测试集。
 
 ```sh
 uv run --no-sync ruff check
@@ -113,7 +113,7 @@ node --test tests/test_editor_entry.mjs
 node --test tests/test_editor_utils.mjs tests/test_waveform_js.mjs
 node --test tests/test_editor_state.mjs tests/test_editor_commands.mjs
 pnpm run typecheck
-uv run --no-sync python scripts/run_tests.py
+uv run --no-sync python scripts/run_tests.py tests/test_docs_check.py
 git diff --check
 ```
 
@@ -121,7 +121,11 @@ git diff --check
 
 ### PR 提交前检查
 
-按[根 AGENTS 的 PR 规则](../../AGENTS.md)同步实际目标仓库与分支，并确认本次 Git 操作的授权。
+按[根 AGENTS 的 PR 规则](../../AGENTS.md)确认操作授权、推送去向和 PR 实际目标分支，获取最新目标引用并报告冲突检查结果。本地阶段性提交无需先同步。
+
+准备 PR 时，在推送前集中回看将要共享的提交，留意误加的文件、个人路径和其他敏感信息。后续提交删除了某一行，早先的提交仍会保留它。发现误带内容时，可在本地重写自己尚未共享的提交，移除误带内容后只需复核受影响的部分。已推送的内容可能已被他人获取，改写共享历史前先协调。
+
+按需选择检查方式。以已获取的目标引用 `upstream/2.0dev` 为例，`python scripts/check_personal_paths.py --diff-ref upstream/2.0dev` 扫描分支相对共同祖先最终新增的行。要回看中间提交，可用 `git log -p upstream/2.0dev..HEAD` 查看相关补丁。路径脚本不带参数时只查暂存区新增行，适合可选的 pre-commit 检查。
 
 ### 日常变更准入与手动辅助检查（2.0dev）
 
@@ -149,20 +153,17 @@ Windows 使用 `scripts/run-e2e.ps1`，脚本检查 quapeaks，并在需要时�
 
 语法/单元、Server 契约、浏览器、打包与 CI 是不同验证层，报告时分别说明。
 
-### 提交前自审
+<a id="提交前自审"></a>
 
-Greptile 复审是提交后的既定环节；把同一标准提前到提交前执行，在 PR 提交前消灭问题，减少被打回后来回修的循环。批量改动、功能开发与反馈修复在自检通过之后、提交 / 提 PR 之前执行一轮独立自审；一两行笔误修复与纯文档措辞由开发者自行判断是否省略。
+### PR 自审
 
-流程（agent 用后台 subagent 承担审查者；人类开发者换一个视角通读）：
+提 PR 前按改动范围审查和验证；本地阶段性提交不受自审门槛限制。复杂或高风险改动必须由未参与实现的审查者复核，普通小改动可按风险自审。已验证的内容未受后续改动影响时，直接复用结果。
 
-1. **确定范围并独立通读**。审查者未参与实现。按要审查的快照取证。
-   - 待提交改动先用 `git status --short --untracked-files=all` 确认本次路径。用 `git diff HEAD -- <本次路径>` 查看已跟踪文件相对 HEAD 的工作区差异，另行打开本次新增的未跟踪文件。核对暂存用 `git diff --cached -- <本次路径>`，核对未暂存用 `git diff -- <本次路径>`。同一文件混有他人改动时，先协调或隔离本次内容，再确认要交付的快照。
-   - 审已提交的 PR 时，核对目标仓库、分支和 PR 头。更新目标引用后用 `git diff <实际目标引用>...<PR 头>`。如需连同本地后续改动审查，两种范围都要检查。记录所审快照，变化后复核新增差异。大改动按产品代码、测试和规范分工，各自记录发现。
-2. **标准对标 Greptile**：正确性 bug、边界条件、异常与降级路径、回归风险、跨平台差异（Windows / macOS / Linux）、性能影响、测试有效性（测试是否真的守住修复）、仓库约定（AGENTS.md、CHANGELOG 小节归属、文档同步、个人路径与 CRLF）。每条 finding 必须给出证据——文件:行加实际执行过的命令或验证输出；禁止臆测式风格点评。
-3. **双向验证**：新增回归测试须在修复前的代码上真实失败。行为修复用既有用例做旧行为对照。需要回退验证时可用基线工作树，保护其他会话的改动。之后恢复本次临时修改并重建受影响产物。
-4. **分诊**：真实缺陷立即修复并复验；nit 与「接受的风险」逐条记录，不静默丢弃，也不为表格好看伪装成已修复。
-5. **记录在案**：审查发现与处置写入 `docs/logs/release<基线>/<YYMMDD>_<主题>/REVIEW_FINDINGS.md`，按[文档约定](../README.md#doc-policy)登记日志索引，供后续 Greptile 复审对照与下次开发参考。
-6. **放行门槛**：没有未处置的 blocker / major 才提交；PR 描述如实写自审发现、处置与未测边界。审查过程中的临时修改全部恢复，不残留进程与脏文件。
+1. 核对目标分支与完整改动。已提交部分用 `git diff <实际目标引用>...<PR 头>`；工作区待纳入 PR 的已跟踪文件另用 `git diff HEAD -- <本次路径>`，并从 `git status --short --untracked-files=all` 中检查本次未跟踪文件。核对暂存与未暂存可分别用 `git diff --cached` 和 `git diff`。同一文件混有他人改动时先协调或隔离，避免覆盖；快照变化后复核新增差异。
+2. 从实际使用场景判断哪些行为可能改变，现有证据能否说明结果。修复缺陷后复验受影响的行为，必要时与旧行为对照。
+3. 在 PR 正文或紧接着的评论中说明自审结论、冲突检查和验证证据。给出相关用例、实测结果或 CI 链接即可。区分已失败和未运行的检查。未跑相关测试时，说明原因、尚未确认的行为，以及可复现的操作和预期结果或补验命令。只写与改动有关的缺口。只有长期需要追踪的发现才另建日志。
+
+例如，修复字幕保存问题后可以写「保存与重开用例通过，重开后文字与时间码一致。当前环境无法启动浏览器，未测手动取消另存。可在编辑器修改一条字幕，另存时取消，确认原文件未被覆盖、修改仍可继续编辑。」
 
 ## 文档与发布
 
