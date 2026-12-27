@@ -37,7 +37,7 @@ from threading import Event
 from typing import Final, TextIO
 from urllib.parse import urlparse
 
-from maw.app_paths import default_app_data_root
+from maw.app_paths import default_app_data_root, default_runtime_directory
 from maw.gui_platform import (
     asset_path,
     popen_process_tree,
@@ -272,7 +272,7 @@ class ManagedRuntime:
                 allow_relocate=False,
             )
         return pathwin.ensure_ascii_root(
-            default_app_data_root() / self.spec.dir_name,
+            default_runtime_directory(self.spec.dir_name),
             dir_name=self.spec.dir_name,
         )
 

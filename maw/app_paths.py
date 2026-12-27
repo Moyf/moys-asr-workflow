@@ -43,12 +43,30 @@ def user_data_parent() -> Path:
     return Path(os.environ.get("XDG_DATA_HOME") or (Path.home() / ".local" / "share"))
 
 
-def default_app_data_root() -> Path:
+def _app_data_override() -> Path | None:
     """Keep explicit development/portable overrides out of installed previews."""
     override = os.environ.get("MAW_APP_DATA_ROOT", "").strip()
     if override and not installed_preview():
         return Path(override).expanduser().resolve(strict=False)
-    return user_data_parent() / APP_DATA_DIRECTORY_NAME
+    return None
+
+
+def default_app_data_root() -> Path:
+    return _app_data_override() or user_data_parent() / APP_DATA_DIRECTORY_NAME
+
+
+def default_runtime_directory(dir_name: str) -> Path:
+    """Share managed runtimes across releases without sharing settings."""
+    override = _app_data_override()
+    if override:
+        return override / dir_name
+    parent = user_data_parent()
+    preview = parent / APP_DATA_DIRECTORY_NAME / dir_name
+    # Keep an existing preview installation (including one being installed).
+    # An empty directory created by browsing settings is not an installation.
+    if (preview / "runtime.json").is_file():
+        return preview
+    return parent / "MAW" / dir_name
 
 
 def application_directory() -> Path:
