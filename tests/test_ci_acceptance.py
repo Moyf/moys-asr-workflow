@@ -340,7 +340,7 @@ class WorkflowPolicyTests(CompactContainerAssertions, unittest.TestCase):
         # would be absent from a shallow CI checkout. Intentional release changes
         # must review/update this boundary explicitly.
         expected = {
-            '.github/workflows/release.yml': '3af532b703dd97194d55a60fbf9e22248a0cc7b15d38a6c52b67e8ed7dde2c50',
+            '.github/workflows/release.yml': 'aad6f2d32a64d7f53b3804c93af24d5ce0133d346042a8e4b7845b2a5057e5bb',
             'scripts/packaging/compress-windows-archive.ps1': '9c88458cd07a7babd629c6e64ed627a36035e6fae6a1ef56e18ed2be55a2628f',
         }
         for path, digest in expected.items():

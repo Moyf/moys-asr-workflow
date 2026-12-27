@@ -4,6 +4,8 @@
 
 原型已入库作为参考：[launcher-redesign/](launcher-redesign/README.md)，入口是 `prototype.html`，截图脚本是 `shoot.ps1`，挑选后的参考截图在 `shots/`。原型只用来确认方向，数据全是假的，也不代表最终的实现代码。
 
+2.0 的[交互对照设计稿（WIP）](launcher-redesign/README.md#launcher-交互对照设计稿wip)可在当前版、之前的设计稿和整合后之间切换，便于逐项比较新手引导、工具箱和 AI 处理流程。
+
 ## 1. 为什么改
 
 改版前，Launcher 是一条 630px 宽的单列：五张编号卡片（媒体 → 识别 → 自动处理 → 日志 → 编辑器）从上往下排，工具箱从右下角的悬浮按钮打开，设置是弹窗。主要问题有五个：

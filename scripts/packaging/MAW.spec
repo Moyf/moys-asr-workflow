@@ -90,7 +90,14 @@ if sys.platform == "linux":
     except Exception as exc:  # noqa: BLE001 - 收集失败时回退 ldd 默认行为
         print(f"Warning: libxcb-cursor collection failed: {exc}", file=sys.stderr)
 
+_SAMPLE_PROJECT_ROOT = ROOT / "assets" / "sample-project"
+_SAMPLE_PROJECT_FILES = [_SAMPLE_PROJECT_ROOT / "sample.mosp"]
+for _sample_file in _SAMPLE_PROJECT_FILES:
+    if not _sample_file.is_file():
+        raise SystemExit(f"MAW.spec: missing bundled sample asset: {_sample_file.name}")
+
 datas = [
+    (str(ROOT / "assets" / "sample-project" / "sample.mosp"), "assets/sample-project"),
     (str(ROOT / "web"), "web"),
     (str(ROOT / "tools" / "compare.html"), "tools"),
     (str(ROOT / "tools" / "timestamp-compare.html"), "tools"),
@@ -145,6 +152,7 @@ datas = [
     (str(ROOT / "maw" / "runtimes" / "pathwin.py"), "local-runtime/maw/runtimes"),
     (str(ROOT / "maw" / "runtimes" / "winsecurity.py"), "local-runtime/maw/runtimes"),
     (str(ROOT / "maw" / "alignment_models.py"), "local-runtime/maw"),
+    (str(ROOT / "maw" / "prepare_recovery.py"), "local-runtime/maw"),
     (str(ROOT / "maw" / "hub_download.py"), "local-runtime/maw"),
     (str(ROOT / "maw" / "timestamp_alignment.py"), "local-runtime/maw"),
     (str(ROOT / "maw" / "script_timestamp_alignment.py"), "local-runtime/maw"),

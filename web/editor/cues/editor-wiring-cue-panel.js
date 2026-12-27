@@ -1,4 +1,4 @@
-import { cueEditCaretEdges, cueEditEnterAction, cueEditMergeDirection } from './editor-cue-edit-keys.js';
+import { cueEditCaretEdges, cueEditEnterAction, cueEditMergeDirection, handleCueFormatShortcut } from './editor-cue-edit-keys.js';
 import { mergeAdjacentSubtitle } from './editor-merge-adjacent.js';
 import { MaweProjectSave } from '../io/editor-project-save.js';
 import { MaweCoreState } from '../state/editor-core-state.js';
@@ -138,6 +138,7 @@ for (const field of [MaweDom.cuePanelText, MaweDom.cuePanelStart, MaweDom.cuePan
 MaweDom.cuePanelText?.addEventListener('focus', captureCuePanelTextEditSnapshot);
 MaweDom.cuePanelText?.addEventListener('keydown', (event) => {
   if (event.isComposing || event.keyCode === 229) return;
+  if (handleCueFormatShortcut(event, MaweDom.cuePanelText)) return;
   // Esc：按当前字幕编辑区设置决定取消还是提交文本编辑。
   if (event.key === 'Escape') {
     event.preventDefault();

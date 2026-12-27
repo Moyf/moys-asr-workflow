@@ -67,6 +67,20 @@ for (const entry of ['current', 'server', 'handle', 'backup']) {
   });
 }
 
+test('explicit export settles ASS but neither binds the copy nor marks the project saved', async () => {
+  const {context: c, calls} = fixture();
+  const order = [];
+  const boundHandle = {name: 'original.mosp'};
+  c.MaweServerSave.projectFileHandle = boundHandle;
+  c.MaweAssCuePosition = {dragging: true, commitDrag() { order.push('gesture'); this.dragging = false; }};
+  c.MaweCuePanel.commitCuePanelEdit = () => order.push('text');
+  assert.equal(await c.MaweProjectSave.exportProjectToFile(), true);
+  assert.deepEqual(order, ['gesture', 'text']);
+  assert.equal(calls.downloaded.length, 1);
+  assert.equal(calls.saved, 0);
+  assert.equal(c.MaweServerSave.projectFileHandle, boundHandle);
+});
+
 for (const entry of ['current', 'server', 'handle', 'save-as', 'migration']) {
   test(`${entry} finishes a held waveform drag before flushing`, async () => {
     const {context, calls} = fixture({failure: null});

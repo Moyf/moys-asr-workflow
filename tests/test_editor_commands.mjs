@@ -20,6 +20,9 @@ function moduleExports(source, names, context = { window: {} }) {
 
 const { createEditorCommands } = moduleExports(COMMANDS_SRC, 'createEditorCommands');
 const { createViewUpdates } = moduleExports(VIEWS_SRC, 'createViewUpdates');
+const { createEditorState } = moduleExports(readFileSync(new URL('../web/editor/state/editor-state.js', import.meta.url), 'utf8'), 'createEditorState');
+const { createScopedUndoNotice } = moduleExports(readFileSync(new URL('../web/editor/state/editor-scoped-undo.js', import.meta.url), 'utf8'), 'createScopedUndoNotice');
+const { isNewExtensionDraft, markNewExtensionDraft } = moduleExports(readFileSync(new URL('../web/editor/cues/editor-search.js', import.meta.url), 'utf8'), 'isNewExtensionDraft, markNewExtensionDraft');
 
 function runtimeCommandFixture(project) {
   const { cloneJsonValue } = createData({});
@@ -95,10 +98,14 @@ test('panel text changes keep undo snapshots and still compare unchanged text ed
 test('panel history restores only edited text and labels and promotes timing edits', () => {
   const cue = { id: 'one', text: '甲', items: [{ start: 0, end: 500, start_frame: 0, end_frame: 15, text: '甲' }] };
   const project = runtimeProject([cue, { id: 'two', text: '乙' }]);
+  const state = createEditorState(project);
+  let dirtyEvents = 0;
+  state.onProjectDirtyChange(() => { dirtyEvents++; });
   const context = vm.createContext({
     AsrEditorUtils: { ...projectModel, ...createHistory(createData({})), refreshSubtitleGroupViews() {} },
-    MaweBoot: { DATA: project }, MaweState: { project, changes: {}, selection: { snapshot: () => ({}) },
-      markProjectDirty() {}, reconcileSegmentsDirty() {} },
+    MaweBoot: { DATA: project }, MaweState: state, createScopedUndoNotice,
+    isNewExtensionDraft, markNewExtensionDraft, queueMicrotask,
+    MaweProjectLoad: { projectBindingEpoch: 0 }, MaweServerSave: { projectFileHandle: null },
     MaweCuePanelState: { currentCuePanelKind: 'main', currentCuePanelIdx: 0, resetCuePanelEditState() {} },
     MaweCueListAnchor: { rememberCueListMutation() {}, captureCueListRenderAnchor() {} },
     document: { getElementById: () => null }, MaweWordTiming: { clearSelection() {} },
@@ -114,6 +121,7 @@ test('panel history restores only edited text and labels and promotes timing edi
   const edit = begin();
   cue.text = cue.items[0].text = '丙';
   assert.equal(edit.commit(), true);
+  assert.ok(dirtyEvents > 0, 'the real project-dirty listener fires');
   assert.equal(history.editorHistory.peekUndo().kind, 'panelText');
   // Switching from 30 to 60 fps is not a history command.
   cue.items[0].end_frame = 30;
@@ -145,6 +153,16 @@ test('panel history restores only edited text and labels and promotes timing edi
   cue.text = '戊';
   assert.equal(multi.commit(), true);
   assert.equal(history.editorHistory.peekUndo().segs.tracks.length, 2);
+  const draft = { id: 'draft', text: '', start: 0, end: 1000 };
+  project.tracks.push({ role: 'secondary', id: 'secondary', segments: [draft] });
+  markNewExtensionDraft(draft);
+  const snapshot = history.captureSegmentsRecord('draft', { captureView: false });
+  assert.deepEqual(JSON.parse(JSON.stringify(snapshot.extensionDrafts)), [{ trackId: 'secondary', ids: ['draft'] }]);
+  let loadEvents = 0;
+  state.observeProjectLoad(() => { loadEvents++; });
+  const generation = state.beginProjectLoad();
+  assert.equal(loadEvents, 1);
+  state.finishProjectLoad(generation);
 });
 
 test('long list anchors preserve visible neighbors without measuring every cue', () => {
