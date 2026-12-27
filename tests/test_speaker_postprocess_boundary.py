@@ -76,8 +76,11 @@ class SpeakerPostprocessBoundaryTests(unittest.TestCase):
                     operation="resegment", custom_prompt="",
                 ), complete=complete)
                 result = get_main_track(read_project(artifact.project_path))["segments"]
-                self.assertEqual(requests, [["1", "2"], ["3"], ["4"]])
+                # The group break and speaker change leave two indivisible cues.
+                self.assertEqual(requests, [["1", "2"]])
+                self.assertEqual((artifact.stats["totalBatches"], artifact.stats["localBatches"]), (3, 2))
                 self.assertEqual([s["text"] for s in result], ["12", "3", "4"])
+                self.assertEqual([(s["start"], s["end"]) for s in result], [(0, 200), (200, 300), (300, 400)])
                 self.assertEqual([s["speaker"] for s in result], ["p1", "p1", "p2"])
                 self.assertEqual(result[0][f"{kind}_group_id"], "g")
                 self.assertNotIn(f"{kind}_group_id", result[1])
@@ -100,10 +103,34 @@ class SpeakerPostprocessBoundaryTests(unittest.TestCase):
                     operation="resegment", custom_prompt="",
                 ), complete=complete)
                 self.assertEqual(source.read_bytes(), before)
-                self.assertEqual([len(rows) for rows in requests], [1, 1])
+                self.assertEqual(requests, [])
+                self.assertEqual((artifact.stats["totalBatches"], artifact.stats["localBatches"]), (2, 2))
                 segments = get_main_track(read_project(artifact.project_path))["segments"]
                 self.assertEqual([segment.get("speaker") for segment in segments], list(identities))
                 self.assertEqual([segment["text"] for segment in segments], ["1", "2"])
+                self.assertEqual([(s["start"], s["end"]) for s in segments], [(0, 100), (100, 200)])
+
+    def test_resegment_merges_each_speakers_fragments_in_a_separate_request(self):
+        for left, right in (("p1", "p2"), ("p1", None), (None, "p1")):
+            with self.subTest(left=left, right=right), tempfile.TemporaryDirectory() as directory:
+                source = Path(directory) / "source.mosp"
+                project = _project((left, left, right, right))
+                source.write_text(json.dumps(project), encoding="utf-8")
+                requests = []
+
+                def complete(_prompt, rows):
+                    requests.append([row["text"] for row in rows])
+                    return {"draft": f"[{rows[-1]['items'][-1]['id']}]"}
+
+                artifact = run_llm_postprocess(LlmPostprocessRequest(
+                    project_path=source, srt_path=None, output_mode=OutputMode.JSON,
+                    operation="resegment", custom_prompt="",
+                ), complete=complete)
+                self.assertEqual(requests, [["1", "2"], ["3", "4"]])
+                result = get_main_track(read_project(artifact.project_path))["segments"]
+                self.assertEqual([(s["text"], s.get("speaker"), s["start"], s["end"]) for s in result],
+                                 [("12", left, 0, 200), ("34", right, 200, 400)])
+                self.assertEqual((artifact.stats["localChanges"], artifact.stats["aiChanges"]), (0, 2))
 
 
 if __name__ == "__main__":
