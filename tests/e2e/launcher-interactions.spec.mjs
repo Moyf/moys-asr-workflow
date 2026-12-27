@@ -224,15 +224,13 @@ test('model preparation keeps measured file bytes separate from the cache heartb
   await page.addInitScript(() => localStorage.setItem('maw.new-features.launcher.v1',
     JSON.stringify({ enabled: false, seen: [], recent: '' })));
   await gotoLauncher(page);
-  await page.locator('#recognitionExpand').click();
-  await page.locator('#provider').selectOption('local');
-  await page.locator('#openLocalModelSettings').click();
+  await page.evaluate(() => window.MAWLauncher.openSettings('localAsrModelSettingsSection'));
   // Keep the fake download pending while exercising the real button, event handler and cancellation.
   await page.clock.install();
   await page.clock.pauseAt(new Date(Date.now() + 2000));
   await page.evaluate(() => {
     const model = window.MAWLauncher.config.providers.find(p => p.id === 'local').models
-      .find(m => m.id === document.getElementById('model').value);
+      .find(m => m.id === document.querySelector('#localModelList [aria-pressed=true]').dataset.modelId);
     model.localStatus = { status: 'missing', canPrepare: true, installed: false, runtimeAvailable: true };
     window.MAWLauncher.onBackendEvent({ type: 'modelPrepared', modelId: model.id, status: model.localStatus });
   });
@@ -342,6 +340,37 @@ async function runReplacement(page, { outputMode = 'both' } = {}) {
   await expect(page.locator('.toolbox-chain-item')).toHaveCount(previousCount + 1);
 }
 
+test('manage local transcription models while using cloud ASR', async ({ page }, testInfo) => {
+  await page.addInitScript(() => localStorage.setItem('maw.new-features.launcher.v1',
+    JSON.stringify({ enabled: false, seen: [], recent: '' })));
+  await openLauncher(page);
+  await page.locator('#navTranscribe').click();
+  await page.locator('#asrConfigure').click();
+  await page.locator('#asrProviders [data-provider="qwen"]').click();
+  await page.locator('#asrModelDone').click();
+  const model = await page.locator('#model').inputValue();
+  await page.evaluate(() => window.MAWLauncher.openSettings());
+  await page.locator('#settingsModelsTab').click();
+  await expect(page.locator('#localModelCachePath')).toBeVisible();
+  const choice = page.locator('#localModelList [data-model-id="qwen3-asr-1.7b-local"]');
+  await choice.click();
+  await expect(choice).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('#provider')).toHaveValue('qwen');
+  await expect(page.locator('#model')).toHaveValue(model);
+  const jump = page.locator('#jumpToAlignmentModels');
+  expect(await jump.evaluate(el => el.getBoundingClientRect().left -
+    el.previousElementSibling.getBoundingClientRect().right)).toBeGreaterThanOrEqual(8);
+  await page.mouse.move(0, 0);
+  await page.locator('.settings-page').screenshot({ path: testInfo.outputPath('models-management.png') });
+  await page.locator('#prepareLocalModel').click();
+  await expect(choice).toHaveClass(/\bready\b/);
+  await expect(page.locator('#provider')).toHaveValue('qwen');
+  await jump.click();
+  await expect(page.locator('#alignmentSettingsTitle')).toBeInViewport();
+  await expect(page.locator('#settingsModelsTab')).toHaveAttribute('aria-selected', 'true');
+  await expect(page.locator('#model')).toHaveValue(model);
+});
+
 test('alignment model shortcut opens the selected model without changing the ASR provider', async ({ page }, testInfo) => {
   await page.addInitScript(() => localStorage.setItem('maw.new-features.launcher.v1',
     JSON.stringify({ enabled: false, seen: [], recent: '' })));
@@ -372,7 +401,7 @@ test('alignment model shortcut opens the selected model without changing the ASR
   await page.locator('#interfaceLanguage').selectOption('en', { force: true });
   await expect(shortcut).toHaveText('Manage alignment models');
   await shortcut.click();
-  await expect(page.locator('#settingsLlmTab')).toHaveAttribute('aria-selected', 'true');
+  await expect(page.locator('#settingsModelsTab')).toHaveAttribute('aria-selected', 'true');
   await expect(page.locator('#alignmentModelSettingsSection')).toBeVisible();
   await expect(page.locator(`#localAlignmentModelList [data-model-id="${modelId}"]`)).toHaveAttribute('aria-pressed', 'true');
   await expect(page.locator('#provider')).toHaveValue(provider);
@@ -908,8 +937,9 @@ test('runtime upgrade and alignment model states distinguish files, validation, 
   });
   await expect(page.locator('#recognitionAlignmentModelStatus')).toContainText('未下载 · 缺少依赖');
   await expect(page.locator('#recognitionAlignmentModelStatus button')).toHaveText('本地运行环境');
-  await page.locator('#asrModelDone').click();
-  await page.evaluate(() => window.MAWLauncher.openSettings('alignmentModelSettingsSection'));
+  await page.locator('#openRecognitionAlignmentSettings').click();
+  await expect(page.locator('#settingsModelsTab')).toHaveAttribute('aria-selected', 'true');
+  await expect(aligner).toHaveAttribute('aria-pressed', 'true');
   await page.locator('#alignmentModelSettingsSection').screenshot({ path: testInfo.outputPath('alignment-model-dependency-status.png') });
 });
 
@@ -1957,11 +1987,11 @@ test('Launcher settings switch between accessible tabs and deep links', async ({
   await page.locator('#settingsButton').click();
 
   const tabs = page.locator('#settingsTabList [role="tab"]');
-  await expect(tabs).toHaveCount(5);
+  await expect(tabs).toHaveCount(6);
   await expect(page.locator('#settingsTabList')).toHaveAttribute('aria-label', '设置分类');
   await expect(page.locator('#settingsGeneralPanel')).toBeVisible();
   await expect(page.locator('#settingsLlmPanel')).toBeHidden();
-  await expect(page.locator('#settingsLlmTab')).toHaveText('AI 模型');
+  await expect(page.locator('#settingsLlmTab')).toHaveText('大语言模型');
 
   const settingsCard = page.locator('#pageSettings .settings-page');
   const initialCard = await settingsCard.boundingBox();
@@ -1981,11 +2011,14 @@ test('Launcher settings switch between accessible tabs and deep links', async ({
   expect(initialScroll.scrollbarGutter).toContain('stable');
   expect(llmScroll).toBe(initialScroll.clientWidth);
 
-  // 竖排分区：通用 → 断句与标点 → AI 模型 → 运行环境 → 关于与支持，方向键循环。
-  await page.locator('#settingsLlmTab').press('ArrowDown');
+  await page.locator('#settingsLlmTab').press('ArrowUp');
   await expect(page.locator('#settingsRuntimeTab')).toBeFocused();
   await expect(page.locator('#settingsRuntimePanel')).toBeVisible();
   await page.locator('#settingsRuntimeTab').press('ArrowDown');
+  await page.locator('#settingsLlmTab').press('ArrowDown');
+  await expect(page.locator('#settingsModelsTab')).toBeFocused();
+  await expect(page.locator('#settingsModelsPanel')).toBeVisible();
+  await page.locator('#settingsModelsTab').press('ArrowDown');
   await expect(page.locator('#settingsAboutTab')).toBeFocused();
   await expect(page.locator('#settingsAboutPanel')).toBeVisible();
   await page.locator('#settingsAboutTab').press('ArrowDown');
@@ -2028,7 +2061,7 @@ test('Qwen regional settings use a narrow advanced link and live at the bottom o
     return { gridColumnStart: style.gridColumnStart, gridColumnEnd: style.gridColumnEnd };
   })).toEqual({ gridColumnStart: '1', gridColumnEnd: '-1' });
   await expect(regionalHint.locator('button')).toHaveCount(1);
-  await expect(regionalHint.locator('button')).toHaveText('⚙️ 设置 → AI 模型');
+  await expect(regionalHint.locator('button')).toHaveText('⚙️ 设置 → 大语言模型');
   await expect(regionalHint).toContainText('配置服务地域。');
   await expect(page.locator('#dashscopeRegionOptions')).not.toHaveAttribute('open');
   await page.locator('#openDashscopeRegionSettings').click();

@@ -1,8 +1,19 @@
 // 本地模型/运行时/OCR/对齐模型的渲染与刷新。
 
 function isLocalProvider() { return provider()?.kind === "local" || provider()?.id === "local"; }
-// 云端识别下，对齐工具使用共享运行环境，不复用当前云端模型的 ID。
-function localRuntimeModelId() { return isLocalProvider() ? $("model").value : ""; }
+// 管理页的选中项独立于转写任务，云端任务也能管理本地模型。
+function localModels() {
+  return state.config?.providers?.find(item => item.id === "local")?.models || [];
+}
+function managedLocalModel() {
+  const models = localModels();
+  return models.find(item => item.id === state.localModelId) || models.find(item => !item.hidden);
+}
+// 对齐模型始终使用共享环境，即使管理页当前查看的是 MOSS。
+let alignmentRuntimeTarget = false;
+function localRuntimeModelId() {
+  return alignmentRuntimeTarget ? "" : state.localModelId;
+}
 function isDeepSeekProvider() { return provider()?.id === "deepseek"; }
 function isFireRedModel(model = selectedModel()) { return isLocalProvider() && String(model?.engine || "").toLowerCase() === "firered"; }
 function syncLocalDeviceOptions(model = selectedModel()) {
@@ -20,7 +31,7 @@ function syncLocalDeviceOptions(model = selectedModel()) {
 }
 function localStatus() { return selectedModel()?.localStatus || {}; }
 function localModelListStatusKey(model) {
-  if (state.localPreparing && model?.id === $("model")?.value) return "local_prepare_running";
+  if (state.localPreparing && model?.id === managedLocalModel()?.id) return "local_prepare_running";
   if (!model?.localStatus) return "local_checking";
   const status = model?.localStatus || {};
   if (String(model?.engine || "").toLowerCase() === "firered" && status.ctcReady && !status.puncReady) {
@@ -122,13 +133,9 @@ function renderLocalModelList() {
   const container = $("localModelList");
   if (!container) return;
   container.replaceChildren();
-  if (!isLocalProvider()) {
-    container.classList.add("hidden");
-    return;
-  }
-  const models = (provider()?.models || []).filter((model) => !model.hidden);
+  const models = localModels().filter(model => !model.hidden);
   container.classList.toggle("hidden", !models.length);
-  const selectedId = $("model")?.value || "";
+  const selectedId = managedLocalModel()?.id;
   models.forEach((model) => {
     const item = document.createElement("div");
     item.setAttribute("role", "listitem");
@@ -168,9 +175,10 @@ function renderLocalModelList() {
     item.append(button);
     container.append(item);
     button.addEventListener("click", () => {
-      if (button.disabled || $("model").value === model.id) return;
-      $("model").value = model.id;
-      $("model").dispatchEvent(new Event("change", { bubbles: true }));
+      if (button.disabled || managedLocalModel()?.id === model.id) return;
+      syncLocalModelPath(model);
+      renderLocalModelStatus({ syncPaths: false });
+      void refreshLocalModels();
     });
   });
 }
@@ -178,7 +186,7 @@ function renderLocalRuntimePaths(runtime) {
   const container = $("localRuntimePaths");
   container.textContent = "";
   const entries = [
-    { label: t("local_runtime_path"), path: runtime.path || "", payload: { kind: "runtime", modelId: $("model").value } },
+    { label: t("local_runtime_path"), path: runtime.path || "", payload: { kind: "runtime", modelId: localRuntimeModelId() } },
   ].filter((entry) => entry.path);
   for (const entry of entries) {
     const line = document.createElement("span");
@@ -417,8 +425,6 @@ function renderLocalRuntimeHint(runtime) {
     link.textContent = t("local_runtime_ready_link");
     link.addEventListener("click", () => {
       openSettings("localAsrModelSettingsSection");
-      void refreshLocalModels();
-      void refreshAlignmentModels();
     });
     container.append(link, document.createTextNode(t("local_runtime_ready_suffix")));
     return;
@@ -567,7 +573,7 @@ async function saveLocalRuntimePath(path) {
   if (!result.ok) { applyErrorResult(result); return result; }
   state.config.localRuntime = result.runtime || state.config.localRuntime || {};
   renderLocalRuntime();
-  if (isLocalProvider()) void refreshLocalModels();
+  void refreshLocalModels();
   void refreshAlignmentModels();
   setError("localRuntimePath", "");
   setStatus(t("saved"));
@@ -577,22 +583,20 @@ function renderLocalModelStatus({ syncPaths = true } = {}) {
   syncCacheInventorySelection();
   const entry = $("localModelSettingsEntry");
   const settingsSection = $("localAsrModelSettingsSection");
-  if (!isLocalProvider()) {
-    $("model").disabled = keySavePending;
-    entry?.classList.add("hidden");
-    settingsSection?.classList.add("hidden");
-    renderLocalModelList();
+  const model = managedLocalModel();
+  if (model && !state.localModelId) syncLocalModelPath(model);
+  entry?.classList.toggle("hidden", !isLocalProvider());
+  settingsSection?.classList.toggle("hidden", !model);
+  renderLocalModelList();
+  if (!model) {
     renderLocalAlignmentModel();
     return;
   }
-  entry?.classList.remove("hidden");
-  settingsSection?.classList.remove("hidden");
-  renderLocalModelList();
   queuePreparePlanRefresh();
-  const status = localStatus();
+  const status = model.localStatus || {};
   const preparing = state.localPreparing;
   const target = $("localModelStatus");
-  const optionalFireRedPunc = isFireRedModel() && status.ctcReady && !status.puncReady;
+  const optionalFireRedPunc = model.engine === "firered" && status.ctcReady && !status.puncReady;
   const key = optionalFireRedPunc ? "local_firered_punc_optional" : (status.status === "installed" && status.path ? "local_path_selected" : ({ installed: "local_installed", partial: "local_partial", runtime_missing: "local_runtime_missing", path_invalid: "local_model_path_invalid", path_mismatch: "local_model_path_mismatch", missing: "local_missing", checking: "local_checking" }[status.status] || "local_missing"));
   // 目录类失败把后端的具体原因一并展示，帮助用户识别「选了 runtime 根目录」。
   const pathProblemDetail = !preparing && (status.status === "path_invalid" || status.status === "path_mismatch") && status.detail
@@ -608,14 +612,14 @@ function renderLocalModelStatus({ syncPaths = true } = {}) {
   target.className = `local-status ${preparing ? "warn" : (status.status === "installed" ? "ready" : "warn")}`;
   if (syncPaths) $("localModelPath").value = status.path || $("localModelPath").value || "";
   const clearButton = $("clearLocalModelPath");
-  if (clearButton) clearButton.disabled = !String((state.localModelPaths || {})[selectedModel()?.id] || "").trim();
+  if (clearButton) clearButton.disabled = !String((state.localModelPaths || {})[model.id] || "").trim();
   const canPrepare = Boolean(status.canPrepare) && !preparing;
   const button = $("prepareLocalModel");
   button.disabled = preparing ? false : !canPrepare;
   button.classList.toggle("hidden", !preparing && !canPrepare);
   button.textContent = preparing ? t("local_prepare_cancel") : (optionalFireRedPunc ? t("local_prepare_optional") : (status.status === "installed" ? t("local_prepare_again") : t("local_prepare")));
   renderStopping("model");
-  $("model").disabled = preparing;
+  $("model").disabled = isLocalProvider() ? preparing : keySavePending;
   $("localModelProgress").classList.toggle("hidden", !preparing);
   renderLocalModelProgress();
   renderLocalAlignmentModel();
@@ -633,7 +637,7 @@ const downloadFailureKinds = {
 };
 function downloadTarget(kind) {
   const cache = state.config?.modelCacheRoot || "";
-  if (kind === "model") return JSON.stringify([$("provider").value, $("model").value, $("localModelPath").value.trim(), $("localDevice").value, cache]);
+  if (kind === "model") return JSON.stringify(["local", managedLocalModel()?.id, $("localModelPath").value.trim(), $("localDevice").value, cache]);
   if (kind === "alignment") return JSON.stringify([state.alignmentModelManagementId, cache]);
   if (kind === "runtime") return JSON.stringify([localRuntimeModelId(), $("localRuntimePath").value.trim(), cache]);
   return $("ocrRuntimePath").value.trim();
@@ -773,6 +777,7 @@ function renderLocalRuntimeMissingHint(target) {
   configure.className = "inline-link";
   configure.textContent = t("local_runtime_configure");
   configure.addEventListener("click", () => {
+    alignmentRuntimeTarget = false;
     openSettings("localRuntimePanel");
     void refreshLocalRuntime();
   });
@@ -834,6 +839,7 @@ function appendAlignmentRuntimeLink(target, needsSetup) {
   configure.className = needsSetup ? "ghost" : "inline-link";
   configure.textContent = t(needsSetup ? "alignment_runtime_open" : "local_runtime_configure");
   configure.addEventListener("click", () => {
+    alignmentRuntimeTarget = true;
     openSettings("localRuntimePanel");
     void refreshLocalRuntime();
   });
@@ -1004,19 +1010,19 @@ async function refreshLocalRuntime() {
   return result;
 }
 async function refreshLocalModels() {
-  if (!isLocalProvider()) return;
+  const modelId = managedLocalModel()?.id;
+  if (!modelId) return;
   const requestId = ++localModelsRequest;
   const statusRequestId = ++localStatusRequest;
-  const modelId = $("model").value;
   const modelPath = $("localModelPath").value.trim();
   const result = await bridge("get_local_models", { modelId, modelPath, modelPaths: { ...state.localModelPaths } });
-  if (requestId !== localModelsRequest || statusRequestId !== localStatusRequest || !isLocalProvider() || $("model").value !== modelId || $("localModelPath").value.trim() !== modelPath) return result;
+  if (requestId !== localModelsRequest || statusRequestId !== localStatusRequest || managedLocalModel()?.id !== modelId || $("localModelPath").value.trim() !== modelPath) return result;
   if (!result.ok) { applyErrorResult(result); return result; }
-  if (result.runtime) {
+  if (result.runtime && !alignmentRuntimeTarget) {
     state.config.localRuntime = result.runtime;
   }
   const models = result.models || [];
-  models.forEach((item) => { const local = provider().models.find((model) => model.id === item.id); if (local && item.localStatus) local.localStatus = item.localStatus; });
+  models.forEach((item) => { const local = localModels().find((model) => model.id === item.id); if (local && item.localStatus) local.localStatus = item.localStatus; });
   renderLocalModelStatus();
   renderLocalRuntime();
   if (result.runtime && (result.runtime.status === "broken" || state.localRuntimeInventoryOpen)) {
@@ -1049,10 +1055,11 @@ async function refreshAlignmentModels() {
   return result;
 }
 function syncLocalModelPath(model) {
-  if (!isLocalProvider()) return;
+  if (!model || !localModels().includes(model) || state.localPreparing) return;
   // 条目只由输入与目录选择事件实时更新；切换时不回写输入框值——
   // 程序性填充（扫描回显）若被写回，会撤销用户「删空回到自动发现」的选择。
   $("localModelPath").value = state.localModelPaths[model.id] || "";
+  alignmentRuntimeTarget = false;
   state.localModelId = model.id;
   setError("localModelPath", "");
 }
@@ -1073,7 +1080,7 @@ async function saveLocalModelCache(path) {
 }
 async function persistLocalModelCache(path) {
   const value = String(path || "").trim();
-  const result = await bridge("save_settings", { providerId: "local", modelId: $("model").value, apiKey: "", ...languagePayload(), modelCacheRoot: value });
+  const result = await bridge("save_settings", { providerId: "local", modelId: managedLocalModel()?.id, apiKey: "", ...languagePayload(), modelCacheRoot: value });
   if (!result.ok) {
     applyErrorResult(result);
     setStatus(errText(result.code, result.detail || result.error));

@@ -279,7 +279,7 @@ test('runtime overview supports keyboard disclosure, FFmpeg paths and focus on a
   await page.locator('#saveFfmpeg').click();
   await expect(page.locator('#ffmpegPathBox')).toBeHidden();
   await page.locator('#manageAlignmentModels').click();
-  await expect(page.locator('#settingsLlmTab')).toHaveAttribute('aria-selected', 'true');
+  await expect(page.locator('#settingsModelsTab')).toHaveAttribute('aria-selected', 'true');
   await expect(page.locator('#alignmentSettingsTitle')).toBeFocused();
   await expect(page.locator('#alignmentSettingsTitle')).toBeInViewport();
 });

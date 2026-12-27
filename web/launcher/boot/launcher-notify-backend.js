@@ -166,7 +166,7 @@ function handleBackendEvent(event) {
     state.localPreparing = false;
     state.localProgressMessage = "";
     state.localProgress = null; state.localCacheProgressMessage = "";
-    const model = provider().models.find((item) => item.id === event.modelId);
+    const model = localModels().find((item) => item.id === event.modelId);
     if (model && event.status) model.localStatus = event.status;
     renderLocalModelStatus();
     setStatus(t("local_prepare_done"));
@@ -239,7 +239,7 @@ function handleBackendEvent(event) {
     if (wasInstalling) {
       if (state.errorReport?.localRuntimeInstall) hideErrorNotice();
       void refreshLocalModels();
-      if (!isLocalProvider()) void refreshLocalRuntime();
+      if (alignmentRuntimeTarget || !managedLocalModel()) void refreshLocalRuntime();
       void refreshAlignmentModels();
       void refreshLocalRuntimeInventory();
       setStatus(t("local_runtime_install_done"));
@@ -255,7 +255,7 @@ function handleBackendEvent(event) {
     renderLocalRuntime();
     if (wasInstalling) {
       void refreshLocalModels();
-      if (!isLocalProvider()) void refreshLocalRuntime();
+      if (alignmentRuntimeTarget || !managedLocalModel()) void refreshLocalRuntime();
       void refreshAlignmentModels();
       setStatus(t("local_runtime_cancelled"));
       appendLog(t("local_runtime_cancelled"));
@@ -320,7 +320,7 @@ function handleBackendEvent(event) {
       state.localRuntimeInstalling = false;
       state.localRuntimeProgressMessage = "";
       void refreshLocalModels();
-      if (!isLocalProvider()) void refreshLocalRuntime();
+      if (alignmentRuntimeTarget || !managedLocalModel()) void refreshLocalRuntime();
       renderLocalRuntime();
       if (event.code === "local_runtime_cancelled") {
         setStatus(t("local_runtime_cancelled"));
@@ -524,15 +524,16 @@ $("refreshOcrRuntime").addEventListener("click", async () => { $("refreshOcrRunt
 $("installOcrRuntime").addEventListener("click", async () => { const runtime = state.config?.ocrRuntime || {}; if (state.ocrRuntimeInstalling || runtime.status === "installing") { await stopDownload("ocr", "cancel_ocr_runtime", renderOcrRuntime); return; } startDownload("ocr"); state.ocrRuntimeInstalling = true; state.ocrRuntimeProgress = null; state.ocrRuntimeProgressMessage = t("ocr_runtime_installing"); renderOcrRuntime(); appendLog(t("ocr_runtime_installing")); const result = await submitDownload("ocr", "install_ocr_runtime", { repair: state.config.ocrRuntime?.status === "broken" }); if (!result.ok) { finishDownload("ocr"); state.ocrRuntimeInstalling = false; state.ocrRuntimeProgressMessage = ""; applyErrorResult(result); renderOcrRuntime(); } });
 $("localModelPath").addEventListener("input", () => {
   setError("localModelPath", "");
-  if (!isLocalProvider()) return;
-  state.localModelPaths[selectedModel().id] = $("localModelPath").value.trim();
+  const model = managedLocalModel();
+  if (!model) return;
+  state.localModelPaths[model.id] = $("localModelPath").value.trim();
   syncCacheInventorySelection();
   savePrefsDebounced({ localModelPaths: { ...state.localModelPaths } });
   void refreshLocalModels();
 });
 $("clearLocalModelPath").addEventListener("click", async () => {
-  const model = selectedModel();
-  if (!isLocalProvider() || !model) return;
+  const model = managedLocalModel();
+  if (!model) return;
   const previous = String((state.localModelPaths || {})[model.id] || "");
   state.localModelPaths[model.id] = "";
   $("localModelPath").value = "";
@@ -542,7 +543,7 @@ $("clearLocalModelPath").addEventListener("click", async () => {
     // 保存期间用户可能已切换模型或输入新路径；不要覆盖新操作。
     if (state.localModelPaths[model.id] === "") {
       state.localModelPaths[model.id] = previous;
-      if (isLocalProvider() && selectedModel()?.id === model.id) $("localModelPath").value = previous;
+      if (managedLocalModel()?.id === model.id) $("localModelPath").value = previous;
     }
     await refreshLocalModels();
     return;
@@ -553,8 +554,13 @@ $("clearLocalModelPath").addEventListener("click", async () => {
 $("refreshLocalRuntime").addEventListener("click", async () => { $("refreshLocalRuntime").disabled = true; try { await refreshLocalRuntime(); await refreshLocalModels(); } finally { $("refreshLocalRuntime").disabled = false; } });
 $("toggleLocalRuntimeInventory").addEventListener("click", () => { void toggleLocalRuntimeInventory(); });
 $("openLocalRuntimeSettings").addEventListener("click", () => { openSettings("localRuntimePanel"); void refreshLocalRuntime(); });
-$("openLocalModelSettings").addEventListener("click", () => { openSettings("localAsrModelSettingsSection"); void refreshLocalModels(); void refreshAlignmentModels(); });
+$("openLocalModelSettings").addEventListener("click", () => {
+  syncLocalModelPath(selectedModel());
+  renderLocalModelStatus();
+  openSettings("localAsrModelSettingsSection");
+});
 for (const [buttonId, modelId] of [
+  ["openRecognitionAlignmentSettings", "recognitionAlignmentModel"],
   ["openAlignmentModelSettings", "toolboxTimestampModel"],
   ["openScriptAlignmentModelSettings", "toolboxScriptAlignmentModel"],
 ]) {
@@ -597,7 +603,8 @@ $("installLocalRuntime").addEventListener("click", async () => {
 });
  $("refreshLocalModels").addEventListener("click", async () => { $("refreshLocalModels").disabled = true; try { await refreshLocalModels(); } finally { $("refreshLocalModels").disabled = false; } });
 $("prepareLocalModel").addEventListener("click", async () => {
-  if (!isLocalProvider()) return;
+  const model = managedLocalModel();
+  if (!model) return;
   if (state.localPreparing) { await stopDownload("model", "cancel_local_model", renderLocalModelStatus); return; }
   startDownload("model");
   state.localPreparing = true;
@@ -607,7 +614,7 @@ $("prepareLocalModel").addEventListener("click", async () => {
   renderLocalModelStatus();
   appendLog(t("local_prepare_running"));
   const result = await submitDownload("model", "prepare_local_model", {
-    modelId: $("model").value, modelPath: $("localModelPath").value.trim(), device: $("localDevice").value,
+    modelId: model.id, modelPath: $("localModelPath").value.trim(), device: $("localDevice").value,
   });
   if (!result.ok || result.alreadyInstalled) {
     finishDownload("model");
@@ -655,6 +662,9 @@ $("prepareAlignmentModel").addEventListener("click", async () => {
 });
 $("ffmpegHelp").addEventListener("click", () => bridge("open_url", { url: "https://ffmpeg.org/download.html" }));
 $("batchConfirmYes").addEventListener("click", () => finishConfirm(true)); $("batchConfirmNo").addEventListener("click", () => finishConfirm(false));
+$("jumpToAlignmentModels").addEventListener("click", () => {
+  openSettings("alignmentModelSettingsSection", "alignmentSettingsTitle");
+});
 $("manageAlignmentModels").addEventListener("click", () => {
   openSettings("alignmentModelSettingsSection", "alignmentSettingsTitle");
 });

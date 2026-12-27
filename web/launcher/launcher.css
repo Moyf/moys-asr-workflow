@@ -3241,6 +3241,7 @@ textarea::placeholder {
 }
 
 .settings-nav {
+  overflow-y: auto;
   flex: 0 0 168px;
   display: flex;
   flex-direction: column;
@@ -4001,22 +4002,33 @@ summary.component-row:is(:hover,:focus-visible) .component-action { background: 
   color: #186640;
 }
 #settingsRuntimePanel #installOcrRuntime { justify-self: start; }
-#settingsLlmPanel .local-model-list {
+.local-model-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.settings-page .local-model-heading { margin-bottom: 14px; }
+.settings-page .local-model-heading h3 { margin: 0; }
+#settingsModelsPanel #localModelList { margin-top: 10px; }
+.local-model-heading .inline-link { font-size: 13px; }
+#settingsModelsPanel .local-model-list {
   grid-template-columns: minmax(0, 1fr);
   max-height: 340px;
   gap: 8px;
   padding: 2px;
   margin: 0 0 12px;
 }
-#settingsLlmPanel .local-model-list-item { border-radius: var(--radius-md); padding: 12px; }
-#settingsLlmPanel .local-model-list-main { gap: 6px; }
-#settingsLlmPanel .local-model-list-title { flex-wrap: wrap; gap: 4px 10px; }
-#settingsLlmPanel :is(.local-model-list-label,.local-model-list-note,.local-model-list-status) {
+#settingsModelsPanel .local-model-list-item { border-radius: var(--radius-md); padding: 12px; }
+#settingsModelsPanel .local-model-list-main { gap: 6px; }
+#settingsModelsPanel .local-model-list-title { flex-wrap: wrap; gap: 4px 10px; }
+#settingsModelsPanel :is(.local-model-list-label,.local-model-list-note,.local-model-list-status) {
   overflow: visible; white-space: normal; overflow-wrap: anywhere;
 }
-#settingsLlmPanel .local-model-list-status { flex: 0 1 auto; text-align: end; }
-#settingsLlmPanel .local-model-list-title .local-model-list-label { flex: 0 1 auto; }
-#settingsLlmPanel .local-status-row { flex-wrap: wrap; }
+#settingsModelsPanel .local-model-list-status { flex: 0 1 auto; text-align: end; }
+#settingsModelsPanel .local-model-list-title .local-model-list-label { flex: 0 1 auto; }
+#settingsModelsPanel .local-status-row { flex-wrap: wrap; }
 #localAlignmentModelList .local-model-list-note { text-wrap: pretty; }
 @container (width > 440px) {
   #localAlignmentModelList .local-model-list-item {
@@ -4036,12 +4048,12 @@ summary.component-row:is(:hover,:focus-visible) .component-action { background: 
 @container (max-width: 440px) {
   #settingsProcessingPanel .punctuation-settings-fields,
   #settingsProcessingPanel .segmentation-row { grid-template-columns: minmax(0, 1fr); }
-  #settingsLlmPanel .local-model-list-item { flex-direction: column; align-items: stretch; gap: 8px; }
-  #settingsLlmPanel .local-model-list-status { text-align: start; }
-  #settingsLlmPanel :is(.path-row:not(.llm-key-row),.port-row),
+  #settingsModelsPanel .local-model-list-item { flex-direction: column; align-items: stretch; gap: 8px; }
+  #settingsModelsPanel .local-model-list-status { text-align: start; }
+  #settingsModelsPanel :is(.path-row:not(.llm-key-row),.port-row),
   #settingsRuntimePanel .path-row { grid-template-columns: minmax(0, 1fr); }
-  #settingsRuntimePanel .path-row button, #settingsLlmPanel .path-row > button { justify-self: end; }
-  #settingsLlmPanel .local-status-row > button { max-width: 100%; height: auto; white-space: normal; }
+  #settingsRuntimePanel .path-row button, #settingsModelsPanel .path-row > button { justify-self: end; }
+  #settingsModelsPanel .local-status-row > button { max-width: 100%; height: auto; white-space: normal; }
 }
 
 /* 表情包区块：当前值一行收紧，代码值带底纹。 */

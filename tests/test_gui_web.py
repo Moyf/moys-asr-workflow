@@ -7254,7 +7254,7 @@ class LauncherAssetContractTests(CompactContainerAssertions, unittest.TestCase):
         self.assertIn('id="dashscopeRegionHint"', page)
         self.assertIn('id="openDashscopeRegionSettings"', page)
         self.assertIn('data-i18n="dashscope_region_hint_prefix">仅使用中国大陆以外的百炼服务时，才需前往 </span>', page)
-        self.assertIn('data-i18n="dashscope_region_hint_link">⚙️ 设置 → AI 模型</button>', page)
+        self.assertIn('data-i18n="dashscope_region_hint_link">⚙️ 设置 → 大语言模型</button>', page)
         self.assertIn('data-i18n="dashscope_region_hint_suffix"> 配置服务地域。</span>', page)
         self.assertIn('<details id="dashscopeRegionOptions" class="field">', page)
         self.assertIn('data-i18n="region_warning">切换地域后，现有密钥可能无法使用。中国大陆服务请选择北京（默认），再保存。</p>', page)
@@ -7435,9 +7435,9 @@ class LauncherAssetContractTests(CompactContainerAssertions, unittest.TestCase):
         llm_section = page.index('id="llmSettingsSection"')
         local_model_section = page.index('id="localAsrModelSettingsSection"')
         alignment_section = page.index('id="alignmentModelSettingsSection"')
-        alignment_section_end = page.index('id="dashscopeRegionPanel"', alignment_section)
+        alignment_section_end = page.index("</section>", alignment_section)
         alignment_section_html = page[alignment_section:alignment_section_end]
-        # 本地运行环境仍在 Runtime 页；AI 模型页先放云端 AI，再放本地识别模型与对齐模型。
+        # 本地运行环境仍在 Runtime 页；本地转写和对齐模型共用管理页。
         self.assertLess(runtime_tab_panel, runtime_panel)
         self.assertLess(runtime_tab_panel, ocr_section)
         self.assertLess(ocr_section, runtime_panel)
@@ -7448,7 +7448,8 @@ class LauncherAssetContractTests(CompactContainerAssertions, unittest.TestCase):
         self.assertIn('if (component) component.open = true;', script)
         self.assertNotIn('$("localRuntimePanel").classList.toggle("hidden", !local);', script)
         self.assertLess(model_tab_panel, llm_section)
-        self.assertLess(llm_section, local_model_section)
+        self.assertLess(llm_section, page.index('id="settingsModelsPanel"'))
+        self.assertLess(page.index('id="settingsModelsPanel"'), local_model_section)
         self.assertLess(local_model_section, alignment_section)
         self.assertIn('data-i18n="settings_local_runtime"', page)
         self.assertIn('id="localRuntimeCheckField"', page)
@@ -7464,7 +7465,7 @@ class LauncherAssetContractTests(CompactContainerAssertions, unittest.TestCase):
         self.assertIn('data-i18n="local_model_settings_hint_prefix"', page)
         self.assertIn('data-i18n="local_model_settings_hint_suffix"', page)
         self.assertIn('local_model_settings_hint_prefix: "本地模型的下载和缓存可以在 "', script)
-        self.assertIn('local_model_settings_open: "AI 模型"', script)
+        self.assertIn('local_model_settings_open: "本地转写模型"', script)
         self.assertIn('local_model_settings_hint_suffix: " 中管理。"', script)
         self.assertIn('id="localModelList"', page)
         self.assertLess(page.index('id="localModelPanel"'), page.index('id="localModelList"'))
@@ -7503,7 +7504,7 @@ class LauncherAssetContractTests(CompactContainerAssertions, unittest.TestCase):
         self.assertIn('appendAlignmentRuntimeLink(target, true);', script)
         self.assertIn('openSettings("localRuntimePanel");', script)
         self.assertIn('$("openLocalRuntimeSettings").addEventListener("click", () => { openSettings("localRuntimePanel"); void refreshLocalRuntime(); });', script)
-        self.assertIn('$("openLocalModelSettings").addEventListener("click", () => { openSettings("localAsrModelSettingsSection"); void refreshLocalModels(); void refreshAlignmentModels(); });', script)
+        self.assertIn('openSettings("localAsrModelSettingsSection");', script)
         self.assertIn('local_runtime_ready_prefix: "本地运行环境已就绪，可前往 "', script)
         self.assertIn('local_runtime_ready_link: "本地识别模型"', script)
         self.assertIn('local_runtime_ready_suffix: " 查看和安装本地模型。"', script)
@@ -7515,12 +7516,12 @@ class LauncherAssetContractTests(CompactContainerAssertions, unittest.TestCase):
         self.assertNotIn('localModelHintText(status)', script)
         self.assertNotIn('local_prepare_hint', script)
         self.assertIn('function renderLocalModelList()', script)
-        self.assertIn('const models = (provider()?.models || []).filter((model) => !model.hidden);', script)
+        self.assertIn('const models = localModels().filter(model => !model.hidden);', script)
         self.assertIn('button.title = note;', script)
         self.assertIn('noteElement.title = note;', script)
         self.assertIn('button.classList.toggle("ready", ready);', script)
         self.assertIn('status.textContent = ready ? "✓" : "";', script)
-        self.assertIn('dispatchEvent(new Event("change", { bubbles: true }))', script)
+        self.assertIn('syncLocalModelPath(model);', script)
         self.assertIn('local_model_list_label: "本地模型列表"', script)
         self.assertIn('local_model_list_label: "Local model list"', script)
         self.assertIn('function localModelBadgeDescriptors(model)', script)
@@ -7685,7 +7686,7 @@ class LauncherAssetContractTests(CompactContainerAssertions, unittest.TestCase):
         launcher_script = launcher_sources_text(ROOT)
         postprocess_script = (ROOT / "web" / "launcher" / "postprocess.js").read_text(encoding="utf-8")
 
-        self.assertIn('data-i18n="settings_tab_llm">AI 模型</span></button>', page)
+        self.assertIn('data-i18n="settings_tab_language_models">大语言模型</span></button>', page)
         self.assertIn('settings_tab_llm: "AI 模型"', launcher_script)
         self.assertIn('data-i18n="auto_backfill_subtitles_hint">只把少量外文语句翻译成目标语言。</p>', page)
         self.assertIn('auto_backfill_subtitles_hint: "只把少量外文语句翻译成目标语言。"', launcher_script)
@@ -7726,6 +7727,7 @@ class LauncherAssetContractTests(CompactContainerAssertions, unittest.TestCase):
         for tab, panel in (
             ("settingsGeneralTab", "settingsGeneralPanel"),
             ("settingsLlmTab", "settingsLlmPanel"),
+            ("settingsModelsTab", "settingsModelsPanel"),
             ("settingsProcessingTab", "settingsProcessingPanel"),
             ("settingsRuntimeTab", "settingsRuntimePanel"),
             ("settingsAboutTab", "settingsAboutPanel"),
@@ -7733,9 +7735,9 @@ class LauncherAssetContractTests(CompactContainerAssertions, unittest.TestCase):
             self.assertIn(f'id="{tab}"', page)
             self.assertIn(f'aria-controls="{panel}"', page)
             self.assertIn(f'id="{panel}"', page)
-        # 分区顺序与方案第 4 节一致：通用、断句与标点、AI 模型、运行环境，「关于」单独一组。
+        # 运行环境在通用设置组，语言模型和本地模型在 AI 组。
         tabs = page[page.index('id="settingsTabList"'):page.index('id="settingsAboutTab"')]
-        order = [tabs.index(f'id="{tab}"') for tab in ("settingsGeneralTab", "settingsProcessingTab", "settingsLlmTab", "settingsRuntimeTab")]
+        order = [tabs.index(f'id="{tab}"') for tab in ("settingsGeneralTab", "settingsProcessingTab", "settingsRuntimeTab", "settingsLlmTab", "settingsModelsTab")]
         self.assertEqual(order, sorted(order))
         self.assertIn('data-i18n="settings_group_about"', tabs)
         self.assertIn('function selectSettingsTab(tabName)', script)

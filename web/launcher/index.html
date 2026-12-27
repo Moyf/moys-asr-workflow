@@ -1598,8 +1598,10 @@
         <div id="settingsTabList" class="settings-tabs" role="tablist" aria-orientation="vertical" aria-labelledby="launcherSettingsTitle" data-i18n-aria-label="settings_tablist_label">
           <button id="settingsGeneralTab" class="settings-tab active" type="button" role="tab" tabindex="0" aria-selected="true" aria-controls="settingsGeneralPanel" data-settings-tab="general"><svg class="i" aria-hidden="true"><use href="#i-sliders"></use></svg><span data-i18n="settings_tab_general">通用</span></button>
           <button id="settingsProcessingTab" class="settings-tab" type="button" role="tab" tabindex="-1" aria-selected="false" aria-controls="settingsProcessingPanel" data-settings-tab="processing"><svg class="i" aria-hidden="true"><use href="#i-text"></use></svg><span data-i18n="settings_tab_processing">断句与标点</span></button>
-          <button id="settingsLlmTab" class="settings-tab" type="button" role="tab" tabindex="-1" aria-selected="false" aria-controls="settingsLlmPanel" data-settings-tab="llm"><svg class="i" aria-hidden="true"><use href="#i-brain"></use></svg><span data-i18n="settings_tab_llm">AI 模型</span></button>
           <button id="settingsRuntimeTab" class="settings-tab" type="button" role="tab" tabindex="-1" aria-selected="false" aria-controls="settingsRuntimePanel" data-settings-tab="runtime"><svg class="i" aria-hidden="true"><use href="#i-cpu"></use></svg><span data-i18n="settings_tab_runtime">运行环境</span></button>
+          <span class="settings-nav-cap" role="presentation">AI</span>
+          <button id="settingsLlmTab" class="settings-tab" type="button" role="tab" tabindex="-1" aria-selected="false" aria-controls="settingsLlmPanel" data-settings-tab="llm"><svg class="i" aria-hidden="true"><use href="#i-brain"></use></svg><span data-i18n="settings_tab_language_models">大语言模型</span></button>
+          <button id="settingsModelsTab" class="settings-tab" type="button" role="tab" tabindex="-1" aria-selected="false" aria-controls="settingsModelsPanel" data-settings-tab="models"><svg class="i" aria-hidden="true"><use href="#i-mic"></use></svg><span data-i18n="local_model_settings_open">本地转写模型</span></button>
           <span class="settings-nav-cap" role="presentation" data-i18n="settings_group_about">关于</span>
           <button id="settingsAboutTab" class="settings-tab" type="button" role="tab" tabindex="-1" aria-selected="false" aria-controls="settingsAboutPanel" data-settings-tab="about"><svg class="i" aria-hidden="true"><use href="#i-heart"></use></svg><span data-i18n="settings_tab_about">关于与支持</span></button>
         </div>
@@ -1817,8 +1819,31 @@
           </div>
         </div>
       </div>
+      <div id="dashscopeRegionPanel" class="settings-section hidden">
+        <h3 data-i18n="settings_dashscope_region">阿里云百炼 地域设置</h3>
+        <details id="dashscopeRegionOptions" class="field">
+          <summary data-i18n="region_advanced">仅使用中国大陆以外的百炼服务时需要更改地域</summary>
+          <p class="hint" data-i18n="region_warning">切换地域后，现有密钥可能无法使用。中国大陆服务请选择北京（默认），再保存。</p>
+          <div id="regionField" class="field">
+            <label for="region" data-i18n="region">地域</label>
+            <select id="region"></select>
+          </div>
+          <div id="workspaceField" class="field">
+            <label for="workspaceId" data-i18n="workspace">工作空间 ID</label>
+            <input id="workspaceId" type="text" autocomplete="off">
+            <p class="hint" data-i18n="workspace_hint">北京地域选填（推荐），新加坡地域必填。</p>
+            <p id="workspaceIdError" class="field-error"></p>
+          </div>
+          <button id="saveDashscopeRegionSettings" class="ghost" type="button" data-i18n="save_key">保存</button>
+        </details>
+      </div>
+      </section>
+      <section id="settingsModelsPanel" class="settings-panel hidden" role="tabpanel" aria-labelledby="settingsModelsTab" data-settings-panel="models" aria-hidden="true">
       <div id="localAsrModelSettingsSection" class="settings-section hidden">
-        <h3 data-i18n="settings_local_asr_models">本地识别模型</h3>
+        <div class="local-model-heading">
+          <h3 data-i18n="settings_local_asr_models">本地转写模型</h3>
+          <button id="jumpToAlignmentModels" type="button" class="inline-link" data-i18n="toolbox_timestamp_model_settings">管理对齐模型</button>
+        </div>
         <div id="localModelPanel" class="local-model-panel">
           <div class="field">
             <label for="localModelCachePath" data-i18n="local_model_cache_path_label">模型文件夹</label>
@@ -1880,24 +1905,6 @@
           <span id="prepareAlignmentModelWait" class="hint hidden" role="status"></span>
           </div>
         </div>
-      </div>
-      <div id="dashscopeRegionPanel" class="settings-section hidden">
-        <h3 data-i18n="settings_dashscope_region">阿里云百炼 地域设置</h3>
-        <details id="dashscopeRegionOptions" class="field">
-          <summary data-i18n="region_advanced">仅使用中国大陆以外的百炼服务时需要更改地域</summary>
-          <p class="hint" data-i18n="region_warning">切换地域后，现有密钥可能无法使用。中国大陆服务请选择北京（默认），再保存。</p>
-          <div id="regionField" class="field">
-            <label for="region" data-i18n="region">地域</label>
-            <select id="region"></select>
-          </div>
-          <div id="workspaceField" class="field">
-            <label for="workspaceId" data-i18n="workspace">工作空间 ID</label>
-            <input id="workspaceId" type="text" autocomplete="off">
-            <p class="hint" data-i18n="workspace_hint">北京地域选填（推荐），新加坡地域必填。</p>
-            <p id="workspaceIdError" class="field-error"></p>
-          </div>
-          <button id="saveDashscopeRegionSettings" class="ghost" type="button" data-i18n="save_key">保存</button>
-        </details>
       </div>
       </section>
       <section id="settingsProcessingPanel" class="settings-panel hidden" role="tabpanel" aria-labelledby="settingsProcessingTab" data-settings-panel="processing" aria-hidden="true">
@@ -2205,7 +2212,7 @@
           </div>
           <div id="localRuntimeCheckField" class="field hidden"><div class="local-status-row"><p id="localRuntimeCheckStatus" class="local-status" aria-live="polite"></p><button id="openLocalRuntimeSettings" class="inline-link" type="button" data-i18n="local_runtime_view_settings">在 ⚙️ 设置中查看</button></div></div>
           <div id="localModelSettingsEntry" class="field hidden">
-            <p class="hint local-model-settings-hint"><span data-i18n="local_model_settings_hint_prefix">本地模型的下载和缓存可以在 </span><button id="openLocalModelSettings" class="inline-link" type="button" data-i18n="local_model_settings_open">AI 模型</button><span data-i18n="local_model_settings_hint_suffix"> 中管理。</span></p>
+            <p class="hint local-model-settings-hint"><span data-i18n="local_model_settings_hint_prefix">本地模型的下载和缓存可以在 </span><button id="openLocalModelSettings" class="inline-link" type="button" data-i18n="local_model_settings_open">本地转写模型</button><span data-i18n="local_model_settings_hint_suffix"> 中管理。</span></p>
           </div>
           <div id="advancedParamsGroup" class="adv-group">
             <h3 data-i18n="asr_local">本地运行</h3>
@@ -2213,7 +2220,10 @@
               <div id="localDeviceField" class="field hidden"><label for="localDevice" data-i18n="local_device">设备</label><select id="localDevice"><option value="auto" data-i18n="device_auto">自动</option><option value="cpu" data-i18n="device_cpu">CPU</option><option value="cuda" data-i18n="device_cuda">CUDA</option><option value="mps" id="localDeviceMps" hidden disabled>MPS</option></select></div>
               <div id="fireRedPuncField" class="field hidden"><label for="fireRedPunc" data-i18n="firered_punc">自动加标点</label><select id="fireRedPunc"><option value="none" data-i18n="firered_punc_none">不使用</option><option value="ct-punc" data-i18n="firered_punc_ct_punc" selected>使用 ct-punc</option></select></div>
               <div id="recognitionAlignmentModelField" class="field hidden">
-                <label for="recognitionAlignmentModel" data-i18n="recognition_alignment_model">对齐模型</label>
+                <div class="local-model-heading">
+                  <label for="recognitionAlignmentModel" data-i18n="recognition_alignment_model">对齐模型</label>
+                  <button id="openRecognitionAlignmentSettings" type="button" class="inline-link" data-i18n="toolbox_timestamp_model_settings">管理对齐模型</button>
+                </div>
                 <select id="recognitionAlignmentModel">
                   <option value="" data-i18n="alignment_model_none">不调用</option>
                 </select>
@@ -2221,7 +2231,7 @@
                 <p class="hint" data-i18n="recognition_alignment_model_hint">模型不带时间码时，用对齐模型将它补齐。</p>
                 <p id="recognitionAlignmentModelError" class="field-error"></p>
               </div>
-              <p id="dashscopeRegionHint" class="hint hidden"><span data-i18n="dashscope_region_hint_prefix">仅使用中国大陆以外的百炼服务时，才需前往 </span><button id="openDashscopeRegionSettings" class="inline-link" type="button" data-i18n="dashscope_region_hint_link">⚙️ 设置 → AI 模型</button><span data-i18n="dashscope_region_hint_suffix"> 配置服务地域。</span></p>
+              <p id="dashscopeRegionHint" class="hint hidden"><span data-i18n="dashscope_region_hint_prefix">仅使用中国大陆以外的百炼服务时，才需前往 </span><button id="openDashscopeRegionSettings" class="inline-link" type="button" data-i18n="dashscope_region_hint_link">⚙️ 设置 → 大语言模型</button><span data-i18n="dashscope_region_hint_suffix"> 配置服务地域。</span></p>
             </div>
           </div>
         </div>

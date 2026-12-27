@@ -188,7 +188,7 @@ function initRecognitionSheet(controls) {
     asrKey.hide();
     launcherWorkflow?.refresh();
   });
-  for (const id of ["openLocalRuntimeSettings", "openLocalModelSettings", "openDashscopeRegionSettings", "openLanguageSettings"]) {
+  for (const id of ["openLocalRuntimeSettings", "openLocalModelSettings", "openRecognitionAlignmentSettings", "openDashscopeRegionSettings", "openLanguageSettings"]) {
     $(id)?.addEventListener("click", () => sheet.close(), true);
   }
   window.addEventListener("mawpagechange", () => {

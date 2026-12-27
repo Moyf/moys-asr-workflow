@@ -78,9 +78,7 @@ async function openPlan(page, mode, {configuredRoot, rootAfterRuntime} = {}) {
   }, {config, mode, configuredRoot, rootAfterRuntime});
   await page.reload();
   await page.waitForFunction(() => document.body.dataset.workflowReady === 'true');
-  await page.locator('#recognitionExpand').click();
-  await page.locator('#provider').selectOption('local');
-  await page.locator('#openLocalModelSettings').click();
+  await page.evaluate(() => window.MAWLauncher.openSettings('localAsrModelSettingsSection'));
   await page.locator('#localPreparePlan summary').click();
   await expect(page.locator('#localPlanRows')).toContainText('ModelScope');
   await expect.poll(() => page.evaluate(() => window.planCalls)).toEqual([]);

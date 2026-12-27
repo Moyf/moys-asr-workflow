@@ -10,12 +10,12 @@ const preparePlanSteps = {
   alignment: ["prepare_alignment_model", "cancel_alignment_model", "alignmentModelPrepared", "alignmentPrepareCancelled", "alignment_prepare_failed"],
 };
 function preparePlanSelection() {
-  const modelId = $("model").value;
+  const modelId = managedLocalModel()?.id;
   return { modelId, modelPath: state.localModelPaths?.[modelId] || "", alignmentModel: $("recognitionAlignmentModel").value,
     fireredPunc: $("fireRedPunc").value, device: $("localDevice").value };
 }
 function planSameSelection(job) {
-  return job.root === displayedPlanRoot && isLocalProvider() && JSON.stringify(job.selection) === JSON.stringify(preparePlanSelection());
+  return job.root === displayedPlanRoot && managedLocalModel() && JSON.stringify(job.selection) === JSON.stringify(preparePlanSelection());
 }
 function invalidatePreparePlanCache() {
   // A pending reply (including the first one after Run) belongs to the old preview.
@@ -89,12 +89,12 @@ function drawPreparePlan(result) {
 function queuePreparePlanRefresh() {
   ++planRefreshId;
   clearTimeout(planRefreshTimer);
-  if (planJob || !$("localPreparePlan")?.open || !isLocalProvider()) return;
+  if (planJob || !$("localPreparePlan")?.open || !managedLocalModel()) return;
   const request = planRefreshId;
   planRefreshTimer = setTimeout(async () => {
     const selection = preparePlanSelection();
     const result = await bridge("get_local_prepare_plan", selection);
-    if (request === planRefreshId && !planJob && isLocalProvider() && JSON.stringify(selection) === JSON.stringify(preparePlanSelection())) drawPreparePlan(result);
+    if (request === planRefreshId && !planJob && managedLocalModel() && JSON.stringify(selection) === JSON.stringify(preparePlanSelection())) drawPreparePlan(result);
   }, 100);
 }
 function onPreparePlanEvent(event) {
@@ -138,7 +138,7 @@ async function cancelPreparePlan(job) {
 }
 async function runPreparePlan() {
   if (planJob) return cancelPreparePlan(planJob);
-  if (!isLocalProvider() || !displayedPlanRoot) return;
+  if (!managedLocalModel() || !displayedPlanRoot) return;
   ++planRefreshId;
   const job = { selection: preparePlanSelection(), root: displayedPlanRoot, cancelled: false, stage: null };
   planJob = job;

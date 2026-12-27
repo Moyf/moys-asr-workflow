@@ -288,7 +288,7 @@ test('script matching guidance is bilingual, spaced and opens the standalone too
   await page.locator('#toolboxPanel .toolbox-content').evaluate((element) => element.scrollTo({ top: 0, behavior: 'instant' }));
   await page.screenshot({ path: test.info().outputPath('standalone-script-alignment.png') });
   await page.locator('#openScriptAlignmentModelSettings').click();
-  await expect(page.locator('#settingsLlmTab')).toHaveAttribute('aria-selected', 'true');
+  await expect(page.locator('#settingsModelsTab')).toHaveAttribute('aria-selected', 'true');
   await expect(page.locator('#localAlignmentModelList [data-model-id="qwen3-forced-aligner-0.6b"]')).toHaveAttribute('aria-pressed', 'true');
   await page.locator('#navToolbox').click();
   await page.locator('#toolboxMatchTab').click();
