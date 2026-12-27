@@ -138,6 +138,11 @@ async function refreshServerMedia() {
   if (requestId !== serverMediaRequest || jsonPath !== $("jsonPath").value.trim()) return result;
   state.serverMediaOk = Boolean(result.hasMedia && result.mediaExists);
   const projectError = result.field === "jsonPath";
+  const hint = $("serverMediaHint");
+  if (hint?.dataset) {
+    hint.dataset.i18n = result.status === "verification_needed" ? "server_media_verifying" : "server_media_missing";
+    hint.textContent = t(hint.dataset.i18n);
+  }
   $("serverMediaField").classList.toggle("hidden", state.serverMediaOk || projectError);
   if (projectError) setError("jsonPath", errText(result.code, result.detail));
   else if (result.ok || result.status) setError("jsonPath", "");

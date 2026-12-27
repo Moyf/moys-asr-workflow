@@ -2622,6 +2622,24 @@ test('server media accepts a dropped file even when batch mode is selected', asy
   await expect(page.locator('.batch-row')).toHaveCount(0);
 });
 
+test('choosing another project resets the media opt-in', async ({ page }, testInfo) => {
+  await gotoLauncher(page);
+  await page.locator('#navProjects').click();
+  await page.locator('#projectChoose').click();
+  await page.locator('#jsonPath').fill('D:\\Demo\\previous.mosp');
+  await page.locator('#jsonPath').press('Tab');
+  await expect(page.locator('#serverMediaField')).toBeHidden();
+  await page.locator('#serverMediaField').evaluate(element => element.classList.remove('hidden'));
+  await page.locator('#serverRememberMedia').check();
+  const spacing = await page.locator('[for=serverRememberMedia]').evaluate(label =>
+    label.getBoundingClientRect().top - document.getElementById('serverMediaHint').getBoundingClientRect().bottom);
+  expect(spacing).toBeGreaterThanOrEqual(8);
+  await page.locator('#serverMediaField').screenshot({ path: testInfo.outputPath('server-media-field.png') });
+  await page.locator('#pickJson').click();
+  await expect(page.locator('#jsonPath')).toHaveValue('D:\\Demo\\project.json');
+  await expect(page.locator('#serverRememberMedia')).not.toBeChecked();
+  await expect(page.locator('#serverMediaField')).toBeHidden();
+});
 test('artifact context menu exposes exactly three actions and closes on every required path', async ({ page }) => {
   await openLauncher(page);
   await runReplacement(page);

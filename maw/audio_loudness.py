@@ -13,6 +13,7 @@ import threading
 import time
 from pathlib import Path
 
+from maw.media_identity import file_revision
 from maw.gui_platform import (popen_process_tree, process_group_kwargs,
                               release_process_tree, terminate_process_tree)
 
@@ -32,8 +33,7 @@ def volume_filter(value: object) -> str:
 
 
 def _signature(path: Path) -> tuple:
-    stat = path.stat()
-    return str(path.resolve()), stat.st_size, stat.st_mtime_ns, stat.st_ino
+    return str(path.resolve()), *file_revision(path)
 
 
 def parse_loudnorm_report(stderr: str) -> dict:

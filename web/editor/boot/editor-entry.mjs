@@ -34,6 +34,7 @@ import { initMaweTextTiming } from '../media/editor-text-timing.js';
 import { initMaweFloatingPanel } from '../ui/editor-floating-panel.js';
 import { initMaweSettingsPanels } from '../ui/editor-settings-panels.js';
 import { initMaweNinja } from '../ui/editor-ninja.js';
+import { initPreviewAudio } from '../media/editor-preview-audio.js';
 import { initEditorAudioProcessing } from '../media/editor-audio-processing.js';
 import { initEditorGapPlayback } from '../media/editor-gap-playback.js';
 import { initMaweKeyboardTargets } from '../cues/editor-keyboard-targets.js';
@@ -164,6 +165,7 @@ function initializeEditorServices() {
   initMaweSettingsPanels();
   initMaweNinja();
   initEditorAudioProcessing();
+  initPreviewAudio();
   initEditorGapPlayback();
   initMaweKeyboardTargets();
   initMaweShortcuts();

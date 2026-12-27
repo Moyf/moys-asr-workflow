@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+import hashlib
 import json
 import tempfile
 import unittest
+import wave
 from pathlib import Path
 from unittest import mock
 
@@ -81,13 +83,23 @@ class MigrationSaveTests(unittest.TestCase):
             self.assertEqual(server.project.json_path, source)
 
     def test_remember_media_preserves_legacy_format(self):
+        media = self.root / 'clip.wav'
+        with wave.open(str(media), 'wb') as wav:
+            wav.setparams((1, 2, 8000, 0, 'NONE', 'not compressed'))
+            wav.writeframes(b'\x00\x00' * 800)
+        # Independently verify the single-block content-v1 fingerprint.
+        recording = media.read_bytes()
+        proof = len(recording).to_bytes(8, 'big') + hashlib.sha256(recording).digest()
+        metadata = {'source_fingerprint': 'content-v1:' + hashlib.sha256(proof).hexdigest(), 'cache_policy': 'content-v1'}
         for index, schema in enumerate((None, 'moy.asr.project.v1', 'moy.asr.project.v1.5')):
             source = self.root / f'media-{index}.mosp'
             original = self.legacy(schema)
             source.write_text(json.dumps(original), encoding='utf-8')
+            before = source.read_bytes()
             server_editor.remember_project_media(source, 'clip.wav')
             saved = json.loads(source.read_text(encoding='utf-8'))
-            self.assertEqual(saved, {**original, 'media': 'clip.wav'})
+            self.assertEqual(saved, {**original, 'media': 'clip.wav', 'media_metadata': metadata})
+            self.assertEqual(source.with_suffix('.mosp.bak').read_bytes(), before)
 
 
 if __name__ == '__main__':

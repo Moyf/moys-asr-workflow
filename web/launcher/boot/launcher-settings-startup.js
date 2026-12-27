@@ -136,7 +136,7 @@ async function openServerEditor({ allowBlank = false } = {}) {
         expandServer();
         return fail("jsonPath", errText(mediaState.code, mediaState.detail));
       }
-      if ((!mediaState.hasMedia || !mediaState.mediaExists) && !$("serverMediaPath").value.trim()) {
+      if (mediaState.status !== "verification_needed" && (!mediaState.hasMedia || !mediaState.mediaExists) && !$("serverMediaPath").value.trim()) {
         expandServer("serverMediaPath");
         return fail("serverMediaPath", errText("server_media_missing", ""));
       }

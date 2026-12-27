@@ -1,4 +1,5 @@
 import { MaweServerSave } from '../io/editor-server-save.js';
+import { MawePreviewAudio } from './editor-preview-audio.js';
 import { MaweBoot } from '../boot/editor-boot.js';
 import { MaweCueListAnchor } from '../cues/editor-cue-list-anchor.js';
 import { MaweShortcuts } from '../cues/editor-shortcuts.js';
@@ -319,6 +320,7 @@ function syncTransportPosition(duration, current) {
 
 function syncMediaControls() {
   MaweAudioProcessing?.render();
+  MawePreviewAudio?.sync();
   const fullscreenPreview = Boolean(MaweDom.playerWrap && document.fullscreenElement === MaweDom.playerWrap);
   const wasFullscreenPreview = MaweDom.playerWrap?.classList.contains('fullscreen-preview') === true;
   MaweDom.playerWrap?.classList.toggle('fullscreen-preview', fullscreenPreview);

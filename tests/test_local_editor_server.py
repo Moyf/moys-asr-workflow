@@ -27,6 +27,7 @@ from functools import cache
 from pathlib import Path
 from unittest import mock
 
+from maw.media_identity import source_fingerprint
 from maw.project import normalize_project
 from maw.project_tracks import get_main_track, make_project
 import edit
@@ -946,6 +947,8 @@ class LocalEditorServerTests(CompactContainerAssertions, unittest.TestCase):
                 ("reading_project", 5),
                 ("validating_project", 20),
                 ("preparing_media", 35),
+                ("verifying_media", 35),
+                ("verifying_media", 40),
                 ("loading_waveform_cache", 40),
                 ("generating_waveform", 50),
                 ("waveform_ready", 60),
@@ -1234,7 +1237,7 @@ class LocalEditorServerTests(CompactContainerAssertions, unittest.TestCase):
         self.assertEqual(project.media_path, media.resolve())
         self.assertEqual(project.data["media"], media.name)
 
-    def test_local_name_fallback_repairs_a_stale_relative_reference(self) -> None:
+    def test_local_name_fallback_needs_explicit_relink_for_legacy_source(self) -> None:
         media = self.root / "新名字.mp4"
         media.write_bytes(b"media")
         project_path = self.root / "新名字.mosp"
@@ -1243,14 +1246,13 @@ class LocalEditorServerTests(CompactContainerAssertions, unittest.TestCase):
             encoding="utf-8",
         )
 
+        original = project_path.read_bytes()
+        with self.assertRaises(server_editor.MediaResolutionError):
+            server_editor.load_project(project_path, None, str(self.stickers), no_waveform=True, peaks_per_second=100)
         project = server_editor.load_project(
-            project_path,
-            None,
-            str(self.stickers),
-            no_waveform=True,
-            peaks_per_second=100,
+            project_path, str(media), str(self.stickers), no_waveform=True, peaks_per_second=100,
         )
-
+        self.assertEqual(project_path.read_bytes(), original)
         self.assertEqual(project.media_path, media.resolve())
         self.assertEqual(project.data["media"], media.name)
 
@@ -2370,13 +2372,19 @@ class LocalEditorServerTests(CompactContainerAssertions, unittest.TestCase):
                     no_waveform=True, peaks_per_second=100, remember_media=True,
                 )
                 self.assertEqual(project.data["media"], converted.name)
+                self.assertEqual(project.data["media_metadata"]["source_fingerprint"], source_fingerprint(converted))
+                self.assertEqual(project.media_revisions, ((converted, server_editor.file_revision(converted)),))
                 self.assertEqual(self.project_path.read_bytes(), before)
                 server_editor.load_project(
                     self.project_path, str(self.other_media), str(self.stickers),
                     no_waveform=True, peaks_per_second=100, remember_media=True,
                 )
                 remembered = json.loads(self.project_path.read_text(encoding="utf-8"))
-                self.assertEqual(remembered, {**raw, "media": self.other_media.name})
+                self.assertEqual(remembered, {
+                    **raw, "media": self.other_media.name,
+                    "media_metadata": {"source_fingerprint": source_fingerprint(self.other_media), "cache_policy": "content-v1"},
+                })
+                self.assertNotEqual(remembered["media_metadata"]["source_fingerprint"], source_fingerprint(converted))
 
     def test_converted_audio_range_is_served_as_mp4_even_with_a_wrong_system_mime(self) -> None:
         audio = self.root / "converted.m4a"
@@ -2419,7 +2427,7 @@ class LocalEditorServerTests(CompactContainerAssertions, unittest.TestCase):
         audio = self.root / "new.m4a"
         audio.write_bytes(b"converted")
         with server_editor.EditorServer(("127.0.0.1", 0), project, no_waveform=True) as server:
-            server.mp3_imports[audio.name] = (audio, server_editor._project_file_revision(audio))
+            server.mp3_imports[audio.name] = (audio, server_editor._mp3_import_proof(audio))
             old = server.project_binding_payload()
             result = {}
             data = {**project.data, "media": audio.name}
@@ -2429,8 +2437,35 @@ class LocalEditorServerTests(CompactContainerAssertions, unittest.TestCase):
             self.assertEqual(result["saveWarnings"], ["备份写入失败", "最近工程设置写入失败"])
             self.assertNotEqual(result["bindingGeneration"], old["bindingGeneration"])
             self.assertEqual(server.project.media_path, audio)
-            self.assertEqual(Path(json.loads(self.project_path.read_text(encoding="utf-8"))["media"]).name, audio.name)
-            server.save_project(data, binding=result)
+            saved = json.loads(self.project_path.read_text(encoding="utf-8"))
+            self.assertEqual(Path(saved["media"]).name, audio.name)
+            self.assertEqual(saved["media_metadata"], {
+                "source_fingerprint": source_fingerprint(audio), "selected_audio_track": 0, "cache_policy": "content-v1",
+            })
+            server.save_project(saved, binding=result)
+            self.assertEqual(server.project.media_path, audio)
+            server.project.require_current_media()
+            audio.write_bytes(b"replaced media")
+            with self.assertRaises(server_editor.ProjectBindingChangedError):
+                server.project.require_current_media()
+
+    def test_changed_mp3_output_does_not_supplant_a_bound_source(self) -> None:
+        self.project_path.write_text(json.dumps(normalize_project(make_project([], project_fields={"media": self.media.name}))), encoding="utf-8")
+        before = self.project_path.read_bytes()
+        project = server_editor.load_project(
+            self.project_path, None, str(self.stickers), no_waveform=True, peaks_per_second=100,
+        )
+        audio = self.root / "converted.m4a"
+        audio.write_bytes(b"converted")
+        with server_editor.EditorServer(("127.0.0.1", 0), project, no_waveform=True) as server:
+            server.mp3_imports[audio.name] = (audio, server_editor._mp3_import_proof(audio))
+            old = server.project_binding_payload()
+            audio.write_bytes(b"different audio")
+            with self.assertRaisesRegex(server_editor.SaveProjectError, "M4A 已变更"):
+                server.save_project({**project.data, "media": audio.name}, binding=old)
+            self.assertEqual(self.project_path.read_bytes(), before)
+            self.assertEqual(server.project_binding_payload(), old)
+            self.assertEqual(server.project.media_path, self.media)
 
     def test_rejected_attachment_does_not_convert_mp3(self) -> None:
         project = server_editor.load_blank_project(str(self.stickers))
@@ -2440,6 +2475,11 @@ class LocalEditorServerTests(CompactContainerAssertions, unittest.TestCase):
                 server.attach_project(self.project_path.name, {
                     "media": str(self.media), "segments": [{"start": 0, "end": 500, "text": "other"}],
                 })
+            for metadata in ({"source_fingerprint": source_fingerprint(self.other_media)}, {"selected_audio_track": 1}):
+                with self.assertRaisesRegex(server_editor.AttachProjectError, "原片或处理音轨不同"):
+                    server.attach_project(self.project_path.name, {
+                        "media": str(self.media), "segments": [], "media_metadata": metadata,
+                    })
             convert.assert_not_called()
 
     def test_mp3_import_requires_local_origin_token_and_vbr_bytes(self) -> None:
@@ -2481,7 +2521,8 @@ class LocalEditorServerTests(CompactContainerAssertions, unittest.TestCase):
                 project_path, None, str(self.stickers), no_waveform=True, peaks_per_second=100,
             )
 
-        convert.assert_called_once_with(source.resolve(), ffmpeg_path=mock.ANY)
+        convert.assert_called_once_with(source.resolve(), ffmpeg_path=mock.ANY, progress=mock.ANY)
+        self.assertTrue(callable(convert.call_args.kwargs["progress"]))
         self.assertEqual(project.media_path, converted)
         self.assertEqual(project.source_media_path, source.resolve())
         self.assertEqual(project.data["media"], source.name)
@@ -2505,8 +2546,7 @@ class LocalEditorServerTests(CompactContainerAssertions, unittest.TestCase):
         self.assertIsNotNone(project.data.get("spectral"))
         self.assertIsNotNone(project.data.get("waveform_reapeaks"))
 
-    def test_flv_paired_mp4_still_loads_source_reapeaks(self) -> None:
-        """flv 旁已有配对 mp4（resolve 会把 resolved_path 升级为 mp4）：仍按原始 flv 找 .ReaPeaks。"""
+    def test_flv_with_unrelated_mp4_uses_verified_proxy_and_source_reapeaks(self) -> None:
         source = self.root / "clip.flv"
         source.write_bytes(b"flv-content")
         _write_reapeaks_for(source)
@@ -2515,11 +2555,18 @@ class LocalEditorServerTests(CompactContainerAssertions, unittest.TestCase):
         project_path = self.root / "flv.json"
         project_path.write_text(json.dumps({"media": str(source), "segments": []}), encoding="utf-8")
 
-        project = server_editor.load_project(
-            project_path, None, str(self.stickers), no_waveform=False, peaks_per_second=100,
-        )
-
-        self.assertEqual(project.media_path, paired.resolve())
+        proxy = self.root / "verified.mp4"
+        proxy.write_bytes(b"verified")
+        with mock.patch.object(server_editor, "convert_media_for_browser", return_value=proxy) as convert:
+            project = server_editor.load_project(
+                project_path, None, str(self.stickers), no_waveform=False, peaks_per_second=100,
+            )
+        convert.assert_called_once_with(source.resolve(), ffmpeg_path=mock.ANY, progress=mock.ANY)
+        self.assertTrue(callable(convert.call_args.kwargs["progress"]))
+        self.assertEqual(project.media_path, proxy)
+        self.assertEqual(project.source_media_path, source.resolve())
+        self.assertEqual(project.data["media"], source.name)
+        self.assertEqual(paired.read_bytes(), b"mp4-adjacent")
         self.assertIsNotNone(project.data.get("spectral"))
         self.assertIsNotNone(project.data.get("waveform_reapeaks"))
 
@@ -3084,7 +3131,8 @@ class LocalEditorServerTests(CompactContainerAssertions, unittest.TestCase):
                 normalized_saved_project = make_project(
                     [{"id": "main-cue-1", "start": 0, "end": 1000, "text": "保存后的字幕"}],
                     main_fields={"preview_visible": True, "variant": "plain", "export": {"enabled": True}},
-                    project_fields={"media": self.media.name},
+                    project_fields={"media": self.media.name,
+                                    "media_metadata": {"source_fingerprint": source_fingerprint(self.media)}},
                 )
                 status, result = post({"project": saved_project, "filename": None})
                 self.assertEqual(status, 200)
@@ -3408,7 +3456,8 @@ class LocalEditorServerTests(CompactContainerAssertions, unittest.TestCase):
                     make_project(
                         [{"id": "main-cue-1", "start": 0, "end": 1000, "text": "接管后保存"}],
                         main_fields={"preview_visible": True, "variant": "plain", "export": {"enabled": True}},
-                        project_fields={"media": self.media.name},
+                        project_fields={"media": self.media.name,
+                                        "media_metadata": {"source_fingerprint": source_fingerprint(self.media)}},
                     ),
                 )
             finally:

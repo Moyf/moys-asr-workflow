@@ -332,6 +332,9 @@ for (const invalid of ['ReaPeaks', 'media candidate']) {
       });
       await expect(page.getByText(/无法解析 \.ReaPeaks/)).toBeVisible();
     } else {
+      // The input ignores a second change while the first import is saving.
+      // Wait for the save only; the waveform decode must still be pending.
+      await expect.poll(() => page.evaluate(() => MaweServerSave.projectSaveInFlight)).toBe(false);
       await input.setInputFiles({ name: 'invalid.wav', mimeType: 'audio/wav', buffer: Buffer.from('invalid') });
       await expect(page.getByText(/无法播放 invalid\.wav/)).toBeVisible({ timeout: 11_000 });
     }
@@ -371,6 +374,7 @@ for (const next of ['invalid project', 'valid project', 'replacement media']) {
     expect(originalSrc).toMatch(/^blob:/);
 
     if (next === 'replacement media') {
+      await expect.poll(() => page.evaluate(() => MaweServerSave.projectSaveInFlight)).toBe(false);
       await mediaInput.setInputFiles(join(dir, 'b.wav'));
       await expect.poll(() => page.evaluate(() => MaweBoot.DATA.waveform?.source?.name)).toBe('b.wav');
     } else {

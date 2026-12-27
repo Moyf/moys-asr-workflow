@@ -749,13 +749,13 @@
             <input id="serverMediaPath" type="text" autocomplete="off">
             <button id="pickServerMedia" class="ghost" type="button" data-i18n="choose">选择</button>
           </div>
-          <p class="hint warn" data-i18n="server_media_missing">工程找不到媒体时，请手动选择。</p>
+          <p id="serverMediaHint" class="hint warn" data-i18n="server_media_missing">未找到原片或无法确认文件内容，请手动选择原始媒体。</p>
           <p id="serverMediaFlvHint" class="hint warn hidden" data-i18n="flv_media_hint" aria-live="polite">flv 无法预览，将会自动转换成 mp4 格式</p>
           <label class="check-field" style="margin-top: 8px" for="serverRememberMedia">
-            <input id="serverRememberMedia" type="checkbox" checked>
+            <input id="serverRememberMedia" type="checkbox">
             <span data-i18n="server_remember_media">记住关联，更新工程文件</span>
           </label>
-          <p class="hint" style="margin-top: 8px" data-i18n="server_remember_media_hint">成功加载后写回媒体路径并保留备份；取消勾选则仅本次使用。</p>
+          <p class="hint" style="margin-top: 8px" data-i18n="server_remember_media_hint">默认仅本次使用。勾选后，加载成功时更新媒体关联并保留备份。</p>
           <p id="serverMediaPathError" class="field-error"></p>
         </div>
         <div class="project-open-actions"><button id="projectOpenSelected" class="primary" type="button" data-i18n="redesign_open_selected">打开所选工程</button></div>
