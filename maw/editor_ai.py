@@ -550,7 +550,8 @@ def run_timecode_alignment(
     serve.py 注入的 ffmpegPath 此处不消费，运行环境自行解析 ffmpeg。
     结果按 cue id 回传 items，前端核对快照后写回。
     """
-    from maw.alignment_models import QWEN_FORCED_ALIGNER_MODEL_ID, normalize_alignment_model_id
+    from maw.alignment_models import QWEN_FORCED_ALIGNER_MODEL_ID, normalize_alignment_model_id, configured_alignment_model_paths, inspect_alignment_model
+    from maw.gui_config import effective_config
     from maw.local_runtime import LocalRuntimeCancelled, LocalRuntimeError, run_timestamp_alignment_in_runtime
     from maw.postprocess_io import import_project
 
@@ -561,6 +562,13 @@ def run_timecode_alignment(
     report("loading_model", 15)
     language = str(payload.get("lang") or "")
     model_id = normalize_alignment_model_id(str(payload.get("modelId") or QWEN_FORCED_ALIGNER_MODEL_ID))
+    model_path = configured_alignment_model_paths(env_path).get(model_id, "")
+    if model_path:
+        status = inspect_alignment_model(model_id, model_path, runtime_available=True)
+        if status.status == "path_invalid":
+            raise AiTaskError(status.detail)
+        model_path = status.path
+    model_cache_root = effective_config(env_path).model_cache_root
     total = len(cues)
     progress_state = {"events": 0}
 
@@ -588,6 +596,8 @@ def run_timecode_alignment(
                 project_path=project_path,
                 media_path=media_path,
                 model_id=model_id,
+                model_path=Path(model_path) if model_path else None,
+                model_cache_root=Path(model_cache_root) if model_cache_root else None,
                 output_mode="json",
                 alignment_mode="fill",
                 on_event=on_event,

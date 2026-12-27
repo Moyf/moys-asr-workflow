@@ -126,6 +126,13 @@ FireRed 识别的 ct-punc 是可选组件：生成标点并改善断句，不为
 
 AI 模型页的「对齐模型」独立管理 Qwen3-ForcedAligner-0.6B 和 FireRedASR2-CTC。QwenASR、MOSS 与工具箱复用缓存，不重复保存权重。
 
+下载时显示当前来源、准备阶段、用时和实际可观测进度。等待下载源响应、下载器未报告总量或检查文件时，不显示估算百分比。若长时间没有新进展，可继续等待、取消，或手动准备模型。
+
+- Qwen3-ForcedAligner：[Hugging Face](https://huggingface.co/Qwen/Qwen3-ForcedAligner-0.6B/tree/main) / [ModelScope](https://www.modelscope.cn/models/qwen/Qwen3-ForcedAligner-0.6B)。下载完整模型目录，包含配置、分词器和权重；仅下载单个权重文件不够。
+- FireRedASR2-CTC：[官方压缩包](https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-fire-red-asr2-ctc-zh_en-int8-2026-02-25.tar.bz2)。解压后使用包含 `model.int8.onnx` 和 `tokens.txt` 的目录。
+
+在对齐模型列表选中对应模型，指定已有模型目录并重新扫描；清除自定义目录后恢复自动扫描。运行环境与模型文件仍需分别就绪。使用已有目录不会自动复制权重。
+
 工具箱「生成时间码」处理 SRT / MOSP / JSON：默认仅补缺失，或重新生成所有字词时间码。输入不覆盖，失败段保留原范围并报告。工程无有效媒体引用时必须指定原始媒体。用法见 [工具箱](../toolbox/)。
 
 [`tools/timestamp-compare.html`](https://github.com/Moyf/moys-asr-workflow/blob/main/tools/timestamp-compare.html) 可在浏览器检查或按段序号比较工程时间码；SRT 只参加段级比较。它是检查工具，不是对齐器或自动验收结论。

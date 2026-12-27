@@ -129,7 +129,8 @@ class PrepareHubSnapshotTests(unittest.TestCase):
 
         def observe(record):
             reports.append(record)
-            stop.set()  # user cancels on seeing the switch after the first attempt
+            if record.get("phase") == "fallback":
+                stop.set()  # user cancels on seeing the switch after the first attempt
 
         with reporting_snapshot_progress(observe), \
                 mock.patch("maw.hub_download._find_cached_snapshot", return_value=None), \
@@ -137,7 +138,8 @@ class PrepareHubSnapshotTests(unittest.TestCase):
                 mock.patch("maw.hub_download._modelscope_snapshot_download") as mirror:
             with self.assertRaisesRegex(RuntimeError, "取消"):
                 prepare_hub_snapshot("Qwen/model", cancel_event=stop)
-        self.assertEqual([(r["phase"], r["source"]) for r in reports], [("fallback", "ModelScope")])
+        self.assertEqual([(r["phase"], r.get("source")) for r in reports],
+                         [("check_cache", None), ("connect", "Hugging Face"), ("fallback", "ModelScope")])
         mirror.assert_not_called()
 
     def test_double_failure_reports_both_errors(self) -> None:
