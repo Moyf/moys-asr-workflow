@@ -22,6 +22,9 @@ test.beforeEach(async ({ page }, testInfo) => {
   const englishTracks = testInfo.title.includes('secondary and overlay');
   writeFileSync(project, JSON.stringify(importProject({
     media: '', segments: tracks, waveform: generateWaveformPayload(8000),
+    ...(testInfo.title.startsWith('classic single-row') ? { workspace: {
+      schema: 'moy.asr.editor.workspace.v1', preset: 'classic', selectedPreset: 'classic', waveformMode: 'basic',
+    } } : {}),
     ...(testInfo.title.includes('frame-based') ? { timebase: { unit: 'frames', fps: 25 } } : {}),
     multi_subtitle: {
       schema: 'moy.asr.multi_subtitle.v1', enabled: true, display_mode: 'both',
@@ -123,6 +126,7 @@ test('panel visibility keeps dragged grid proportions through save, switch and r
   await checkWidth();
   await panel.check();
   await checkWidth();
+  expect((await layout()).preset).toBe('wave-right');
   const { tree } = await layout();
   expect(tree.ratio).toBeCloseTo(60, 1);
   expect(tree.children[0].ratio).toBeCloseTo(36, 1);
@@ -153,6 +157,71 @@ test('panel visibility keeps dragged grid proportions through save, switch and r
   expect((await layout()).tree.ratio).toBeCloseTo(50, 1);
 });
 
+test('classic single-row renderer returns after showing the last hidden section, undo and reopen', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 1050 });
+  const root = page.locator('#editor-workspace');
+  const toggle = async (name, visible) => {
+    const menu = page.locator('#layout-visible-control');
+    if (!await menu.evaluate(el => el.open)) await menu.locator('summary').click();
+    await menu.locator('[data-layout-visible="' + name + '"]').setChecked(visible);
+    await page.keyboard.press('Escape');
+  };
+  const classic = async () => {
+    await expect(workspaces(page)).toHaveValue('classic');
+    await expect(root).toHaveClass(/layout-classic/);
+    await expect(root).toHaveClass(/waveform-basic/);
+    const wave = root.locator(':scope > .waveform-pane');
+    const cues = root.locator(':scope > .cues-container');
+    await expect(wave).toBeVisible();
+    await expect(wave).toHaveCSS('flex-basis', '156px');
+    const bounds = await wave.boundingBox();
+    expect(bounds.height).toBeCloseTo(156, 0);
+    expect((await cues.boundingBox()).y - bounds.y - bounds.height).toBeGreaterThanOrEqual(8);
+    await expect(root.locator('.free-layout-root')).toHaveCount(0);
+  };
+  await classic();
+  await toggle('player', false);
+  await toggle('panel', false);
+  await toggle('player', true);
+  await expect(root.locator('.current-cue-panel')).toBeHidden();
+  await toggle('panel', true);
+  await classic();
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect(root.locator('.current-cue-panel')).toBeHidden();
+  await page.keyboard.press('ControlOrMeta+Shift+z');
+  await classic();
+  await toggle('panel', false);
+  await page.keyboard.press('ControlOrMeta+s');
+  await expect.poll(() => JSON.parse(readFileSync(project, 'utf8')).workspace)
+    .toMatchObject({ preset: 'classic', selectedPreset: 'classic', waveformMode: 'basic', hiddenModules: ['panel'] });
+  await page.reload();
+  await expect(root.locator('.current-cue-panel')).toBeHidden();
+  await toggle('panel', true);
+  await classic();
+  await photo(page, 'classic-restored');
+});
+
+test('resizing a temporary split with a section hidden keeps the deliberate custom ratio', async ({ page }) => {
+  const summary = page.locator('#layout-visible-control summary');
+  const panel = page.locator('[data-layout-visible="panel"]');
+  await summary.click();
+  await panel.uncheck();
+  await summary.click();
+  const split = page.locator('.free-layout-root > .layout-split');
+  const divider = await split.locator(':scope > .layout-split-divider').boundingBox();
+  const root = await split.boundingBox();
+  await page.mouse.move(divider.x + divider.width / 2, divider.y + 60);
+  await page.mouse.down();
+  await page.mouse.move(root.x + root.width * 0.57, divider.y + 60, { steps: 5 });
+  await page.mouse.up();
+  await summary.click();
+  await panel.check();
+  await expect(split).toBeVisible();
+  const layout = await page.evaluate(() => MaweCoreState.waveformEditor.getLayoutData());
+  expect(layout.preset).toBe('custom');
+  expect(layout.tree.ratio).toBeCloseTo(57, 0);
+});
+
 test('compact grid rows survive entering layout edit mode and restoring its tree', async ({ page }) => {
   await page.evaluate(() => MaweCoreState.waveformEditor.setLayoutData({
     preset: 'wave-right', rows: [15, 10, 75],
@@ -180,6 +249,7 @@ test('panel visibility respects a reversed classic grid and preserves an existin
   };
   await toggle();
   const tree = () => page.evaluate(() => MaweCoreState.waveformEditor.getLayoutData().tree);
+  await expect(page.locator('#editor-workspace')).toHaveClass(/layout-classic/);
   const bottom = (await tree()).children[1].children[1];
   expect(bottom.children.map(node => node.id)).toEqual(['cues', 'wave']);
   expect(bottom.ratio).toBe(36);

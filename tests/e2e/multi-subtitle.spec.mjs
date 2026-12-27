@@ -3432,7 +3432,7 @@ test.describe('alignment scope', () => {
       let warning;
       page.once('dialog', async dialog => { warning = dialog.message(); await dialog.accept(); });
       await page.keyboard.press('h');
-      expect(warning).toContain(`裁短 ${count} 条。`);
+      expect(warning).toContain(`裁短 ${count} 条副字幕。`);
       expect(await ranges(page)).toEqual([
         ['sub0', 1000, 1100], ['sub1', 1100, 4500], ['sub2', trimNeighbor ? 4500 : 5150, 6100],
       ]);

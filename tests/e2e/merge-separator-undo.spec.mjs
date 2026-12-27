@@ -139,6 +139,7 @@ test('直接合并副轨和叠加轨时，撤销只清除当前轨的自动字�
   await page.keyboard.press('c');
   let undo=action(page,'已添加中间空格');
   await expect(undo).toHaveText('撤销');
+  await expect(page.locator('.hint-card:not([inert])').filter({ hasText: '原绑定已解除' })).toBeVisible();
   const merged=await data(page);
   expect(companion(merged)[0].text).toBe('Harbor notes next scene');
   await undo.click();

@@ -164,13 +164,17 @@ async function stubSavePicker(page) {
 let tempDir;
 let server;
 
-test.beforeAll(async () => {
-  tempDir = makeTempDir('ass-export');
-  const mediaPath = join(tempDir, 'synthetic.wav');
-  const projectPath = join(tempDir, 'project.json');
+async function startAssEditor(directory) {
+  const mediaPath = join(directory, 'synthetic.wav');
+  const projectPath = join(directory, 'project.json');
   generateWav(mediaPath, DURATION_MS / 1000);
   generateAssProjectJson(projectPath);
-  server = await startServer(projectPath, mediaPath, await findFreePort());
+  return startServer(projectPath, mediaPath, await findFreePort());
+}
+
+test.beforeAll(async () => {
+  tempDir = makeTempDir('ass-export');
+  server = await startAssEditor(tempDir);
 });
 
 test.afterAll(async () => {
@@ -269,9 +273,24 @@ test('preview font Enter prefers an exact scanned name over a preset prefix', as
   await expect(input).toHaveValue('Arial');
 });
 
-test('ASS font search leaves style and linked cue untouched until explicit selection', async ({ page }) => {
+// 本用例会真正保存字体并重载，单独使用工程目录及其中的 .settings，避免影响默认样式导出。
+const fontSearchTest = test.extend({
+  fontEditor: async ({}, use) => {
+    const directory = makeTempDir('ass-font-search');
+    let editor;
+    try {
+      editor = await startAssEditor(directory);
+      await use(editor);
+    } finally {
+      await editor?.stop();
+      cleanupTempDir(directory);
+    }
+  },
+});
+
+fontSearchTest('ASS font search leaves style and linked cue untouched until explicit selection', async ({ page, fontEditor }) => {
   await disableOnboarding(page, { skipNewFeatures: true });
-  await page.goto(server.url);
+  await page.goto(fontEditor.url);
   await openSettingsPage(page, 'subtitle-style');
   await page.locator('#ass-style-manager-open').click();
   await page.locator('#ass-style-list [data-ass-selection-id="ass"]').click();

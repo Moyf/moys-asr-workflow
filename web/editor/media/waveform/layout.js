@@ -456,7 +456,7 @@ export function createWaveformModule(dependencies) {
       : cloneLayoutTree(preset === 'classic' ? CLASSIC_LAYOUT_EDIT_TREE : DEFAULT_RIGHT_LAYOUT_TREE);
     return {
       schema: WORKSPACE_SCHEMA,
-      preset: hiddenModules.length ? 'custom' : preset,
+      preset,
       hiddenModules,
       waveformMode,
       waveformSettings,

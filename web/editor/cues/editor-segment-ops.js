@@ -273,7 +273,10 @@ export function mergeSegments(idxs, onMerged = null, sourceIndex = null) {
     const impactText = MaweMultiSubtitleCore.boundSyncImpactText(syncImpact);
     const speakerText = speakerSyncImpactText(syncImpact);
     const message = `已合并 ${sorted.length} 条${impactText ? `，${impactText}` : ''}${speakerText ? `，${speakerText}` : ''}`;
-    MaweHint.flashHint(MAWE_I18N?.translateText?.(message) || message, impactText ? 'warning' : 'success');
+    // 分隔符撤销会成为最新的叠放提示。单独显示同步影响，避免遮住裁短、解绑或说话人变更。
+    MaweHint.flashHint(MAWE_I18N?.translateText?.(message) || message, impactText ? 'warning' : 'success', {
+      dismissible: Boolean(committed && result.correction && (impactText || speakerText)),
+    });
     if (committed) showForgeSeam(forgeSeam);
     if (committed) showMergeSeparatorNotice(command.record, result.correction, 'main', result.merged);
     if (committed) onMerged?.(sorted[0], result.merged, result.firstJunctionOffset, forgeSeam);
@@ -364,6 +367,7 @@ export function mergeExtensionSegments(idxs, track = MaweMultiSubtitleCore.getAc
         ? `已合并 ${sorted.length} 条副字幕，原绑定已解除`
         : `已合并 ${sorted.length} 条副字幕`,
       'success',
+      { dismissible: Boolean(committed && correction && hadBindings) },
     );
     if (committed) showForgeSeam(forgeSeam);
     if (committed) showMergeSeparatorNotice(command.record, correction, 'extension', merged, track.id);
