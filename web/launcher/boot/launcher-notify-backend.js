@@ -125,6 +125,7 @@ function handleBackendEvent(event) {
   if (event.type === "postprocess_status") window.MAWLauncher?.onPostprocessStatus?.(event);
   if (event.type === "postprocess_stream") window.MAWLauncher?.onPostprocessStream?.(event);
   if (event.type === "postprocess_pipeline") window.MAWLauncher?.onPostprocessPipeline?.(event);
+  if (event.type === "media_tool_stage") window.MAWLauncher?.onMediaToolStage?.(event);
   if (event.type === "media_tool_log") window.MAWLauncher?.onMediaToolLog?.(event);
   if (event.type === "modelProgress") {
     if (!state.localPreparing) return;
