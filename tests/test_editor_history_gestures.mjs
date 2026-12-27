@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import vm from 'node:vm';
+import { createScopedUndoNotice } from '../web/editor/state/editor-scoped-undo.js';
 import { createUtilsModule } from '../web/shared/utils/history.js';
 import { runtimeProject, projectModel } from './helpers/runtime-project.mjs';
 import { invokedInitModuleSource } from './helpers/init-module-source.mjs';
@@ -18,10 +19,10 @@ function fixture() {
     extensions: [{ segments: [{ id: 'extension', start: 1100, end: 2100 }] }],
   });
   const buttons = { 'undo-btn': {}, 'redo-btn': {} };
-  const context = vm.createContext({ window: { AsrEditorUtils: {
+  const context = vm.createContext({ createScopedUndoNotice, queueMicrotask, window: { AsrEditorUtils: {
     ...projectModel, ...utils, normalizeMarkers: clone, cloneMarkerValue: clone,
   }, removeEventListener() {} }, document: { getElementById: id => buttons[id] },
-  MaweBoot: { DATA: data }, MaweState: { changes: {}, markProjectDirty() {} },
+  MaweBoot: { DATA: data }, MaweState: { changes: {}, markProjectDirty() {}, onProjectDirtyChange() {}, observeProjectLoad() {} },
   MaweCoreState: {}, MaweHint: { flashHint() {} },
   MaweInlineEdit: { editingState: null },
   MaweWordTiming: { clearSelection() {} },

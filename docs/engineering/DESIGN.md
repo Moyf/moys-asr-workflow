@@ -117,8 +117,8 @@ column. Long paths use `overflow-wrap: anywhere` and never force horizontal scro
   endpoint. Saved keys are displayed only as masked values.
 - The floating button and drawer expose `aria-expanded`, dialog labeling, keyboard
   focus, Escape close, and visible focus rings.
-- Artifact buttons show localized type labels while keeping filename and full path in
-  title and accessible text. Their context menu uses the existing overlay, border,
+- Artifact buttons show localized type labels and expose the filename and full path
+  in the shared tooltip and accessible text. Their context menu uses the existing overlay, border,
   radius, shadow, focus, and 4px spacing tokens; it opens at the pointer, clamps to an
   8px viewport inset, focuses the first action, and closes on action, Escape, outside
   pointer input, or replacement by another artifact menu.
@@ -237,3 +237,49 @@ Readability is a product constraint, not optional polish.
   Server editor during normal development; regenerate `blank-editor.html`
   with `uv run python edit.py --blank` only before a release or when explicitly
   requested.
+
+## 8. Dismissing small dialogs (Launcher and Editor)
+
+- Small dialogs such as action menus, pickers and quick previews must close
+  when the user clicks or taps the surrounding backdrop. Keep a visible close
+  control and support Escape.
+- Only dismiss the topmost dialog when the press and release both occur
+  outside its bounds. Interior padding counts as part of the dialog. Dragging
+  a selection out of the dialog must leave it open.
+- Treat dismissal as Cancel. Protect unsaved edits, never confirm an action
+  or activate a control underneath, and return focus to the opener when available.
+
+## 9. Shared tooltips (Launcher, Editor and interactive prototypes)
+
+- Use `web/shared/tooltip.js` and the matching `.mawe-tooltip` styles for hover
+  hints. Initialize the component once in each document, including standalone
+  interactive prototypes. Use `data-title` for new hints. The shared component
+  converts legacy HTML `title` attributes to prevent duplicate native tooltips.
+- Give icon buttons a localized `aria-label`. Add `data-tooltip-focus` to reuse
+  that label as the tooltip, or `data-tooltip-on-focus` with `data-title` for
+  a longer explanation. Keep accessible names independent of hover.
+- Check keyboard focus, pointer hover and Escape. Verify that hints stay within
+  the viewport and appear above the active dialog without intercepting clicks.
+
+## 10. Layout stability during interaction (required)
+
+Launcher, Editor and interactive prototypes must keep the active control
+in place during reversible, in-place actions. A user must be able to toggle
+a switch, collapse a section or switch tabs back and forth without having
+to chase a moving target.
+
+- Keep the trigger and its hit area at the same viewport coordinates.
+  Keep the entire tab or option row stable. Preserve keyboard focus and
+  scroll position through re-renders, delayed updates and validation.
+- Keep temporarily unused fields in place, disabled and visibly muted.
+  Preserve their values and restore them when applicable. For example,
+  green-screen output without audio disables the media picker. Selecting
+  audio enables it again with the same file. An unused field is not invalid.
+- Put conditional content below the trigger or reserve space for it.
+  Account for wrapping, scrollbar changes and scroll clamping near the end
+  of a panel. Animating the shift does not satisfy this requirement.
+- Verify at default and narrow widths, including a scrolled panel. Click
+  twice at the same screen coordinates without moving the pointer. Check
+  that the original state returns, the trigger stays put and neither click
+  hits another control. Repeat by keyboard and check focus. Intentional
+  navigation and explicit scrolling are outside this in-place rule.

@@ -35,6 +35,20 @@ test('all default commands survive validation and reset; aliases remain active',
   assert.equal(api.resolveEvent(event('Backspace')).key, 'Backspace');
   assert.equal(api.resolveEvent(event('y', { ctrlKey: true })).key, 'y');
 });
+test('legacy overrides retain formatting chords and remapping cannot intercept ordinary typing', () => {
+  const saved = '{"save":["Mod+b"],"command-palette":["Mod+/"]}';
+  const { api, stored } = setup(saved);
+  const bindings = id => api.bindings(api.commands.find(entry => entry.id === id));
+  assert.deepEqual(bindings('save'), ['Mod+b']);
+  assert.deepEqual(bindings('command-palette'), ['Mod+/']);
+  assert.deepEqual(bindings('format-emphasis'), []);
+  assert.deepEqual(bindings('format-muted'), []);
+  assert.equal(stored(), saved);
+  assert.throws(() => api.setBinding('format-emphasis', 'b'), /Ctrl\/Cmd/);
+  assert.throws(() => api.setBinding('format-emphasis', 'Mod+Shift+b'), /拆分字幕/);
+  api.setBinding('format-emphasis', 'Mod+F8');
+  assert.deepEqual(bindings('format-emphasis'), ['Mod+F8']);
+});
 test('confirmed transfer removes only conflicting physical bindings and writes once', () => {
   const { api, stored } = setup('{"redo":["Mod+Shift+z","Mod+y"]}');
   assert.throws(() => api.setBinding('save', 'Mod+y'), {

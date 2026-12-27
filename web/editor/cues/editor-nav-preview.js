@@ -203,6 +203,7 @@ export function getPointerBoundaryEditTarget(context) {
 
 // Z：起点定位；X：终点定位。多选时只接受一组绑定字幕。
 export function handlePointerBoundaryShortcut(event, edge) {
+  if (document.getElementById('wrap-chars-modal')?.classList.contains('show')) return;
   if (event.key !== (edge === 'start' ? 'z' : 'x')
       && event.key !== (edge === 'start' ? 'Z' : 'X')) return;
   if (event.repeat || MaweInlineEdit.editingState || MaweInlineEdit.extensionEditingState || isTextEditingTarget(event)) return;

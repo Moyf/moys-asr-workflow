@@ -195,7 +195,9 @@ def run_test_connection(
     }
 
 
-def list_models(env_path: Path, provider_id: str | None = None) -> list[str]:
+def list_models(
+    env_path: Path, provider_id: str | None = None, *, reasoning_efforts: dict[str, list[str]] | None = None,
+) -> list[str]:
     """拉取供应商的可用模型列表（OpenAI 兼容 /models）。"""
     from maw.postprocess_llm import list_llm_models
 
@@ -204,7 +206,7 @@ def list_models(env_path: Path, provider_id: str | None = None) -> list[str]:
         raise LlmClientError("该供应商还没有配置 API URL，请先在设置中填写。")
     if not settings.api_key and postprocess_api_key_required(settings.provider_id, settings.base_url):
         raise LlmClientError("该供应商缺少 API Key，请先在设置中填写并保存。")
-    return list_llm_models(settings)
+    return list_llm_models(settings, reasoning_efforts=reasoning_efforts)
 
 
 # 文本任务共用 complete_subtitle_groups 的 JSON 协议：输入 cues（id+text），

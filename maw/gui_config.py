@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import json
 import os
+import tempfile
+import threading
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
@@ -157,6 +159,8 @@ class EffectiveConfig:
     theme: str | None = None
     # 任务完成后是否发送系统通知（Launcher「通用 → 完成通知」，默认关闭）。
     notify_on_complete: bool = False
+    auto_check_updates: bool = True
+    include_beta_updates: bool = False
     # 断句与标点（Launcher「设置 → 断句与标点」，单 JSON 键 MAW_GUI_SEGMENTATION）。
     # 空串表示跟随模型默认；这里只透传 trim 字符串，数值合法性由任务提交校验。
     gap_split: str = ""
@@ -899,11 +903,55 @@ def _env_bool(value: str, default: bool = False) -> bool:
     return default
 
 
+# Native WebView bridge methods run on separate threads. Keep each read/merge/write
+# together, not the remote credential checks which can take seconds.
+_ENV_WRITE_LOCK = threading.Lock()
+
+
 def save_env(path: Path, updates: Mapping[str, str]) -> None:
+    with _ENV_WRITE_LOCK:
+        _merge_env(path, updates)
+
+
+def _preserve_env_permissions(target: Path, temporary: Path) -> None:
+    if not target.exists():
+        return
+    if os.name != "nt":
+        # mkstemp is owner-only. Never grant a right the owner did not have.
+        mode = target.stat().st_mode & 0o600
+        if not mode & 0o200:
+            raise PermissionError("Read-only configuration")
+        temporary.chmod(mode)
+        return
+
+    # Windows chmod only toggles read-only. Copy the existing DACL before
+    # writing credentials, including protection from parent ACL inheritance.
+    import ctypes
+    from ctypes import wintypes
+
+    security = ctypes.WinDLL("advapi32", use_last_error=True)
+    dacl = 0x00000004
+    size = wintypes.DWORD()
+    security.GetFileSecurityW(str(target), dacl, None, 0, ctypes.byref(size))
+    if not size.value:
+        raise ctypes.WinError(ctypes.get_last_error())
+    descriptor = ctypes.create_string_buffer(size.value)
+    if not security.GetFileSecurityW(str(target), dacl, descriptor, size.value, ctypes.byref(size)):
+        raise ctypes.WinError(ctypes.get_last_error())
+    control, revision = wintypes.WORD(), wintypes.DWORD()
+    if not security.GetSecurityDescriptorControl(descriptor, ctypes.byref(control), ctypes.byref(revision)):
+        raise ctypes.WinError(ctypes.get_last_error())
+    if control.value & 0x1000:  # SE_DACL_PROTECTED
+        dacl |= 0x80000000  # PROTECTED_DACL_SECURITY_INFORMATION
+    if not security.SetFileSecurityW(str(temporary), dacl, descriptor):
+        raise ctypes.WinError(ctypes.get_last_error())
+
+
+def _merge_env(path: Path, updates: Mapping[str, str]) -> None:
     for key, value in updates.items():
         if "\x00" in value or (value and value.splitlines() != [value]):
             raise ValueError(f"{key}: value must not contain control characters")
-    target = Path(path)
+    target = Path(path).resolve()
     target.parent.mkdir(parents=True, exist_ok=True)
     text = _initial_env_text(target)
     lines = text.splitlines()
@@ -919,7 +967,17 @@ def save_env(path: Path, updates: Mapping[str, str]) -> None:
     for key, value in updates.items():
         if key not in seen:
             output.append(f"{key}={value}")
-    _ = target.write_text("\n".join(output).rstrip("\n") + "\n", encoding="utf-8", newline="\n")
+    fd, name = tempfile.mkstemp(dir=target.parent, prefix=f".{target.name}.", suffix=".tmp")
+    temporary = Path(name)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as stream:
+            _preserve_env_permissions(target, temporary)
+            stream.write("\n".join(output).rstrip("\n") + "\n")
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(temporary, target)
+    finally:
+        temporary.unlink(missing_ok=True)
 
 
 def effective_config(path: Path = DEFAULT_ENV_PATH, environ: Mapping[str, str] | None = None) -> EffectiveConfig:
@@ -955,6 +1013,8 @@ def effective_config(path: Path = DEFAULT_ENV_PATH, environ: Mapping[str, str] |
         zoom_percent=normalize_zoom_percent(pick("MAW_GUI_ZOOM_PERCENT", "100")),
         theme=_gui_theme(pick_optional("MAW_GUI_THEME")),
         notify_on_complete=_env_bool(pick("MAW_GUI_NOTIFY_ON_COMPLETE"), default=False),
+        auto_check_updates=_env_bool(pick("MAW_GUI_AUTO_CHECK_UPDATES"), default=True),
+        include_beta_updates=_env_bool(pick("MAW_GUI_INCLUDE_BETA_UPDATES")),
         gap_split=segmentation.get("gapSplit", ""),
         min_len=segmentation.get("minLen", ""),
         max_len=segmentation.get("maxLen", ""),

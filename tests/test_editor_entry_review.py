@@ -22,6 +22,10 @@ class ActualVersionRetirementTests(CompactContainerAssertions, unittest.TestCase
         return subprocess.run([sys.executable, *args], cwd=self.root, env=env,
                               capture_output=True, text=True, timeout=45)
 
+    def test_source_snapshot_contains_original_editor_logo(self):
+        original = Path(__file__).resolve().parents[1] / "assets" / "show.webp"
+        self.assertEqual((self.root / "assets" / "show.webp").read_bytes(), original.read_bytes())
+
     def test_actual_two_metadata_rejects_both_production_cli_entries(self):
         for command in (["edit.py", "--blank"], ["maw_gui.py", "-i", "missing.wav", "--html"]):
             with self.subTest(command=command):

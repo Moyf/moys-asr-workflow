@@ -35,8 +35,26 @@ class NewFeaturePreferencesTest(unittest.TestCase):
         self.assertEqual(sorted(prefs["seen"]), sorted(f"card-{i}" for i in range(12)))
         self.assertEqual(prefs["recent"], "card-3")
 
+    def test_editor_reviews_are_distinct_from_dismissals_and_merge(self):
+        new_features.update_preferences("editor", {"viewed": "dismissed"})
+        self.assertNotIn("reviewed", new_features.read_preferences("editor"))
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            list(pool.map(lambda card: new_features.update_preferences("editor", {"viewed": card, "reviewed": card}),
+                          ("first", "second")))
+        new_features.update_preferences("editor", {"viewed": "second", "reviewed": "second"})
+        new_features.update_preferences("editor", {"enabled": False})
+        prefs = new_features.read_preferences("editor")
+        self.assertEqual(sorted(prefs["reviewed"]), ["first", "second"])
+        self.assertIn("dismissed", prefs["seen"])
+        with self.assertRaises(ValueError):
+            new_features.update_preferences("launcher", {"reviewed": "first"})
+        with self.assertRaises(ValueError):
+            new_features.update_preferences("editor", {"viewed": "first", "reviewed": "second"})
+        self.assertNotIn("reviewed", new_features.read_preferences("launcher"))
+
     def test_corrupt_store_and_invalid_updates_do_not_reset_preferences(self):
-        for invalid in ([], {}, {"surface": "launcher"}, {"enabled": 1}, {"viewed": "../project"}):
+        for invalid in ([], {}, {"surface": "launcher"}, {"enabled": 1}, {"viewed": "../project"},
+                        {"resetHistory": False}, {"resetHistory": 1}, {"resetHistory": True, "enabled": False}):
             with self.assertRaises(ValueError):
                 new_features.update_preferences("editor", invalid)
         self.assertFalse(self.root.exists())
@@ -48,6 +66,19 @@ class NewFeaturePreferencesTest(unittest.TestCase):
         with self.assertRaises(sqlite3.DatabaseError):
             new_features.update_preferences("editor", {"enabled": True})
         self.assertEqual(path.read_bytes(), b"bad settings")
+
+    def test_restart_clears_only_selected_history_and_merges_later_writes(self):
+        new_features.update_preferences("editor", {"viewed": "old", "reviewed": "old", "enabled": False})
+        new_features.update_preferences("launcher", {"viewed": "launcher-card"})
+        launcher = new_features.read_preferences("launcher")
+        cleared = new_features.update_preferences("editor", {"resetHistory": True})
+        self.assertEqual(cleared, {"enabled": False, "seen": [], "recent": ""})
+        self.assertEqual(new_features.read_preferences("editor"), cleared)
+        self.assertEqual(new_features.read_preferences("launcher"), launcher)
+        new_features.update_preferences("editor", {"viewed": "new"})
+        new_features.update_preferences("launcher", {"resetHistory": True})
+        self.assertEqual(new_features.read_preferences("editor")["seen"], ["new"])
+        self.assertEqual(new_features.read_preferences("launcher")["seen"], [])
 
     def test_invalid_stored_shape_does_not_pass_for_default_preferences(self):
         new_features.update_preferences("editor", {"viewed": "card-a"})

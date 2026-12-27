@@ -178,6 +178,7 @@ def embed_media_caches(
         decode_path = source_path
     if decode_audio_track is None:
         decode_audio_track = audio_track if decode_path == source_path else 0
+    print("[waveform] 正在生成波形缓存...")
     waveform_result = embed_waveform(
         project,
         decode_path,
@@ -301,6 +302,8 @@ def embed_media_caches(
                 audio_track=audio_track,
                 default_audio_track=default_audio_track,
             )
+    if not project.get("waveform") and not project.get("waveform_reapeaks"):
+        print("[waveform] 未生成可用波形缓存")
     thumbnail_manifest = None
     thumbnail_error = None
     if generate_keyframes and os.environ.get("MAW_MEDIA_KEYFRAMES", "1") == "0":
