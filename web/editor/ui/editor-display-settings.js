@@ -14,7 +14,7 @@ export function initMaweDisplaySettings() {
 
 
 
-  function applyCueListDisplaySettings({ preserveCueListScroll = true } = {}) {
+  function applyCueListDisplaySettings({ preserveCueListScroll = true, renderingCues = false } = {}) {
   const cueListAnchor = preserveCueListScroll ? MaweCueListAnchor.captureCueListRenderAnchor() : null;
   MaweDom.cueListShowIndexToggle.checked = MaweSettings.EDITOR_SETTINGS.cueListShowIndex;
   MaweDom.cueListShowTimeToggle.checked = MaweSettings.EDITOR_SETTINGS.cueListShowTime;
@@ -23,9 +23,19 @@ export function initMaweDisplaySettings() {
   MaweDom.cueListAutoScrollOnClickToggle.checked = MaweSettings.EDITOR_SETTINGS.cueListAutoScrollOnClick;
   MaweDom.cueListKeepSplitVisibleToggle.checked = MaweSettings.EDITOR_SETTINGS.cueListKeepSplitVisible;
   MaweCueElements.syncCharCountThresholdInputs(MaweSettings.EDITOR_SETTINGS.cueListCharcountThreshold);
+  // 保存校验可能临时展开了禁用项；重新应用偏好时同步选区和可见行数。
+  const visibilityChanged = MaweDom.hideDisabled !== MaweSettings.EDITOR_SETTINGS.cueListHideDisabled;
   MaweDom.hideDisabled = MaweSettings.EDITOR_SETTINGS.cueListHideDisabled;
   MaweDom.hideDisabledToggle.checked = MaweDom.hideDisabled;
   MaweCoreState.container.classList.toggle('hide-disabled', MaweDom.hideDisabled);
+  if (visibilityChanged) {
+    if (MaweDom.hideDisabled) MaweSelection.pruneHiddenSelections();
+    // renderAll 会在刷新颜色筛选后统一应用搜索并刷新波形。
+    if (!renderingCues) {
+      MaweSearch.applySearch(MaweDom.searchEl.value, { refreshText: false, preserveCueListScroll: false });
+      MaweCoreState.waveformEditor?.updateDisabledVisibility();
+    }
+  }
   MaweCoreState.container.classList.toggle('hide-cue-index', !MaweSettings.EDITOR_SETTINGS.cueListShowIndex);
   MaweCoreState.container.classList.toggle('hide-cue-time', !MaweSettings.EDITOR_SETTINGS.cueListShowTime);
   // 设置保留用户的显示偏好；当前工程完全没有表情包时，整列仍自动收起，
