@@ -139,9 +139,10 @@ class ConsumerSelectionTests(unittest.TestCase):
         self.assertEqual(plan['mode'], 'targeted')
         self.assertNotIn('tests/e2e/filmstrip-real.spec.mjs', plan['e2e_specs'])
         # Check identities, not a size cap: save integrity and word timing both
-        # exercise real saves. An unrelated spec must not replace either one.
+        # exercise real saves. ASS cue positioning also exercises save during a drag.
+        # An unrelated spec must not replace any of these consumers.
         consumers = (
-            'audio-processing', 'editor-i18n-save', 'editor-save-integrity', 'editor-session-state',
+            'ass-cue-position', 'audio-processing', 'editor-i18n-save', 'editor-save-integrity', 'editor-session-state',
             'editor-transactions', 'modal-save-investigation', 'open-project-attach',
             'pr239-view-save-integration', 'project-async-lifecycle', 'project-boundary',
             'project-font-check', 'timed-text-save-shortcuts', 'v2-color-merge-save',
