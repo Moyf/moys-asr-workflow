@@ -45,6 +45,7 @@ export function editError(text, original) {
   return "";
 }
 
+/** @returns {[number, number] | null} */
 export function selectedRange(text, start, end) {
   if (!segmenter || !Number.isInteger(start) || !Number.isInteger(end) || start < 0 || end <= start) return null;
   const display = text.replace(breaks, "\n");
@@ -53,7 +54,7 @@ export function selectedRange(text, start, end) {
   if (segments.containing(start)?.index !== start ||
       (end < display.length && segments.containing(end)?.index !== end)) return null;
   const offset = i => Array.from(restoreBreaks(display.slice(0, i), text)).length;
-  const range = [offset(start), offset(end)];
+  const range = /** @type {[number, number]} */ ([offset(start), offset(end)]);
   return checkedInlineBoldRanges(text, [range]) ? range : null;
 }
 

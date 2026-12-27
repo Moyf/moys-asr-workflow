@@ -4,7 +4,8 @@ import { MaweSplitCore } from '../cues/editor-split-core.js';
 import { MaweHint } from '../ui/editor-hint.js';
 import { MAWE_I18N } from '../../shared/editor-i18n.js';
 import { AsrEditorUtils } from '../../shared/editor-utils.js';
-import { reviewViews, renderManuscript } from './editor-ai-manuscript.js';
+import { addReviewAudio, reviewShortcut, stopReviewAudio, reviewViews, renderManuscript } from './editor-ai-manuscript.js';
+import { reviewTools } from './editor-ai-review-tools.js';
 import { hasAiReview } from './editor-ai-review.js';
 
 export let MaweAiPreview;
@@ -12,6 +13,7 @@ export let MaweAiPreview;
 export function initMaweAiPreview() {
 
   let pending = null;
+  let recovery;
   const element = (id) => document.getElementById(`ai-preview-${id}`);
   const dialogElement = () => /** @type {HTMLDialogElement | null} */ (element('dialog'));
   const button = (id) => /** @type {HTMLButtonElement | null} */ (element(id));
@@ -61,7 +63,7 @@ export function initMaweAiPreview() {
   function rowHasChange(row) {
     // Stale/invalid results stay visible even when their text matches. A result
     // whose only issue is "no changes" belongs in the full view.
-    return row.before !== row.after || Boolean(row.conflict && row.reason !== '没有变化');
+    return row.structuralChange || row.before !== row.after || Boolean(row.conflict && row.reason !== '没有变化');
   }
 
   function rowTitle(row, fallbackIndex) {
@@ -72,11 +74,14 @@ export function initMaweAiPreview() {
     return `${title} · ${format(row.start)} → ${format(row.end)}`;
   }
 
+  function visibleRisk(row) { return reviewTools.visible(row, pending.view); }
+
   function syncSelection() {
     if (!pending) return;
-    const applicable = pending.rows.filter((row) => !row.conflict);
+    recovery?.sync(pending);
+    const applicable = pending.rows.filter((row) => !row.conflict && visibleRisk(row));
     const count = applicable.filter((row) => row.checked).length;
-    const conflicts = pending.rows.length - applicable.length;
+    const conflicts = pending.rows.filter(row => row.conflict).length;
     const selectAll = selectAllInput();
     selectAll.checked = applicable.length > 0 && count === applicable.length;
     selectAll.indeterminate = count > 0 && count < applicable.length;
@@ -131,6 +136,7 @@ export function initMaweAiPreview() {
 
   function editDraft(row, value) {
     row.after = value;
+    pending?.refreshRisks?.(row);
     try {
       if (typeof pending?.refresh === 'function') {
         const updatedRows = normalizeRows(pending.refresh(snapshot([row])));
@@ -153,12 +159,25 @@ export function initMaweAiPreview() {
     container.replaceChildren();
     if (!pending) return;
     const current = pending;
-    const visible = row => !current.multiple || !current.changedOnly || rowHasChange(row);
+    const visible = row => visibleRisk(row) && (!current.multiple || !current.changedOnly || rowHasChange(row));
+    const toolbar = element('filter').parentElement;
+    if (toolbar) {
+      toolbar.querySelector('.ai-review-tools')?.remove();
+      current.refreshRisks = reviewTools.attach(toolbar, current.view, current.rows, renderRows, edits => {
+        if (pending !== current || current.busy) return;
+        edits.forEach(({ row, value }) => {
+          if (!current.rows.includes(row)) return;
+          editDraft(row, value);
+          row.checked = !row.conflict;
+        });
+        renderRows();
+      });
+    }
     if (current.view.manuscript && current.rows.some(visible)) {
       renderManuscript(container, current.rows.filter(visible), current.view, {
         busy: current.busy, hint: formatHint,
         available: row => !row.conflict,
-        reason: row => translate(row.reason || (row.conflict ? text('不可应用', 'Unavailable') : '')),
+        reason: row => [reviewTools.risk(row), translate(row.reason || (row.conflict ? text('不可应用', 'Unavailable') : ''))].filter(Boolean).join(' · '),
         edit(row, value) { editDraft(row, value); syncSelection(); },
         select(row, checked) { row.checked = checked; syncSelection(); },
       });
@@ -195,6 +214,9 @@ export function initMaweAiPreview() {
       rowState.className = 'ai-preview-row-state';
       header.append(label);
       if (pending.multiple) header.append(snippet, rowState);
+      const risk = contentNode('span', '', 'ai-risk-badge');
+      header.append(risk);
+      addReviewAudio(card, header, row, current.view);
       header.append(copy);
       card.appendChild(header);
       const body = document.createElement('div');
@@ -232,6 +254,8 @@ export function initMaweAiPreview() {
         : text(`第 ${index + 1} 条建议`, `Cue ${index + 1} suggestion`));
       const feedback = document.createElement('div');
       const syncRowFeedback = () => {
+        risk.textContent = reviewTools.risk(row);
+        risk.hidden = !risk.textContent;
         card.classList.toggle('is-conflict', Boolean(row.conflict));
         check.checked = row.checked;
         check.disabled = Boolean(row.conflict || pending?.busy);
@@ -254,7 +278,9 @@ export function initMaweAiPreview() {
         beforeLine.replaceChildren();
         appendField(beforeLine, text('原文', 'Original'), row.before, updated?.before);
       });
-      body.append(candidateLabel, editor, feedback);
+      body.append(candidateLabel, editor);
+      if (row.structure) appendField(body, text('结构变更预览', 'Structure after applying'), row.structure);
+      body.append(feedback);
       copy.addEventListener('click', async () => {
         try {
           await navigator.clipboard.writeText(row.after);
@@ -293,11 +319,15 @@ export function initMaweAiPreview() {
   }
 
   function close() {
+    recovery?.persist();
+    pending?.view.terms?.close();
+    stopReviewAudio(pending?.view);
     const dialog = dialogElement();
     if (dialog?.open) dialog.close();
   }
 
   function clear() {
+    recovery?.clear(pending);
     close();
     pending = null;
     element('rows')?.replaceChildren();
@@ -365,7 +395,7 @@ export function initMaweAiPreview() {
     if (!current || current.busy) return;
     try {
       refreshRows();
-      const selected = current.rows.filter((row) => row.checked && !row.conflict);
+      const selected = current.rows.filter((row) => row.checked && !row.conflict && visibleRisk(row));
       renderRows();
       if (!selected.length) return;
       current.busy = true;
@@ -380,7 +410,11 @@ export function initMaweAiPreview() {
       const selectedIds = new Set(selected.map((row) => row.id));
       const processedIds = new Set(Array.isArray(processed) ? processed.filter((id) => selectedIds.has(id)) : []);
       current.rows = current.rows.filter((row) => !processedIds.has(row.id));
-      if (!current.rows.length) { clear(); return; }
+      // Do not leave an empty "Changes only" review blocking the next task.
+      // Keep conflicts and incomplete hand edits available for recovery.
+      if (!current.rows.length || (processedIds.size && current.rows.every(row =>
+        row.reason === '没有变化' && !row.structuralChange && row.before === row.after))) { clear(); return; }
+      current.view.riskOnly = false;
       refreshRows();
       setStatus(processedIds.size
         ? text(`已应用 ${processedIds.size} 条，剩余建议已保留。`, `Applied ${processedIds.size} cues. Remaining suggestions are kept.`)
@@ -391,6 +425,7 @@ export function initMaweAiPreview() {
       if (pending === current) {
         current.busy = false;
         renderRows();
+        recovery?.sync(current, true);
         syncEntry();
       }
     }
@@ -398,18 +433,23 @@ export function initMaweAiPreview() {
 
   // Reject replacement rather than silently losing an earlier result.
   // refresh(rows) is synchronous; apply(selectedRows) resolves to processed IDs.
-  /** @param {{label?: string, rows?: Array<object>, refresh?: Function, apply?: Function, onDiscard?: Function}} [options] */
-  function present({ label, rows, refresh, apply, onDiscard } = {}) {
+  /** @param {{label?: string, rows?: Array<object>, refresh?: Function, apply?: Function, draft?: object, onDiscard?: Function}} [options] */
+  function present({ label, rows, refresh, apply, draft, onDiscard } = {}) {
     if (hasPending() || hasAiReview() || typeof apply !== 'function' || !element('dialog')) return false;
     const normalized = normalizeRows(rows);
     if (!normalized.length) return false;
-    pending = { identity: Symbol('ai-preview'), label: String(label || text('AI 建议', 'AI suggestions')), rows: normalized, refresh, apply, onDiscard, busy: false,
+    for (const row of normalized) {
+      if (row.screenRisk && !row.restored && reviewTools.risk(row)) row.checked = false;
+    }
+    pending = { identity: Symbol('ai-preview'), label: String(label || text('AI 建议', 'AI suggestions')), rows: normalized, refresh, apply, draft, onDiscard, busy: false,
       view: { manuscript: false, active: null },
       multiple: normalized.length > 1, changedOnly: true, expanded: new Set() };
+    recovery?.sync(pending);
     syncEntry();
     return true;
   }
 
+  dialogElement()?.addEventListener?.('close', () => { stopReviewAudio(pending?.view); recovery?.persist(); });
   element('open')?.addEventListener('click', open);
   element('close')?.addEventListener('click', close);
   element('apply')?.addEventListener('click', applySelected);
@@ -427,14 +467,16 @@ export function initMaweAiPreview() {
   const selectAll = selectAllInput();
   selectAll?.addEventListener('change', () => {
     if (!pending || pending.busy) return;
-    pending.rows.forEach((row) => { row.checked = !row.conflict && selectAll.checked; });
+    pending.rows.forEach((row) => { if (visibleRisk(row)) row.checked = !row.conflict && selectAll.checked; });
     renderRows();
   });
   // Registered before editor shortcut wiring: preserve native textarea editing
   // and dialog Tab/Escape behavior without triggering subtitle/playback actions.
   for (const type of ['keydown', 'keyup']) {
     document.addEventListener(type, (event) => {
-      if (dialogElement()?.open) event.stopImmediatePropagation();
+      if (!dialogElement()?.open || !dialogElement().contains(/** @type {Node} */ (event.target))) return;
+      if (pending && !pending.busy) reviewShortcut(event, pending.view, pending.rows.filter(row => visibleRisk(row) && (!pending.changedOnly || rowHasChange(row))));
+      event.stopImmediatePropagation();
     }, true);
   }
   document.addEventListener('mawe:languagechange', () => {
@@ -442,5 +484,6 @@ export function initMaweAiPreview() {
     if (pending && dialogElement()?.open) { renderHeading(); renderRows(); }
   });
 
-  MaweAiPreview = Object.freeze({ hasPending, token, present, clear, consume, open, close, syncEntry });
+  MaweAiPreview = Object.freeze({ hasPending, token, present, clear, consume, open, close, syncEntry,
+    setRecovery(controller) { recovery = controller; } });
 }

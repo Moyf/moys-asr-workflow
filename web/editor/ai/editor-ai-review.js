@@ -1,4 +1,4 @@
-import { reviewViews, renderManuscript } from './editor-ai-manuscript.js';
+import { addReviewAudio, reviewShortcut, stopReviewAudio, reviewViews, renderManuscript } from './editor-ai-manuscript.js';
 import { MAWE_I18N } from '../../shared/editor-i18n.js';
 import { AsrEditorUtils } from '../../shared/editor-utils.js';
 import { MaweMediaPlayback } from '../media/editor-media-playback.js';
@@ -6,6 +6,7 @@ import { MaweAppearance } from '../styles/editor-appearance.js';
 import { MaweSettings } from '../state/editor-settings.js';
 import { MaweAiPreview } from './editor-ai-preview.js';
 import { captureCue, readCurrentCue, resolveAssetPreview, verifyAssetSelection } from './editor-ai-operations.js';
+import { reviewTools } from './editor-ai-review-tools.js';
 import { planAiGap } from './editor-ai-gap.js';
 
 let pending = null;
@@ -116,7 +117,7 @@ function gapInterval(row) {
   const range = cue && planAiGap(cue, row.op).range;
   return range ? `${timestamp(range.start)} → ${timestamp(range.end)}` : '';
 }
-function modal(title, dismiss) {
+function modal(title, dismiss, shortcut = null) {
   const dialog = node('dialog', 'air-dialog');
   dialog.setAttribute('aria-label', title);
   dialog.setAttribute('data-ai-preview-content', '');
@@ -126,6 +127,7 @@ function modal(title, dismiss) {
       event.stopPropagation();
       if (type !== 'keydown' || event.isComposing) return;
       if (event.key === 'Escape') { event.preventDefault(); dismiss(); }
+      shortcut?.(event);
       if (event.key !== 'Tab') return;
       const controls = [...dialog.querySelectorAll('button:enabled, input:enabled, textarea:enabled')];
       const first = controls[0], last = controls.at(-1);
@@ -239,17 +241,20 @@ export function closeAiReview(batchId) {
 
 export function showAiReview({ batchId, label, source, rows, refresh, apply, cancel }) {
   if (pending || MaweAiPreview?.hasPending() || !rows?.length) return false;
-  let drafts = rows.map(row => ({ ...row, checked: row.status === 'ok' && row.checked !== false }));
+  let refreshRisks;
+  const drafts = rows.map(row => ({ ...row, checked: row.status === 'ok' && row.checked !== false }));
   const view = { manuscript: false, active: null };
   let intervals = new Map(drafts.map(row => [row.id, gapInterval(row)]));
   let filter = '', confirmation = null, scroll = 0;
-  let verifying = false, editVersion = 0;
+  let verifying = false, editVersion = 0, appliedCount = 0;
   const previewed = new Map(), failed = new Set(), previewButtons = new Map();
   const staleAssets = new Set();
   const needsEffect = row => ['set_color', 'bind_sticker'].includes(row.op.action);
   const available = row => eligible(row) && !failed.has(row.id);
   const title = () => t('核对 AI 建议', 'Review AI suggestions');
-  const dialog = modal(title(), later);
+  const dialog = modal(title(), later, event => {
+    if (!verifying && !confirmation) reviewShortcut(event, view, visible());
+  });
   const isCurrent = () => pending === review && dialog.isConnected;
   const entry = button('', open);
   entry.className = 'air-entry';
@@ -263,8 +268,8 @@ export function showAiReview({ batchId, label, source, rows, refresh, apply, can
   all.type = 'checkbox';
   const submit = button('', () => commit(false));
   submit.className = 'air-primary';
-  const visible = () => drafts.filter(row => !filter || row.op.action === filter);
-  const selected = () => drafts.filter(row => row.checked && available(row));
+  const visible = () => drafts.filter(row => (!filter || row.op.action === filter) && reviewTools.visible(row, view));
+  const selected = () => drafts.filter(row => row.checked && available(row) && reviewTools.visible(row, view));
   function sync() {
     const ready = visible().filter(row => row.status === 'ok' && available(row));
     const count = selected().length;
@@ -283,6 +288,7 @@ export function showAiReview({ batchId, label, source, rows, refresh, apply, can
     editVersion++;
     row.after = value;
     row.op = { ...row.op, text: value };
+    refreshRisks?.(row);
   }
   function seekCue(row) {
     if (MaweMediaPlayback.seekMediaTo(row.start / 1000)) later();
@@ -309,8 +315,11 @@ export function showAiReview({ batchId, label, source, rows, refresh, apply, can
       seek.title = t('定位到字幕，保留核对草稿', 'Go to cue and keep drafts');
       head.append(seek);
     }
+    addReviewAudio(item, head, row, view);
     const status = node('span', 'air-status', t(...statusNames[row.status]));
-    head.append(status);
+    const risk = node('span', 'ai-risk-badge', reviewTools.risk(row));
+    risk.hidden = !risk.textContent;
+    head.append(status, risk);
     item.append(head);
     if (row.reason) item.append(node('div', 'air-reason', aiReviewReason(row.reason)));
     const changes = comparison(row);
@@ -323,6 +332,9 @@ export function showAiReview({ batchId, label, source, rows, refresh, apply, can
       edit.setAttribute('aria-label', t('编辑建议文字', 'Edit proposed text'));
       edit.oninput = () => {
         editDraft(row, edit.value);
+        risk.textContent = reviewTools.risk(row);
+        risk.hidden = !risk.textContent;
+        sync();
         changes.replaceChildren(...comparison(row).childNodes);
       };
       item.append(edit);
@@ -386,7 +398,7 @@ export function showAiReview({ batchId, label, source, rows, refresh, apply, can
         select(row, checked) { editVersion++; row.checked = checked; sync(); },
         reason(row) {
           const status = row.status === 'ok' ? '' : t(...statusNames[row.status]);
-          return [status, row.reason && aiReviewReason(row.reason)].filter(Boolean).join(' · ');
+          return [status, reviewTools.risk(row), row.reason && aiReviewReason(row.reason)].filter(Boolean).join(' · ');
         },
       });
     } else list.replaceChildren(...visible().map(card));
@@ -401,7 +413,7 @@ export function showAiReview({ batchId, label, source, rows, refresh, apply, can
     if (!isCurrent()) return false;
     const nextIntervals = new Map(fresh.map(row => [row.id, gapInterval(row)]));
     let changed = false;
-    drafts = fresh.map(row => {
+    const updated = fresh.map(row => {
       const prev = old.get(row.id);
       if (row.op.action === 'bind_sticker' && staleAssets.has(row.op.assetId) && eligible(row)) {
         row = { ...row, status: 'conflict', reason: 'asset_unavailable' };
@@ -418,6 +430,9 @@ export function showAiReview({ batchId, label, source, rows, refresh, apply, can
       const checked = !!prev?.checked && available(row) && !(row.status === 'warning' && different);
       return { ...row, checked };
     });
+    // Keep the tools' live array across refreshes and partial applications.
+    drafts.splice(0, drafts.length, ...updated);
+    refreshRisks?.(null);
     intervals = nextIntervals;
     renderList();
     notice.textContent = changed ? t('已选建议有变化，请重新核对。', 'Selected suggestions changed. Review again.')
@@ -495,9 +510,23 @@ export function showAiReview({ batchId, label, source, rows, refresh, apply, can
         return;
       }
     }
-    const applied = apply(selected(), { gapConfirmed: confirmed });
+    const applied = apply(selected(), {
+      gapConfirmed: confirmed,
+      keepRemaining: drafts.some(row => available(row) && (!row.checked || !reviewTools.visible(row, view))),
+    });
     if (!isCurrent()) return;
     if (applied === true) closeAiReview(batchId);
+    else if (applied?.remaining) {
+      appliedCount += applied.applied;
+      view.riskOnly = false;
+      filter = '';
+      scroll = 0;
+      editVersion++;
+      recheck();
+      if (!isCurrent()) return;
+      render();
+      notice.textContent = t('本次已应用 ' + applied.applied + ' 项，剩余建议已保留。', 'Applied ' + applied.applied + ' items. Remaining suggestions were kept.');
+    }
     else notice.textContent = t('请先完成面板编辑，重新核对后再试。', 'Finish editing in the panel, then review and try again.');
   }
   function render() {
@@ -511,19 +540,29 @@ export function showAiReview({ batchId, label, source, rows, refresh, apply, can
       const count = drafts.filter(row => !action || row.op.action === action).length;
       const choice = button((action ? nameOf(action) : t('全部', 'All')) + ' · ' + count, () => {
         filter = action;
-        for (const el of filters.children) el.setAttribute('aria-pressed', String(el === choice));
+        for (const el of filters.children) if (el.tagName === 'BUTTON') el.setAttribute('aria-pressed', String(el === choice));
         renderList(0);
       });
       choice.setAttribute('aria-pressed', String(filter === action));
       filters.append(choice);
     }
+    refreshRisks = reviewTools.attach(filters, view, drafts, () => { filter = ''; render(); }, edits => {
+      if (!isCurrent() || verifying) return;
+      for (const { row, value } of edits) {
+        if (!drafts.includes(row)) continue;
+        editDraft(row, value);
+        row.checked = row.status === 'ok';
+      }
+      recheck();
+      if (isCurrent()) render();
+    });
     header.append(reviewViews(view, drafts.every(row => row.op.action === 'replace_text'), () => renderList(0)));
     const controls = node('div', 'air-bar');
     const select = node('label');
     select.append(all, node('span', '', t('全选当前可应用项', 'Select visible ready items')));
     controls.append(select, button(t('重新检查', 'Refresh'), () => { editVersion++; recheck(); }), notice);
     const footer = node('div', 'air-bar air-footer');
-    footer.append(button(t('取消全部', 'Discard all'), () => {
+    footer.append(button(appliedCount ? t('丢弃剩余建议', 'Discard remaining') : t('取消全部', 'Discard all'), () => {
       if (!isCurrent()) return;
       closeAiReview(batchId);
       cancel();
@@ -533,6 +572,7 @@ export function showAiReview({ batchId, label, source, rows, refresh, apply, can
     renderList(scroll);
   }
   function later() {
+    stopReviewAudio(view);
     editVersion++;
     scroll = list.scrollTop;
     entry.hidden = false;
@@ -558,6 +598,8 @@ export function showAiReview({ batchId, label, source, rows, refresh, apply, can
     if (dialog.open) dialog.querySelector('[aria-pressed="true"]').focus();
   }
   const review = { batchId, dispose() {
+    view.terms?.close();
+    stopReviewAudio(view);
     document.removeEventListener('mawe:languagechange', languageChanged);
     closeConfirmation();
     dialog.close();

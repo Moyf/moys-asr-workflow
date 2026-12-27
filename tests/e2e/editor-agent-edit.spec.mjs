@@ -732,7 +732,10 @@ test('linked bilingual task waits for its exact secondary ID and identifies both
   await expect(cards.nth(0).locator('.air-bar small')).toHaveText('主轨 main · 字幕 first');
   await expect(cards.nth(1).locator('.air-bar small')).toHaveText('副轨 fr · 字幕 translated');
   await cards.nth(0).locator('input').uncheck();
-  await apply(page);
+  await review(page).locator('.air-primary').click();
+  await expect(cards).toHaveCount(1);
+  expect((await agent.result(batch)).status).toBe('pending');
+  await review(page).getByRole('button', { name: '丢弃剩余建议' }).click();
   expect(await agent.result(batch)).toMatchObject({ status: 'applied', results: [
     { id: 'first', status: 'skipped', reason: 'not_selected' }, { id: 'translated', status: 'applied' },
   ] });
@@ -1040,7 +1043,34 @@ test('one mixed proposal previews, seeks, confirms, undoes, redoes, saves and pr
   expect(srt).toContain('00:00:03,500 --> 00:00:04,400');
 });
 
-test('external manuscript keeps the original batch and applies only checked drafts in one undo step', async ({ page }) => {
+test('external risk filter leaves unchecked operations pending and term edits stay inside grant', async ({ page }) => {
+  await openEditor(page);
+  const agent = await pair(page, ['replace_text']);
+  const batch = await agent.propose(await agent.context(), [
+    replace('first', '第一句达分奇 2 秒'), replace('second', '第二句修改'),
+  ]);
+  const dialog = review(page);
+  await expect(dialog.locator('.ai-risk-toggle')).toContainText('1');
+  await dialog.locator('.ai-risk-toggle').click();
+  await expect(dialog.locator('.air-card')).toHaveCount(1);
+  await dialog.locator('.ai-term-open').click();
+  const terms = page.locator('#ai-unify-dialog');
+  await terms.locator('input').first().fill('达分奇');
+  await terms.locator('input').last().fill('达芬奇');
+  await terms.locator('.primary').click();
+  await expect(dialog.locator('.air-card textarea')).toHaveValue('第一句达芬奇 2 秒');
+  await expect(cue(page, 0)).toHaveText('第一句');
+  await dialog.locator('.air-primary').click();
+  await expect(cue(page, 0)).toHaveText('第一句达芬奇 2 秒');
+  await expect(cue(page, 1)).toHaveText('第二句');
+  expect((await agent.result(batch)).status).toBe('pending');
+  await expect(dialog.locator('.air-card textarea')).toHaveValue('第二句修改');
+  await apply(page);
+  expect((await agent.result(batch)).status).toBe('applied');
+  await expect(cue(page, 1)).toHaveText('第二句修改');
+});
+
+test('external manuscript keeps remaining drafts and each application has its own undo step', async ({ page }) => {
   await openEditor(page);
   const agent = await pair(page, ['replace_text']);
   const batch = await agent.propose(await agent.context(), [
@@ -1071,11 +1101,28 @@ test('external manuscript keeps the original batch and applies only checked draf
   await expect(cards.last().locator('textarea')).toHaveValue('改过第一段');
   await expect(cards.nth(1).locator('input')).not.toBeChecked();
   await dialog.locator('.aim-manuscript').click();
+  await dialog.locator('.air-primary').click();
+  await expect(lines).toHaveCount(1);
+  await expect(editor).toHaveValue('第二段');
+  expect((await agent.result(batch)).status).toBe('pending');
+  await later(page);
+  await expect(page.locator('.air-entry')).toContainText('1');
+  await page.locator('.air-entry').click();
+  await editor.fill('第二段改稿 7');
+  await expect(dialog.locator('.ai-risk-toggle')).toContainText('1');
+  await dialog.locator('.ai-risk-toggle').click();
+  await expect(lines).toHaveCount(1);
+  await dialog.locator('.ai-risk-toggle').click();
+  await editor.fill('第二段改稿');
+  await expect(dialog.locator('.ai-risk-toggle')).toBeHidden();
+  await dialog.locator('.aim-accept').click();
   await apply(page);
   expect(await agent.result(batch)).toMatchObject({ status: 'applied', results: [
-    { id: 'paint', status: 'applied' }, { id: 'second', status: 'skipped', reason: 'not_selected' },
+    { id: 'paint', status: 'applied' }, { id: 'second', status: 'applied' },
     { id: 'first', status: 'applied' },
   ] });
+  await expect(cue(page, 1)).toHaveText('第二段改稿');
+  await page.keyboard.press('Control+z');
   await expect(cue(page, 0)).toHaveText('改过第一段');
   await expect(cue(page, 1)).toHaveText('第二句');
   await expect(cue(page, 3)).toHaveText('改过颜色文字');

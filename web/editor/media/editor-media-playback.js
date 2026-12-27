@@ -643,5 +643,11 @@ export const MaweMediaPlayback = Object.freeze({
   seekMediaBy,
   seekMediaTo,
   get isAuditioning() { return auditionStopSeconds !== null; },
-  auditionRange
+  auditionRange,
+  stopAudition() {
+    if (auditionStopSeconds === null) return;
+    auditionSeekPending = false;
+    MaweGapPlayback?.cancelPendingPlayback();
+    stopAtAuditionBoundary(MaweCoreState.player);
+  },
 });

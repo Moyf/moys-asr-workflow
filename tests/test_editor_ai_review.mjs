@@ -60,6 +60,7 @@ function fixture() {
   const context = vm.createContext({
     document, MAWE_I18N: { language: 'en', translateText: value => value }, AsrEditorUtils: {}, URL,
     MaweAiPreview: { hasPending: () => false },
+    reviewTools: { visible: () => true, risk: () => '', attach() {} },
     MaweMediaPlayback: { seekMediaTo: seconds => { context.seek = seconds; return true; } },
     captureCue: () => ({ role: 'main', cue: { text: '<cue>' } }),
     readCurrentCue: () => ({ cue: { text: '<cue>' } }),

@@ -870,6 +870,8 @@ function openSuggestionDialog(preview) {
     createTextNode: () => new Element(), addEventListener() {},
   };
   const context = { window: {}, document, hasAiReview: () => false, HTMLDetailsElement: class {},
+    addReviewAudio() {}, stopReviewAudio() {},
+    reviewTools: { visible: () => true, risk: () => '', attach() {} },
     MAWE_I18N: { language: 'en' }, MaweSplitCore: {}, MaweCueElements: {}, AsrEditorUtils: {} };
   vm.runInNewContext(invokedInitModuleSource('editor/ai/editor-ai-preview.js', 'initMaweAiPreview'), context);
   const api = context.window.MaweAiPreview;

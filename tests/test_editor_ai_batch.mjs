@@ -65,6 +65,30 @@ function fixture() {
     emit(state) { callbacks.forEach(fn => fn({ id: historyId, state })); } };
 }
 
+test('review keeps partial commits across discard, expiry, rollback and undo', () => {
+  for (const outcome of ['cancel', 'expired', 'rollback', 'commit']) {
+    const f = fixture();
+    const ops = [f.op('x', 'replace_text', { text: 'one' }), f.op('y', 'add_marker', { name: outcome === 'rollback' ? 'throw' : 'new' }, 'b')];
+    assert.equal(f.submit(ops, { review: true }).status, 'pending');
+    assert.equal(f.ui.apply(f.ui.rows.slice(0, 1), { keepRemaining: true }).remaining, 1);
+    assert.equal(f.done.length, 0);
+    assert.equal(f.ui.refresh(f.ui.rows)[0].id, 'y');
+    if (outcome === 'expired') { f.expire(); f.ui.refresh(f.ui.rows); }
+    else if (outcome === 'cancel') f.ui.cancel();
+    else f.ui.apply(f.ui.rows.slice(1));
+    assert.equal(f.done.length, 1);
+    assert.equal(f.done[0].status, 'applied');
+    assert.deepEqual(f.done[0].results.map(item => item.status), ['applied', outcome === 'commit' ? 'applied' : 'skipped']);
+    assert.equal(f.state.project.tracks[0].segments[0].text, 'one');
+    assert.equal(f.getAiRecords()[0].results[0].detail.after, 'one');
+    if (outcome === 'commit') {
+      f.emit('undone');
+      assert.deepEqual(plain(f.getAiRecords()[0].results.map(item => item.status)), ['applied', 'undone']);
+      assert.equal(f.submit(ops).results[1].status, 'applied');
+    }
+  }
+});
+
 test('direct apply, replay and history receipts', () => {
   const f = fixture(), ops = [f.op('x', 'replace_text', { text: 'new' })];
   assert.equal(f.submit(ops).status, 'applied');

@@ -109,7 +109,7 @@ export function createAiBatchController(deps) {
   let pending = null, activeHistory = null, unsubscribe = null, applying = null;
   const safeCall = (fn, ...args) => { try { return fn(...args); } catch { return false; } };
   const editorBusy = () => safeCall(deps.panelBusy) || safeCall(deps.gestureBusy);
-  const release = record => { record.entries = null; record.plan = null; record.current = null; record.allowed = null; record.done = null; record.guard = null; };
+  const release = record => { record.entries = null; record.applied = null; record.plan = null; record.current = null; record.allowed = null; record.done = null; record.guard = null; };
   const receipt = record => ({ status: ['undone', 'redone'].includes(record.status) ? 'applied' : record.status,
     batchId: record.batchId, results: clone(record.results) });
   const update = (record, status, results) => {
@@ -118,18 +118,30 @@ export function createAiBatchController(deps) {
     while (records.size > recordLimit) {
       const oldest = records.get(records.keys().next().value);
       records.delete(oldest.batchId);
-      for (const [id, value] of historyIds) if (value === oldest) historyIds.delete(id);
+      for (const [id, value] of historyIds) if (value.record === oldest) historyIds.delete(id);
     }
+  };
+  // A review may commit several independent selections. Keep the original order
+  // and exactly one final receipt, even on discard, expiry, or a later failure.
+  const combine = (record, results) => {
+    if (!record.applied?.size) return results;
+    const current = new Map(results.map(item => [item.id, item]));
+    return record.results.map(row => record.applied.get(row.id) || current.get(row.id));
   };
   const finish = (record, status, results) => {
     if (record.finished) return receipt(record);
+    const prior = record.applied?.size || 0;
+    if (prior) {
+      results = combine(record, results);
+      status = 'applied';
+    }
     record.finished = true; update(record, status, results);
     if (pending === record) pending = null;
     const result = receipt(record);
     try { record.done(result); } catch { /* Consumer cannot roll back an applied edit. */ }
     finally { release(record); }
     safeCall(deps.notify, {
-      applied: results.filter(item => item.status === 'applied').length,
+      applied: results.filter(item => item.status === 'applied').length - prior,
       skipped: results.filter(item => item.status === 'skipped').length,
     });
     return result;
@@ -140,11 +152,12 @@ export function createAiBatchController(deps) {
     unsubscribe?.(); historyIds.clear(); activeHistory = history;
     unsubscribe = history.onAiBatchHistory(({ id, state }) => {
       if (state === 'applied' && applying) { historyIds.set(id, applying); return; }
-      const record = historyIds.get(id);
+      const group = historyIds.get(id);
+      const record = group?.record;
       if (!record || !records.has(record.batchId)) return;
       if (state === 'undone' || state === 'redone') {
-        update(record, state, record.results.map(item => item.status === 'applied' || item.status === 'undone' || item.status === 'redone'
-          ? { ...item, status: state } : item));
+        record.historyStates ??= new Map();
+        for (const itemId of group.ids) record.historyStates.set(itemId, state);
       }
     });
   }
@@ -185,6 +198,7 @@ export function createAiBatchController(deps) {
         : (check.after || (recoverable ? op.text : '') || ''),
       trackRole: authorized ? entry.capture.role : undefined,
       start: authorized && Number.isFinite(entry.capture?.cue?.start) ? entry.capture.cue.start : null,
+      end: authorized && Number.isFinite(entry.capture?.cue?.end) ? entry.capture.cue.end : null,
       checked: edited ? edited.checked === true && ['ok', 'warning'].includes(check.status)
         && !['conflict', 'invalid'].includes(edited.status) : check.status === 'ok'
         || (record.source === 'internal' && op.action === 'replace_text' && check.status === 'warning') };
@@ -222,7 +236,7 @@ export function createAiBatchController(deps) {
         : !selectedIds.has(row.id) ? 'not_selected' : row.reason || 'not_applied' }));
     const entriesById = new Map(record.entries.map(entry => [entry.op.id, entry]));
     const resultsById = new Map(results.map(result => [result.id, result]));
-    const complete = () => record.plan?.finish(record.batchId, results)
+    const complete = () => record.plan?.finish(record.batchId, combine(record, results))
       ?? { status: results.some(item => item.status === 'applied') ? 'applied' : 'skipped', results };
     if (!candidates.length) {
       const skipped = complete();
@@ -230,9 +244,11 @@ export function createAiBatchController(deps) {
       return true;
     }
     let completed;
+    const group = { record, ids: new Set() };
+    const priorBytes = record.summaryBytes || 0;
     let guardExpired = false;
     try {
-      ensureHistory(); applying = record;
+      ensureHistory(); applying = group;
       deps.commands().run(record.label, () => {
         if (editorBusy()) throw new Error('ai_panel_busy');
         // Before-begin listeners may have committed a draft or invalidated the
@@ -248,6 +264,7 @@ export function createAiBatchController(deps) {
           const gapPlan = row.op.action === 'add_gap' ? safeCall(deps.planGap, entry.capture.cue, row.op) : null;
           if (deps.applyOperation(row.op, entry.capture) === true) {
             result.status = 'applied'; delete result.reason;
+            group.ids.add(row.id);
             const short = value => typeof value === 'string' ? value.replace(/[\x00-\x1f\x7f]/g, ' ')
               .replace(/(?:https?:\/\/|file:\/\/|[A-Za-z]:[\\/]|\\\\)[^\s]*/gi, '[…]')
               .replace(/(^|\s)\/(?:[^\s/]+\/)+[^\s]*/g, '$1[…]')
@@ -278,7 +295,8 @@ export function createAiBatchController(deps) {
         return !guardExpired && !editorBusy() && !hasInlineDraft(deps.state());
       } });
     } catch (error) {
-      record.summaries = Object.create(null);
+      for (const id of group.ids) delete record.summaries[id];
+      record.summaryBytes = priorBytes;
       if (error?.message === 'ai_panel_busy') {
         if (guardExpired) { finish(record, 'cancelled', results); return true; }
         return false;
@@ -286,6 +304,14 @@ export function createAiBatchController(deps) {
       for (const result of results) if (result.status === 'applied') { result.status = 'skipped'; result.reason = 'batch_failed'; }
       finish(record, 'rejected', results); return true;
     } finally { applying = null; }
+    if (options.keepRemaining && group.ids.size && rows.some(row => !selectedIds.has(row.id))) {
+      record.applied ??= new Map();
+      for (const result of results) if (result.status === 'applied') record.applied.set(result.id, result);
+      record.entries = record.entries.filter(entry => !group.ids.has(entry.op.id));
+      update(record, 'pending', record.results.map(item => record.applied.get(item.id) || item));
+      safeCall(deps.notify, { applied: group.ids.size, skipped: 0 });
+      return { remaining: record.entries.length, applied: group.ids.size };
+    }
     finish(record, completed.status, completed.results);
     return true;
   }
@@ -345,7 +371,7 @@ export function createAiBatchController(deps) {
     if (mustReview) {
       const accepted = safeCall(deps.showReview, { batchId, label: record.label, source, rows,
         refresh: next => refresh(record, next), apply: (next, options) => apply(record, next, options),
-        cancel: () => { if (!record.finished) finish(record, 'cancelled', record.entries.map(({ op }) => ({ id: op.id, status: 'skipped', reason: 'cancelled' }))); } });
+        cancel: () => { if (!record.finished) finish(record, 'cancelled', record.entries.map(({ op }) => ({ id: op.id, status: 'skipped', reason: record.applied?.size ? 'not_selected' : 'cancelled' }))); } });
       if (!accepted && !record.finished) {
         pending = null; records.delete(batchId); seenIds.delete(batchId); record.finished = true; release(record);
         return { status: 'busy', batchId, results: ops.map(op => ({ id: op.id, status: 'skipped', reason: 'busy' })) };
@@ -365,9 +391,14 @@ export function createAiBatchController(deps) {
     return true;
   }
   function getAiRecords() {
-    return [...records.values()].reverse().map(({ label, batchId, source, status, results, time, actions, summaries }) =>
-      ({ label, batchId, source, status, results: results.map(item => ({ ...item, action: actions[item.id],
-        ...(summaries?.[item.id] ? { detail: { ...summaries[item.id] } } : {}) })), time }));
+    return [...records.values()].reverse().map(({ label, batchId, source, status, results, time, actions, summaries, historyStates }) => {
+      const applied = results.filter(item => item.status === 'applied');
+      const all = value => applied.length && applied.every(item => historyStates?.get(item.id) === value);
+      const displayStatus = status === 'pending' ? status : all('undone') ? 'undone' : all('redone') ? 'redone' : status;
+      return { label, batchId, source, status: displayStatus, results: results.map(item => ({ ...item,
+        status: historyStates?.get(item.id) || item.status, action: actions[item.id],
+        ...(summaries?.[item.id] ? { detail: { ...summaries[item.id] } } : {}) })), time };
+    });
   }
   function clearAiRecords() {
     if (pending) cancelAiBatch(pending.batchId);

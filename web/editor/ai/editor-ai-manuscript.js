@@ -1,5 +1,6 @@
 // A view over the review owner's filtered drafts. Never look up other cues here.
 import { MAWE_I18N } from '../../shared/editor-i18n.js';
+import { MaweMediaPlayback } from '../media/editor-media-playback.js';
 import { AsrEditorUtils } from '../../shared/editor-utils.js';
 
 const tr = source => MAWE_I18N.translateText(source);
@@ -18,6 +19,46 @@ function control(cls, label, click) {
   return button;
 }
 
+function listen(row, view) {
+  if (!row || !Number.isFinite(row.start) || !Number.isFinite(row.end) || row.end <= row.start) return;
+  view.audioRow = row.id;
+  if (view.listening === row.id && MaweMediaPlayback.isAuditioning) {
+    stopReviewAudio(view);
+    return;
+  }
+  if (MaweMediaPlayback.auditionRange(row.start, row.end)) view.listening = row.id;
+}
+
+export function stopReviewAudio(view) {
+  if (view?.listening == null) return;
+  view.listening = null;
+  MaweMediaPlayback.stopAudition();
+}
+
+export function reviewShortcut(event, view, rows) {
+  if (event.type !== 'keydown' || event.isComposing || event.repeat || event.ctrlKey || event.metaKey
+      || event.altKey || event.shiftKey || event.key?.toLowerCase() !== 'f') return;
+  if (event.target?.closest?.('textarea, select, input:not([type="checkbox"]), [contenteditable="true"]')) return;
+  const activeId = view.manuscript ? view.active : (view.audioRow ?? view.active);
+  const row = rows.find(item => item.id === activeId) || rows[0];
+  if (!row) return;
+  event.preventDefault();
+  listen(row, view);
+}
+
+export function addReviewAudio(card, head, row, view) {
+  if (!Number.isFinite(row.start) || !Number.isFinite(row.end) || row.end <= row.start) return;
+  const audition = control('aim-listen', tr('复听 F'), event => {
+    event.preventDefault();
+    event.stopPropagation();
+    listen(row, view);
+  });
+  audition.setAttribute('aria-keyshortcuts', 'F');
+  card.addEventListener('focusin', () => { view.audioRow = row.id; });
+  card.addEventListener('pointerdown', () => { view.audioRow = row.id; });
+  head.append(audition);
+}
+
 export function reviewViews(view, supported, redraw) {
   const group = part('div', 'aim-views');
   group.setAttribute('data-ai-preview-content', '');
@@ -30,6 +71,8 @@ export function reviewViews(view, supported, redraw) {
   for (const manuscript of [false, true]) {
     const choice = control(manuscript ? 'aim-manuscript' : 'aim-list', tr(manuscript ? '文稿' : '清单'), () => {
       if (view.manuscript === manuscript) return;
+      // Review order and the list's F shortcut have independent cursors.
+      if (!manuscript) view.audioRow = view.active;
       view.manuscript = manuscript;
       for (const child of group.children) child.setAttribute('aria-pressed', String(child === choice));
       redraw();
@@ -145,7 +188,9 @@ export function renderManuscript(container, rows, view, {
   const accept = control('aim-accept', tr('选用'), () => decide(true));
   const skip = control('aim-skip', tr('跳过'), () => decide(false));
   const locate = control('aim-seek', tr('定位到字幕'), () => seek(ordered[index]));
-  actions.append(previous, next);
+  const audition = control('aim-listen', tr('复听 F'), () => listen(ordered[index], view));
+  audition.setAttribute('aria-keyshortcuts', 'F');
+  actions.append(previous, next, audition);
   if (seek) actions.append(locate);
   actions.append(skip, accept);
   panel.append(guidance, editor, actions);
@@ -220,6 +265,7 @@ export function renderManuscript(container, rows, view, {
     if (row.op) editor.maxLength = 4000;
     previous.disabled = i === 0;
     next.disabled = i === lines.length - 1;
+    audition.disabled = busy || !Number.isFinite(row.start) || !Number.isFinite(row.end);
     locate.disabled = busy || !Number.isFinite(row.start);
     accept.disabled = skip.disabled = busy || !available(row);
     if (focus) {
