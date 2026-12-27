@@ -194,7 +194,11 @@ test('input check needs no model, keeps current project and invalidates on input
   await page.evaluate(() => {
     document.getElementById('jsonPath').value = '/tmp/existing.mosp';
     const original = window.MAWLauncher.callBackend;
+    window.alignmentCalls = [];
     window.MAWLauncher.callBackend = async (method, payload) => {
+      if (method === 'check_script_alignment' || method === 'run_timestamp_alignment') {
+        window.alignmentCalls.push(method);
+      }
       if (method !== 'check_script_alignment') return original(method, payload);
       window.scriptCheckPayload = payload;
       return { ok: true, report: { strategy: 'single', scriptLines: 2, chunks: 1, durationMs: 10000, audioTrack: 0 } };
@@ -203,10 +207,13 @@ test('input check needs no model, keeps current project and invalidates on input
   await page.locator('#toolboxUtilityMediaPath').fill('/tmp/audio.wav');
   await page.locator('#toolboxTimestampScriptPath').fill('/tmp/script.txt');
   await page.locator('#checkScriptAlignment').click();
-  await expect(page.locator('#toolboxTimestampCheckResult')).toContainText('未加载模型、未生成字幕');
+  await expect(page.locator('#toolboxTimestampCheckResult')).toContainText('输入与分块检查通过');
   await expect(page.locator('#toolboxTimestampCheckResult')).toContainText('整段对齐 · 2 行 · 1 个块');
   await expect(page.locator('#jsonPath')).toHaveValue('/tmp/existing.mosp');
-  expect(await page.evaluate(() => window.scriptCheckPayload.projectPath)).toBeUndefined();
+  const payload = await page.evaluate(() => window.scriptCheckPayload);
+  expect(payload).toMatchObject({ mediaPath: '/tmp/audio.wav', scriptPath: '/tmp/script.txt' });
+  expect(payload.projectPath).toBeUndefined();
+  expect(payload.modelId).toBeUndefined();
   expect(await page.locator('#toolboxTimestampCheckResult').evaluate((result) => result.getBoundingClientRect().top - result.previousElementSibling.getBoundingClientRect().bottom)).toBeGreaterThanOrEqual(8);
   await page.locator('#toolboxTimestampCheckResult').scrollIntoViewIfNeeded();
   await page.screenshot({ path: test.info().outputPath('input-check.png') });
@@ -214,8 +221,10 @@ test('input check needs no model, keeps current project and invalidates on input
   await expect(page.locator('#toolboxTimestampCheckResult')).toBeHidden();
   await page.locator('#checkScriptAlignment').click();
   await expect(page.locator('#toolboxTimestampCheckResult')).toBeVisible();
+  expect(await page.evaluate(() => window.scriptCheckPayload.audioTrack)).toBe('1');
   await page.locator('#pickToolboxUtilityMedia').click();
   await expect(page.locator('#toolboxTimestampCheckResult')).toBeHidden();
+  expect(await page.evaluate(() => window.alignmentCalls)).toEqual(['check_script_alignment', 'check_script_alignment']);
 });
 
 test('script controls have measured spacing and bilingual labels', async ({ page }) => {
