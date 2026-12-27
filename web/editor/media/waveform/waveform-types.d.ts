@@ -103,7 +103,7 @@ export interface CueDragState {
 export interface CueCreateState {
   pointerId: number; row: HTMLElement; geometry: RowGeometry; startMs: number;
   currentMs: number; startClientX: number; startClientY: number;
-  lastEvent: PointerEvent; preview: HTMLElement | null; frame: number;
+  lastEvent: PointerEvent; previews: Map<WaveformRow, HTMLDivElement>; frame: number;
   finish: ((cancelled?: boolean) => void) | null;
 }
 export interface MarkerDragState {
@@ -120,6 +120,7 @@ export interface GapDragState {
   changed?: boolean; targetGap?: Gap; deltaMs?: number; startPointerMs?: number;
   edge?: string; mode?: string; valueMs?: number; removed?: boolean; previews?: HTMLElement[];
   clipToRemoved?: boolean;
+  linkedMove?: { offset: number; firstIndex: number; lastIndex: number; preview: Gap[] } | null;
 }
 export interface NavigationSnapshot {
   cueListScrollTop?: number; waveformTopEdgeMs?: number;
@@ -208,12 +209,13 @@ export interface WaveformOptions {
   copyGap?(...args: unknown[]): void;
   moveGap?(...args: unknown[]): void;
   applyGapRange?(...args: unknown[]): void;
-  addCueRange?(...args: unknown[]): void;
+  addCueRange?(startMs: number, endMs: number, x: number, y: number, track?: string,
+    options?: { initialText?: string | null }): { track_id: string, segment_id: string } | undefined;
   onPlayheadDragStateChange?(...args: unknown[]): void;
   onMarkerQuickEditFields?(...args: unknown[]): void;
   onMarkerQuickEditDelete?(...args: unknown[]): void;
   onMarkerCreateRegion?(...args: unknown[]): void;
-  onMarkerAdd?(...args: unknown[]): void;
+  onMarkerAdd?(startMs: number): Marker | null;
   onMarkerMove?(...args: unknown[]): void;
   onMarkerResize?(...args: unknown[]): void;
   onPayload?(...args: unknown[]): void;

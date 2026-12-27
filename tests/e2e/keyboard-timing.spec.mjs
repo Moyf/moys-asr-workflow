@@ -2,6 +2,7 @@ import { expect, test } from '@playwright/test';
 import { join } from 'node:path';
 import {
   cleanupTempDir,
+  disableOnboarding,
   DURATION_MS,
   findFreePort,
   generateProjectJson,
@@ -11,6 +12,8 @@ import {
 
 let tempDir;
 let server;
+
+test.beforeEach(async ({ page }) => disableOnboarding(page));
 
 test.beforeAll(async () => {
   tempDir = makeTempDir('keyboardtiming');

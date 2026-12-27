@@ -76,6 +76,7 @@ function fixture() {
   };
   context.window = context;
   vm.createContext(exposeWindowGlobals(context));
+  vm.runInContext(plainModuleSource('editor/ui/editor-forge.js'), context);
   vm.runInContext(plainModuleSource('editor/cues/editor-segment-ops.js'), context);
   vm.runInContext(plainModuleSource('editor/cues/overlay-track.js'), context);
   return { context, history, original: structuredClone(project) };

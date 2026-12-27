@@ -1,4 +1,5 @@
 import { launcherFixtureUrl } from '../helpers/launcher-browser-fixture.mjs';
+import { disableLauncherStartupCard } from './launcher-ready.mjs';
 import { test, expect } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
@@ -104,6 +105,7 @@ with mock.patch("maw.local_asr.create_local_engine",side_effect=AssertionError("
 });
 
 test('Launcher recording mode reuses selected ASR settings and opens its raw project',async({page})=>{
+  await disableLauncherStartupCard(page);
   await page.goto(launcherFixtureUrl());
   await page.waitForFunction(()=>window.MAWLauncher?.config?.postprocessProviders?.length>0);
   await page.locator('#navToolbox').click();
