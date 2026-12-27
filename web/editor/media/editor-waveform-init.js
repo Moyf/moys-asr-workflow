@@ -1,5 +1,7 @@
 import { countShiftedCues } from '../state/editor-scoped-undo.js';
 import { MAWE_I18N } from '../../shared/editor-i18n.js';
+import { MaweTextTiming } from './editor-text-timing.js';
+import { MawePreviewAudio } from './editor-preview-audio.js';
 import { AsrWaveform } from './waveform.js';
 import { mergeAdjacentSubtitle } from '../cues/editor-merge-adjacent.js';
 import { MaweProjectSave } from '../io/editor-project-save.js';
@@ -367,9 +369,17 @@ const CUE_DRAG_OVERLAP_HINT_SEEN = 'maw.editor.cue-drag-overlap-hint-seen.v1';
     showContextMenu: (x, y, idx, timeMs, options) => MaweContextMenus.showContextMenu(x, y, idx, timeMs, options),
     showExtensionContextMenu: (x, y, idx, timeMs) => MaweContextMenus.showExtensionContextMenu(x, y, idx, timeMs),
     showBlankWaveformMenu: (timeMs, x, y, track, event) => MaweContextMenus.showWaveformBlankMenu(timeMs, x, y, track, event),
-    addCueRange: (startMs, endMs, x, y, track = 'main', options) => (
-      addCueRangeFromWaveform(startMs, endMs, x, y, track, options)
-    ),
+    getTextTimingEntry: () => MaweTextTiming?.current(),
+    addCueRange: (startMs, endMs, x, y, track = 'main', options) => {
+      const entry = options?.textTiming;
+      if (entry) {
+        const current = MaweTextTiming?.current();
+        if (current?.session !== entry.session || current.index !== entry.index) return;
+      }
+      const created = addCueRangeFromWaveform(startMs, endMs, x, y, track, options);
+      if (created && entry) MaweTextTiming.consume(entry);
+      return created;
+    },
     // 叠加轨启用（勾选「叠加字幕」）时，主轨占用位置按 Ctrl(Cmd)+拖动可
     // 直接创建叠加字幕；由波形侧改道创建轨道，这里只提供开关状态。
     getOverlayCreateEnabled: () => getOverlayTrack()?.enabled === true,
@@ -583,15 +593,19 @@ async function loadDeferredReapeaks() {
     if (result.status !== 'ready' || !(result.waveform || result.spectral || result.waveform_reapeaks || result.loudness)) return;
     if (result.waveform) {
       MaweBoot.DATA.waveform = result.waveform;
-      editor.setPayload(result.waveform, { render: false, preservePosition: true });
+      if (!MawePreviewAudio?.active) {
+        editor.setPayload(result.waveform, { render: false, preservePosition: true });
+      }
     }
     if (manualReapeaksEpoch !== epoch) {
       MaweBoot.DATA.spectral = result.spectral || null;
       MaweBoot.DATA.waveform_reapeaks = result.waveform_reapeaks || null;
       MaweBoot.DATA.loudness = result.loudness || null;
-      editor.setSpectralPayload(MaweBoot.DATA.spectral, { render: false });
-      editor.setReapeaksWaveform(MaweBoot.DATA.waveform_reapeaks, { render: false });
-      editor.setLoudnessStats(MaweBoot.DATA.loudness, { render: false });
+      if (!MawePreviewAudio?.active) {
+        editor.setSpectralPayload(MaweBoot.DATA.spectral, { render: false });
+        editor.setReapeaksWaveform(MaweBoot.DATA.waveform_reapeaks, { render: false });
+        editor.setLoudnessStats(MaweBoot.DATA.loudness, { render: false });
+      }
     }
     editor.redrawWaveformCanvases();
   } catch (_error) {

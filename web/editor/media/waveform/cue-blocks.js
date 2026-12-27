@@ -75,13 +75,14 @@ export function createWaveformModule(dependencies) {
           this.beginGapRangeDrag(event, row, { removed: true });
           return;
         }
-        // Ctrl(Cmd)+左键拖动空白处：按拖动范围创建一条指定时长字幕。
+        // Ctrl(Cmd)+左键拖动空白处（文本打轴时可直接左键拖动）：按范围创建字幕。
         // 命中字幕块或静音空隙时保留各自已有的选择/边界操作。
         // 叠加轨启用时，主轨被占用的位置不再直接拒绝：改为把创建拖动转入
         // 叠加轨（叠加字幕允许与主字幕时间重叠）；叠加轨同轨仍不重叠。
+        const textTiming = event.ctrlKey || event.metaKey ? null : this.options.getTextTimingEntry?.();
         if (
           event.button === 0 &&
-          (event.ctrlKey || event.metaKey) &&
+          (event.ctrlKey || event.metaKey || textTiming) &&
           !event.shiftKey &&
           !event.altKey &&
           !(/** @type {Element | null} */ ((/** @type {HTMLElement} */ (event.target)).closest('.waveform-cue-block, .waveform-gap-block')))
@@ -104,7 +105,7 @@ export function createWaveformModule(dependencies) {
           }
           event.preventDefault();
           event.stopPropagation();
-          this.beginCreateCueDrag(event, row, track);
+          this.beginCreateCueDrag(event, row, track, textTiming);
           return;
         }
         // Shift+左键在空白处拖动：框选字幕块（追加进现有多选），
@@ -168,7 +169,7 @@ export function createWaveformModule(dependencies) {
         const wordQuickEdit = this._wordQuickEditDoubleClickTime && Date.now() - this._wordQuickEditDoubleClickTime <= 500;
         this._wordQuickEditDoubleClickTime = 0;
         if (wordQuickEdit || (/** @type {Element | null} */ ((/** @type {HTMLElement} */ (event.target)).closest('.waveform-cue-block, .waveform-gap-block, .waveform-word-block, .waveform-word-boundary')))) return;
-        if (event.ctrlKey || event.metaKey) return;
+        if (event.ctrlKey || event.metaKey || this.options.getTextTimingEntry?.()) return;
         event.preventDefault();
         this.options.togglePlayback();
       });
@@ -373,6 +374,7 @@ export function createWaveformModule(dependencies) {
           // Track a completed stationary press across DOM replacements;
           // native dblclick cannot be dispatched to two different elements.
           if (this.options.wordTiming?.enabled && event.button === 0 && this.tool !== 'razor'
+              && !this.options.getTextTimingEntry?.()
               && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey
               && !(/** @type {Element} */ (event.target)).closest('.waveform-cue-handle')) {
             const prior = this._lastWordModeCuePress;
@@ -430,7 +432,7 @@ export function createWaveformModule(dependencies) {
         block.addEventListener('dblclick', (event) => {
           event.preventDefault();
           event.stopPropagation();
-          if (event.ctrlKey || event.metaKey) return;
+          if (event.ctrlKey || event.metaKey || this.options.getTextTimingEntry?.()) return;
           if (this.options.wordTiming?.enabled && this._wordQuickEditDoubleClickTime
               && Date.now() - this._wordQuickEditDoubleClickTime <= 500) return;
           // 双击在点击的字幕块片段上方弹出快速编辑气泡（跨行字幕跟随
@@ -541,6 +543,7 @@ export function createWaveformModule(dependencies) {
           block.addEventListener('dblclick', (event) => {
             event.preventDefault();
             event.stopPropagation();
+            if (this.options.getTextTimingEntry?.()) return;
             this.openCueQuickEdit('overlay', index, block, event);
           });
           row.appendChild(block);
@@ -589,7 +592,7 @@ export function createWaveformModule(dependencies) {
         block.addEventListener('dblclick', (event) => {
           event.preventDefault();
           event.stopPropagation();
-          if (event.ctrlKey || event.metaKey) return;
+          if (event.ctrlKey || event.metaKey || this.options.getTextTimingEntry?.()) return;
           this.openCueQuickEdit('extension', index, block, event);
         });
         row.appendChild(block);

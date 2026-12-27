@@ -20,6 +20,7 @@ from dataclasses import replace
 from pathlib import Path
 from typing import Sequence
 
+from maw.media_identity import file_revision
 from maw.app_paths import default_app_data_root
 from maw.output_naming import waveform_dirs
 from maw.thumbnails import IMAGE_SPEC, FrameResult, ThumbnailCancelled, ThumbnailError, VideoInfo, base_interval_ms, batches, extract_frames, extract_keyframes, make_sprite, probe_video
@@ -125,7 +126,8 @@ def source_signature(media_path: Path | str) -> dict:
     stat = media.stat()
     return {"name": media.name, "size": stat.st_size,
             "modified_ms": stat.st_mtime_ns // 1_000_000,
-            "modified_ns": stat.st_mtime_ns}
+            "modified_ns": stat.st_mtime_ns,
+            "file_revision": hashlib.sha256(str(file_revision(media)).encode("ascii")).hexdigest()}
 
 
 def _source_key(media_path: Path | str, signature: dict | None = None) -> str:

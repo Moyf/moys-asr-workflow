@@ -17,8 +17,9 @@ export function createWaveformModule(dependencies) {
       // Ctrl(Cmd)+点击字幕仍保留多选；真正移动形成拖动时视为
       // “在已有字幕上创建”：叠加轨启用时主轨字幕改为转入叠加轨创建，
       // 其余情况直接拒绝，不启动普通字幕拖动或创建预览。
-      if ((event.ctrlKey || event.metaKey) && !event.shiftKey && !event.altKey) {
-        return this.beginBlockedCueCreateDrag(event, index, track, row);
+      const textTiming = event.ctrlKey || event.metaKey ? null : this.options.getTextTimingEntry?.();
+      if ((event.ctrlKey || event.metaKey || textTiming) && !event.shiftKey && !event.altKey) {
+        return this.beginBlockedCueCreateDrag(event, index, track, row, textTiming);
       }
       // 剃刀工具：无修饰键左键点击字幕块（非手柄）时，在指针位置安全拆分。
       // 主轨与叠加轨均可拆分；叠加轨走编辑器的叠加拆分弹窗。
@@ -248,13 +249,16 @@ export function createWaveformModule(dependencies) {
     /** @this {import('./waveform-types.js').WaveformInstance} */
     beginSharedBoundaryZoneDrag(event, leftIndex, row, track = 'main') {
       if (event.button !== 0) return;
-      if (this.tool === 'razor') return;
+      const textTiming = !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey
+        ? this.options.getTextTimingEntry?.() : null;
+      if (this.tool === 'razor' && !textTiming) return;
       event.preventDefault();
       event.stopPropagation();
       this.focusWaveform();
       const segments = this.options.getSegments(track);
       const rightIndex = leftIndex + 1;
       if (!segments[leftIndex] || !segments[rightIndex]) return;
+      if (textTiming) return this.beginBlockedCueCreateDrag(event, rightIndex, track, row, textTiming);
       // Ctrl(Cmd)/Shift 的选择语义与点击右侧字幕块的边界手柄一致。
       if ((event.ctrlKey || event.metaKey) && !event.shiftKey && !event.altKey) {
         if (track === 'extension') this.options.toggleExtensionSelection?.(rightIndex);

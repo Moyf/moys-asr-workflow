@@ -1,6 +1,8 @@
 # -*- mode: python ; coding: utf-8 -*-
 
 import sys
+import shutil
+import tempfile
 from pathlib import Path
 
 try:
@@ -80,7 +82,6 @@ if sys.platform == "linux":
             # ubuntu 等发行版只提供 .so.0，需复制一份无版本名。
             unversioned = Path(libxcb_cursor).with_name("libxcb-cursor.so")
             if not unversioned.exists():
-                import shutil
                 import tempfile
 
                 tmpdir = tempfile.mkdtemp(prefix="maw-spec-")
@@ -171,6 +172,7 @@ datas = [
     (str(ROOT / "maw" / "script_recording_workflow.py"), "local-runtime/maw"),
     (str(ROOT / "maw" / "script_alignment.py"), "local-runtime/maw"),
     (str(ROOT / "maw" / "media.py"), "local-runtime/maw"),
+    (str(ROOT / "maw" / "media_identity.py"), "local-runtime/maw"),
     (str(ROOT / "maw" / "project_io.py"), "local-runtime/maw"),
     (str(ROOT / "maw" / "ffmpeg.py"), "local-runtime/maw"),
     (str(ROOT / "maw" / "media_jobs.py"), "local-runtime/maw"),
@@ -197,6 +199,7 @@ datas = [
     (str(ROOT / "maw" / "console.py"), "ocr-runtime/maw"),
     (str(ROOT / "maw" / "gui_platform.py"), "ocr-runtime/maw"),
     (str(ROOT / "maw" / "media.py"), "ocr-runtime/maw"),
+    (str(ROOT / "maw" / "media_identity.py"), "ocr-runtime/maw"),
     (str(ROOT / "maw" / "ffmpeg.py"), "ocr-runtime/maw"),
     (str(ROOT / "maw" / "media_jobs.py"), "ocr-runtime/maw"),
     (str(ROOT / "maw" / "native_burn_output.py"), "ocr-runtime/maw"),
@@ -248,6 +251,17 @@ datas = [
     (str(ROOT / "maw" / "script_alignment.py"), "ocr-runtime/maw"),
     (str(ROOT / "maw" / "waveform.py"), "ocr-runtime/maw"),
 ]
+# Build a self-contained tutorial before splitting the full and lite packages.
+# Source-only development builds may lack FFmpeg and can render it at runtime.
+_sample_ffmpeg = shutil.which("ffmpeg")
+if _sample_ffmpeg:
+    from maw.sample_project import render_sample_media
+
+    _sample_build = tempfile.TemporaryDirectory(prefix="maw-sample-build-")
+    _sample_media = Path(_sample_build.name) / "sample.mp4"
+    render_sample_media(_sample_ffmpeg, _sample_media)
+    datas.append((str(_sample_media), "assets/sample-project"))
+
 if standalone_editor_supported():
     datas.append((str(ROOT / "blank-editor.html"), "."))
 

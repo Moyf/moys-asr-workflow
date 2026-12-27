@@ -1,3 +1,4 @@
+import { MawePreviewAudio } from '../media/editor-preview-audio.js';
 import { MaweBoot } from '../boot/editor-boot.js';
 import { MaweHost } from '../boot/editor-host.js';
 import { commitCuePanelEdit } from '../cues/editor-cue-panel.js';
@@ -88,7 +89,7 @@ export function initMaweDynamicExports() {
     document.getElementById('fcp7-export-status').textContent = '';
     document.getElementById('fcp7-export-progress').hidden = true;
     try {
-      const durationMs = MaweCoreState.waveformEditor?.sourceDurationMs
+      const durationMs = MawePreviewAudio?.originalDurationMs || MaweCoreState.waveformEditor?.sourceDurationMs
         || Math.round(Number(MaweCoreState.player?.duration) * 1000)
         || MaweBoot.DATA.waveform?.duration_ms
         || 0;

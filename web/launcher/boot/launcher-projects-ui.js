@@ -103,6 +103,7 @@ function initializeLauncherProjects() {
         time.title = date.toLocaleString(locale);
       }
       meta.append(name, detail);
+      if (entry.isSample) { const badge = document.createElement("span"); badge.className = "recent-project-active"; badge.textContent = t("recent_project_sample_badge"); name.append(" ", badge); }
       if (state.serverRunning && state.serverProjectPath === entry.path) { const active = document.createElement("span"); active.className = "recent-project-active"; active.textContent = t("redesign_project_editing"); name.append(" ", active); }
       const actions = document.createElement("div"); actions.className = "recent-project-actions";
       if (entry.exists) {

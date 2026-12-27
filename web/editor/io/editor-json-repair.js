@@ -48,7 +48,9 @@ function buildJson({ forFileExport = false } = {}) {
   if (forFileExport && (!MaweProjectMediaInputs.currentMediaBlobUrl
       || MaweProjectMediaInputs.currentMediaBlobUrl === MaweBoot.SERVER_CONFIG?.importedMediaUrl)
       && MaweBoot.SERVER_CONFIG?.autoLoadedMediaPath) {
-    out.media = MaweBoot.SERVER_CONFIG.autoLoadedMediaPath;
+    const config = MaweBoot.SERVER_CONFIG;
+    out.media = !MaweProjectMediaInputs.currentMediaBlobUrl && config.sampleSession && config.sampleExportMedia
+      ? config.sampleExportMedia : config.autoLoadedMediaPath;
   }
   const validation = AsrEditorUtils.validateTracksProject(out);
   if (!validation.ok) throw new AsrEditorUtils.ProjectTracksError(validation.errors);
