@@ -7568,9 +7568,8 @@ class LauncherAssetContractTests(CompactContainerAssertions, unittest.TestCase):
         self.assertIn("section.getBoundingClientRect().top - scroll.getBoundingClientRect().top", script)
         self.assertIn("scroll.scrollTop + viewportPixelsToPage(distance)", script)
         self.assertIn('scroll.scrollTo({ top: Math.max(0, top), behavior: "smooth" })', script)
-        # beta 说明与供应商风险提示共用琥珀 callout 样式。
         self.assertIn(".hint-callout {", stylesheet)
-        self.assertIn('class="hint warn hint-callout" data-i18n="local_beta_note"', page)
+        self.assertNotIn('local_beta_note', page)
         self.assertIn('id="providerNote" class="hint warn hint-callout hidden"', page)
         self.assertIn('background: color-mix(in srgb, var(--amber) 10%, transparent);', stylesheet)
         self.assertIn('grid-template-columns: repeat(2, minmax(0, 1fr));', stylesheet)

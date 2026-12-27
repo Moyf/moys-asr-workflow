@@ -674,7 +674,6 @@ STRINGS["ja"] = {
   "local_prepare_done": "モデルの準備ができました",
   "local_prepare_again": "モデルを再準備",
   "local_prepare_optional": "ct-puncをダウンロード",
-  "local_beta_note": "ベータ版です。十分な検証は行っておらず、今後の保守や更新は保証されません。",
   "local_runtime_install": "ローカルモデルのサポートをインストール",
   "local_runtime_repair": "実行環境を修復",
   "local_runtime_cancel": "インストールをキャンセル",

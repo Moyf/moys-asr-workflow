@@ -674,7 +674,6 @@ STRINGS["zh-TW"] = {
   "local_prepare_done": "模型已準備完成",
   "local_prepare_again": "重新準備模型",
   "local_prepare_optional": "下載 ct-punc",
-  "local_beta_note": "當前為 beta 版本，未經過充分測試，不保證後續的維護和更新，請謹慎使用。",
   "local_runtime_install": "安裝本地模型支援",
   "local_runtime_repair": "修復執行環境",
   "local_runtime_cancel": "取消安裝",
