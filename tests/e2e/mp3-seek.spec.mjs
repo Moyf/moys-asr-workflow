@@ -35,10 +35,17 @@ test('VBR import writes one M4A and saves its reference, CBR and failed imports 
       const json = await (await MaweServerSave.projectFileHandle.getFile()).text();
       return json && JSON.parse(json).media;
     });
+    // A File snapshot becomes unreadable if the project is replaced before
+    // text() finishes. Wait on the editor's save state, then read from disk once.
+    const waitForImport = suffix => page.waitForFunction(suffix =>
+      MaweBoot.DATA.media?.endsWith(suffix) && !MaweServerSave.projectImportDirty
+        && !MaweServerSave.projectSaveInFlight && !MaweServerSave.projectCheckpointInFlight,
+    suffix, { timeout: 15000 });
     let encodes = 0;
     page.on('request', r => { if (r.url().endsWith('/api/media/mp3-m4a')) encodes++; });
     await select(cbr);
-    await expect.poll(saved).toBe('constant.mp3');
+    await waitForImport('constant.mp3');
+    expect(await saved()).toBe('constant.mp3');
     expect(encodes).toBe(0);
     const dialog = page.locator('#mp3-m4a-dialog');
     await select(vbr);
@@ -52,8 +59,9 @@ test('VBR import writes one M4A and saves its reference, CBR and failed imports 
     expect(await saved()).toBe('constant.mp3');
     await select(vbr);
     await dialog.locator('.primary').click();
-    await expect.poll(saved).toMatch(/^variable\.mp3-.*\.m4a$/);
+    await waitForImport('.m4a');
     const name = await saved();
+    expect(name).toMatch(/^variable\.mp3-.*\.m4a$/);
     const firstPlayer = await page.locator('#player').elementHandle();
     const result = await page.evaluate(async name => {
       const dir = await navigator.storage.getDirectory();
@@ -66,8 +74,8 @@ test('VBR import writes one M4A and saves its reference, CBR and failed imports 
     await select(vbr);
     await dialog.locator('.primary').click();
     await page.waitForFunction(first => !first.isConnected, firstPlayer);
-    await expect.poll(() => page.evaluate(() => !document.getElementById('mp3-m4a-dialog').open
-      && !MaweServerSave.projectSaveInFlight && !MaweServerSave.projectImportDirty)).toBe(true);
+    await expect(dialog).not.toBeVisible();
+    await waitForImport('.m4a');
     expect(await saved()).toBe(name);
     expect(encodes).toBe(2);
     expect(readFileSync(vbr).equals(original)).toBe(true);
@@ -103,9 +111,12 @@ test('server rebind saves beside the actual project and refresh uses the new aud
       await page.evaluate(() => MaweState.finishProjectLoad(MaweState.beginProjectLoad()));
       await route.fulfill({ response });
     }, { times: 1 });
+    const firstSave = page.waitForResponse(response =>
+      response.url().endsWith('/api/project') && response.request().method() === 'POST', { timeout: 15000 });
     await page.setInputFiles('#load-media-file', vbr);
-    await expect.poll(() => JSON.parse(readFileSync(project, 'utf8')).media, { timeout: 15000 }).toMatch(/\.m4a$/);
+    expect((await firstSave).ok()).toBe(true);
     const saved = JSON.parse(readFileSync(project, 'utf8'));
+    expect(saved.media).toMatch(/\.m4a$/);
     expect(saved.tracks.find(t => t.role === 'main').segments[0]).toMatchObject({ start: 80, end: 500, text: 'sample' });
     expect(readFileSync(join(other, 'sample.mosp'), 'utf8')).toBe(original);
     expect(readdirSync(other).filter(name => name.endsWith('.m4a'))).toEqual([]);
