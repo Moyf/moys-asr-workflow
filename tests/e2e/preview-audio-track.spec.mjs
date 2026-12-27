@@ -96,7 +96,7 @@ function canonicalProject(page) {
   });
 }
 
-test('local Editor switches real playback and visual waveform without changing project or export binding', async ({ page }, info) => {
+async function monitorPlayback(page) {
   await disableOnboarding(page);
   // Suppress only the unrelated first-run tips dialog, not preview or media requests.
   await page.route('**/api/new-features', route => route.fulfill({ json: { enabled: false, seen: [], recent: '' } }));
@@ -117,6 +117,47 @@ test('local Editor switches real playback and visual waveform without changing p
       }
     };
   });
+}
+
+test('VP8 WebM switches decoded audio and waveform while preserving the video', async ({ page }) => {
+  const media = join(dir, 'dual-vp8.webm');
+  const webmProject = join(dir, 'dual-vp8.mosp');
+  execFileSync(ffmpeg, ['-nostdin', '-v', 'error', '-y', '-i', join(dir, 'dual-track.mp4'),
+    '-t', '10', '-map', '0:v:0', '-map', '0:a', '-c:v', 'libvpx', '-deadline', 'realtime',
+    '-cpu-used', '8', '-c:a', 'libopus', media], { timeout: 30_000 });
+  const data = JSON.parse(readFileSync(project, 'utf8'));
+  data.media = media;
+  writeFileSync(webmProject, JSON.stringify(data));
+  const webm = await startServer(webmProject, media, await findFreePort(), { extractWaveform: true });
+  try {
+    await monitorPlayback(page);
+    await page.goto(webm.url);
+    const select = page.locator('#media-preview-audio-track');
+    await expect(select).toHaveValue('0');
+    await expect.poll(async () => (await playback(page)).width).toBe(320);
+    await expect.poll(async () => (await waveform(page))?.track).toBe(0);
+    const original = await playback(page);
+    const projectBefore = await canonicalProject(page);
+    await select.selectOption('1');
+    await expect.poll(async () => (await playback(page)).source, { timeout: 20_000 }).toContain('previewAudio=');
+    await expect.poll(async () => (await playback(page)).width).toBe(320);
+    await expect.poll(async () => (await waveform(page))?.track).toBe(1);
+    const play = page.locator('#media-play-toggle');
+    await play.click();
+    await expect.poll(async () => Math.abs((await dominantFrequency(page)) - 260)).toBeLessThan(55);
+    await play.click();
+    await select.selectOption('0');
+    const source = await originalPreviewUrl(page, original.source);
+    await expect.poll(async () => (await playback(page)).source).toBe(source);
+    await expect.poll(async () => (await waveform(page))?.track).toBe(0);
+    expect(await canonicalProject(page)).toEqual(projectBefore);
+  } finally {
+    await webm.stop();
+  }
+});
+
+test('local Editor switches real playback and visual waveform without changing project or export binding', async ({ page }, info) => {
+  await monitorPlayback(page);
   await page.goto(server.url);
   const select = page.locator('#media-preview-audio-track');
   const play = page.locator('#media-play-toggle');
