@@ -413,6 +413,7 @@ export function initMaweDom() {
 
 
   const autoSnapAdjacentCuesToggle = document.getElementById('auto-snap-adjacent-cues');
+  const allowCueDragOverlapToggle = document.getElementById('allow-cue-drag-overlap');
 
   // 贴合字幕边界模式（main #124 新增 DOM 常量，合并时补录）。
   const adjacentBoundaryModeSelect = document.getElementById('adjacent-boundary-mode');
@@ -1168,6 +1169,7 @@ export function initMaweDom() {
     timelineTimecodeSeparatorInput,
     timelineTimecodeSeparatorHint,
     autoSnapAdjacentCuesToggle,
+    allowCueDragOverlapToggle,
     adjacentBoundaryModeSelect,
     adjacentBoundaryModeHintDual,
     autoSnapAdjacentCuesRow,

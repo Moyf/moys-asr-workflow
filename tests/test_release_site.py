@@ -59,6 +59,17 @@ class ReleaseSiteTests(CompactContainerAssertions, unittest.TestCase):
         self.assertIsNone(result['latest_stable'])
         self.assertTrue(result['notices'])
 
+    def test_incomplete_beta_is_not_advertised_or_accepted_as_published(self):
+        self.archive('2.0.0')
+        for body, platforms in [(' ', ('windows',)), ('## Notes', ())]:
+            with self.subTest(body=body, platforms=platforms):
+                facts = [self.fact('2.0.0'), dict(self.fact('2.1.0-beta.2'), prerelease=True, body='## Beta 2'),
+                         dict(self.fact('2.1.0-beta.3', platforms), prerelease=True, body=body)]
+                result, *_ = build(self.root, facts, 'https://example.test', '/')
+                self.assertEqual(result['beta_channel']['latest']['version'], '2.1.0-beta.2')
+                with self.assertRaises(ValueError):
+                    build(self.root, facts, 'https://example.test', '/', 'v2.1.0-beta.3')
+
     def test_beta_channel_keeps_stable_index_compatible_and_uses_published_latest(self):
         self.archive('2.0.0')
         facts = [self.fact('2.0.0'), dict(self.fact('2.1.0-beta.2'), prerelease=True, body='## Beta 2'),

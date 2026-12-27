@@ -3347,6 +3347,14 @@ class EditorPortSelectionTests(unittest.TestCase):
             self.assertFalse(advanced)
             self.assertEqual(server.server_address, address)
 
+    def test_editor_listens_without_reverse_dns(self) -> None:
+        with mock.patch("socket.getfqdn", side_effect=AssertionError("unexpected reverse DNS")):
+            with server_editor.EditorServer(("127.0.0.1", 0), _blank_project()) as server:
+                self.assertEqual(server.server_name, "127.0.0.1")
+                self.assertEqual(server.server_port, server.socket.getsockname()[1])
+                with socket.create_connection(("127.0.0.1", server.server_port), timeout=2):
+                    pass
+
     def test_open_editor_server_advances_when_omitted_port_is_busy(self) -> None:
         """Given 端口省略且起始端口被占用，When 绑定服务，Then 自动顺延到之后的空闲端口并标记 advanced。"""
         blocker = server_editor.EditorServer(("127.0.0.1", 0), _blank_project())

@@ -199,14 +199,16 @@ export function initMaweMultiSubtitleCore() {
 
 
 
-  function removeBindingsForSegmentIds(mainIds = [], extensionIds = []) {
+  function bindingTouches(mainIds, extensionIds) {
     const mainSet = new Set(mainIds.filter(Boolean));
     const extensionSet = new Set(extensionIds.filter(Boolean));
+    return binding => binding.main_segment_ids?.some(id => mainSet.has(id))
+      || binding.extension_segment_ids?.some(id => extensionSet.has(id));
+  }
+
+  function removeBindingsForSegmentIds(mainIds = [], extensionIds = []) {
     const multi = getMultiSubtitleState();
-    const removed = window.AsrEditorUtils.removeSubtitleBindings(multi, (binding) => (
-      binding.main_segment_ids?.some((id) => mainSet.has(id))
-        || binding.extension_segment_ids?.some((id) => extensionSet.has(id))
-    ));
+    const removed = window.AsrEditorUtils.removeSubtitleBindings(multi, bindingTouches(mainIds, extensionIds));
     window.AsrEditorUtils.rebuildBindingOffsets(multi, MaweBoot.DATA.segments);
     return removed;
   }
@@ -356,11 +358,14 @@ export function initMaweMultiSubtitleCore() {
     const selectedIds = active ? new Set([...MaweSelection.selectedExtensionIdxs]
       .map((index) => track.segments[index]?.id)
       .filter(Boolean)) : new Set();
+    const passiveIds = new Set([...MaweSelection.selectedExtensionIdxs]
+      .filter(index => active && MaweState.selection.isPassiveExtension(index))
+      .map(index => track.segments[index]?.id).filter(Boolean));
     const currentId = active && MaweCuePanelState.currentCuePanelKind === 'extension'
       && MaweCuePanelState.currentCuePanelTrackId === track.id
       ? track.segments[MaweCuePanelState.currentCuePanelIdx]?.id : null;
     const lastClickedId = active ? track.segments[MaweSelection.lastClickedExtensionIdx]?.id || null : null;
-    return { active, selectedIds, currentId, lastClickedId };
+    return { active, selectedIds, passiveIds, currentId, lastClickedId };
   }
 
 
@@ -370,7 +375,7 @@ export function initMaweMultiSubtitleCore() {
   MaweState.selection.clear('extension');
   snapshot.selectedIds.forEach((id) => {
     const index = track.segments.findIndex((segment) => segment?.id === id);
-    if (index >= 0) MaweState.selection.add('extension', index);
+    if (index >= 0) MaweState.selection.add('extension', index, snapshot.passiveIds?.has(id));
   });
   if (snapshot.currentId && MaweCuePanelState.currentCuePanelKind === 'extension'
       && MaweCuePanelState.currentCuePanelTrackId === track.id) {
@@ -434,15 +439,13 @@ export function initMaweMultiSubtitleCore() {
 
 
 
-  function reconcileExtensionTrack(track, preferredSegments = [], { sortSegments = true, onImpact = null } = {}) {
-    const empty = { changed: false, squeezedCount: 0, removedCount: 0, unboundCount: 0 };
-    if (!track?.segments?.length) return empty;
-
+  // 预检与实际写入共用同一次序、最短时长和最长剩余片段规则。
+  // adjust 必须同步更新传入段的起止位置；预检传入的是只含时间的副本。
+  function resolveExtensionCollisions(track, preferredSegments, adjust, { overlapsOnly = false } = {}) {
     const preferred = preferredSegments.filter((segment) => track.segments.includes(segment));
     const preferredSet = new Set(preferred);
     const removed = new Set();
-    const snapshot = extensionTrackSelectionSnapshot(track);
-    const result = { ...empty };
+    let squeezedCount = 0;
 
     // 优先保护正在对齐/联动的字幕；主字幕轨的时间范围不能被副字幕反向修改。
     const orderedPreferred = preferred.slice().sort((left, right) => (
@@ -459,9 +462,8 @@ export function initMaweMultiSubtitleCore() {
           removed.add(segment);
           return;
         }
-        onImpact?.(segment, 'shorten', track.id);
-        const changed = setExtensionSegmentRange(segment, nextStart, segment.end).changed;
-        if (changed) result.changed = true;
+        adjust(segment, nextStart, segment.end);
+        squeezedCount += 1;
       }
       if (!previousPreferred || Number(segment.end) > Number(previousPreferred.end)) {
         previousPreferred = segment;
@@ -488,6 +490,9 @@ export function initMaweMultiSubtitleCore() {
         if (rangeStart > cursor) pieces.push([cursor, Math.min(rangeStart, candidateEnd)]);
         cursor = Math.max(cursor, rangeEnd);
       });
+      // G 和 H 只处理确实发生交叠的字幕。外部导入的短字幕可以小于新增字幕的
+      // 最短时长；没有任何保护区间推进游标时，不做时长校验或数据重写。
+      if (overlapsOnly && cursor === candidateStart) return;
       if (cursor < candidateEnd) pieces.push([cursor, candidateEnd]);
       const viable = pieces.filter(([start, end]) => end - start >= SUBTITLE_MIN_DURATION_MS);
       if (!viable.length) {
@@ -497,13 +502,62 @@ export function initMaweMultiSubtitleCore() {
       viable.sort((left, right) => (right[1] - right[0]) - (left[1] - left[0]) || left[0] - right[0]);
       const [nextStart, nextEnd] = viable[0];
       if (nextStart !== candidateStart || nextEnd !== candidateEnd) {
-        onImpact?.(candidate, 'shorten', track.id);
-        setExtensionSegmentRange(candidate, nextStart, nextEnd);
-        result.squeezedCount += 1;
-        result.changed = true;
+        adjust(candidate, nextStart, nextEnd);
+        squeezedCount += 1;
       }
     });
 
+    return { removed, squeezedCount };
+  }
+
+  function previewExtensionAlignment(track, targets, pair = null) {
+    const bindings = getMultiSubtitleState().bindings || [];
+    // 与真实写入顺序相同：先替换任一端的旧关系（可能在非当前轨），再处理碰撞。
+    // 同一旧关系若又被碰撞命中，不能二次计数；原样重建同一对也不算替换。
+    const replaced = new Set();
+    const onOtherTracks = new Set();
+    if (pair) {
+      const touches = bindingTouches([pair.main.id], [pair.extension.id]);
+      for (const binding of bindings) {
+        if (!touches(binding)) continue;
+        if (binding.track_id === track.id && binding.main_segment_ids?.length === 1
+            && binding.extension_segment_ids?.length === 1 && binding.main_segment_ids[0] === pair.main.id
+            && binding.extension_segment_ids[0] === pair.extension.id) continue;
+        replaced.add(binding.id || binding);
+        if (binding.track_id !== track.id) onOtherTracks.add(binding.id || binding);
+      }
+    }
+    const pairing = { replace: replaced.size, otherTracks: onOtherTracks.size };
+    if (!targets.length) return { trim: 0, remove: 0, unbind: 0, ...pairing };
+    const copies = new Map(track.segments.map(cue => [cue, { id: cue.id, start: cue.start, end: cue.end }]));
+    const preferred = targets.map(({ extension, start, end }) => {
+      const cue = copies.get(extension);
+      clampExtensionRange(cue, start, end);
+      return cue;
+    });
+    const { removed, squeezedCount } = resolveExtensionCollisions(
+      { segments: [...copies.values()] }, preferred, clampExtensionRange, { overlapsOnly: true },
+    );
+    const removedIds = new Set([...removed].map(cue => cue.id).filter(Boolean));
+    const unlinked = new Set();
+    for (const binding of bindings) {
+      const key = binding.id || binding;
+      if (!replaced.has(key) && binding.extension_segment_ids?.some(id => removedIds.has(id))) unlinked.add(key);
+    }
+    return { trim: squeezedCount, remove: removed.size, unbind: unlinked.size, ...pairing };
+  }
+
+  function reconcileExtensionTrack(
+    track, preferredSegments = [], { sortSegments = true, onImpact = null, overlapsOnly = false } = {},
+  ) {
+    const result = { changed: false, squeezedCount: 0, removedCount: 0, unboundCount: 0 };
+    if (!track?.segments?.length) return result;
+    const snapshot = extensionTrackSelectionSnapshot(track);
+    const { removed, squeezedCount } = resolveExtensionCollisions(track, preferredSegments, (segment, start, end) => {
+      onImpact?.(segment, 'shorten', track.id);
+      if (setExtensionSegmentRange(segment, start, end).changed) result.changed = true;
+    }, { overlapsOnly });
+    result.squeezedCount = squeezedCount;
     if (removed.size) {
       const removedIds = new Set([...removed].map((segment) => segment.id).filter(Boolean));
       const multi = getMultiSubtitleState();
@@ -728,6 +782,7 @@ export function initMaweMultiSubtitleCore() {
     restoreExtensionTrackSelection,
     sortExtensionTrackSegments,
     reconcileExtensionTrack,
+    previewExtensionAlignment,
     resolveExtensionFollowerRange,
     constrainCueRangeToTrack,
     syncBoundExtensionForMain,
