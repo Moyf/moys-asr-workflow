@@ -204,12 +204,16 @@ test('emits GraphicAndType text clips with the default opt-in', async ({ page })
   await openFcp7Modal(page);
   await page.locator('#fcp7-export-format').selectOption('native');
   await expect(page.locator('#fcp7-export-native-text')).toBeChecked();
+  await expect(page.locator('#gap-export-checkbox')).not.toBeChecked();
   await page.locator('#fcp7-export-confirm').click();
 
   await expect.poll(() => page.evaluate(() => window.__exportSaves.length)).toBe(1);
   const saves = await page.evaluate(() => window.__exportSaves);
-  expect((saves[0].content.match(/<clipitem id="text-main-/g) || []).length).toBe(3);
-  expect((saves[0].content.match(/<effectid>GraphicAndType<\/effectid>/g) || []).length).toBe(3);
+  // With gap removal off, InsideGap stays on the timeline. Only Beta is disabled.
+  expect(saves[0].content).toContain('<name>InsideGap</name>');
+  expect(saves[0].content).not.toContain('<name>Beta</name>');
+  expect((saves[0].content.match(/<clipitem id="text-main-/g) || []).length).toBe(4);
+  expect((saves[0].content.match(/<effectid>GraphicAndType<\/effectid>/g) || []).length).toBe(4);
   expect(saves[0].content).not.toContain('<generatoritem>');
   // 上一用例的面板编辑会被服务器自动保存，文本以当前工程状态为准。
   expect(saves[0].content).toMatch(/<value>[A-Za-z0-9+/=]+<\/value>/);

@@ -35,10 +35,17 @@ test('VBR import writes one M4A and saves its reference, CBR and failed imports 
       const json = await (await MaweServerSave.projectFileHandle.getFile()).text();
       return json && JSON.parse(json).media;
     });
+    // Replacing the project during File.text() invalidates the snapshot.
+    // Wait for the import and its write to finish, then read the real file.
+    const waitForImport = suffix => page.waitForFunction(suffix =>
+      MaweBoot.DATA.media?.endsWith(suffix) && !MaweServerSave.projectImportDirty
+        && !MaweServerSave.projectSaveInFlight && !MaweServerSave.projectCheckpointInFlight,
+    suffix, { timeout: 5000 });
     let encodes = 0;
     page.on('request', r => { if (r.url().endsWith('/api/media/mp3-m4a')) encodes++; });
     await select(cbr);
-    await expect.poll(saved).toBe('constant.mp3');
+    await waitForImport('constant.mp3');
+    expect(await saved()).toBe('constant.mp3');
     expect(encodes).toBe(0);
     const dialog = page.locator('#mp3-m4a-dialog');
     await select(vbr);
@@ -52,8 +59,9 @@ test('VBR import writes one M4A and saves its reference, CBR and failed imports 
     expect(await saved()).toBe('constant.mp3');
     await select(vbr);
     await dialog.locator('.primary').click();
-    await expect.poll(saved).toMatch(/^variable\.mp3-.*\.m4a$/);
+    await waitForImport('.m4a');
     const name = await saved();
+    expect(name).toMatch(/^variable\.mp3-.*\.m4a$/);
     const firstPlayer = await page.locator('#player').elementHandle();
     const result = await page.evaluate(async name => {
       const dir = await navigator.storage.getDirectory();
@@ -66,8 +74,8 @@ test('VBR import writes one M4A and saves its reference, CBR and failed imports 
     await select(vbr);
     await dialog.locator('.primary').click();
     await page.waitForFunction(first => !first.isConnected, firstPlayer);
-    await expect.poll(() => page.evaluate(() => !document.getElementById('mp3-m4a-dialog').open
-      && !MaweServerSave.projectSaveInFlight && !MaweServerSave.projectImportDirty)).toBe(true);
+    await expect(dialog).not.toBeVisible();
+    await waitForImport('.m4a');
     expect(await saved()).toBe(name);
     expect(encodes).toBe(2);
     expect(readFileSync(vbr).equals(original)).toBe(true);

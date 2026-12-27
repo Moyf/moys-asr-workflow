@@ -173,11 +173,16 @@ test('cancelling cue-panel text restores the original without clearing redo', as
   await seedRedo(page);
   const before = await snapshot(page);
   const panel = page.locator('#cue-panel-text');
-  await panel.focus();
+  // The merge used to seed redo opens a waveform quick edit. A real pointer
+  // click dismisses it before Escape is sent to the cue panel.
+  await panel.click();
+  await expect(panel).toBeFocused();
   await panel.press('End');
   await panel.pressSequentially(' added');
+  await expect(panel).toHaveValue(before.segments[0].text + ' added');
   expect((await snapshot(page)).undo).toBe(before.undo);
   await panel.press('Escape');
+  await expect(panel).toHaveValue(before.segments[0].text);
   expect(await snapshot(page)).toEqual(before);
 });
 

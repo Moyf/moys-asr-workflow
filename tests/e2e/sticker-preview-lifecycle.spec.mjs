@@ -156,7 +156,13 @@ test('the actual frame reloads a same-name sticker after changing its directory'
   const previous = await sticker.getAttribute('src');
   await openSettingsPage(page, 'project-sticker');
   await page.locator('#project-sticker-root-input').fill(roots[1]);
+  let confirmation;
+  page.once('dialog', async dialog => {
+    confirmation = { type: dialog.type(), message: dialog.message() };
+    await dialog.accept();
+  });
   await page.locator('#project-sticker-root-read').click();
+  expect(confirmation).toEqual({ type: 'confirm', message: expect.stringContaining('确定更换吗') });
   await expect(page.locator('#project-sticker-root-status')).toContainText('读取 1 张');
   await closeSettingsPanels(page);
   await expect(sticker).not.toHaveAttribute('src', previous);
