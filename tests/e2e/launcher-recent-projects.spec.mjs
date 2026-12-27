@@ -1,3 +1,4 @@
+import { completeStaticLauncherDiscovery, disableLauncherStartupCard } from './launcher-ready.mjs';
 import { launcherFixtureUrl } from '../helpers/launcher-browser-fixture.mjs';
 import {test, expect} from '@playwright/test';
 import {fileURLToPath, pathToFileURL} from 'node:url';
@@ -9,7 +10,9 @@ const projects = [
 ];
 
 async function openLauncher(page, entries = projects) {
+  await disableLauncherStartupCard(page);
   await page.goto(launcherUrl);
+  await completeStaticLauncherDiscovery(page);
   await page.waitForFunction(() => window.MAWLauncher?.config?.postprocessProviders?.length > 0);
   const config = await page.evaluate(() => window.MAWLauncher.config);
   await page.addInitScript(({config, entries}) => {
@@ -21,9 +24,9 @@ async function openLauncher(page, entries = projects) {
     window.__mediaChecks = [];
     window.pywebview = {api: new Proxy({}, {get: (_target, method) => method === 'then' ? undefined : async payload => {
       if (method === 'get_config') return config;
-      if (method === 'recent_projects') {
+      if (method === 'get_recent_projects') {
         window.__recentReads++;
-        return {ok: true, projects: window.__recentProjects};
+        return {ok: true, enabled: true, entries: window.__recentProjects.map(entry => ({exists:true, ...entry}))};
       }
       if (method === 'check_server_media') {
         window.__mediaChecks.push(payload.jsonPath);
@@ -48,6 +51,7 @@ async function openLauncher(page, entries = projects) {
     }})};
   }, {config, entries});
   await page.reload();
+  await completeStaticLauncherDiscovery(page);
   await page.waitForFunction(() => document.body.classList.contains('launcher-ready'));
   await page.locator('#navProjects').click();
   await page.waitForFunction(() => window.__recentReads > 0);
@@ -56,34 +60,62 @@ async function openLauncher(page, entries = projects) {
 
 test('recent projects select paths, check media and translate missing badges', async ({page}, testInfo) => {
   await openLauncher(page);
-  const items = page.locator('#recentProjectsList button');
-  await expect(items).toHaveCount(2);
-  await items.first().click();
+  const rows = page.locator('#recentProjectList .recent-project-row');
+  await expect(rows).toHaveCount(2);
+  await expect(rows.last()).toContainText('文件已移动或删除');
+  await expect(rows.last().getByText('重新定位')).toBeVisible();
+  await page.locator('#recentProjectSearch').fill('当前工程');
+  await expect(rows).toHaveCount(1);
+  await page.locator('#recentProjectSearch').clear();
+  await rows.first().locator('.project-more').click();
+  await page.mouse.click(25, 200);
+  await expect(page.locator('#projectMenu')).toBeHidden();
+  await expect(page.locator('#pageProjects')).toBeVisible();
+  await fillRecent(page, 0);
   await expect(page.locator('#jsonPath')).toHaveValue(projects[0].path);
   await expect(page.locator('#serverMediaField')).toBeHidden();
-  await items.last().click();
+  await page.keyboard.press('Escape');
+  await fillRecent(page, 1);
   await expect(page.locator('#jsonPath')).toHaveValue(projects[1].path);
   await expect(page.locator('#jsonPathError')).toHaveText('工程文件不存在，请检查路径。');
   await expect(page.locator('#serverMediaField')).toBeHidden();
-  await expect(items.last()).toHaveClass(/is-missing/);
-  await expect(items.last()).toContainText('已失效');
   expect(await page.evaluate(() => window.__mediaChecks)).toEqual(projects.map(item => item.path));
-  const spacing = await page.locator('#recentProjectsField').evaluate(field => {
-    let next = field.nextElementSibling;
-    while (next && !next.getClientRects().length) next = next.nextElementSibling;
-    return {
-      above: field.getBoundingClientRect().top - field.previousElementSibling.getBoundingClientRect().bottom,
-      below: next.getBoundingClientRect().top - field.getBoundingClientRect().bottom,
-    };
-  });
-  expect(spacing.above).toBeGreaterThanOrEqual(8);
-  expect(spacing.below).toBeGreaterThanOrEqual(8);
-  await testInfo.attach('recent-project-spacing', {body: JSON.stringify(spacing), contentType: 'application/json'});
-  await page.locator('#serverCard').screenshot({path: testInfo.outputPath('recent-projects-zh.png')});
+  await page.keyboard.press('Escape');
+  await page.locator('#pageProjects').screenshot({path: testInfo.outputPath('recent-projects-zh.png')});
   await page.evaluate(() => document.getElementById('langEn').click());
-  await expect(page.locator('.recent-projects-label')).toHaveText('Recent projects');
-  await expect(items.last()).toContainText('Missing');
-  await page.locator('#serverCard').screenshot({path: testInfo.outputPath('recent-projects-en.png')});
+  await expect(rows.last()).toContainText('File moved or deleted');
+  await page.locator('#pageProjects').screenshot({path: testInfo.outputPath('recent-projects-en.png')});
+});
+
+async function fillRecent(page, index) {
+  if (await page.locator('#projectDialog').isVisible()) await page.keyboard.press('Escape');
+  await page.locator('.project-more').nth(index).click();
+  await page.locator('#projectMenuActions button').first().click();
+}
+
+test('project chooser routes MOSP drops on its folder button and dismisses only outside', async ({page}) => {
+  await openLauncher(page);
+  await page.locator('#projectChoose').click();
+  const dialog = page.locator('#projectDialog');
+  const picker = page.getByRole('button', { name: '选择工程文件' });
+  await expect(picker.locator('svg')).toBeVisible();
+  const gap = await picker.evaluate(node =>
+    node.getBoundingClientRect().left - document.querySelector('#jsonPath').getBoundingClientRect().right);
+  expect(gap).toBeGreaterThanOrEqual(8);
+  await picker.evaluate(node => {
+    const transfer = new DataTransfer();
+    transfer.items.add(new File([], 'demo.mosp'));
+    for (const type of ['dragenter','dragover','drop']) node.dispatchEvent(new DragEvent(type, { bubbles:true, cancelable:true, dataTransfer:transfer }));
+    window.MAWLauncher.onBackendEvent({ type:'dropJson', path:'D:/Demo/demo.mosp', fileCount:1, targetId:'pickJson' });
+  });
+  await expect(page.locator('#jsonPath')).toHaveValue('D:/Demo/demo.mosp');
+  await expect(page.locator('#projectOpenSelected')).toBeEnabled();
+  const box = await dialog.boundingBox();
+  await page.mouse.click(box.x+10, box.y+20);
+  await expect(dialog).toBeVisible();
+  await page.mouse.click(12, 160);
+  await expect(dialog).toBeHidden();
+  await expect(page.locator('#projectChoose')).toBeFocused();
 });
 
 test('launcher distinguishes a missing project from missing project media', async ({page}) => {
@@ -93,19 +125,19 @@ test('launcher distinguishes a missing project from missing project media', asyn
   const mediaField = page.locator('#serverMediaField');
   const mediaError = page.locator('#serverMediaPathError');
 
-  await page.locator('#projectOpenEditor').click();
-  await expect(projectError).toHaveText('请先选择或拖入工程文件，再打开编辑器。');
+  await page.locator('#projectChoose').click();
+  await expect(page.locator('#projectOpenSelected')).toBeDisabled();
   expect(await page.evaluate(() => window.__serverStarted)).toBe(false);
 
   await path.fill('D:/Demo/missing.mosp');
-  await page.locator('#projectOpenEditor').click();
+  await page.locator('#projectOpenSelected').click();
   await expect(projectError).toHaveText('工程文件不存在，请检查路径。');
   await expect(mediaField).toBeHidden();
   await expect(mediaError).toBeEmpty();
   expect(await page.evaluate(() => window.__serverStarted)).toBe(false);
 
   await path.fill('D:/Demo/moved-media.mosp');
-  await page.locator('#projectOpenEditor').click();
+  await page.locator('#projectOpenSelected').click();
   await expect(projectError).toBeHidden();
   await expect(mediaField).toBeVisible();
   await expect(mediaError).toHaveText('工程无可用媒体，请手动选择媒体文件。');
@@ -121,31 +153,30 @@ test('a toolbox-style project path update clears a previous project error', asyn
     input.dispatchEvent(new Event('change', {bubbles: true}));
   }, value);
 
-  await page.locator('#recentProjectsList button').last().click();
+  await fillRecent(page, 1);
   await expect(error).toBeVisible();
   await updatePath('D:/Demo/moved-media.mosp');
   await expect(page.locator('#serverMediaField')).toBeVisible();
   await expect(error).toBeHidden();
   await expect(path).not.toHaveClass(/invalid/);
 
-  await page.locator('#recentProjectsList button').last().click();
+  await fillRecent(page, 1);
   await expect(error).toBeVisible();
   await updatePath('D:/Demo/current.mosp');
   await expect(error).toBeHidden();
   await expect(path).not.toHaveClass(/invalid/);
 
-  await page.locator('#recentProjectsList button').last().click();
+  await fillRecent(page, 1);
   await expect(error).toBeVisible();
   await updatePath('');
   await expect(error).toBeHidden();
-  await page.locator('#projectOpenEditor').click();
-  await expect(error).toHaveText('请先选择或拖入工程文件，再打开编辑器。');
+  await expect(page.locator('#projectOpenSelected')).toBeDisabled();
 });
 
 test('recent projects refresh after slow project readiness and when the launcher regains focus', async ({page}) => {
   await openLauncher(page);
-  await page.locator('#recentProjectsList button').first().click();
-  await page.locator('#projectOpenEditor').click();
+  await fillRecent(page, 0);
+  await page.locator('#projectOpenSelected').click();
   const before = await page.evaluate(() => window.__recentReads);
   await page.waitForFunction(() => window.__statusReads >= 3);
   expect(await page.evaluate(() => window.__recentReads)).toBe(before);
@@ -153,16 +184,16 @@ test('recent projects refresh after slow project readiness and when the launcher
     window.__recentProjects = [{path: 'D:/Demo/loaded.mosp', name: '后台加载完成.mosp'}];
     window.__projectReady = true;
   });
-  await expect(page.locator('#recentProjectsList')).toContainText('后台加载完成.mosp');
+  await expect(page.locator('#recentProjectList')).toContainText('后台加载完成.mosp');
   await page.evaluate(() => {
     window.__recentProjects = [{path: 'D:/Demo/editor-opened.mosp', name: '编辑器中打开.mosp'}];
     window.dispatchEvent(new Event('focus'));
   });
-  await expect(page.locator('#recentProjectsList')).toContainText('编辑器中打开.mosp');
+  await expect(page.locator('#recentProjectList')).toContainText('编辑器中打开.mosp');
 });
 
-test('empty recent history hides the whole field', async ({page}) => {
+test('empty recent history shows a single empty state', async ({page}) => {
   await openLauncher(page, []);
-  await expect(page.locator('#recentProjectsField')).toBeHidden();
-  await expect(page.locator('#recentProjectsList button')).toHaveCount(0);
+  await expect(page.locator('#recentProjectEmpty')).toBeVisible();
+  await expect(page.locator('#recentProjectList button')).toHaveCount(0);
 });

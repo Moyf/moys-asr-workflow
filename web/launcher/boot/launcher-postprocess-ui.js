@@ -52,6 +52,22 @@ function createLauncherPostprocessUI({ steps, checkboxes, tools, panels, label, 
     button.setAttribute("aria-controls", panels[tool]);
     nav.append(button);
   });
+  const mode = $("postprocessMatchMode");
+  const clean = $("postprocessCleanMarkdownSymbols");
+  const choices = $("matchOptions").querySelectorAll("[data-match-mode]");
+  function renderMatchOptions() {
+    choices.forEach((choice) => {
+      choice.setAttribute("aria-pressed", String(choice.dataset.matchMode === mode.value));
+    });
+    const label = tr(mode.value === "text" ? "toolbox_match_mode_text" : "match_script");
+    $("matchSummary").textContent = clean.checked ? label + " · " + tr("match_clean") : label;
+  }
+  choices.forEach((choice) => choice.addEventListener("click", () => {
+    mode.value = choice.dataset.matchMode;
+    mode.dispatchEvent(new Event("change", { bubbles: true }));
+  }));
+  mode.addEventListener("change", renderMatchOptions);
+  clean.addEventListener("input", renderMatchOptions);
   const legend = document.createElement("p");
   legend.className = "toolbox-nav-legend";
   legend.dataset.i18n = "redesign_pin_legend";
@@ -229,6 +245,7 @@ function createLauncherPostprocessUI({ steps, checkboxes, tools, panels, label, 
       configure.textContent = tr(ready(id) ? "auto_configure" : "redesign_go_configure");
       configure.classList.toggle("needs-config", !ready(id));
     });
+    renderMatchOptions();
     nav.querySelectorAll("[data-i18n]").forEach((node) => { node.textContent = tr(node.dataset.i18n); });
     nav.querySelectorAll(".toolbox-tab").forEach((button) => {
       const operation = button.dataset.operation;
@@ -240,6 +257,7 @@ function createLauncherPostprocessUI({ steps, checkboxes, tools, panels, label, 
       button.classList.toggle("active", active);
       button.setAttribute("aria-selected", String(active));
       button.tabIndex = active ? 0 : -1;
+      if (active) $("toolHeading").textContent = tr(button.dataset.i18n);
       const id = operation ? ({ ai_cleanup: "cleanup", translate: "translate" }[operation] || operation) : ({ burnSubtitle: "burn" }[button.dataset.tool] || button.dataset.tool);
       if (steps.includes(id)) {
         const dot = document.createElement("span"); dot.className = `step-dot${pins.has(id) ? " on" : ""}`; button.append(dot);
@@ -249,11 +267,23 @@ function createLauncherPostprocessUI({ steps, checkboxes, tools, panels, label, 
     const id = stepForTool();
     footer.classList.toggle("hidden", !id || Boolean(currentStep));
     pinToggle.checked = pins.has(id);
-    if (!currentStep && panels[currentTool]) $(panels[currentTool]).append(footer);
+    const ocr = currentTool === "ocr";
+    $("toolboxPanel").classList.toggle("ocr-active", ocr);
+    if (!currentStep && panels[currentTool]) {
+      const container = ocr ? $("toolHeading").parentElement : $(panels[currentTool]);
+      if (footer.parentElement !== container) container.append(footer);
+    }
     $("toolboxLlmTitle").textContent = currentOperation === "custom" ? tr("toolbox_custom") : label(({ ai_cleanup: "cleanup", translate_zh: "translate", translate_en: "translate" }[currentOperation] || currentOperation));
     $("toolboxTranslateTarget").value = $("autoTranslateTarget").value;
     summary.textContent = tr("redesign_builtin_prompt");
-    footer.querySelector("span").textContent = tr("redesign_auto_available");
+    footer.querySelector("span").textContent = tr(ocr ? "auto_postprocess_title" : "redesign_auto_available");
+    if (ocr) {
+      footer.dataset.title = tr("redesign_auto_available");
+      pinToggle.dataset.title = footer.dataset.title;
+    } else {
+      delete footer.dataset.title;
+      delete pinToggle.dataset.title;
+    }
     targetField.querySelector("label").textContent = tr("auto_translate_target");
     targetField.querySelectorAll("option").forEach((node) => { node.textContent = tr(node.dataset.i18n); });
     if (currentStep) renderSheet();

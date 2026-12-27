@@ -36,25 +36,11 @@ from maw.local_runtime import (
     resolve_model_cache_root,
 )
 from maw.punctuation import CT_PUNC_MODEL_REF
+from maw.prepare_recovery import snapshot_pending
 
 
 LocalModelEvent = Callable[[str], None]
 LocalModelProgress = Callable[[Mapping[str, object]], None]
-
-
-# The upstream loaders do not expose a reliable total download size.  These
-# intentionally broad ranges are only a user-facing estimate, not a promise
-# about the exact cache footprint of a particular runtime/library version.
-_ESTIMATED_CACHE_GIB: dict[str, tuple[float, float]] = {
-    "sensevoice-small-local": (1.0, 2.0),
-    "fun-asr-nano-local": (5.0, 10.0),
-    "qwen3-asr-local": (2.5, 4.5),
-    "qwen3-asr-1.7b-local": (5.0, 9.0),
-    "funasr-local": (2.0, 4.0),
-    "moss-transcribe-diarize-local": (3.0, 6.0),
-    "whisper-large-v3-local": (2.5, 4.0),
-    "firered-asr2-ctc-local": (1.8, 2.4),
-}
 
 
 def _funasr_model_uses_vad(model_ref: str) -> bool:
@@ -543,78 +529,43 @@ def _report_prepare_progress(
 ) -> None:
     started = time.monotonic()
     paths = _model_watch_paths(model, model_path, model_cache_root)
-    last_size = -1
-    last_files = -1
     while not stop_event.is_set():
         file_count, total_size = _cache_snapshot(paths)
+        if stop_event.is_set():
+            return
         elapsed = _format_elapsed(time.monotonic() - started)
-        payload = _prepare_progress_payload(model, elapsed, file_count, total_size)
-        message = str(payload["message"])
-        if file_count == last_files and total_size == last_size:
-            payload = dict(payload)
-            payload["message"] = f"[local] 仍在准备……已等待 {elapsed}；上游模型加载器尚未报告新的缓存写入。"
-            if payload.get("estimatedMinBytes"):
-                payload["message"] += (
-                    f" 预计总量约 {_format_bytes(int(payload['estimatedMinBytes']))}–"
-                    f"{_format_bytes(int(payload['estimatedMaxBytes']))}，"
-                    f"估算进度约 {_format_percent(float(payload['percentMin']))}–"
-                    f"{_format_percent(float(payload['percentMax']))}。"
-                )
-            message = str(payload["message"])
-        else:
-            last_files = file_count
-            last_size = total_size
+        payload = _prepare_progress_payload(elapsed, file_count, total_size)
         if on_progress is not None:
             on_progress(payload)
         else:
-            on_event(message)
+            on_event(str(payload["message"]))
         if stop_event.wait(5.0):
             return
 
 
-def _prepare_progress_payload(
-    model: ModelConfig,
-    elapsed: str,
-    file_count: int,
-    total_size: int,
-) -> dict[str, object]:
-    payload: dict[str, object] = {
-        "message": (
-            f"[local] 仍在准备……已等待 {elapsed}；缓存已写入 "
-            f"{file_count} 个文件 / {_format_bytes(total_size)}。"
-        ),
-        "elapsed": elapsed,
-        "fileCount": file_count,
-        "currentBytes": total_size,
+def _prepare_progress_payload(elapsed: str, file_count: int, total_size: int) -> dict[str, object]:
+    # Includes files that existed before the task, possibly shared by several
+    # models. It is a cache footprint, never a download counter or denominator.
+    return {
+        "kind": "cache", "elapsed": elapsed, "fileCount": file_count, "cacheBytes": total_size,
+        "message": f"已等待 {elapsed} · 当前缓存 {_format_bytes(total_size)}（{file_count} 个文件）",
     }
-    estimate = _estimated_cache_bytes(model)
-    if estimate is None:
-        return payload
-    minimum, maximum = estimate
-    percent_min = min(99.0, total_size / maximum * 100) if maximum else 0.0
-    percent_max = min(99.0, total_size / minimum * 100) if minimum else 0.0
-    payload.update({
-        "estimatedMinBytes": minimum,
-        "estimatedMaxBytes": maximum,
-        "percentMin": percent_min,
-        "percentMax": percent_max,
-        "percent": (percent_min + percent_max) / 2,
-    })
-    payload["message"] = (
-        f"[local] 仍在准备……已等待 {elapsed}；缓存已写入 "
-        f"{file_count} 个文件 / {_format_bytes(total_size)}；预计总量约 "
-        f"{_format_bytes(minimum)}–{_format_bytes(maximum)}，估算进度约 "
-        f"{_format_percent(percent_min)}–{_format_percent(percent_max)}。"
-    )
-    return payload
 
 
-def _estimated_cache_bytes(model: ModelConfig) -> tuple[int, int] | None:
-    estimate = _ESTIMATED_CACHE_GIB.get(model.id)
-    if estimate is None:
+def model_worker_progress(line: str) -> dict[str, object] | None:
+    """Extract an allowlisted progress record; never forward arbitrary worker keys as GUI events."""
+    if not line.startswith("[maw-download] "):
         return None
-    gib = 1024**3
-    return int(estimate[0] * gib), int(estimate[1] * gib)
+    try:
+        record = json.loads(line[len("[maw-download] "):])
+    except ValueError:
+        return None
+    if not isinstance(record, dict) or not isinstance(record.get("message"), str):
+        return None
+    return {k: record[k] for k in (
+        "kind", "message", "phase", "source", "component", "currentBytes", "totalBytes", "bytesPerSecond",
+        "filesReady", "totalFiles",
+    ) if k in record}
 
 
 def _model_watch_paths(
@@ -708,10 +659,6 @@ def _installed_model_size(path: str | Path) -> str:
         return ""
     _file_count, total_size = _cache_snapshot([Path(value)])
     return _format_bytes(total_size) if total_size else ""
-
-
-def _format_percent(value: float) -> str:
-    return f"{value:.0f}%"
 
 
 def _missing_runtime_packages(packages: Iterable[str]) -> tuple[str, ...]:
@@ -975,6 +922,8 @@ def _find_huggingface_model(
 ) -> Path | None:
     if not model_ref or "/" not in model_ref:
         return None
+    if snapshot_pending(model_cache_root, "huggingface", model_ref):
+        return None
     for repo in _huggingface_repo_paths(model_ref, model_cache_root):
         snapshot_root = repo / "snapshots"
         candidates = (
@@ -1017,6 +966,8 @@ def _find_modelscope_model(
     if mapped != model_name:
         refs.append(mapped)
     for ref in refs:
+        if snapshot_pending(model_cache_root, "modelscope", ref):
+            continue
         parts = [part for part in ref.split("/") if part]
         for root in _modelscope_cache_roots(model_cache_root):
             for candidate in _modelscope_repo_candidates(root, parts):

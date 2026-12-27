@@ -17,7 +17,10 @@ export function initMaweHelpPanel() {
     manageButton: MaweDom.helpToggle,
     anchorButton: MaweDom.helpToggle,
     positionKey: MaweDom.HELP_PANEL_POSITION_KEY,
-    onOpen: restoreHelpPanelSize,
+    onOpen() {
+      restoreHelpPanelSize();
+      MaweDom.helpPanel.dispatchEvent(new Event('mawe:help-open'));
+    },
   });
 
 

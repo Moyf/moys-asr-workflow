@@ -69,7 +69,11 @@ function moveHelpMenuFocus(event) {
   target.focus();
 }
 
-document.querySelectorAll("[data-nav-page]").forEach((item) => item.addEventListener("click", () => navigateTo(item.dataset.navPage)));
+document.querySelectorAll("[data-nav-page]").forEach((item) => item.addEventListener("click", () => {
+  const page = item.dataset.navPage;
+  if (page === "settings" && activePage === "settings") closeSettings();
+  else navigateTo(page);
+}));
 $("helpButton").addEventListener("click", () => setHelpMenuOpen($("helpMenu").classList.contains("hidden")));
 $("helpMenu").addEventListener("keydown", (event) => {
   if (["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) moveHelpMenuFocus(event);
