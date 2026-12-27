@@ -132,6 +132,8 @@ test('a sample with an imported VBR MP3 exports, saves and reopens the converted
     await page.goto(reopened.url);
     await expect.poll(() => page.evaluate(() => MaweBoot.SERVER_CONFIG.autoLoadedMediaPath)).toBe(audio);
     await expect.poll(() => page.evaluate(() => MaweCoreState.player.duration)).toBeCloseTo(2, 1);
+    await page.evaluate(() => MaweCoreState.player.play());
+    await expect.poll(() => page.evaluate(() => MaweCoreState.player.currentTime)).toBeGreaterThan(0);
   } finally {
     await reopened?.stop();
     await server?.stop();
