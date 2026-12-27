@@ -3860,6 +3860,10 @@ html[data-theme="light"] .mawe-tooltip .mawe-tooltip-text {
 .release-notes a { color: var(--accent); }
 .release-dialog footer { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 12px 22px; border-top: 1px solid var(--border); }
 #launcherUpdateGithub { margin-inline-end: auto; }
+#launcherUpdateGithub[hidden] { display: none; }
+#launcherUpdateGithub[hidden] + #launcherUpdateDownload { margin-inline-end: auto; }
+#launcherInstallStatus { flex-basis: 100%; }
+#launcherInstallStatus[hidden], #launcherInstallUpdate[hidden] { display: none; }
 #launcherUpdateSettings .check-field + .hint { margin: 8px 0 12px; }
 #launcherUpdateStatus { margin-inline-start: 8px; }
 
