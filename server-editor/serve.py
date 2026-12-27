@@ -2865,8 +2865,17 @@ class EditorServer(LocalHTTPServer):
             )
         except FileExistsError as error:
             raise SaveProjectError("迁移目标已存在，请选择新的文件名") from error
-        if backup_limit is not None and not imported:
-            backup = write_backup(target, normalized_project, backup_limit)
+        rebind = not keep_source or target != self.project.json_path
+        # A committed rebind must reach the editor even if ancillary writes
+        # fail. Otherwise the old generation makes every subsequent save stale.
+        warnings = []
+        if backup_limit is not None:
+            try:
+                backup = write_backup(target, normalized_project, backup_limit)
+            except (OSError, ValueError):
+                if not rebind or binding_result is None:
+                    raise
+                warnings.append("备份写入失败")
         # 磁盘副本已剥离；运行态不能跟着丢缓存，否则保存→刷新后原生
         # 波形被清空、被 /api/waveform 的 REAPER 峰静默顶替。同一媒体、
         # 同一音轨时把运行态缓存合并回新工程，媒体/音轨变化则失效。
@@ -2886,25 +2895,15 @@ class EditorServer(LocalHTTPServer):
         elif not keep_source:
             saved_project = replace(saved_project, media_path=None, source_media_path=None, reapeaks_path=None,
                                     media_revisions=(), waveform_pending=False, mp3_conversion="")
-        if not keep_source or target != self.project.json_path:
+        if rebind:
             self._bind_project_locked(saved_project)
         else:
             self.project = saved_project
         self.settings = remember_project(self.settings, target)
-        # A committed rebind must reach the editor even if ancillary writes
-        # fail. Otherwise the old generation makes every subsequent save stale.
-        warnings = []
-        if imported and backup_limit is not None:
-            try:
-                backup = write_backup(target, normalized_project, backup_limit)
-            except (OSError, ValueError):
-                if binding_result is None:
-                    raise
-                warnings.append("备份写入失败")
         try:
             self.persist_settings()
         except OSError:
-            if not imported or binding_result is None:
+            if not rebind or binding_result is None:
                 raise
             warnings.append("最近工程设置写入失败")
         if warnings:
@@ -3667,6 +3666,13 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
     def preview_audio_request(self, path: str, *, mutate: bool = False, include_body: bool = True) -> None:
         body_consumed = not mutate
 
+        def media_binding(query):
+            if (query.keys() != {"bindingGeneration", "sourceMediaId"}
+                    or any(len(values) != 1 for values in query.values())):
+                raise ValueError("音轨预览只接受当前工程绑定。")
+            return {"bindingGeneration": int(query["bindingGeneration"][0]),
+                    "sourceMediaId": query["sourceMediaId"][0]}
+
         def send(status, payload):
             self.send_json(status, payload, include_body=include_body, close_connection=not body_consumed)
 
@@ -3680,8 +3686,15 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
                     or self.headers.get("Sec-Fetch-Site") in {"cross-site", "same-site"}):
                 raise PermissionError("请求来源无效")
             if path == "/media":
-                values = parse_qs(urlsplit(self.path).query, keep_blank_values=True).get("previewAudio") or []
-                if len(values) != 1:
+                query = parse_qs(urlsplit(self.path).query, keep_blank_values=True)
+                if "previewAudio" not in query:
+                    # Another tab may have rebound /media while this player
+                    # was auditioning a different track. Pin the original too.
+                    _, source = self.editor_server.preview_audio_source(media_binding(query))
+                    self.send_file(source.player, include_body, private=True)
+                    return
+                values = query["previewAudio"]
+                if len(query) != 1 or len(values) != 1:
                     raise PreviewAudioMissing("音轨预览已失效，请重新选择。")
                 with self.editor_server.preview_audio.media(values[0]) as asset:
                     self.send_file(asset, include_body, private=True)
@@ -3694,12 +3707,7 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
                     if request.keys() != {"bindingGeneration", "sourceMediaId", "audioTrack"}:
                         raise ValueError("音轨预览只接受当前工程绑定和音轨编号。")
                 else:
-                    query = parse_qs(urlsplit(self.path).query, keep_blank_values=True)
-                    if (query.keys() != {"bindingGeneration", "sourceMediaId"}
-                            or any(len(values) != 1 for values in query.values())):
-                        raise ValueError("音轨预览只接受当前工程绑定。")
-                    request = {"bindingGeneration": int(query["bindingGeneration"][0]),
-                               "sourceMediaId": query["sourceMediaId"][0]}
+                    request = media_binding(parse_qs(urlsplit(self.path).query, keep_blank_values=True))
                 binding, source = self.editor_server.preview_audio_source(request)
                 tools = editor_ffmpeg_tools()
                 if tools.ffprobe is None or tools.ffmpeg is None:
@@ -5064,7 +5072,8 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
         url = urlsplit(self.path)
         path = url.path
         if (path == PREVIEW_AUDIO_URL or path.startswith(PREVIEW_AUDIO_URL + "/")
-                or (path == "/media" and "previewAudio" in parse_qs(url.query, keep_blank_values=True))):
+                or (path == "/media" and {"previewAudio", "bindingGeneration", "sourceMediaId"}
+                    .intersection(parse_qs(url.query, keep_blank_values=True)))):
             self.preview_audio_request(path, include_body=include_body)
             return
         if path == "/api/new-features":
@@ -5366,7 +5375,7 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
         message = format % args
         path = urlsplit(getattr(self, "path", "") or "")
         if path.path.startswith(PREVIEW_AUDIO_URL + "/") or (
-                path.path == "/media" and "previewAudio" in parse_qs(path.query, keep_blank_values=True)):
+                path.path == "/media" and path.query):
             # The opaque URL is a read capability for a media element, not a
             # token to be copied into local logs for every Range request.
             message = message.replace(self.path, "/[preview-audio]")

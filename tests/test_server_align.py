@@ -4,6 +4,7 @@ from tests.compact_assertions import CompactContainerAssertions
 
 import importlib.util
 import json
+import os
 import sys
 import threading
 import unittest
@@ -50,6 +51,45 @@ class ServerAlignTests(CompactContainerAssertions, unittest.TestCase):
             self.assertNotIn("waveform", data)
             self.assertNotIn("loudness", data)
             self.assertEqual(data["media"], media.name)
+
+    def test_alignment_isolates_weak_caches_on_same_path_replacement_and_relocation(self) -> None:
+        with TemporaryDirectory() as temporary:
+            root = Path(temporary).resolve()
+            media = root / "clip.wav"
+            project = root / "a.mosp"
+            script = root / "script.txt"
+            script.write_text("hello", encoding="utf8")
+            media.write_bytes(b"first")
+            original = source_fingerprint(media)
+            stat = media.stat()
+            old_wave = {
+                "schema": "moy.asr.waveform.v1", "encoding": "i8-minmax-base64", "data": "AIA=",
+                "peaks_per_second": 100, "peak_count": 1, "duration_ms": 10, "source": media_signature(media),
+            }
+            media.write_bytes(b"other")
+            os.utime(media, ns=(stat.st_atime_ns, stat.st_mtime_ns))
+            self.assertEqual(media_signature(media), old_wave["source"])
+            for reference, proof, override in (
+                ("clip.wav", original, Path("clip.wav")),
+                ("missing/clip.wav", source_fingerprint(media), None),
+            ):
+                with self.subTest(reference=reference):
+                    project.write_text(json.dumps({
+                        "media": reference, "media_metadata": {"source_fingerprint": proof},
+                        "waveform": old_wave, "loudness": {"stale": True},
+                        "segments": [{"id": "a", "start": 0, "end": 1000, "text": "hello"}],
+                    }), encoding="utf8")
+                    before = project.read_bytes()
+                    with (mock.patch.object(SERVER.quapeaks, "load_self_wave_payload") as load_self,
+                          mock.patch.object(SERVER.quapeaks, "load_waveform_payload") as load_wave):
+                        state = SERVER.load_state(project, script, override)
+                    self.assertEqual(state.media_path, media)
+                    self.assertNotIn("waveform", state.project)
+                    self.assertNotIn("loudness", state.project)
+                    self.assertEqual(state.project["media_metadata"]["source_fingerprint"], proof)
+                    self.assertEqual(project.read_bytes(), before)
+                    load_self.assert_not_called()
+                    load_wave.assert_not_called()
 
     def test_load_state_reads_quapeaks_waveform_for_runtime_gap_detection(self) -> None:
         with TemporaryDirectory() as temporary:

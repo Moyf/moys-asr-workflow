@@ -34,10 +34,12 @@ if str(ROOT) not in os.sys.path:
 from maw import quapeaks  # noqa: E402
 from maw.local_http import LocalHTTPServer  # noqa: E402
 from maw.media import resolve_project_media  # noqa: E402
+from maw.media_identity import source_fingerprint  # noqa: E402
 from maw.postprocess_io import read_project  # noqa: E402
 from maw.project import normalize_project  # noqa: E402
 from maw.project_io import (  # noqa: E402
     default_audio_track_from_metadata,
+    isolate_source_caches,
     selected_audio_track_from_metadata,
     serialize_mosp,
 )
@@ -465,7 +467,24 @@ def _gap_detection_kwargs(state: AlignmentState) -> dict[str, object]:
 def resolve_media_path(project_path: Path, project: dict[str, object], override: Path | None) -> Path | None:
     if override is not None and not override.is_absolute():
         override = project_path.parent / override
-    return resolve_project_media(project_path, project, str(override) if override else None).resolved_path
+    resolution = resolve_project_media(project_path, project, str(override) if override else None)
+    media = resolution.resolved_path
+    if media is None:
+        return None
+    # A manual override bypasses saved identity checks. Never lend old peaks
+    # to it, even when file name, size and mtime still match. Alignment does
+    # not confirm a new source or rewrite the persisted ASR evidence.
+    relocated = resolution.requested_path != media
+    if override is not None:
+        metadata = project.get("media_metadata") or {}
+        proof = metadata.get("source_fingerprint")
+        reference = str(project.get("media") or "").replace("\\", "/")
+        relocated = (not proof or metadata.get("source_confirmation_required")
+                     or (project_path.parent / reference).resolve() != media
+                     or source_fingerprint(media) != proof)
+    if relocated:
+        isolate_source_caches(project)
+    return media
 
 
 def write_project(project_path: Path, payload: dict[str, object]) -> Path:

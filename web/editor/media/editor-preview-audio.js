@@ -245,6 +245,11 @@ export function initPreviewAudio() {
       }
       const mediaUrl = new URL(source, location.href);
       if (mediaUrl.origin !== location.origin || mediaUrl.pathname !== '/media') throw new Error('Invalid preview URL');
+      if (restoringOriginal) {
+        mediaUrl.search = '';
+        mediaUrl.searchParams.set('bindingGeneration', state.generation);
+        mediaUrl.searchParams.set('sourceMediaId', state.sourceId);
+      }
       const oldPlayer = state.player;
       candidate = document.createElement(oldPlayer.tagName.toLowerCase());
       candidate.id = oldPlayer.id;
