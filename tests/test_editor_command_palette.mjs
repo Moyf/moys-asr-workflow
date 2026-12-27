@@ -78,7 +78,7 @@ test('unique built-ins cover settings, help and common editing actions', () => {
   const ids = new Set(commands.map(c => c.id));
   assert.equal(ids.size, commands.length);
   for (const action of ['edit.undo', 'edit.select-all', 'edit.offset', 'view.zoom-in', 'workspace.cinema',
-    'export.srt', 'export.ass', 'export.txt', 'settings.developer']) assert.ok(ids.has(action), action);
+    'export.srt', 'export.ass', 'export.txt', 'settings.developer', 'panel.text-timing']) assert.ok(ids.has(action), action);
   for (const command of commands) {
     if (/^(settings|help)\./.test(command.id) && !command.when) command.run();
   }

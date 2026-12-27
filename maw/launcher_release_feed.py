@@ -6,6 +6,7 @@ import http.client
 import json
 import re
 from urllib.request import HTTPRedirectHandler, Request, build_opener
+from urllib.error import HTTPError
 
 
 _RELEASES = "https://moyf.github.io/moys-asr-workflow/releases/"
@@ -39,5 +40,9 @@ def fetch_release_json(url: object) -> dict[str, object]:
                 re.search(r';\s*rel="next"(?:\s*[,;]|\s*$)', response.headers.get("Link", ""))
             )
             return {"ok": True, "data": data, "next": more}
+    except HTTPError as error:
+        if url.startswith(_GITHUB_LIST) and error.code in (403, 429) and error.headers and error.headers.get("X-RateLimit-Remaining") == "0":
+            return {"ok": False, "code": "github_rate_limit"}
+        return {"ok": False, "code": "github_unavailable" if url.startswith(_GITHUB_LIST) else "pages_unavailable"}
     except (OSError, ValueError, RecursionError, http.client.HTTPException):
         return {"ok": False}

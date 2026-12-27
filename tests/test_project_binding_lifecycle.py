@@ -7,6 +7,7 @@ import tempfile
 import threading
 import unittest
 import urllib.error
+import urllib.parse
 import urllib.request
 import wave
 from dataclasses import replace
@@ -320,6 +321,52 @@ class ProjectBindingLifecycleTests(unittest.TestCase):
         self.assertEqual(self.server.project.data, before)
         self.assertEqual(self.server.project.json_path, self.paths['b'])
 
+    def test_http_committed_replacement_survives_backup_and_recent_write_failures(self):
+        self.start_http()
+        old = self.server.project_binding_payload()
+        data = self.load_data("a")
+        data["media_metadata"] = {"source_confirmation_required": True, "cache_policy": "content-v1"}
+        with (mock.patch.object(server_editor, "write_backup", side_effect=OSError()),
+              mock.patch.object(self.server, "persist_settings", side_effect=OSError())):
+            status, saved = self.post("/api/project", {**old, "project": data, "backupLimit": 2})
+        self.assertEqual(status, 200)
+        self.assertEqual(saved["saveWarnings"], ["备份写入失败", "最近工程设置写入失败"])
+        self.assertGreater(saved["bindingGeneration"], old["bindingGeneration"])
+        self.assertIsNone(self.server.project.source_media_path)
+        self.assertEqual(self.load_data("a")["media_metadata"], data["media_metadata"])
+        self.assertEqual(self.post("/api/project", {**old, "project": data})[0], 409)
+        self.assertEqual(self.post("/api/project", {**saved, "project": data})[0], 200)
+
+    def test_http_save_as_survives_recent_write_failure(self):
+        self.start_http()
+        old = self.server.project_binding_payload()
+        data = self.load("a").data
+        with mock.patch.object(self.server, "persist_settings", side_effect=OSError()):
+            status, saved = self.post("/api/project", {**old, "project": data, "filename": "copy.mosp"})
+        self.assertEqual(status, 200)
+        self.assertEqual(saved["saveWarnings"], ["最近工程设置写入失败"])
+        self.assertGreater(saved["bindingGeneration"], old["bindingGeneration"])
+        self.assertEqual(self.server.project.source_media_path, self.root / "a.wav")
+        self.assertEqual(self.post("/api/project", {**saved, "project": data})[0], 200)
+
+    def test_original_preview_media_range_is_pinned_to_its_tab_binding(self):
+        self.start_http()
+        binding = self.server.project_binding_payload()
+        base = f"http://127.0.0.1:{self.server.server_address[1]}/media?"
+        url = base + urllib.parse.urlencode({k: binding[k] for k in ("bindingGeneration", "sourceMediaId")})
+        request = urllib.request.Request(url, headers={"Range": "bytes=0-7"})
+        with urllib.request.urlopen(request, timeout=5) as response:
+            self.assertEqual(response.status, 206)
+            self.assertEqual(response.read(), (self.root / "a.wav").read_bytes()[:8])
+        with self.server.settings_lock:
+            self.server._bind_project_locked(self.load("b"))
+        for target, code in ((request, 409), (base + "bindingGeneration=1", 400),
+                             (url + "&sourceMediaId=duplicate", 400)):
+            with self.assertRaises(urllib.error.HTTPError) as error:
+                urllib.request.urlopen(target, timeout=5)
+            self.assertEqual(error.exception.code, code)
+            error.exception.close()
+
     def test_http_save_as_returns_new_binding_for_followup_save(self):
         self.start_http()
         old = self.server.project_binding_payload()
@@ -363,6 +410,74 @@ class ProjectBindingLifecycleTests(unittest.TestCase):
                 self.server.reapeaks_thread.join(5)
         self.assertFalse(original.is_alive() or self.server.reapeaks_thread.is_alive())
         self.assertEqual(self.server.reapeaks_status_payload()['status'], 'ready')
+
+    def test_same_basename_browser_replacement_detaches_previous_source_for_export_and_waveform(self):
+        binding = self.server.project_binding_payload()
+        current = self.server.project
+        self.assertIsNotNone(current.data["media_metadata"]["source_fingerprint"])
+        data = self.load_data("a")
+        data["media_metadata"] = {"source_fingerprint": "content-v1:" + "a" * 64}
+        self.server.save_project(data, binding=binding)
+        active = self.server.project_binding_payload()
+        self.assertGreater(active["bindingGeneration"], binding["bindingGeneration"])
+        self.assertIsNone(self.server.project.media_path)
+        self.assertIsNone(self.server.project.source_media_path)
+        self.assertIsNone(self.server.project.reapeaks_path)
+        with self.assertRaises(server_editor.ProjectBindingChangedError):
+            self.server.gap_removed_media_source_snapshot(binding)
+        with self.assertRaises(server_editor.GapRemovedVideoExportError):
+            self.server.gap_removed_media_source_snapshot(active)
+        self.assertEqual(self.load_data("a")["media_metadata"], data["media_metadata"])
+
+    def test_switch_or_shutdown_cancels_source_verification_before_publication(self):
+        before = self.server.project_binding_payload()
+        old = self.server._switch_progress(before, self.http_intent)
+        old("verifying_media", 35)
+        self.server.advance_project_switch({**self.http_intent, "switchGeneration": 1})
+        with self.assertRaises(server_editor.ProjectBindingChangedError):
+            old("verifying_media", 37)
+        self.server.server_close()
+        with self.assertRaises(server_editor.ProjectBindingChangedError):
+            self.server.update_startup_progress("verifying_media", 38)
+        self.assertEqual(self.server.project_binding_payload(), before)
+
+    def test_unreliable_change_stamp_cannot_authorize_export(self):
+        with mock.patch("maw.media_identity._change_time", return_value=0):
+            weak = self.load("a")
+            with self.server.settings_lock:
+                self.server._bind_project_locked(weak)
+            binding = self.server.project_binding_payload()
+            source = weak.source_media_path
+            timestamp = source.stat()
+            source.write_bytes(source.read_bytes()[:-2] + bytes((1, 1)))
+            import os
+            os.utime(source, ns=(timestamp.st_atime_ns, timestamp.st_mtime_ns))
+            with self.assertRaises(server_editor.ProjectBindingChangedError):
+                self.server.gap_removed_media_source_snapshot(binding)
+
+    def test_local_replacement_without_webcrypto_is_not_an_older_client(self):
+        binding = self.server.project_binding_payload()
+        incoming = self.load_data("a")
+        incoming["media_metadata"] = {"source_confirmation_required": True, "cache_policy": "content-v1"}
+        self.server.project.data["waveform"] = {"old": True}
+        self.server.save_project(incoming, binding=binding)
+        self.assertIsNone(self.server.project.source_media_path)
+        self.assertNotIn("waveform", self.server.project.data)
+        self.assertEqual(self.load_data("a")["media_metadata"], incoming["media_metadata"])
+        with self.assertRaises(server_editor.ProjectBindingChangedError):
+            self.server.gap_removed_media_source_snapshot(binding)
+        with self.assertRaises(server_editor.MediaResolutionError):
+            self.load("a")
+
+    def test_same_name_browser_attach_rejects_mismatched_source_or_track(self):
+        binding = self.server.project_binding_payload()
+        for metadata in ({"source_fingerprint": "content-v1:" + "b" * 64}, {"selected_audio_track": 1},
+                         {"source_confirmation_required": True}):
+            browser = self.load_data("a")
+            browser["media_metadata"] = metadata
+            with self.assertRaises(server_editor.AttachProjectError):
+                self.server.attach_project("a.mosp", browser, binding=binding)
+            self.assertEqual(self.server.project_binding_payload(), binding)
 
     def test_same_path_save_rejects_pending_waveform_for_previous_audio_track(self):
         entered, release = threading.Event(), threading.Event()

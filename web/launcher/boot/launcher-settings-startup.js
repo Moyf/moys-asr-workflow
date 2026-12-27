@@ -6,6 +6,7 @@ function selectSettingsTab(tabName) {
   if (!tab) return;
   activeSettingsTab = tabName;
   if (tabName === "about") showSupporters();
+  if (tabName === "llm" && state.config && !state.alignmentPreparing) void refreshAlignmentModels();
   tabs.forEach((item) => {
     const active = item === tab;
     item.classList.toggle("active", active);
@@ -136,7 +137,7 @@ async function openServerEditor({ allowBlank = false } = {}) {
         expandServer();
         return fail("jsonPath", errText(mediaState.code, mediaState.detail));
       }
-      if ((!mediaState.hasMedia || !mediaState.mediaExists) && !$("serverMediaPath").value.trim()) {
+      if (mediaState.status !== "verification_needed" && (!mediaState.hasMedia || !mediaState.mediaExists) && !$("serverMediaPath").value.trim()) {
         expandServer("serverMediaPath");
         return fail("serverMediaPath", errText("server_media_missing", ""));
       }
@@ -187,7 +188,6 @@ async function openSampleProject() {
     state.serverRunning = true;
     state.serverProjectPath = result.projectPath;
     state.detectedServerUrl = "";
-    setJsonPath(result.projectPath);
     $("openMawe").classList.remove("attention");
     setServerStatus(result.url);
     startServerStatusMonitor();

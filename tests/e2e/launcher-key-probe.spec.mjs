@@ -6,6 +6,7 @@ const launcher = launcherFixtureUrl();
 
 for (const lang of ['zh', 'en']) {
   test('test and save checks the entered ASR settings without leaking service responses (' + lang + ')', async ({ page }, testInfo) => {
+    await page.addInitScript(() => sessionStorage.setItem("maw.new-features.launcher.session.v1", "done"));
     await page.setViewportSize({ width: 760, height: 880 });
     await page.goto(launcher);
     await completeStaticLauncherDiscovery(page);
@@ -43,6 +44,15 @@ for (const lang of ['zh', 'en']) {
     await expect(feedback).toContainText(lang === 'zh' ? '请先输入' : 'Enter the API key');
     expect(await page.evaluate(() => window.__probeCalls.length)).toBe(0);
     await key.fill('sk-fake-candidate');
+    for (const [code, message] of [['probe_auth', /无效|rejected/], ['probe_unauthenticated', /401/],
+      ['probe_inactive', /未开通|not activated/], ['probe_denied', /拒绝|denied/]]) {
+      await button.click();
+      await page.evaluate(errorCode => window.__finishProbe({ok:false, errorCode, detail:'SECRET PROVIDER BODY'}), code);
+      await expect(feedback).toContainText(message);
+      await expect(feedback).not.toContainText(/SECRET PROVIDER BODY|地区|地域|region/i);
+      if (code === 'probe_auth') await page.locator('#apiKeyField').screenshot({path:testInfo.outputPath('auth-' + lang + '.png')});
+    }
+    await page.evaluate(() => { window.__probeCalls = []; });
     await button.click();
     await expect(button).toBeDisabled();
     await expect(save).toBeDisabled();
@@ -73,17 +83,37 @@ for (const lang of ['zh', 'en']) {
     await expect(feedback).toBeHidden();
     await button.click();
     await page.evaluate(() => window.__finishProbe({ ok: true, maskedApiKey: 'repl…mask' }));
-    await expect(feedback).toContainText(lang === 'zh' ? '未上传媒体' : 'No media was uploaded');
-    await expect(page.locator('#keyStatus')).toContainText('repl…mask');
+    await expect(page.locator('#keyProbeText')).toHaveText(lang === 'zh' ? '测试成功，已取得所选模型的上传凭证，密钥已保存。' : 'Test successful. Upload credentials obtained for the selected model; key saved.');
+    await expect(page.locator('#keyStatus code')).toHaveText('repl…mask');
+    await expect(page.locator('#keyStatus')).toHaveText(lang === 'zh' ? '当前加载密钥： repl…mask' : 'Currently loaded key: repl…mask');
+    await page.locator('#provider').selectOption('soniox');
+    await page.locator('#provider').selectOption('qwen');
+    await expect(page.locator('#keyStatus code')).toHaveText('repl…mask');
     expect(await page.evaluate(() => window.__saves)).toEqual([]);
+    await page.locator('#provider').selectOption('openai');
+    await page.locator('#openaiBaseUrl').fill('https://openrouter.ai/api/v1');
+    await key.fill('sk-provider-fixture');
+    await button.click();
+    await page.evaluate(() => window.__finishProbe({ ok: true, maskedApiKey: 'open…mask' }));
+    await expect(page.locator('#keyProbeText')).toHaveText(lang === 'zh'
+      ? '测试成功，OpenRouter 已识别当前 Key，配置已保存。'
+      : 'Test successful. OpenRouter recognized this key and settings were saved.');
+    await page.locator('#keyProbeDocs').click();
+    expect(await page.evaluate(() => new URL(window.__openedDoc).hostname)).toBe('openrouter.ai');
+    await page.locator('#openaiBaseUrl').fill('https://api.openai.com/v1');
     for (const provider of ['soniox', 'moss', 'openai', 'doubao']) {
       await page.locator('#provider').selectOption(provider);
+      if (provider === 'openai') await page.locator('#openaiBaseUrl').fill('https://api.openai.com/v1');
       await expect(button).toBeEnabled();
       await key.fill('sk-provider-fixture');
       await button.click();
       await expect(button).toBeDisabled();
       await page.evaluate(() => window.__finishProbe({ ok: false, errorCode: 'probe_denied', docsUrl: 'https://not-this.invalid/' }));
-      await expect(feedback).toContainText(({ soniox: 'Soniox', moss: 'MOSS', openai: 'OpenAI', doubao: lang === 'zh' ? '拒绝访问' : 'Access was denied' })[provider]);
+      if (provider === 'moss') {
+        await expect(page.locator('#keyProbeText')).toHaveText(lang === 'zh'
+          ? '测试失败，错误码 403 ：可能是密钥无效、权限不足或安全策略拦截。请核对开放平台的 Key、模型权限和安全限制，不要只凭此提示充值。'
+          : 'Test failed, error code 403: The key may be invalid, access may be missing, or a security policy may have blocked it. Check your Open Platform key, model permissions and security restrictions; do not add credit based on this message alone.');
+      } else await expect(feedback).toContainText(({ soniox: 'Soniox', openai: 'OpenAI', doubao: lang === 'zh' ? '拒绝访问' : 'Access was denied' })[provider]);
       await page.locator('#keyProbeDocs').click();
       expect(await page.evaluate(() => new URL(window.__openedDoc).hostname)).toBe({
         soniox: 'docs.soniox.com', moss: 'platform.moss.cn', openai: 'platform.openai.com', doubao: 'docs.volcengine.com',

@@ -71,6 +71,11 @@ test('VBR import writes one M4A and saves its reference, CBR and failed imports 
     expect(result[0]).toBeGreaterThan(1000);
     expect(result[1]).toBeCloseTo(2, 1);
     expect(result[2]).toBe(name);
+    const localMetadata = await page.evaluate(async () =>
+      JSON.parse(await (await MaweServerSave.projectFileHandle.getFile()).text()).media_metadata);
+    expect(localMetadata.source_fingerprint).toMatch(/^content-v1:[a-f0-9]{64}$/);
+    expect(localMetadata.selected_audio_track).toBe(0);
+    expect(localMetadata.cache_policy).toBe('content-v1');
     await select(vbr);
     await dialog.locator('.primary').click();
     await page.waitForFunction(first => !first.isConnected, firstPlayer);
@@ -117,6 +122,9 @@ test('server rebind saves beside the actual project and refresh uses the new aud
     expect((await firstSave).ok()).toBe(true);
     const saved = JSON.parse(readFileSync(project, 'utf8'));
     expect(saved.media).toMatch(/\.m4a$/);
+    expect(saved.media_metadata.source_fingerprint).toMatch(/^content-v1:[a-f0-9]{64}$/);
+    expect(saved.media_metadata.selected_audio_track).toBe(0);
+    expect(saved.media_metadata.source_fingerprint).toBe(await page.evaluate(() => MaweBoot.DATA.media_metadata.source_fingerprint));
     expect(saved.tracks.find(t => t.role === 'main').segments[0]).toMatchObject({ start: 80, end: 500, text: 'sample' });
     expect(readFileSync(join(other, 'sample.mosp'), 'utf8')).toBe(original);
     expect(readdirSync(other).filter(name => name.endsWith('.m4a'))).toEqual([]);
@@ -130,6 +138,7 @@ test('server rebind saves beside the actual project and refresh uses the new aud
     expect(await page.evaluate(() => MaweCoreState.player.duration)).toBeCloseTo(2, 1);
     expect((await (await page.request.get(server.url + 'media')).body()).equals(bytes)).toBe(true);
     expect(await page.evaluate(() => MaweBoot.DATA.media)).toBe(saved.media);
+    expect(await page.evaluate(() => MaweBoot.DATA.media_metadata.source_fingerprint)).toBe(saved.media_metadata.source_fingerprint);
     // Save As must already know the native path while the first save is pending.
     let release;
     const gate = new Promise(resolve => { release = resolve; });

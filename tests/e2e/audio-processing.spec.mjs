@@ -6,7 +6,9 @@ import { cleanupTempDir, disableOnboarding, findFreePort, generateWav, generateW
 import { createUtilsModule as createProjectTracks } from '../../web/shared/utils/project-tracks.js';
 
 let dir, server, project, tone;
-test.beforeAll(async () => {
+// A local replacement saves immediately and revokes the old server source.
+// Never let a later loudness check inherit a detached project.
+test.beforeEach(async () => {
   dir = makeTempDir('audio-processing');
   const media = join(dir, 'tone.wav');
   generateWav(media, 12);
@@ -22,7 +24,7 @@ test.beforeAll(async () => {
     waveform: generateWaveformPayload(12000) }).project));
   server = await startServer(project, media, await findFreePort());
 });
-test.afterAll(async () => { await server?.stop(); cleanupTempDir(dir); });
+test.afterEach(async () => { await server?.stop(); cleanupTempDir(dir); });
 test.beforeEach(async ({ page }) => {
   await disableOnboarding(page);
   await page.addInitScript(() => {

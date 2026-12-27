@@ -33,7 +33,9 @@ async function fixture(mode, launcher = false) {
     expect(metadata.complete).toBe(mode === 'complete');
   }
   const port = await findFreePort();
-  if (!launcher) return {media, server:await startServer(project,media,port)};
+  // The hidden-mode case needs a waveform but no thumbnails on startup.
+  // After a relink, use real audio peaks, not the old inline placeholder.
+  if (!launcher) return {media, server:await startServer(project,media,port,{extractWaveform:mode==='cold'})};
   const proc = spawnServerProcess(python,[...pythonPrefix,'tests/e2e/fixtures/launcher-thumbnail-server.py',project,String(port)],{cwd:process.cwd(),env});
   let tail='';
   proc.stdout.on('data',chunk=>{tail=(tail+chunk.toString()).slice(-4000);});

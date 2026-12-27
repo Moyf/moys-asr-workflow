@@ -65,6 +65,7 @@ interface ProjectBinding {
 }
 
 interface ProjectMediaMetadata {
+  source_fingerprint?: string;
   video_fps?: number;
   video_fps_ratio?: string;
   video_width?: number;
@@ -74,6 +75,7 @@ interface ProjectMediaMetadata {
 }
 
 interface ProjectWaveformInfo {
+  audio_track?: number;
   duration_ms?: number;
   [key: string]: unknown;
 }
@@ -109,6 +111,7 @@ interface ProjectData {
   timebase?: Record<string, unknown>;
   sticker_root?: string;
   waveform?: ProjectWaveformInfo;
+  waveform_reapeaks?: ProjectWaveformInfo;
   gap_remove?: unknown;
   script_alignment?: unknown;
   workspace?: unknown;

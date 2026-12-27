@@ -58,6 +58,15 @@ async function openLauncher(page, entries = projects) {
   await page.locator('#navProjects').click();
 }
 
+test('legacy sample badge remains visible and changes language', async ({page}, testInfo) => {
+  await openLauncher(page, [{path: 'D:/Demo/sample.mosp', name: 'sample.mosp', isSample: true}]);
+  const row = page.locator('#recentProjectList .recent-project-row');
+  await expect(row).toContainText('示例');
+  await row.screenshot({path: testInfo.outputPath('legacy-sample-badge.png')});
+  await page.evaluate(() => document.getElementById('langEn').click());
+  await expect(row).toContainText('Sample');
+});
+
 test('recent projects select paths, check media and translate missing badges', async ({page}, testInfo) => {
   await openLauncher(page);
   const rows = page.locator('#recentProjectList .recent-project-row');

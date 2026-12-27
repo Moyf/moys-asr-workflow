@@ -4265,6 +4265,19 @@ class GuiWebBridgeTests(CompactContainerAssertions, unittest.TestCase):
         self.assertTrue(result["mediaExists"])
         self.assertEqual(Path(result["mediaPath"]).resolve(), media.resolve())
 
+    def test_check_server_media_leaves_large_sources_to_the_editor_worker(self) -> None:
+        media = self.root / "clip.mp4"
+        media.write_bytes(bytes(5 * 1024 * 1024))
+        project = self.root / "project.mosp"
+        project.write_text(json.dumps({"media": media.name, "segments": [],
+                           "media_metadata": {"source_fingerprint": "content-v1:" + "b" * 64}}), encoding="utf-8")
+        with mock.patch("maw.media.source_fingerprint", side_effect=AssertionError("UI must not hash a movie")):
+            result = self.api.check_server_media({"jsonPath": str(project)})
+        self.assertEqual(result["status"], "verification_needed")
+        self.assertTrue(result["hasMedia"])
+        self.assertFalse(result["mediaExists"])
+        self.assertFalse(result["ok"])
+
     def test_check_server_media_reports_missing_or_absent_media(self) -> None:
         """Given JSON lacks usable media, When checked, Then manual media is required."""
         project = self.root / "project.json"
@@ -7144,13 +7157,15 @@ class LauncherAssetContractTests(CompactContainerAssertions, unittest.TestCase):
         self.assertIn("北京地域选填（推荐），新加坡地域必填。", page)
         self.assertIn('id="dashscopeRegionHint"', page)
         self.assertIn('id="openDashscopeRegionSettings"', page)
-        self.assertIn('data-i18n="dashscope_region_hint_prefix">如果你不是中国大陆地区的用户，请前往 </span>', page)
-        self.assertIn('data-i18n="dashscope_region_hint_link">⚙️ 设置 → 运行环境</button>', page)
-        self.assertIn('data-i18n="dashscope_region_hint_suffix"> 配置阿里云百炼地域。</span>', page)
+        self.assertIn('data-i18n="dashscope_region_hint_prefix">仅使用中国大陆以外的百炼服务时，才需前往 </span>', page)
+        self.assertIn('data-i18n="dashscope_region_hint_link">⚙️ 设置 → AI 模型</button>', page)
+        self.assertIn('data-i18n="dashscope_region_hint_suffix"> 配置服务地域。</span>', page)
+        self.assertIn('<details id="dashscopeRegionOptions" class="field">', page)
+        self.assertIn('data-i18n="region_warning">切换地域后，现有密钥可能无法使用。中国大陆服务请选择北京（默认），再保存。</p>', page)
         self.assertNotIn('data-i18n="dashscope_region_hint_advanced"', page)
         self.assertIn('$("dashscopeRegionPanel").classList.toggle("hidden", current.id !== "qwen");', script)
         self.assertIn('$("dashscopeRegionHint").classList.toggle("hidden", current.id !== "qwen");', script)
-        self.assertIn('$("openDashscopeRegionSettings").addEventListener("click", () => openSettings("dashscopeRegionPanel"));', script)
+        self.assertIn('$("openDashscopeRegionSettings").addEventListener("click", () => { $("dashscopeRegionOptions").open = true; openSettings("dashscopeRegionPanel"); });', script)
         self.assertRegex(script, r'\$\("saveDashscopeRegionSettings"\)\.addEventListener\("click", async \(\) => \{\s*const payload = \{ \.\.\.formPayload\(\), apiKey: provider\(\)\.apiKey \|\| "" \};\s*await saveKeySettings\(payload,')
         self.assertNotIn("SHOW_REGIONAL_FIELDS", script)
         self.assertNotIn("syncWorkspace", script)

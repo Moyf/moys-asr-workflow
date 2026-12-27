@@ -1,3 +1,4 @@
+import { MaweTextTiming } from '../media/editor-text-timing.js';
 import { MaweBoot } from '../boot/editor-boot.js';
 import { MaweHost } from '../boot/editor-host.js';
 import { renderAll, commitCuePanelEdit } from '../cues/editor-cue-panel.js';
@@ -109,6 +110,7 @@ function applyCanonicalProject(data, filename, { repaired = false, loadGeneratio
   const timebase = MaweTimeline.normalizeTimelineTimebase(data.timebase);
   // DATA is replaced in place below. Retire old popup callbacks before any
   // media/DOM teardown can deliver blur, ResizeObserver or deferred rAF work.
+  MaweTextTiming?.reset();
   MaweCoreState.waveformEditor?.discardCueQuickEdit?.();
   if (loadGeneration === null) {
     const generation = MaweState.beginProjectLoad();
@@ -138,7 +140,11 @@ function applyCanonicalProject(data, filename, { repaired = false, loadGeneratio
   MaweGapRemoveUi.resetGapExport();
   MaweAudioProcessing?.loadProject(data.audio_processing);
   // A browser-imported project is not the server's native media binding.
-  if (MaweBoot.SERVER_CONFIG) MaweBoot.SERVER_CONFIG.autoLoadedMediaPath = null;
+  if (MaweBoot.SERVER_CONFIG) {
+    MaweBoot.SERVER_CONFIG.autoLoadedMediaPath = null;
+    MaweBoot.SERVER_CONFIG.sampleSession = false;
+    MaweBoot.SERVER_CONFIG.sampleExportMedia = null;
+  }
   MaweTimeline.timelineFpsManuallySet = MaweTimeline.hasExplicitTimelineFps(data.timebase);
   MaweJsonRepair.setMarkerContainer(data.markers);
   MaweState.changes.processingOverridesDirty = false;

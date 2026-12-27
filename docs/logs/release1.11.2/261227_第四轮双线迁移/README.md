@@ -45,7 +45,7 @@
 | [#651](https://github.com/Moyf/moys-asr-workflow/pull/651) | [`3746ee882`](https://github.com/Moyf/moys-asr-workflow/commit/3746ee882) | 双列可见行计数和隐藏选区已有 [#652](https://github.com/Moyf/moys-asr-workflow/pull/652)。 |
 | [#653](https://github.com/Moyf/moys-asr-workflow/pull/653) | [`a0671212b`](https://github.com/Moyf/moys-asr-workflow/commit/a0671212b) | 副字幕单列清空后不留空行，已由 [#652](https://github.com/Moyf/moys-asr-workflow/pull/652) 一并处理。 |
 
-## 独立 PR 覆盖，尚未计入 2.0dev（7）
+## 初次盘点时由独立 PR 承接（7）
 
 | 1.x 来源 | main 提交 | 行为及去向 |
 | --- | --- | --- |
@@ -57,12 +57,28 @@
 | [#619](https://github.com/Moyf/moys-asr-workflow/pull/619) | [`657a2080e`](https://github.com/Moyf/moys-asr-workflow/commit/657a2080e) | 打开新工程时清除示例会话状态，见 [#637](https://github.com/Moyf/moys-asr-workflow/pull/637)。 |
 | [#636](https://github.com/Moyf/moys-asr-workflow/pull/636) | [`b19e7e0a0`](https://github.com/Moyf/moys-asr-workflow/commit/b19e7e0a0) | 示例清理保留成片、下载错误隔离和 Beta 更新源回退，见 [#637](https://github.com/Moyf/moys-asr-workflow/pull/637)。 |
 
+## 五个承接 PR 的汇总记录（2026-12-28）
+
+以 [#657](https://github.com/Moyf/moys-asr-workflow/pull/657) 的 [`5128e5383`](https://github.com/Moyf/moys-asr-workflow/commit/5128e5383d9a924cecf58076161598207d44d159) 为基线，汇总上表 7 笔来源。每个 PR 保留原提交，合并提交的第二父提交指向对应 PR 当时的版本。[#643](https://github.com/Moyf/moys-asr-workflow/pull/643) 继续独立验收，没有引入联验分支的其他提交。
+
+| 2.0 PR | 核对的最新提交 | 汇总分支上的合并提交 | 回归入口 |
+| --- | --- | --- | --- |
+| [#560](https://github.com/Moyf/moys-asr-workflow/pull/560) | [`480c7e353`](https://github.com/Moyf/moys-asr-workflow/commit/480c7e353ca1d63ddb0dd10e4b1435377f569739) | [`a7fed7f77`](https://github.com/Moyf/moys-asr-workflow/commit/a7fed7f7792c03f33ba719b90459321a2ec8418d)、[`928340410`](https://github.com/Moyf/moys-asr-workflow/commit/9283404101f86e8f1cffba19e615fc9e719dd246) | FCP7 参考帧批处理 `test_fcp7_png.py` |
+| [#569](https://github.com/Moyf/moys-asr-workflow/pull/569) | [`356e3c3e8`](https://github.com/Moyf/moys-asr-workflow/commit/356e3c3e89a1ee865bf7c131d0544ca164fd61a8) | [`6f2b8f163`](https://github.com/Moyf/moys-asr-workflow/commit/6f2b8f1633f3c4f6ad135dfee240f27a416860fd)、[`85d028730`](https://github.com/Moyf/moys-asr-workflow/commit/85d0287308d350b1f2d46dc2efd58e0d32cb32ee) | ASS 斜体和时钟采样 `ass-stacking-boundaries.spec.mjs` |
+| [#638](https://github.com/Moyf/moys-asr-workflow/pull/638) | [`a2388b5b3`](https://github.com/Moyf/moys-asr-workflow/commit/a2388b5b3d3ceefc0db0bcbd821029e1efa8d459) | [`3f56b45e6`](https://github.com/Moyf/moys-asr-workflow/commit/3f56b45e609c5c11ec940486c2ee5305cacde185) | 逐句创建与撤销回填 `waveform-cue-quick-edit.spec.mjs` |
+| [#602](https://github.com/Moyf/moys-asr-workflow/pull/602) | [`3015fccd1`](https://github.com/Moyf/moys-asr-workflow/commit/3015fccd13f16bf4e738c7b33b743d5778bcab93) | [`b5bde8a86`](https://github.com/Moyf/moys-asr-workflow/commit/b5bde8a86fac4de2826e5246fe8ae902cc3b2383) | 原片、代理与试听 `preview-audio-track.spec.mjs`、`test_project_binding_lifecycle.py` |
+| [#637](https://github.com/Moyf/moys-asr-workflow/pull/637) | [`a35271689`](https://github.com/Moyf/moys-asr-workflow/commit/a352716896d3529e84c7884c87b805373c0fed26) | [`cc172bec1`](https://github.com/Moyf/moys-asr-workflow/commit/cc172bec1d66511ae893bc2781d9ef6ba73a3d78) | 示例、更新与任务取消 `launcher-sample-project.spec.mjs`、`test_launcher_release_feed.py`、`launcher-interactions.spec.mjs` |
+
+[#560](https://github.com/Moyf/moys-asr-workflow/pull/560)、[#569](https://github.com/Moyf/moys-asr-workflow/pull/569) 在核对期间同步了基线。各自的第二次合并只移动审查记录在索引中的位置。要复查一次合并实际引入的改动，可运行 `git diff <合并提交>^1 <合并提交>`。要核对最新提交是否已经进入目标分支，可在同步远端引用后运行 `git merge-base --is-ancestor <最新提交> origin/2.0dev`，退出码 0 表示已包含。
+
+联调修复单独保留。[`dc53ae7bd`](https://github.com/Moyf/moys-asr-workflow/commit/dc53ae7bd1194f22d3a0f56486ea4a9d9e4d59c7) 保护打轴时已有的整句和字词边界。[`a6f91b199`](https://github.com/Moyf/moys-asr-workflow/commit/a6f91b199b40e52198be9cbf9efe658fcf8f6a2e) 处理备份失败后的继续保存、跨页试听和换源后的对齐波形。[`d84a3a0a7`](https://github.com/Moyf/moys-asr-workflow/commit/d84a3a0a7b6f75a5f8e63b6e4df3fcafedb104b0) 让示例工程保存换入的 M4A，并在切换模型时保留当前下载的取消入口。
+
 ## 本次不迁移（7）
 
 | 1.x 来源 | main 提交 | 行为及去向 |
 | --- | --- | --- |
 | [#599](https://github.com/Moyf/moys-asr-workflow/pull/599) | [`549c1f260`](https://github.com/Moyf/moys-asr-workflow/commit/549c1f260) | 1.x 的 PR 视觉证据模板和维护规则。2.0 按本分支 AGENTS.md 做界面实测，本次不改协作流程。 |
-| [#594](https://github.com/Moyf/moys-asr-workflow/pull/594) | [`e0bb33ccd`](https://github.com/Moyf/moys-asr-workflow/commit/e0bb33ccd) | 1.14 的三项导览演示，其中完整文本打轴和试听切轨未在 2.0dev 落地。卡片按功能可用性单独维护。 |
+| [#594](https://github.com/Moyf/moys-asr-workflow/pull/594) | [`e0bb33ccd`](https://github.com/Moyf/moys-asr-workflow/commit/e0bb33ccd) | 1.14 的三项导览演示，首次盘点时完整文本打轴和试听切轨仍在独立 PR 中。卡片按功能可用性单独维护。 |
 | 直接提交 | [`7a9e4331f`](https://github.com/Moyf/moys-asr-workflow/commit/7a9e4331f) | 整理 1.14 更新日志。 |
 | 直接提交 | [`b124e8cac`](https://github.com/Moyf/moys-asr-workflow/commit/b124e8cac) | 发布 1.14.0 的版本和产物。 |
 | 直接提交 | [`412662e1d`](https://github.com/Moyf/moys-asr-workflow/commit/412662e1d) | 更新 1.x 日志基线。 |

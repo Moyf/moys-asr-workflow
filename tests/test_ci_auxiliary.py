@@ -25,12 +25,21 @@ class AuxiliaryPlanTests(CompactContainerAssertions, TestCase):
         self.assertEqual(aux_film['e2e_specs'], ['tests/e2e/filmstrip-real.spec.mjs'])
         self.assertTrue(aux_film['preparation']['real_media'])
 
+    def test_fcp7_image_tests_request_real_media(self):
+        root = Path(__file__).resolve().parents[1]
+        head = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=root, text=True).strip()
+        path = 'tests/test_fcp7_png.py'
+        plan = ci_impact.plan([path], base=head, head=head, trusted=True)
+        auxiliary = ci_auxiliary.auxiliary_plan(plan)
+        self.assertIn(path, auxiliary['python_tests'])
+        self.assertTrue(auxiliary['preparation']['real_media'])
+
     def test_browser_shards_follow_selected_file_count(self):
         specs = [f'tests/e2e/case-{index}.spec.mjs' for index in range(400)]
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
-            for count, job_count in ((0, 1), (1, 1), (2, 1), (3, 2), (99, 2), (100, 4), (124, 4),
-                                     (149, 4), (150, 6), (158, 6), (400, 6)):
+            for count, job_count in ((0, 1), (1, 1), (2, 1), (3, 2), (59, 2), (60, 4), (62, 4), (79, 4),
+                                     (99, 4), (100, 4), (124, 4), (149, 4), (150, 6), (158, 6), (400, 6)):
                 with self.subTest(count=count):
                     output = root / f'outputs-{count}'
                     plan = {'python_tests': ['tests/test_asr_presets.py'], 'node_tests': [],

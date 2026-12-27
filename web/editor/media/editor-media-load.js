@@ -1,4 +1,5 @@
 import { needsMp3Conversion, persistMp3 } from './mp3-m4a.js';
+import { MawePreviewAudio } from './editor-preview-audio.js';
 import { AsrWaveform } from './waveform.js';
 import { MaweBoot } from '../boot/editor-boot.js';
 import { MaweNavPreview } from '../cues/editor-nav-preview.js';
@@ -39,6 +40,27 @@ function whileCurrent(promise, signal) {
     if (signal.aborted) cancel();
   });
 }
+// Match maw/media_identity.py without allocating a second copy of a movie.
+// The outer digest covers the byte count and every ordered block digest.
+async function sourceFingerprint(file, signal) {
+  if (!file.size || !globalThis.crypto?.subtle) return null;
+  const block = 4 * 1024 * 1024;
+  const parts = new Uint8Array(8 + 32 * Math.ceil(file.size / block));
+  new DataView(parts.buffer).setBigUint64(0, BigInt(file.size));
+  for (let offset = 0; offset < file.size; offset += block) {
+    if (signal.aborted) return null;
+    const percent = Math.floor(100 * offset / file.size);
+    const tip = MaweProjectSave.translatedEditorText('正在核对原片内容');
+    MaweLoadingProgress.updateEditorLoading(50 + Math.floor(percent * 0.45), tip + ' ' + percent + '%');
+    const chunk = await file.slice(offset, offset + block).arrayBuffer();
+    if (signal.aborted || chunk.byteLength !== Math.min(file.size - offset, block)) return null;
+    const hash = await crypto.subtle.digest('SHA-256', chunk);
+    parts.set(new Uint8Array(hash), 8 + 32 * (offset / block));
+  }
+  const hash = await crypto.subtle.digest('SHA-256', parts);
+  return 'content-v1:' + Array.from(new Uint8Array(hash), byte => byte.toString(16).padStart(2, '0')).join('');
+}
+
 async function loadMediaFile(file) {
   if (!file || MaweState.projectLoadPending) return false;
   const generation = ++mediaLoadGeneration;
@@ -50,24 +72,21 @@ async function loadMediaFile(file) {
     && projectLoad === MaweState.projectLoadGeneration;
   const finishLoading = MaweLoadingProgress.beginEditorLoading(`正在导入媒体 ${file.name}…`, 5);
   let mp3 = false;
+  let checkTarget;
   let importedPath;
   let url = URL.createObjectURL(file);
   let committed = false;
   let candidatePlayer;
+  const originalPlayer = MaweCoreState.player;
+  const endImport = MawePreviewAudio?.beginMediaImport();
   try {
-  MaweJklPlayback.stopJklReversePlayback({ render: false });
-  let preserveProjectWaveform = MaweCoreState.waveformLoadedFromProject
-    && Boolean(MaweCoreState.waveformEditor?.getPayload?.());
   const isVideo = file.type.startsWith('video/') ||
     /\.(mp4|mkv|avi|mov|wmv|flv|webm|ts|m4v)$/i.test(file.name);
-  const oldPlayer = document.getElementById('player');
   // Decode a private candidate. Pending imports must never mutate the player
   // belonging to the current project, or become another import's rollback.
   candidatePlayer = document.createElement(isVideo ? 'video' : 'audio');
   candidatePlayer.id = 'player';
   candidatePlayer.preload = 'metadata';
-  candidatePlayer.volume = oldPlayer.volume;
-  candidatePlayer.muted = oldPlayer.muted;
     if (isVideo) {
       candidatePlayer.style.cssText = 'width:100%;background:#000;display:block;';
     } else {
@@ -85,7 +104,7 @@ async function loadMediaFile(file) {
     if (mp3 && isCurrent()) {
       const sourceId = MaweBoot.SERVER_CONFIG?.sourceMediaId;
       const handle = MaweServerSave.projectFileHandle;
-      const checkTarget = () => {
+      checkTarget = () => {
         if (MaweServerSave.projectSaveInFlight || MaweServerSave.projectCheckpointInFlight || sourceId !== MaweBoot.SERVER_CONFIG?.sourceMediaId
             || handle !== MaweServerSave.projectFileHandle) {
           throw new Error(MaweProjectSave.translatedEditorText('工程正在保存或已切换，请在保存完成后重新导入。'));
@@ -119,24 +138,65 @@ async function loadMediaFile(file) {
   }
 
   if (!isCurrent()) return false;
+  const fingerprint = await whileCurrent(sourceFingerprint(file, request.signal), request.signal).catch(() => null);
+  if (!isCurrent()) return false;
+  // Fingerprinting can outlast a save or a file picker opened during the MP3 conversion.
+  if (checkTarget) {
+    try { checkTarget(); } catch (error) {
+      MaweHint.flashHint(error.message, 'warning', { error });
+      return false;
+    }
+  }
+  // Re-read the current DOM after every asynchronous preparation step. The
+  // commit below is synchronous and must never target a detached player.
+  const oldPlayer = document.getElementById('player');
+  if (!oldPlayer?.isConnected || oldPlayer !== originalPlayer || oldPlayer !== MaweCoreState.player) return false;
+  const wasAuditioning = MawePreviewAudio?.active;
+  let preserveProjectWaveform = MaweCoreState.waveformLoadedFromProject
+    && Boolean(MaweCoreState.waveformEditor?.getPayload?.());
+  // A converted M4A is the new single-track project source, not an audition proxy.
+  const metadata = mp3 ? { selected_audio_track: 0 } : { ...MaweBoot.DATA.media_metadata };
+  const replaced = !fingerprint || metadata.source_fingerprint !== fingerprint;
+  if (fingerprint) delete metadata.source_confirmation_required;
+  else metadata.source_confirmation_required = true;
+  if (replaced) {
+    metadata.cache_policy = 'content-v1';
+    preserveProjectWaveform = false;
+    for (const key of ['video_width', 'video_height', 'video_fps', 'video_fps_ratio', 'audio_tracks']) delete metadata[key];
+  }
+  if (fingerprint) metadata.source_fingerprint = fingerprint;
+  else delete metadata.source_fingerprint;
+  const subtitleCursorMs = MaweMediaPlayback.hasLoadedMedia() ? null : MaweMediaPlayback.timelineTimeMs();
+  candidatePlayer.volume = oldPlayer.volume;
+  candidatePlayer.muted = oldPlayer.muted;
+  candidatePlayer.playbackRate = oldPlayer.playbackRate;
+  const canSeek = subtitleCursorMs > 0 && Number.isFinite(candidatePlayer.duration);
+  if (canSeek) candidatePlayer.currentTime = Math.min(subtitleCursorMs / 1000, candidatePlayer.duration);
+
+  oldPlayer.parentNode.replaceChild(candidatePlayer, oldPlayer);
+  MaweCoreState.player = candidatePlayer;
+  oldPlayer.pause();
+  MaweJklPlayback.stopJklReversePlayback({ render: false });
+  MaweMediaPlayback.setTimelineCursor(
+    canSeek && subtitleCursorMs > Math.round(candidatePlayer.duration * 1000) ? subtitleCursorMs : null,
+  );
   const waveformGeneration = ++waveformLoadGeneration;
   reapeaksRequest?.cancel();
   MaweWaveformInit.deferredReapeaksEpoch += 1;
-  const subtitleCursorMs = MaweMediaPlayback.hasLoadedMedia() ? null : MaweMediaPlayback.timelineTimeMs();
-  candidatePlayer.playbackRate = oldPlayer.playbackRate;
-  MaweMediaPlayback.setTimelineCursor(null);
-  if (subtitleCursorMs > 0 && Number.isFinite(candidatePlayer.duration)) {
-    candidatePlayer.currentTime = Math.min(subtitleCursorMs / 1000, candidatePlayer.duration);
-    if (subtitleCursorMs > Math.round(candidatePlayer.duration * 1000)) {
-      MaweMediaPlayback.setTimelineCursor(subtitleCursorMs);
-    }
+  if (replaced) {
+    MaweBoot.DATA.waveform = null;
+    MaweBoot.DATA.spectral = null;
+    MaweBoot.DATA.waveform_reapeaks = null;
+    MaweBoot.DATA.loudness = null;
+  } else if (wasAuditioning) {
+    MawePreviewAudio.restoreProjectWaveform();
+    preserveProjectWaveform = Boolean(MaweBoot.DATA.waveform || MaweBoot.DATA.waveform_reapeaks);
   }
-  oldPlayer.pause();
-  oldPlayer.parentNode.replaceChild(candidatePlayer, oldPlayer);
-  MaweCoreState.player = candidatePlayer;
   MaweMediaPlayback.bindPlayerEvents(candidatePlayer);
   MaweNavPreview.seekWarned = false;
   MaweNavPreview.pendingMediaSeekTimeSec = null;
+  if (Object.keys(metadata).length) MaweBoot.DATA.media_metadata = metadata;
+  else delete MaweBoot.DATA.media_metadata;
   if (isVideo) MaweTimeline.captureProjectVideoDimensions(candidatePlayer);
   else MaweTimeline.clearProjectVideoDimensions();
 
@@ -170,10 +230,6 @@ async function loadMediaFile(file) {
     MaweBoot.SERVER_CONFIG.importedMediaUrl = url;
     MaweBoot.SERVER_CONFIG.autoLoadedMediaPath = importedPath;
   }
-  if (mp3) {
-    preserveProjectWaveform = false;
-    delete MaweBoot.DATA.media_metadata;
-  }
 
   // 更新标题区媒体名 + FILENAME_BASE（用文件名去扩展名作为导出基名）
   const stem = file.name.replace(/\.[^.]+$/, '');
@@ -199,12 +255,15 @@ async function loadMediaFile(file) {
   MaweHint.flashMediaSuccessHint(mp3 ? MaweProjectSave.translatedEditorText('MP3 已转为 M4A 并保存。')
     : MaweProjectSave.translatedEditorText(`已导入媒体：${file.name}`));
   const editor = MaweCoreState.waveformEditor;
-  if (editor && !preserveProjectWaveform && !editor.hasPayloadForFile(file)) {
+  if (editor && !preserveProjectWaveform && (replaced || !editor.hasPayloadForFile(file))) {
     const currentWaveform = () => waveformGeneration === waveformLoadGeneration
       && MaweCoreState.player === candidatePlayer && MaweCoreState.waveformEditor === editor;
     MaweBoot.DATA.spectral = null;
     MaweBoot.DATA.waveform_reapeaks = null;
     MaweBoot.DATA.loudness = null;
+    // A browser waveform also has a weaker name/size/mtime cache. Do not
+    // let it resurrect a different recording after a proven replacement.
+    if (replaced) editor.setPayload(null, { render: false });
     editor.setSpectralPayload(null, { render: false });
     editor.setReapeaksWaveform(null, { render: false });
     editor.setLoudnessStats(null, { render: false });
@@ -219,6 +278,7 @@ async function loadMediaFile(file) {
   } finally {
     request.finish();
     if (mediaRequest === request) mediaRequest = null;
+    endImport?.();
     if (!committed) {
       candidatePlayer?.pause();
       candidatePlayer?.removeAttribute('src');
@@ -253,9 +313,11 @@ async function loadReapeaksFile(file) {
     MaweBoot.DATA.waveform_reapeaks = parsed.waveform;
     MaweBoot.DATA.spectral = parsed.spectral;
     MaweBoot.DATA.loudness = null;
-    MaweCoreState.waveformEditor.setSpectralPayload(parsed.spectral, { render: false });
-    MaweCoreState.waveformEditor.setLoudnessStats(null, { render: false });
-    MaweCoreState.waveformEditor.setReapeaksWaveform(parsed.waveform);
+    if (!MawePreviewAudio?.active) {
+      MaweCoreState.waveformEditor.setSpectralPayload(parsed.spectral, { render: false });
+      MaweCoreState.waveformEditor.setLoudnessStats(null, { render: false });
+      MaweCoreState.waveformEditor.setReapeaksWaveform(parsed.waveform);
+    }
     MaweGapRemoveUi.updateGapRemoveUi();
     MaweHint.flashHint(`已加载 reapeaks 缓存：${file.name}`, 'success');
     return true;
