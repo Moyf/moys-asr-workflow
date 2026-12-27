@@ -384,7 +384,7 @@
 .maw-feature-paged-archive {
   /* Keep the six-row overview and its final partial page the same size. */
   box-sizing: border-box;
-  block-size: min(42.5rem, calc(100dvh - 26px));
+  block-size: min(34rem, calc(100dvh - 26px));
   grid-template-rows: auto minmax(0, 1fr) auto;
 }
 .maw-feature-paged-archive .maw-feature-content {

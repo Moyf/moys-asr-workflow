@@ -90,8 +90,13 @@ function applyCanonicalProject(data, filename, { loadGeneration = null } = {}) {
   MaweBoot.DATA.schema = window.AsrEditorUtils.PROJECT_SCHEMA;
   MaweBoot.DATA.media = typeof data.media === 'string' ? data.media : '';
   window.MaweAudioProcessing?.loadProject(data.audio_processing);
-  // A browser-imported project is not the server's native media binding.
-  if (MaweBoot.SERVER_CONFIG) MaweBoot.SERVER_CONFIG.autoLoadedMediaPath = null;
+  // A successfully opened project no longer owns the prior sample session.
+  // Leave it intact on a cancelled or rejected open.
+  if (MaweBoot.SERVER_CONFIG) {
+    MaweBoot.SERVER_CONFIG.autoLoadedMediaPath = null;
+    MaweBoot.SERVER_CONFIG.sampleSession = false;
+    MaweBoot.SERVER_CONFIG.sampleExportMedia = null;
+  }
   MaweBoot.DATA.language = data.language || '';
   MaweBoot.DATA.language_source = typeof data.language_source === 'string' ? data.language_source : undefined;
   MaweBoot.DATA.preserve_punctuation = typeof data.preserve_punctuation === 'boolean' ? data.preserve_punctuation : undefined;
