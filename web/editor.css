@@ -4932,8 +4932,11 @@ dialog .dialog-heading > h3 { margin: 0; overflow-wrap: anywhere; }
     max-height: calc(100vh - 32px); overflow-y: auto;
     pointer-events: none;
   }
+  /* Both stacks and video progress are direct children of body. Bound :has()
+     to those layers so opening a modal doesn't scan the entire cue list.
+     A transient lane stays in the stack after its last card disappears. */
   #hint-stack-bottom-right,
-  html[data-toast-position="bottom-right"]:not(:has(#hint-stack-bottom-right .hint-card)) #hint-stack {
+  html[data-toast-position="bottom-right"] body:not(:has(> #hint-stack-bottom-right > :is(.hint-card, .hint-transient:not(:empty)))) #hint-stack {
     --hint-direction: -1;
     --hint-stack-flow: column-reverse;
     --hint-expanded-flow: column;
@@ -4944,24 +4947,24 @@ dialog .dialog-heading > h3 { margin: 0; overflow-wrap: anywhere; }
     top: auto; bottom: 16px; left: auto; right: 16px; transform: none;
     max-height: calc((100vh - 48px) / 2);
   }
-  html:has(#hint-stack-bottom-right .hint-card) #hint-stack {
+  body:has(> #hint-stack-bottom-right > :is(.hint-card, .hint-transient:not(:empty))) #hint-stack {
     max-height: calc((100vh - 48px) / 2);
   }
-  html[data-toast-position="bottom-right"]:has(#hint-stack-bottom-right .hint-card) #hint-stack {
+  html[data-toast-position="bottom-right"] body:has(> #hint-stack-bottom-right > :is(.hint-card, .hint-transient:not(:empty))) #hint-stack {
     top: 16px; bottom: auto;
   }
-  body:has(#hint-stack-bottom-right .hint-card) .gap-video-job {
+  body:has(> #hint-stack-bottom-right > :is(.hint-card, .hint-transient:not(:empty))) .gap-video-job {
     right: auto; left: 16px; max-width: calc(50vw - 24px);
     max-height: calc((100vh - 48px) / 2);
   }
-  body:has(.gap-video-job) #hint-stack-bottom-right {
+  body:has(> .gap-video-job) #hint-stack-bottom-right {
     max-width: min(380px, calc(50vw - 24px));
   }
   @media (max-width: 700px) {
-    body:has(#hint-stack-bottom-right .hint-card) .gap-video-job {
+    body:has(> #hint-stack-bottom-right > :is(.hint-card, .hint-transient:not(:empty))) .gap-video-job {
       top: 16px; bottom: auto; left: 16px; right: auto; max-width: calc(50vw - 24px);
     }
-    html:has(#hint-stack-bottom-right .hint-card):has(.gap-video-job) #hint-stack {
+    body:has(> #hint-stack-bottom-right > :is(.hint-card, .hint-transient:not(:empty))):has(> .gap-video-job) #hint-stack {
       left: auto; right: 16px; transform: none; width: min(380px, calc(50vw - 24px));
     }
   }

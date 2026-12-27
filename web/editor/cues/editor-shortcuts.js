@@ -251,8 +251,16 @@ export function initMaweShortcuts() {
       && defaultPhysicalBindings(entry).includes(physical)
       && !effectiveBindings(entry).some(binding => binding.chord === physical));
   }
-  function isNativeDialogOpen() { return Boolean(document.querySelector('dialog[open]')); }
-  function isDialogModalOpen() { return isNativeDialogOpen() || Boolean(document.querySelector('.modal-mask.show')); }
+  // Many keyboard handlers check this on the same keydown, even for Ctrl
+  // alone. Live collections track inserted/removed dialogs without repeatedly
+  // searching thousands of cue rows. Read open/show synchronously on each check.
+  const dialogs = document.getElementsByTagName('dialog');
+  const visibleMasks = document.getElementsByClassName('modal-mask show');
+  function isNativeDialogOpen() {
+    for (const dialog of dialogs) if (dialog.open) return true;
+    return false;
+  }
+  function isDialogModalOpen() { return isNativeDialogOpen() || visibleMasks.length > 0; }
   function isModalOpen() {
     return isDialogModalOpen() || Boolean(document.querySelector('#ctxmenu.show'));
   }
@@ -525,7 +533,6 @@ export function initMaweShortcuts() {
     const subtitleEditing = textEditing && (MaweInlineEdit?.editingState
       || MaweInlineEdit?.extensionEditingState || (MaweDom?.cuePanelText && event.target === MaweDom.cuePanelText)
       || event.target?.closest?.('.waveform-cue-quick-edit-text'));
-    const modal = isModalOpen();
     if (event.isComposing || event.keyCode === 229) result = projectedEvent(event, 'Unidentified');
     else if (physical) {
       const overridden = commands.some(item => Object.hasOwn(overrides, item.id)
@@ -537,7 +544,7 @@ export function initMaweShortcuts() {
         // Local controls receive the original physical event; editor-wide
         // consumers must not also react during capture or bubbling.
         result = projectedEvent(event, 'Unidentified');
-      } else if (modal) {
+      } else if (isModalOpen()) {
         // Consumers of this projection are background editor handlers. They may
         // accept modifiers beyond the registered bindings, so exact chord checks
         // cannot protect a modal. The original event still reaches modal handlers.

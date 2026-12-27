@@ -171,7 +171,6 @@ export function initMaweCommandPalette(fileActions) {
   const mac = /Mac|iPhone|iPad/.test(navigator.platform);
   const modifierLabel = shortcut => mac ? shortcut.replace('Ctrl', 'Cmd') : shortcut;
   let previousFocus, rows = [], active = -1;
-  const hasBlockingDialog = () => !!document.querySelector('dialog[open], .modal-mask.show');
 
   function select(index, scroll = true) {
     if (!rows.length) return;
@@ -266,10 +265,12 @@ export function initMaweCommandPalette(fileActions) {
     select(index, index > 0);
   }
 
+  // Don't layer commands that can replace an in-flight edit over a blocking editor dialog.
   function open(focusTarget = document.activeElement) {
-    if (dialog.open) return;
-    // Don't layer commands that can replace an in-flight edit over a blocking editor dialog.
-    if (hasBlockingDialog()) return;
+    if (!MaweShortcuts.isDialogModalOpen()) showPalette(focusTarget);
+  }
+
+  function showPalette(focusTarget) {
     previousFocus = focusTarget;
     input.value = '';
     render();
@@ -349,10 +350,10 @@ export function initMaweCommandPalette(fileActions) {
       && canToggleFrom(event, chord);
     if (!dialog.open && !toggle) return;
     if (toggle) {
-      if (!dialog.open && hasBlockingDialog()) return;
+      if (!dialog.open && MaweShortcuts.isDialogModalOpen()) return;
       event.preventDefault();
       event.stopImmediatePropagation();
-      if (!event.repeat) { if (dialog.open) close(); else open(); }
+      if (!event.repeat) { if (dialog.open) close(); else showPalette(document.activeElement); }
       return;
     }
     event.stopImmediatePropagation();

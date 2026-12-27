@@ -1008,3 +1008,32 @@ test('project settings open clear of toolbar history controls even after wrappin
     await page.locator('#project-settings-close').click();
   }
 });
+
+test('split notices and video progress leave the regular toast stack usable', async ({ page }, info) => {
+  await page.setViewportSize({ width: 680, height: 640 });
+  await page.evaluate(() => {
+    MaweHint.applyHintPosition('bottom-right');
+    const job = document.createElement('aside');
+    job.className = 'gap-video-job';
+    job.textContent = '正在导出视频';
+    document.body.append(job);
+    MaweHint.flashHint('持续提示', 'info', { durationMs: 0 });
+  });
+  const primary = page.locator('#hint-stack');
+  const reserved = page.locator('#hint-stack-bottom-right');
+  const job = page.locator('.gap-video-job');
+  for (const durationMs of [12000, 0]) {
+    await page.evaluate(durationMs => {
+      MaweHint.flashHint('已拆分字幕', 'success', { position: 'bottom-right', durationMs });
+    }, durationMs);
+    const normal = await primary.boundingBox();
+    const split = await reserved.boundingBox();
+    const progress = await job.boundingBox();
+    expect(split.y - (normal.y + normal.height)).toBeGreaterThanOrEqual(8);
+    expect(normal.x - (progress.x + progress.width)).toBeGreaterThanOrEqual(8);
+    if (durationMs) await page.screenshot({ path: info.outputPath('toast-with-progress.png') });
+    await reserved.locator('.hint-card').evaluate(el => MaweHint.dismissHintCard(el, { animate: false }));
+    // A now-empty transient lane must not reserve space in the corner.
+    expect((await primary.boundingBox()).y).toBeGreaterThan(320);
+  }
+});

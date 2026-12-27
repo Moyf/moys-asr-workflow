@@ -10,21 +10,26 @@ const initFixture = compileFunction(`${source}\ninitMaweShortcuts(); return Mawe
 
 function setup(saved = '{}', denied = false, platform = 'Linux') {
   let stored = saved;
-  let modal = false;
-  let modalSelector = '';
+  const dialog = { open: false };
+  const dialogs = [dialog];
+  const masks = [];
   const context = {
     MaweHost: { storage: { getItem: () => stored, setItem: (_, value) => {
       if (denied) throw new Error('Storage denied');
       stored = value;
     } } },
-    document: { querySelector: selector => { modalSelector = selector; return modal; } },
+    document: {
+      getElementsByTagName: tag => tag === 'dialog' ? dialogs : [],
+      getElementsByClassName: names => names === 'modal-mask show' ? masks : [],
+      querySelector: selector => { assert.equal(selector, '#ctxmenu.show'); return null; },
+    },
     navigator: { platform },
     addEventListener() {},
   };
   const live = name => new Proxy({}, { get: (_, property) => context[name]?.[property] });
   const api = initFixture(context, context.document, context.MaweHost, event => !!event.editing,
     live('MaweInlineEdit'), live('MaweDom'), event => !!event.nativeActivation);
-  return { api, window: context, stored: () => stored, modal: value => { modal = value; }, modalSelector: () => modalSelector };
+  return { api, window: context, stored: () => stored, modal: value => { dialog.open = value; }, dialogs, masks };
 }
 function event(key, flags = {}) { return { key, code: '', ctrlKey: false, metaKey: false, altKey: false, shiftKey: false, ...flags }; }
 test('all default commands survive validation and reset; aliases remain active', () => {
@@ -171,13 +176,30 @@ test('overridden global chords are suppressed while a modal keeps its physical e
   assert.equal(newEvent.key, 'p');
 });
 test('native open dialogs guard remapped global chords and preserve local physical events', () => {
-  const { api, modal, modalSelector } = setup('{"delete":["F2"]}');
+  const { api, modal } = setup('{"delete":["F2"]}');
   modal(true);
   const remapped = event('F2');
   assert.equal(api.resolveEvent(remapped).key, 'Unidentified');
   assert.equal(remapped.key, 'F2');
   assert.equal(api.resolveEvent(event('Delete')).key, 'Unidentified');
-  assert.match(modalSelector(), /dialog\[open\]/);
+  modal(false);
+  assert.equal(api.resolveEvent(event('F2')).key, 'Delete');
+});
+test('modal guards see inserted and removed dialogs and visible masks immediately', () => {
+  const { api, dialogs, masks } = setup();
+  const dynamic = { open: true };
+  assert.equal(api.isDialogModalOpen(), false);
+  dialogs.push(dynamic);
+  assert.equal(api.isNativeDialogOpen(), true);
+  dynamic.open = false;
+  assert.equal(api.isNativeDialogOpen(), false);
+  dynamic.open = true;
+  dialogs.pop();
+  assert.equal(api.isNativeDialogOpen(), false);
+  masks.push({});
+  assert.equal(api.isDialogModalOpen(), true);
+  masks.pop();
+  assert.equal(api.isDialogModalOpen(), false);
 });
 test('system and browser keys can be bound on each platform without losing migration', () => {
   for (const platform of ['MacIntel', 'Win32']) {

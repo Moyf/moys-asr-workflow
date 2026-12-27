@@ -84,8 +84,13 @@ test('command palette searches and executes, persists recents, and isolates edit
   await entry.click();
   await page.keyboard.press('Escape');
   await expect(entry).toBeFocused();
+  // Arm Chromium's file picker interception before reopening the palette.
+  // Enter can otherwise reach showPicker before the listener is installed.
+  const choosing = page.waitForEvent('filechooser');
   await entry.click();
-  const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.keyboard.press('Enter')]);
+  await expect(search).toBeFocused();
+  await page.keyboard.press('Enter');
+  const chooser = await choosing;
   expect(chooser.isMultiple()).toBe(false);
   await chooser.setFiles(projectFile);
   await expect(page.locator('#json-name')).toHaveText(projectFile.name);
@@ -992,4 +997,52 @@ test('Export project records recent after a fallback download', async ({ page })
   expect(await download.failure()).toBeNull();
   await entry.click();
   await expect(exportProject.getByText('最近使用', { exact: true })).toBeVisible();
+});
+
+test('Ctrl+K synchronously tracks blocking dialogs without repeatedly scanning the cue list', async ({ page }) => {
+  await disableOnboarding(page);
+  await page.goto(server.url);
+  await expect(page.locator('#editor-loading')).toBeHidden();
+  const result = await page.evaluate(() => {
+    const palette = document.getElementById('command-palette');
+    const input = document.getElementById('command-palette-query');
+    const mask = document.createElement('div');
+    mask.className = 'modal-mask';
+    const dialog = document.createElement('dialog');
+    const opened = [];
+    const scans = [];
+    const query = document.querySelector;
+    // Count synchronous work rather than timing a heavily loaded CI browser.
+    document.querySelector = function (selector) {
+      if (/dialog\[open\]|\.modal-mask\.show/.test(selector)) scans.push(selector);
+      return query.call(this, selector);
+    };
+    function press() {
+      for (const key of ['Control', 'k']) document.activeElement.dispatchEvent(new KeyboardEvent('keydown', {
+        key, code: key === 'k' ? 'KeyK' : 'ControlLeft', ctrlKey: true, bubbles: true, cancelable: true,
+      }));
+      opened.push(palette.open && document.activeElement === input);
+      if (palette.open) MaweCommandPalette.close();
+    }
+    try {
+      press();
+      document.body.append(mask);
+      mask.classList.add('show');
+      press();
+      mask.classList.remove('show');
+      press();
+      document.body.append(dialog);
+      dialog.showModal();
+      press();
+      dialog.close();
+      press();
+      return { scans, opened };
+    } finally {
+      document.querySelector = query;
+      dialog.remove();
+      mask.remove();
+    }
+  });
+  expect(result.opened).toEqual([true, false, true, false, true]);
+  expect(result.scans).toEqual([]);
 });
