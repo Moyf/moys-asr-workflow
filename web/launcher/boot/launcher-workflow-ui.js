@@ -337,6 +337,7 @@ function initializeLauncherWorkflow() {
       model.prepend(pair);
     }
     recognition.refresh();
+    multiRecognition.refresh();
     mediaCard.refresh(media, lastResult && !resultDismissed);
     setExpanded(!$("recognitionSettingsBody").classList.contains("hidden"));
     $("openResultFolder").classList.toggle("hidden", !outputPath());
@@ -362,7 +363,7 @@ function initializeLauncherWorkflow() {
       : elapsed < 1000 ? t("redesign_elapsed_short") : t("redesign_elapsed").replace("{seconds}", seconds));
     const meta = $("transcriptionResultMeta");
     meta.textContent = stats.join(" · ");
-    if (estimate && phase === "done") {
+    if (estimate && phase === "done" && !lastResult.asrReportPath) {
       const amount = estimate.yuan.toFixed(estimate.yuan < 0.01 ? 4 : 2);
       const cost = controls.make("span", t("asr_cost").replace("{amount}", amount));
       cost.className = "asr-cost";
@@ -370,14 +371,15 @@ function initializeLauncherWorkflow() {
       if (stats.length) cost.prepend(controls.make("span", " · "));
       meta.append(cost);
     }
-    const files = $("transcriptionResultFiles"); files.replaceChildren();
+    const files = $("transcriptionResultFiles"); files.replaceChildren($("multiAsrDelivery"));
+    const labels = multiRecognition.delivery(lastResult, phase);
     const reports = Object.keys(lastResult).filter(key => /^comparisonPath(?:[2-9])?$/.test(key)).sort();
-    ["jsonPath", "srtPath", "translatedSrtPath", "videoPath", "rawPath", ...reports].forEach((key) => {
+    ["jsonPath", "srtPath", "asrSmartPath", "asrReportPath", "translatedSrtPath", "videoPath", "rawPath", ...reports].forEach((key) => {
       const path = lastResult[key]; if (!path) return;
       const button = document.createElement("button"); button.type = "button"; button.className = "inline-link result-file";
       // Keep the extension visible when output files share the same long stem.
       const name = baseName(path);
-      const type = t(key === "jsonPath" ? "asr_final_project" : key === "srtPath" ? "asr_final_srt" : "asr_result_other");
+      const type = labels[key] || t(key === "jsonPath" ? "asr_final_project" : key === "srtPath" ? "asr_final_srt" : "asr_result_other");
       button.setAttribute("aria-label", type + " " + name);
       button.append(controls.icon("i-check"), controls.make("small", type));
       const dot = name.lastIndexOf(".");
@@ -497,7 +499,7 @@ function initializeLauncherWorkflow() {
       if (running) {
         resultDismissed = false;
         if (mediaPath !== undefined) {
-          estimate = mediaPath && state.audioTrackPath === audioTrackPathKey(mediaPath)
+          estimate = !payload?.multiAsr && mediaPath && state.audioTrackPath === audioTrackPathKey(mediaPath)
             ? estimateTranscriptionFee(payload, state.mediaMetadata, state.config.dashscopePricePerSecond) : null;
         }
         const plan = payload?.autoPostprocess;

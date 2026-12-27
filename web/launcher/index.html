@@ -281,6 +281,26 @@
         <div id="recognitionSummary" class="summary-chips" aria-live="polite"></div>
         <button id="asrConfigure" class="inline-link" type="button" aria-haspopup="dialog" aria-controls="asrModelSheet" data-i18n-aria-label="asr_configure" data-i18n="auto_configure">配置</button>
       </div>
+      <div class="asr-task-row multi-asr-header">
+        <strong><label for="multiAsrEnabled" data-multi-copy="title">多 ASR 转写</label></strong>
+        <span id="multiAsrSummary" class="asr-task-overview" aria-live="polite"></span>
+        <input type="checkbox" id="multiAsrEnabled" class="auto-head-switch" aria-controls="multiAsrOptions">
+      </div>
+      <fieldset id="multiAsrOptions" hidden>
+        <legend data-multi-copy="legend">识别与分歧处理</legend>
+        <div id="multiAsrSources"></div>
+        <button type="button" id="multiAsrAdd" class="inline-link" data-multi-copy="add">＋ 添加模型</button>
+        <div class="multi-asr-field">
+          <label for="multiAsrJudge" data-multi-copy="judge">分歧判断</label>
+          <select id="multiAsrJudge"></select>
+        </div>
+        <div class="multi-asr-field">
+          <label for="multiAsrWords" data-multi-copy="words">参考热词</label>
+          <textarea id="multiAsrWords" rows="2" maxlength="2000" spellcheck="false" placeholder="MAW, Moy, Orca"></textarea>
+        </div>
+        <p class="hint" data-multi-copy="note">每路独立转写并保留原稿。仅向判断模型发送分歧片段和热词。云端服务分别计费。</p>
+        <p class="hint" id="multiAsrWarning" role="alert"></p>
+      </fieldset>
       <div class="asr-task-row asr-disclosure">
         <strong data-i18n="asr_settings">转写配置</strong>
         <span id="asrOptionsSummary" class="asr-task-overview"></span>
@@ -547,7 +567,9 @@
         <button id="closeTranscriptionResult" type="button" data-i18n-aria-label="redesign_result_close" aria-label="关闭转写结果" data-i18n-title="redesign_result_close" title="关闭转写结果">
           <svg class="i" aria-hidden="true"><use href="#i-x"></use></svg>
         </button>
-        <div id="transcriptionResultFiles" class="result-files"></div>
+        <div id="transcriptionResultFiles" class="result-files">
+          <div id="multiAsrDelivery" role="status" hidden></div>
+        </div>
         <div id="transcriptionResultChain" class="result-chain hidden"></div>
         <div class="result-actions">
           <button id="openResultFolder" class="ghost" type="button"><svg class="i" aria-hidden="true"><use href="#i-folder"></use></svg><span data-i18n="batch_open_folder">打开文件夹</span></button>

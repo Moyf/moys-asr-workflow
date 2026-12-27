@@ -32,6 +32,7 @@ launcher/boot/launcher-navigation.js
 launcher/boot/launcher-onboarding.js
 launcher/boot/launcher-postprocess-ui.js
 launcher/forms/launcher-recognition.js
+launcher/forms/launcher-multi-asr.js
 launcher/boot/launcher-task-panel.js
 launcher/boot/launcher-step-progress.js
 launcher/boot/launcher-workflow-ui.js

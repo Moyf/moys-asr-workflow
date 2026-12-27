@@ -191,6 +191,30 @@
 }
 #recognitionCard .recognition-summary-row {margin-top:14px;padding-bottom:12px}
 .asr-task-row {border-top:1px solid var(--border-subtle);padding-top:12px}
+.multi-asr-confirm .batch-confirm-message {
+  white-space:pre-line;overflow-wrap:anywhere;max-height:min(56vh,490px);overflow-y:auto;
+}
+.multi-asr-header {padding-bottom:12px}
+.multi-asr-header label {margin:0;font:inherit;cursor:pointer}
+#multiAsrOptions:not([hidden]), #multiAsrSources {
+  display:grid;gap:12px;min-width:0;
+}
+#multiAsrOptions {border:0;margin:0 0 14px;padding:0}
+#multiAsrOptions legend {position:absolute;clip-path:inset(100%);width:1px;height:1px;overflow:hidden}
+#multiAsrOptions :is(p,label,select,textarea,button) {margin:0;min-width:0}
+#multiAsrOptions .hint {line-height:1.55}
+#multiAsrOptions .multi-asr-field {display:grid;grid-template-columns:96px minmax(0,1fr);align-items:center;gap:8px 16px}
+#multiAsrSources .multi-asr-field {grid-template-columns:96px minmax(0,1fr) auto}
+#multiAsrSources strong {overflow-wrap:anywhere}
+#multiAsrOptions textarea {resize:vertical;min-height:54px}
+#multiAsrOptions button {justify-self:start}
+#multiAsrWarning:empty {display:none}
+#multiAsrWarning {color:var(--accent)}
+#multiAsrDelivery:not([hidden]) {margin:0;color:var(--text-secondary);font-size:13px;line-height:1.55}
+@media (max-width:520px) {
+  #multiAsrOptions .multi-asr-field, #multiAsrSources .multi-asr-field {grid-template-columns:minmax(0,1fr) auto}
+  #multiAsrOptions .multi-asr-field > label {grid-column:1/-1}
+}
 #recognitionCard :is(.recognition-summary-row,.asr-task-row)>strong {font-weight:600}
 .asr-task-overview {display:flex;flex-wrap:wrap;gap:2px 12px;color:var(--text-muted);font-size:13px}
 .asr-task-overview span {white-space:nowrap}

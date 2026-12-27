@@ -110,6 +110,8 @@ class TranscriptionResult:
     json_path: Path
     html_path: Path | None
     raw_path: Path | None = None
+    variants: Mapping[str, Path] | None = None
+    incomplete: bool = False
 
 
 ProgressCallback = Callable[[str], None]

@@ -3693,6 +3693,7 @@ class LauncherApi:
             return error
         try:
             request = _request_from_payload(payload, self.paths.env_path)
+            multi = _recognition_plan(payload, request, self.paths.env_path)
         except PreflightError as error:
             return error.as_result()
         ffmpeg_error = _frozen_ffmpeg_preflight(self.paths.env_path)
@@ -3706,7 +3707,7 @@ class LauncherApi:
             if conflict := self._asr_start_conflict():
                 return conflict
             try:
-                task = self._claim_background("transcription", media=(request.media_path,) if may_bill(request) else (),
+                task = self._claim_background("transcription", media=(request.media_path,) if multi or may_bill(request) else (),
                                               confirmed=payload.get("confirmNewRecognition"))
             except (TaskBusy, TaskReviewBilling, OSError, ValueError, sqlite3.Error) as error:
                 return self._background_error(error)
@@ -3717,7 +3718,8 @@ class LauncherApi:
             self.postprocess_translation_srt_path = None
             self.postprocess_media_path = None
             self._last_postprocess_progress_at = 0.0
-            task_info = self._start_background(task, "worker", "cancel_event", self._worker_main, (request,), stage="admitted")
+            worker = partial(self._worker_main, multi=multi) if multi else self._worker_main
+            task_info = self._start_background(task, "worker", "cancel_event", worker, (request,), stage="admitted")
             predicted = (result_directory(request.srt_path, task.id) / (artifact_stem(request.srt_path) + ".srt")
                          if task is not None else request.srt_path)
         raw = None
@@ -4691,7 +4693,7 @@ class LauncherApi:
                 self._emit({"type": "log", "message": f"[thumbnails] 无法安排后台画面缓存：{error}"})
         return result
 
-    def _worker_main(self, request: TranscriptionRequest, cancel_event: Event) -> None:
+    def _worker_main(self, request: TranscriptionRequest, cancel_event: Event, *, multi=None) -> None:
         child_output: list[str] = []
         flow_t0 = time.perf_counter()
 
@@ -4723,12 +4725,20 @@ class LauncherApi:
                   frames=request.generate_keyframes and os.environ.get("MAW_MEDIA_KEYFRAMES", "1") != "0",
                   exact=request.generate_thumbnails and os.environ.get("MAW_MEDIA_THUMBNAILS", "1") != "0",
                   postprocess=bool(request.postprocess_plan))
+            recognize = self._transcribe_with_background_thumbnails
+            if multi:
+                from maw.asr_consensus import run_multiple
+
+                def recognize(primary, *, cancel_event, managed_workspace=None, on_frames=None, **_):
+                    return run_multiple(primary, multi, transcribe=self._transcribe_with_background_thumbnails,
+                                        cancel_event=cancel_event, managed_workspace=managed_workspace, on_frames=on_frames,
+                                        emit=lambda message: self._emit({"type": "log", "message": message}))
             if task := TASK.get():
                 managed = ManagedOutput.create(task, request)
-                managed, result = managed.recognize(request, self._transcribe_with_background_thumbnails,
+                managed, result = managed.recognize(request, recognize, multi_billable=bool(multi),
                                                     on_frames=frames, on_event=on_child_event, on_process_start=on_started)
             else:
-                result = self._transcribe_with_background_thumbnails(
+                result = recognize(
                     request, on_frames=frames, on_event=on_child_event, cancel_event=cancel_event, on_process_start=on_started,
                 )
         except TranscriptionCancelledError as error:
@@ -4912,7 +4922,12 @@ class LauncherApi:
             self.postprocess_workspace_directory = (
                 auto_run_directory if auto_run_directory.is_dir() else result.srt_path.parent
             ) if auto_run_directory is not None else None
-            self._emit({"type": "done", "result": {"srtPath": str(result.srt_path), "translatedSrtPath": str(self.postprocess_translation_srt_path or ""), "jsonPath": str(result.json_path), "htmlPath": str(result.html_path or ""), "rawPath": str(result.raw_path or ""), "videoPath": str(self.postprocess_media_path or ""), "postprocessRunDirectory": str(self.postprocess_workspace_directory or "")}})
+            self._emit({"type": "done", "taskState": "partial" if result.incomplete else "succeeded",
+                        "result": {"srtPath": str(result.srt_path), "translatedSrtPath": str(self.postprocess_translation_srt_path or ""),
+                                   "jsonPath": str(result.json_path), "htmlPath": str(result.html_path or ""),
+                                   "rawPath": str(result.raw_path or ""), "videoPath": str(self.postprocess_media_path or ""),
+                                   "postprocessRunDirectory": str(self.postprocess_workspace_directory or ""),
+                                   **{key: str(path) for key, path in (result.variants or {}).items()}}})
         if self.worker is threading.current_thread():
             self.worker = None
         self.pump.flush()
@@ -5737,6 +5752,100 @@ def _transcribe_extra_strong_punct(env_path: Path) -> str:
     return "".join(_match_step_symbols(env_path, "extraSplitPunctuation"))
 
 
+def _shared_asr_words(plan):
+    raw = plan.get("hotwords", "") if isinstance(plan, dict) else ""
+    if not isinstance(raw, str) or len(raw) > 2000:
+        raise PreflightError("model", "multi_asr_invalid", "参考热词最多 2000 字。")
+    words = tuple(dict.fromkeys(word.strip() for word in re.split(r"[,，、;；\n]", raw) if word.strip()))
+    if len(words) > 100 or any(len(word) > 80 for word in words):
+        raise PreflightError("model", "multi_asr_invalid", "热词最多 100 个，每个不超过 80 字符。")
+    return words
+
+
+def _with_recognition_words(payload, provider, model, terms):
+    """Merge the shared list into one model's request, without sharing provider-specific data."""
+    if not terms:
+        return payload
+    if provider.id == "qwen" and model.supports_hotwords:
+        if str(payload.get("qwenAudioHotwordsMode") or "").strip().lower() == "file":
+            return payload  # The CLI accepts inline words or a file, never both.
+        key = "qwenAudioHotwords"
+    elif provider.id == "soniox" and model.supports_context:
+        key = "sonioxContextTerms"
+    elif model.supports_keywords:
+        key = "mossKeyterms" if provider.id == "moss" else "openaiKeywords"
+    else:
+        return payload
+    current = str(payload.get(key) or "").strip().splitlines()
+    return {**payload, key: "\n".join(dict.fromkeys([*current, *terms]))}
+
+
+def saved_recognition_request(provider_id, model_id, env_path, *, media, output, shared=None, terms=()):
+    """Only use the selected model's own saved settings. Never forward the primary service's key or URL."""
+    provider = next((p for p in PROVIDERS if p.id == provider_id and not p.hidden and p.id != "deepseek"), None)
+    model = next((m for m in provider.models if m.id == model_id and not m.hidden), None) if provider else None
+    if not provider or not model:
+        raise PreflightError("model", "multi_asr_invalid", "请选择可用的转写模型。")
+    config = effective_config(env_path)
+    payload = {"providerId": provider.id, "modelId": model.id, "mediaPath": str(media), "srtPath": str(output),
+               "region": config.region, "workspaceId": config.workspace_id, "generateKeyframes": False,
+               "localModelPath": _local_model_paths_config(env_path).get(model.id, "") if provider.kind == "local" else ""}
+    if shared:
+        for name in ("audioTrack", "audioTrackCount", "defaultAudioTrack", "testRun", "lengthLimit", "maxLen",
+                     "minLen", "gapSplit", "minWords", "maxWords", "uiLanguage", "device"):
+            if name in shared:
+                payload[name] = shared[name]
+        if provider.id == shared.get("providerId"):
+            for name in ("region", "workspaceId", "apiKey", "openaiBaseUrl"):
+                if name in shared:
+                    payload[name] = shared[name]
+        if shared.get("language") in {value for value, _ in (model.languages or provider.languages)}:
+            payload["language"] = shared["language"]
+    return _request_from_payload(_with_recognition_words(payload, provider, model, terms), env_path)
+
+
+def _recognition_plan(payload, request, env_path):
+    from maw.asr_consensus import MAX_SOURCES, RecognitionPlan
+
+    plan = payload.get("multiAsr")
+    if plan is None:
+        return None
+    invalid = PreflightError("model", "multi_asr_invalid", f"请确认 2–{MAX_SOURCES} 个不同模型及其转写费用。")
+    if not isinstance(plan, dict) or plan.get("confirmed") is not True:
+        raise invalid
+    models = plan.get("models")
+    if not isinstance(models, list) or not 1 <= len(models) < MAX_SOURCES:
+        raise invalid
+    words = _shared_asr_words(plan)
+    others = []
+    seen = {(request.provider, request.engine, request.model)}
+    for spec in models:
+        if not isinstance(spec, dict) or set(spec) != {"providerId", "modelId"}:
+            raise invalid
+        try:
+            other = saved_recognition_request(spec["providerId"], spec["modelId"], env_path, media=request.media_path,
+                                              output=request.srt_path, shared=payload, terms=words)
+        except PreflightError as error:
+            raise PreflightError("model", "multi_asr_invalid", f"ASR {len(others)+2} · {error.message}") from error
+        key = (other.provider, other.engine, other.model)
+        if key in seen:
+            raise invalid
+        seen.add(key)
+        others.append(other)
+    referee = None
+    if plan.get("referee") != "off":
+        preset = next((item for item in POSTPROCESS_PRESETS if item.id == plan.get("referee")), None)
+        if not preset:
+            raise invalid
+        values = _postprocess_values(env_path, preset.env_prefix)
+        referee = LlmSettings(preset.id, values["apiKey"], values["baseUrl"] or preset.base_url,
+                              values["model"] or preset.model, _postprocess_reasoning_mode({}, values))
+        if (not referee.base_url or not referee.model or (referee.api_key and api_key_error_code(referee.api_key))
+                or (not referee.api_key and _postprocess_api_key_required(preset.id, referee.base_url))):
+            raise PreflightError("model", "multi_asr_invalid", "请先在 AI 模型设置中配置用于判断分歧的模型。")
+    return RecognitionPlan(tuple(others), referee, words)
+
+
 def _request_from_payload(payload: Mapping[str, object], env_path: Path) -> TranscriptionRequest:
     media_text = str(payload.get("mediaPath") or "").strip()
     srt_text = str(payload.get("srtPath") or "").strip()
@@ -5757,6 +5866,12 @@ def _request_from_payload(payload: Mapping[str, object], env_path: Path) -> Tran
         (item for item in provider.models if requested_model in (item.id, item.label)),
         provider.models[0],
     )
+    if payload.get("multiAsr") is not None:
+        # A billed comparison may only use the exact services the user confirmed.
+        if (provider.hidden or provider.id != payload.get("providerId")
+                or model.hidden or model.id != requested_model):
+            raise PreflightError("model", "multi_asr_invalid", "基准转写模型不可用，请重新选择并核对。")
+        payload = _with_recognition_words(payload, provider, model, _shared_asr_words(payload["multiAsr"]))
     custom_model = ""
     custom_base_url = ""
     if provider.id == "openai":
@@ -5764,13 +5879,14 @@ def _request_from_payload(payload: Mapping[str, object], env_path: Path) -> Tran
         if model.id == OPENAI_ASR_MODEL_ID:
             custom_model = (
                 str(payload.get("openaiModel") or "").strip()
-                or stored_openai.get("MAW_OPENAI_ASR_MODEL", "").strip()
+                or (os.environ.get("MAW_OPENAI_ASR_MODEL") or stored_openai.get("MAW_OPENAI_ASR_MODEL", "")).strip()
             )
         else:
             custom_model = model.id
         custom_base_url = (
             str(payload.get("openaiBaseUrl") or "").strip()
-            or stored_openai.get("MAW_OPENAI_ASR_BASE_URL", OPENAI_ASR_DEFAULT_BASE_URL).strip()
+            or (os.environ.get("MAW_OPENAI_ASR_BASE_URL")
+                or stored_openai.get("MAW_OPENAI_ASR_BASE_URL", OPENAI_ASR_DEFAULT_BASE_URL)).strip()
         )
         if model.id != OPENAI_ASR_MODEL_ID:
             custom_model = openai_model_for_base_url(custom_base_url, custom_model)

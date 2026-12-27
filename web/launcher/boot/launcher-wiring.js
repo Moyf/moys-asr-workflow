@@ -30,14 +30,18 @@ let lastDelivery = null;
 $("srtPath").addEventListener("input", () => { lastDelivery = null; });
 $("start").addEventListener("click", async () => {
   if (!validateLocal()) return;
+  const payload = formPayload();
+  const multiAsr = $("multiAsrEnabled").checked ? await multiRecognition.confirmPlan(payload) : null;
+  if (multiAsr === false) return;
   hideErrorNotice();
   $("retryPostprocess").classList.add("hidden");
   $("log").textContent = "";
-  const payload = formPayload();
+  if (multiAsr) payload.multiAsr = multiAsr;
   if (lastDelivery?.media === payload.mediaPath && payload.srtPath === lastDelivery.output) {
     payload.srtPath = lastDelivery.requested;
   }
   const result = await submitLauncherTask(payload.mediaPath, () => startBackgroundTask("start_transcription", payload), payload);
+  if (!result.ok && result.code === "multi_asr_invalid") multiRecognition.error(result.detail || result.error);
   if (result.ok && result.taskId && result.outputPath) {
     lastDelivery = { media: payload.mediaPath, requested: payload.srtPath, output: result.outputPath };
   }

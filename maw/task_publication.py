@@ -26,7 +26,12 @@ _VALID_TASK = re.compile("[0-9a-f]{32}")
 # One report per normalized step (eight distinct operations). Keep the
 # original single-report receipt compatible and forbid arbitrary role names.
 COMPARISON_ROLES = ("comparisonPath", *(f"comparisonPath{i}" for i in range(2, 9)))
-ARTIFACT_ROLES = frozenset({"jsonPath", "srtPath", "translatedSrtPath", "videoPath", "rawPath", *COMPARISON_ROLES})
+ASR_FILES = {"asrReportPath": ".asr-differences.html", "asrSmartPath": ".smart.mosp",
+             "asrSmartSrtPath": ".smart.srt",
+             **{f"asrSource{i}Path": f".asr-{i}.mosp" for i in range(1, 7)},
+             **{f"asrSubtitle{i}Path": f".asr-{i}.srt" for i in range(1, 7)}}
+ARTIFACT_ROLES = frozenset({"jsonPath", "srtPath", "translatedSrtPath", "videoPath", "rawPath",
+                            *COMPARISON_ROLES, *ASR_FILES})
 
 
 @dataclass(frozen=True)
@@ -101,7 +106,7 @@ def _write_artifact(artifact: Artifact, destination: Path, final: Path, cancel) 
     with source.open("rb") as current, destination.open("xb") as staged:
         if not _same_file(before, os.fstat(current.fileno())):
             raise RuntimeError("Task artifact changed before staging")
-        if artifact.role == "jsonPath":
+        if artifact.role == "jsonPath" or ASR_FILES.get(artifact.role, "").endswith(".mosp"):
             raw = current.read()
             if hashlib.sha256(raw).hexdigest() != artifact.digest:
                 raise ValueError("Saved task project changed")
@@ -127,7 +132,7 @@ def _write_artifact(artifact: Artifact, destination: Path, final: Path, cancel) 
             raise RuntimeError("Task artifact changed during staging")
         staged.flush()
         os.fsync(staged.fileno())
-    if artifact.role in {"srtPath", "translatedSrtPath"}:
+    if artifact.role in {"srtPath", "translatedSrtPath"} or ASR_FILES.get(artifact.role, "").endswith(".srt"):
         from maw.postprocess_io import read_srt
 
         read_srt(destination, strict=True)
