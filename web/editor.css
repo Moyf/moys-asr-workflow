@@ -5425,6 +5425,70 @@
   .ai-preview-dialog .actions { flex-shrink: 0; flex-wrap: wrap; }
   .ai-preview-dialog button:disabled { opacity: .5; cursor: default; }
 
+  /* 选区助手与工程上下文 */
+  #moy-assistant {
+    position: fixed; inset: auto 18px 18px auto; z-index: 24;
+    padding: 2px; border: 0; border-radius: 50%; background: transparent;
+    cursor: pointer; touch-action: manipulation;
+  }
+  #moy-assistant img {
+    display: block; width: clamp(44px, 4.5vw, 64px); height: auto;
+    filter: drop-shadow(1px 0 #fff) drop-shadow(-1px 0 #fff)
+      drop-shadow(0 -1px #fff) drop-shadow(0 1px #fff) drop-shadow(0 3px 5px #09090e88);
+  }
+  #moy-assistant:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }
+  @media (prefers-reduced-motion: no-preference) {
+    #moy-assistant img { transition: transform .14s ease; }
+    #moy-assistant:hover img { transform: translateY(-3px) rotate(-4deg); }
+  }
+  #moy-dialog {
+    width: min(434px, calc(100vw - 32px)); max-height: min(840px, calc(100dvh - 36px));
+    overflow: auto; margin: auto 18px 18px auto; padding: 18px; box-sizing: border-box;
+  }
+  #moy-dialog::backdrop { background: #080a0d42; }
+  #moy-dialog [hidden] { display: none; }
+  #moy-dialog :is(h3, label, p, .actions) { margin: 0; }
+  #moy-dialog .moy-top, .moy-tabs, .moy-options, .moy-quick, .moy-presets { display: flex; align-items: center; gap: 8px; }
+  #moy-dialog .moy-top h3 { margin-right: auto; }
+  #moy-dialog button, .ai-term-library button, .ai-review-tools button, .ai-preview-dialog .aim-listen {
+    color: var(--text-primary); font: inherit; font-size: 12px; border-radius: var(--radius-sm);
+    border: 1px solid var(--border); background: var(--btn-bg); padding: 6px 10px; cursor: pointer;
+  }
+  #moy-dialog button:hover, .ai-term-library button:hover, .ai-review-tools button:hover, .ai-preview-dialog .aim-listen:hover { background: var(--btn-bg-hover); }
+  .ai-review-tools button[aria-pressed="true"], #moy-dialog button:is([aria-pressed="true"], .primary) {
+    border-color: var(--accent); color: var(--accent-hover); background: var(--accent-tint-strong);
+  }
+  .ai-term-library button:disabled, #moy-dialog button:disabled { opacity: .5; cursor: not-allowed; }
+  #moy-dialog :focus-visible, .ai-preview-dialog .aim-listen:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  #moy-dialog .moy-body, #moy-dialog section, #moy-dialog .moy-input,
+  #project-settings-panel .project-ai-fields, #project-settings-panel .project-ai-fields label:not(.toggle) {
+    display: grid; min-width: 0; gap: 12px;
+  }
+  #moy-dialog .moy-body { margin-top: 14px; }
+  #moy-dialog .moy-input, #project-settings-panel .project-ai-fields label:not(.toggle) { gap: 8px; }
+  #project-settings-panel .project-ai-fields .editor-settings-hint { margin: 0; line-height: 1.6; }
+  #moy-dialog textarea, #project-settings-panel .project-ai-fields textarea {
+    font: inherit; font-size: 13px; line-height: 1.55; resize: vertical;
+    width: 100%; min-width: 0; box-sizing: border-box; padding: 8px 10px; border-radius: var(--radius-sm);
+    color: var(--text-primary); background: var(--bg-input); border: 1px solid var(--border);
+  }
+  #moy-dialog .moy-scope { background: var(--bg-input); padding: 12px; border-radius: 7px; font-size: 12px; }
+  #moy-dialog .moy-scope strong { color: var(--accent); margin-right: 10px; }
+  #moy-model { color: var(--text-muted); overflow-wrap: anywhere; }
+  #moy-dialog #moy-excerpt:not(:empty) { margin-top: 8px; line-height: 1.55; max-height: 4.65em; overflow: auto; overflow-wrap: anywhere; white-space: pre-wrap; }
+  .moy-tabs button, .moy-presets :is(select, input) { flex: 1; min-width: 0; }
+  #moy-dialog .moy-presets button { flex-shrink: 0; }
+  .moy-options, .moy-quick { flex-wrap: wrap; }
+  #moy-dialog .moy-options label { display: flex; align-items: center; gap: 8px; min-height: 28px; cursor: pointer; }
+  #moy-dialog #moy-max { width: 74px; margin-left: 8px; }
+  #moy-dialog .moy-note { color: var(--text-secondary); font-size: 12px; line-height: 1.55; }
+  #moy-dialog :is(#moy-status, #moy-messages):empty, #moy-dialog #moy-chat:has(#moy-messages:empty) { display: none; }
+  #moy-dialog #moy-status { color: var(--accent); font-size: 12px; }
+  #moy-dialog #moy-messages { display: grid; gap: 10px; max-height: 30vh; overflow: auto; padding-right: 6px; }
+  #moy-messages > p { padding: 9px 12px; border-radius: 8px; background: var(--bg-input); line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
+  #moy-messages > p[data-role="user"] { margin-left: 24px; background: var(--accent-tint-strong); }
+  #moy-clear-chat { justify-self: end; }
+  #moy-dialog .actions { justify-content: space-between; gap: 10px; }
   /* === 编辑器 AI 设置动作行 === */
   #ai-reasoning-note:not([hidden]) { display: block; flex-basis: 100%; margin-top: 8px; }
   .ai-settings-actions { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; }

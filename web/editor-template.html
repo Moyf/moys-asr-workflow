@@ -1243,7 +1243,32 @@ __WAVEFORM_CSS__
   </section>
 </div>
 
-<section class="editor-settings-panel editor-settings-window" id="project-settings-panel" role="dialog" aria-modal="false" aria-label="工程设置" aria-hidden="true"><header class="editor-settings-window-header" id="project-settings-drag-handle"><span class="editor-settings-window-title">工程设置</span><button type="button" class="editor-settings-window-close" id="project-settings-close" title="关闭（Esc）" aria-label="关闭工程设置窗口">×</button></header><div class="editor-settings-window-body"><nav class="editor-settings-nav" role="tablist" aria-orientation="vertical" aria-label="工程设置分区"><input type="search" id="project-settings-search" class="editor-settings-search" placeholder="搜索设置…" aria-label="搜索设置（跨全局设置与工程设置）"><div class="editor-settings-nav-group-label" aria-hidden="true">基础</div><button type="button" class="editor-settings-nav-tab" id="editor-settings-tab-timebase" role="tab" data-settings-tab="timebase" aria-selected="false" aria-controls="editor-settings-page-timebase" tabindex="-1">时间与语言</button><div class="editor-settings-nav-group-label" aria-hidden="true">字幕</div><button type="button" class="editor-settings-nav-tab" id="editor-settings-tab-subtitle-style" role="tab" data-settings-tab="subtitle-style" aria-selected="false" aria-controls="editor-settings-page-subtitle-style" tabindex="-1">字幕样式</button><button type="button" class="editor-settings-nav-tab" id="editor-settings-tab-project-tracks" role="tab" data-settings-tab="project-tracks" aria-selected="false" aria-controls="editor-settings-page-project-tracks" tabindex="-1">字幕轨道</button><button type="button" class="editor-settings-nav-tab" id="editor-settings-tab-multi-subtitle" role="tab" data-settings-tab="multi-subtitle" aria-selected="false" aria-controls="editor-settings-page-multi-subtitle" tabindex="-1">双语字幕</button><div class="editor-settings-nav-group-label" aria-hidden="true">功能</div><button type="button" class="editor-settings-nav-tab" id="editor-settings-tab-project-color" role="tab" data-settings-tab="project-color" aria-selected="false" aria-controls="editor-settings-page-project-color" tabindex="-1">颜色与说话人</button><button type="button" class="editor-settings-nav-tab" id="editor-settings-tab-project-sticker" role="tab" data-settings-tab="project-sticker" aria-selected="false" aria-controls="editor-settings-page-project-sticker" tabindex="-1">表情包</button></nav><div class="editor-settings-pages"><div class="editor-settings-page" id="editor-settings-page-timebase" role="tabpanel" aria-labelledby="editor-settings-tab-timebase" hidden>
+<section class="editor-settings-panel editor-settings-window" id="project-settings-panel" role="dialog" aria-modal="false" aria-label="工程设置" aria-hidden="true"><header class="editor-settings-window-header" id="project-settings-drag-handle"><span class="editor-settings-window-title">工程设置</span><button type="button" class="editor-settings-window-close" id="project-settings-close" title="关闭（Esc）" aria-label="关闭工程设置窗口">×</button></header><div class="editor-settings-window-body"><nav class="editor-settings-nav" role="tablist" aria-orientation="vertical" aria-label="工程设置分区"><input type="search" id="project-settings-search" class="editor-settings-search" placeholder="搜索设置…" aria-label="搜索设置（跨全局设置与工程设置）"><div class="editor-settings-nav-group-label" aria-hidden="true">基础</div><button type="button" class="editor-settings-nav-tab" id="editor-settings-tab-timebase" role="tab" data-settings-tab="timebase" aria-selected="false" aria-controls="editor-settings-page-timebase" tabindex="-1">时间与语言</button><div class="editor-settings-nav-group-label" aria-hidden="true">字幕</div><button type="button" class="editor-settings-nav-tab" id="editor-settings-tab-subtitle-style" role="tab" data-settings-tab="subtitle-style" aria-selected="false" aria-controls="editor-settings-page-subtitle-style" tabindex="-1">字幕样式</button><button type="button" class="editor-settings-nav-tab" id="editor-settings-tab-project-tracks" role="tab" data-settings-tab="project-tracks" aria-selected="false" aria-controls="editor-settings-page-project-tracks" tabindex="-1">字幕轨道</button><button type="button" class="editor-settings-nav-tab" id="editor-settings-tab-multi-subtitle" role="tab" data-settings-tab="multi-subtitle" aria-selected="false" aria-controls="editor-settings-page-multi-subtitle" tabindex="-1">双语字幕</button><div class="editor-settings-nav-group-label" aria-hidden="true">功能</div><button type="button" class="editor-settings-nav-tab" id="editor-settings-tab-project-color" role="tab" data-settings-tab="project-color" aria-selected="false" aria-controls="editor-settings-page-project-color" tabindex="-1">颜色与说话人</button><button type="button" class="editor-settings-nav-tab" id="editor-settings-tab-project-sticker" role="tab" data-settings-tab="project-sticker" aria-selected="false" aria-controls="editor-settings-page-project-sticker" tabindex="-1">表情包</button>
+<button type="button" class="editor-settings-nav-tab" id="editor-settings-tab-project-ai" role="tab" data-settings-tab="project-ai" aria-selected="false" aria-controls="editor-settings-page-project-ai" tabindex="-1">AI 上下文</button></nav>
+<div class="editor-settings-pages">
+<div class="editor-settings-page" id="editor-settings-page-project-ai" role="tabpanel" aria-labelledby="editor-settings-tab-project-ai" hidden>
+  <span class="editor-settings-group-heading">本片的 AI 上下文</span>
+  <div class="editor-settings-group">
+    <div class="editor-settings-sub-group project-ai-fields">
+      <p class="editor-settings-hint">以下内容随工程保存，分享工程时会一起提供。请勿填写密钥等敏感信息。</p>
+      <label class="editor-settings-field"><span>主题与背景</span>
+        <textarea id="project-ai-topic" rows="2" maxlength="2000" placeholder="例如，面向剪辑初学者的达芬奇教程"></textarea>
+      </label>
+      <label class="editor-settings-field"><span>人名、热词与固定译法</span>
+        <textarea id="project-ai-glossary" rows="4" maxlength="2000" placeholder="每行一个，可以写成 误写 → 正确写法"></textarea>
+      </label>
+      <label class="editor-settings-field"><span>语气与格式</span>
+        <textarea id="project-ai-style" rows="2" maxlength="2000" placeholder="例如，保留口语和中英文间的空格"></textarea>
+      </label>
+      <label class="editor-settings-field"><span>本片要求</span>
+        <textarea id="project-ai-notes" rows="2" maxlength="2000" placeholder="例如，片头引用的原话保持不变"></textarea>
+      </label>
+      <label class="toggle editor-settings-item"><input type="checkbox" id="project-ai-share"> 本次打开工程时，向内置 AI 提供这些资料</label>
+      <small class="editor-settings-hint">仅随内置 AI 文字请求发送。临时转写、字词对齐和外部 AI 不会自动收到。重新打开工程需再次勾选。</small>
+    </div>
+  </div>
+</div>
+<div class="editor-settings-page" id="editor-settings-page-timebase" role="tabpanel" aria-labelledby="editor-settings-tab-timebase" hidden>
 
   <div class="editor-settings-group">
     <div class="editor-settings-sub-group">
@@ -2147,6 +2172,8 @@ __WAVEFORM_CSS__
 </div>
   <div class="editor-settings-page" id="editor-settings-page-ai" role="tabpanel" aria-labelledby="editor-settings-tab-ai" hidden><div class="editor-settings-group agent-bridge-preferences"><label class="toggle editor-settings-item"><input type="checkbox" id="agent-bridge-review-internal"> <span data-agent-en="Review internal AI suggestions before applying" data-agent-zh="内置 AI 建议应用前核对">内置 AI 建议应用前核对</span></label><label class="toggle editor-settings-item"><input type="checkbox" id="agent-bridge-review-external"> <span data-agent-en="Review external AI suggestions before applying" data-agent-zh="外部 AI 建议应用前核对">外部 AI 建议应用前核对</span></label></div><span class="editor-settings-group-heading" id="ai-feature-title">AI 辅助</span>
 <p class="editor-settings-hint" data-agent-en="Color and sticker changes still require preview, and gaps still require confirmation even when review is off. Internal review applies only to supported tasks." data-agent-zh="关闭核对后，颜色和表情包仍须预览，空隙仍须确认；内置 AI 核对仅对已支持的任务生效。">关闭核对后，颜色和表情包仍须预览，空隙仍须确认；内置 AI 核对仅对已支持的任务生效。</p><div class="editor-settings-group" role="group" aria-labelledby="ai-feature-title"><div class="editor-settings-sub-group"><label class="toggle editor-settings-item" title="开启后显示内置 AI 处理入口；关闭不影响外部 AI 连接，停止外部访问请撤销授权"><input type="checkbox" id="ai-feature-toggle"> 启用内置 AI 功能</label>
+<label class="toggle editor-settings-item"><input type="checkbox" id="ai-assistant-toggle"> 在编辑器角落显示 Moy 选区助手</label>
+<small class="editor-settings-hint">启用内置 AI 后可用。选中主字幕，点击角落的 Moy 即可提问、修改或运行组合工作流。</small>
 <small class="editor-settings-hint">供应商、模型与密钥与 Launcher 工具箱共享同一份配置，改一处两边同步；密钥保存在本机 .env，不会上传。</small></div></div>
 <span class="editor-settings-group-heading" id="ai-provider-title">供应商与模型</span>
 <div class="editor-settings-group" role="group" aria-labelledby="ai-provider-title"><div class="editor-settings-sub-group">
@@ -3410,6 +3437,64 @@ __WAVEFORM_CSS__
   </div>
 </div>
 
+<button type="button" id="moy-assistant" hidden aria-label="Moy 选区助手" title="Moy 选区助手" aria-haspopup="dialog" aria-controls="moy-dialog">
+  <img width="60" height="60" src="/assets/moy-idea.webp" alt="" draggable="false">
+</button>
+<dialog class="modal" id="moy-dialog" aria-labelledby="moy-title">
+  <header class="moy-top"><h3 id="moy-title">Moy 选区助手</h3>
+    <button type="button" id="moy-context" title="工程设置中的 AI 上下文">AI 上下文</button>
+    <button type="button" id="moy-close" aria-label="关闭">×</button>
+  </header>
+  <div class="moy-body">
+    <div class="moy-scope">
+      <strong id="moy-count"></strong>
+      <span id="moy-model" data-ai-preview-content></span>
+      <p id="moy-excerpt" data-ai-preview-content></p>
+    </div>
+    <div class="moy-tabs" role="group" aria-label="助手模式">
+      <button type="button" data-moy-mode="chat" aria-pressed="true">问一问</button>
+      <button type="button" data-moy-mode="edit" aria-pressed="false">改字幕</button>
+      <button type="button" data-moy-mode="combo" aria-pressed="false">组合处理</button>
+    </div>
+    <section id="moy-chat">
+      <div id="moy-messages" role="log" aria-live="polite" data-ai-preview-content></div>
+      <button type="button" hidden id="moy-clear-chat">清空对话</button>
+    </section>
+    <section id="moy-edit" hidden>
+      <div class="moy-quick">
+        <button type="button" data-moy-run="ai-proofread">校对错字</button>
+        <button type="button" data-moy-run="ai-terms">专名统一（本地）</button>
+        <button type="button" data-moy-run="ai-bold">加粗关键词</button>
+        <button type="button" data-moy-run="ai-translate">翻译到副轨</button>
+        <button type="button" data-moy-run="align">补字词时间码</button>
+        <button type="button" data-moy-run="external">交给外部 AI…</button>
+      </div>
+    </section>
+    <section id="moy-combo" hidden>
+      <div class="moy-presets"><select id="moy-preset" aria-label="工作流预设"><option value="">选择工作流预设</option></select>
+        <button type="button" id="moy-preset-save">存为预设</button>
+      </div>
+      <div class="moy-presets" id="moy-save-fields" hidden>
+        <input id="moy-preset-name" type="text" placeholder="预设名称" maxlength="64" aria-label="预设名称">
+        <button type="button" id="moy-preset-confirm">保存</button>
+      </div>
+      <div class="moy-options">
+        <label><input type="checkbox" id="moy-proofread" checked> 校对</label>
+        <label><input type="checkbox" id="moy-resegment"> 自然断句</label>
+        <label><input type="checkbox" id="moy-bold"> 关键词加粗</label>
+      </div>
+      <label id="moy-max-field" hidden>每句最多字数（0 表示不限）<input type="number" id="moy-max" min="0" step="1" value="0"></label>
+      <p class="moy-note">与启动器共用预设。按句核对改动，涉及拆分或合并的句子一起应用。</p>
+    </section>
+    <label class="moy-input"><span id="moy-question-label">问问这段字幕</span>
+      <textarea id="moy-input" rows="3" maxlength="2000" aria-labelledby="moy-question-label"></textarea>
+    </label>
+    <p class="moy-note" id="moy-disclosure"></p>
+    <p id="moy-status" role="status"></p>
+    <div class="actions"><button type="button" id="moy-settings">AI 设置</button>
+      <button type="button" id="moy-submit" class="primary">发送</button></div>
+  </div>
+</dialog>
 <dialog class="modal" id="speech-range-dialog" aria-labelledby="speech-range-title">
   <form class="speech-range-form" id="speech-range-form">
     <h3 id="speech-range-title">临时转写</h3>

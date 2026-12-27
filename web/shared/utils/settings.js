@@ -82,6 +82,7 @@ export function createUtilsModule(dependencies) {
     stickerOverlayEnabled: false,
     markerEditingEnabled: false, stickersEnabled: true,
     aiEnabled: false,
+    aiAssistant: false,
     stickerBurnMode: 'fixed',
     stickerBackgroundEnabled: false, stickerBackgroundColor: '#000000', stickerBackgroundOpacity: 35,
     wordTimingRowHeight: 168, wordTimingSecondsPerRow: 5,
@@ -213,6 +214,7 @@ export function createUtilsModule(dependencies) {
       markerEditingEnabled: savedSettings.markerEditingEnabled === true,
       stickersEnabled: savedSettings.stickersEnabled !== false,
       aiEnabled: savedSettings.aiEnabled === true,
+      aiAssistant: savedSettings.aiAssistant === true,
       stickerBurnMode: savedSettings.stickerBurnMode === 'cue-left' ? 'cue-left' : 'fixed',
       // 表情包自定义背景：颜色只收 6 位 hex（非法回退黑），透明度钳到 0~100 整数。
       stickerBackgroundEnabled: savedSettings.stickerBackgroundEnabled === true,

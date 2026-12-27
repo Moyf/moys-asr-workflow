@@ -406,6 +406,23 @@ Launcher 只预检大文件，Editor 后台逐块核对，关闭服务或切换�
 - `text` 是有序步骤的副本，空数组表示本工程不预填。步骤用 `type` 区分，`enabled` 为 false 时跳过。`trim`、`capitalize`、`convertChineseNumbers`、`stripMarkdown`、`collapseSpaces` 只有类型。`spaceChineseEnglish` 包含布尔值 `letters`、`numbers`；`punctuationWidth` 的 `direction` 为 `full` 或 `half`。`replace` 另含 `find`、`replacement`、`regex`、`caseSensitive`。`wrap` 包含有序的 `wraps`，每项以 `id` 标识，自定义项 `custom` 还包含 `left` 和 `right`。
 - `join` 是整组拼合参数，包括 `gapMs`（0–10000）、`snapDirection`（`backward` / `forward`）、`absorbShort`、`shortCount`（1–20）、`absorbDirection`（`previous` / `next`）。
 
+### 工程 AI 上下文 `ai_context`（可选）
+
+v2 根对象可有 `ai_context`，缺省表示没有工程 AI 资料。编辑器读写其中四个可选字符串字段。每项输入上限 2000 字符，清空相应输入会移除该字段，未识别的扩展字段保留。下面是含一个词对的示例。
+
+```json
+{
+  "ai_context": {
+    "topic": "剪辑课程",
+    "glossary": "达分奇 → 达芬奇",
+    "style": "保留口语",
+    "notes": "片头引用保留原话"
+  }
+}
+```
+
+这些资料随工程保存。当前会话是否允许向内置语言模型发送资料由编辑器另行管理，仅发送以上四个非空字符串。发送许可、聊天记录、AI 建议草稿、密钥和外部客户端授权均不写入此对象。它不改变字幕轨道、时间基准或识别配置。
+
 ### 1.3 gap_remove 空隙移除
 
 `gap_remove` 是编辑决策，不会重写 `segments[*].start/end` 或原媒体。编辑器把其中 `removed: true` 的区间从**派生时间轴**压缩掉，用于自动跳过播放、去空隙 SRT 和去空隙 OTIO；`removed: false` 表示用户已恢复该空隙。

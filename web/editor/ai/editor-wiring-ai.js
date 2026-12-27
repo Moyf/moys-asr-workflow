@@ -4,8 +4,10 @@
 import { MaweSettings } from '../state/editor-settings.js';
 import { MaweHint } from '../ui/editor-hint.js';
 import { MaweSettingsPanels } from '../ui/editor-settings-panels.js';
+import { wireProjectAiContext } from './editor-project-context.js';
 import { wireSuggestionDrafts } from './editor-ai-drafts.js';
 import { MaweAiPreview } from './editor-ai-preview.js';
+import { wireMoyAssistant } from './editor-assistant.js';
 import { MaweAiSettings } from './editor-ai-settings.js';
 import { MaweAiTasks } from './editor-ai-tasks.js';
 import { MaweAiStructureTasks } from './editor-ai-structure-tasks.js';
@@ -133,6 +135,8 @@ export function initMaweAiWiring() {
 
   wireSettingsControls();
   wireEditorSpeechRange();
+  wireProjectAiContext();
+  const openAssistant = wireMoyAssistant(openSettings);
   wireSuggestionDrafts(MaweAiPreview);
   // 启动即预取一次设置：右键菜单与后续任务入口可用 provider 列表判断状态；
   // file:// 打开时 fetchSettings 返回 null，静默跳过。
@@ -151,6 +155,7 @@ export function initMaweAiWiring() {
     canFillTiming: targets => Boolean(MaweAiStructureTasks?.missingTimingTargets(targets).length),
     fillTiming: targets => MaweAiStructureTasks?.runTimecodeItems(targets, true),
     openSettings,
+    openAssistant,
     appendContextMenu: (container, targets) => MaweAiTasks.appendContextMenu(container, targets),
     begin: (kind, payload, label) => MaweAiTasks.begin(kind, payload, label),
   });

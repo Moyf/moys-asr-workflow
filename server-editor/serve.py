@@ -54,7 +54,7 @@ NINJA_SFX_NAMES = frozenset(
 )
 # 界面静态资源（如关于页装饰图）：只允许白名单内的文件名，不开放任意读取。
 EDITOR_ASSET_ROOT = ROOT / "web" / "assets"
-EDITOR_ASSET_NAMES = frozenset({"moi_dancing.gif", "moy_pride.png"})
+EDITOR_ASSET_NAMES = frozenset({"moi_dancing.gif", "moy_pride.png", "moy-idea.webp"})
 mimetypes.add_type("audio/ogg", ".opus")
 
 import edit  # noqa: E402

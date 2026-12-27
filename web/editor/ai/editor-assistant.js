@@ -1,0 +1,254 @@
+import { MaweBoot } from '../boot/editor-boot.js';
+import { MaweState } from '../state/editor-state.js';
+import { MaweSettings } from '../state/editor-settings.js';
+import { MaweSettingsPanels } from '../ui/editor-settings-panels.js';
+import { MaweHint } from '../ui/editor-hint.js';
+import { openAgentTask } from '../io/editor-agent-bridge.js';
+import { AsrEditorUtils } from '../../shared/editor-utils.js';
+import { MAWE_I18N } from '../../shared/editor-i18n.js';
+import { MaweAiSettings } from './editor-ai-settings.js';
+import { MaweAiTasks } from './editor-ai-tasks.js';
+import { MaweAiTextTasks } from './editor-ai-text-tasks.js';
+import { MaweAiStructureTasks } from './editor-ai-structure-tasks.js';
+import { projectAiContext } from './editor-project-context.js';
+import { aiLibrary } from './editor-ai-library.js';
+import { runCombo } from './editor-ai-combo.js';
+
+const tr = message => MAWE_I18N.translateText(message);
+const el = id => document.getElementById('moy-' + id);
+const input = id => /** @type {HTMLInputElement} */ (el(id));
+const button = id => /** @type {HTMLButtonElement} */ (el(id));
+const text = (id, value) => { el(id).textContent = tr(value); };
+const notify = error => text('status', error?.message || String(error));
+const modes = {
+  chat: ['问问这段字幕', '发送', '例如，这里说的两个概念有什么区别？'],
+  edit: ['也可以输入修改要求', '生成修改建议', '例如，去掉重复口头禅，保留数字和英文产品名'],
+  combo: ['附加要求（可选）', '运行组合', '例如，只校对错别字，保留方言'],
+};
+
+export function wireMoyAssistant(openSettings) {
+  const dialog = /** @type {HTMLDialogElement} */ (el('dialog'));
+  const toggle = /** @type {HTMLInputElement} */ (document.getElementById('ai-assistant-toggle'));
+  const master = /** @type {HTMLInputElement} */ (document.getElementById('ai-feature-toggle'));
+  if (!dialog || !toggle) return () => {};
+  const editor = /** @type {HTMLTextAreaElement} */ (el('input'));
+  const preset = /** @type {HTMLSelectElement} */ (el('preset'));
+  const tabs = /** @type {NodeListOf<HTMLButtonElement>} */ (dialog.querySelectorAll('[data-moy-mode]'));
+  const quick = /** @type {NodeListOf<HTMLButtonElement>} */ (dialog.querySelectorAll('[data-moy-run]'));
+  let mode = 'chat', targets = [], cues = [], binding = null;
+  let history = [], scopeKey = '', draft = { chat: '', edit: '', combo: '' };
+  let pending = false, comparison = true, version = 0, presetRead = 0;
+  function syncToggle() {
+    toggle.checked = MaweSettings.EDITOR_SETTINGS.aiAssistant === true;
+    toggle.disabled = !MaweAiSettings.aiEnabled();
+    button('assistant').hidden = !toggle.checked || toggle.disabled;
+  }
+  toggle.addEventListener('change', () => {
+    MaweSettings.updateEditorSettings({ aiAssistant: toggle.checked });
+    syncToggle();
+  });
+  master?.addEventListener('change', syncToggle);
+  syncToggle();
+
+  function renderChat() {
+    const list = el('messages');
+    list.replaceChildren();
+    for (const entry of history) {
+      const message = document.createElement('p');
+      message.dataset.role = entry.role;
+      message.textContent = entry.text;
+      list.append(message);
+    }
+    list.scrollTop = list.scrollHeight;
+    button('clear-chat').hidden = !history.length;
+  }
+  function reset() {
+    version++;
+    history = [];
+    draft = { chat: '', edit: '', combo: '' };
+    editor.value = '';
+    pending = false;
+    scopeKey = '';
+    binding = null;
+    preset.value = '';
+    input('preset-name').value = '';
+    el('save-fields').hidden = true;
+    renderChat();
+  }
+  function update() {
+    const share = Boolean(projectAiContext());
+    const enabled = cues.length > 0 && cues.length <= 80;
+    tabs.forEach(tab => tab.setAttribute('aria-pressed', String(tab.dataset.moyMode === mode)));
+    for (const key of Object.keys(modes)) el(key).hidden = mode !== key;
+    quick.forEach(control => { control.disabled = !enabled || pending; });
+    text('question-label', modes[mode][0]);
+    editor.placeholder = tr(modes[mode][2]);
+    editor.disabled = pending;
+    button('submit').disabled = pending || (!enabled && mode !== 'chat') || cues.length > 80;
+    button('clear-chat').disabled = pending;
+    text('submit', pending ? '等待回复…' : modes[mode][1]);
+    el('max-field').hidden = !input('resegment').checked;
+    const note = mode === 'chat' ? '发送所选字幕、问题和最近四轮对话，仅返回回答。'
+      : '发送所选字幕与处理要求。修改使用当前核对设置，结构变更始终先预览。';
+    el('disclosure').textContent = tr(note) + ' ' + tr(share ? '包含工程 AI 上下文。' : '不包含工程 AI 上下文。');
+    if (cues.length > 80) text('status', '一次最多选择 80 条主字幕。');
+    else if (!enabled && mode !== 'chat') text('status', '请先在主轨选中要处理的字幕。');
+  }
+  function switchMode(next) {
+    draft[mode] = editor.value;
+    mode = next;
+    editor.value = draft[mode];
+    text('status', '');
+    update();
+    if (mode === 'combo') void refreshPresets(preset.value);
+    else editor.focus();
+  }
+  function parameters() {
+    return { proofread: input('proofread').checked, resegment: input('resegment').checked,
+      bold: input('bold').checked, maxChars: input('max').valueAsNumber || 0,
+      customPrompt: editor.value.trim(), generateComparison: comparison };
+  }
+  async function refreshPresets(selected) {
+    const ticket = ++presetRead;
+    try {
+      const { presets } = await aiLibrary('list_combo_presets');
+      if (ticket !== presetRead) return;
+      preset.replaceChildren(new Option(tr('选择工作流预设'), ''));
+      for (const item of presets) {
+        const option = new Option(item.name, item.name);
+        option.dataset.aiPreviewContent = '';
+        option.disabled = !item.valid;
+        preset.add(option);
+      }
+      preset.value = selected;
+    } catch (error) { notify(error); }
+  }
+  preset.addEventListener('change', async () => {
+    const name = preset.value;
+    const ticket = ++presetRead;
+    if (!name) return;
+    try {
+      const { parameters: saved } = await aiLibrary('get_combo_preset', { name });
+      if (ticket !== presetRead || !dialog.open || mode !== 'combo') return;
+      for (const key of ['proofread', 'resegment', 'bold']) input(key).checked = saved[key];
+      input('max').value = saved.maxChars;
+      editor.value = saved.customPrompt;
+      comparison = saved.generateComparison;
+      input('preset-name').value = name;
+      text('status', '');
+      update();
+    } catch (error) { notify(error); }
+  });
+  button('preset-save').onclick = () => {
+    el('save-fields').hidden = !el('save-fields').hidden;
+    if (!el('save-fields').hidden) input('preset-name').focus();
+  };
+  button('preset-confirm').onclick = async () => {
+    const name = input('preset-name').value.trim();
+    if (!name) { text('status', '请填写预设名称。'); return; }
+    const data = { name, parameters: parameters() };
+    try {
+      let saved = await aiLibrary('save_combo_preset', data);
+      if (saved.code === 'exists') {
+        if (!window.confirm(tr('此名称已存在，覆盖与启动器共用的预设？'))) return;
+        saved = await aiLibrary('save_combo_preset', { ...data, overwrite: true });
+      }
+      await refreshPresets(saved.name);
+      el('save-fields').hidden = true;
+      text('status', '工作流已保存，与启动器共用。');
+    } catch (error) { notify(error); }
+  };
+  input('resegment').onchange = update;
+  tabs.forEach(tab => { tab.onclick = () => switchMode(tab.dataset.moyMode); });
+  button('context').onclick = () => { dialog.close(); MaweSettingsPanels.openEditorSettingsAtTab('editor-settings-tab-project-ai'); };
+  button('settings').onclick = () => { dialog.close(); openSettings(); };
+  button('clear-chat').onclick = () => { history = []; renderChat(); };
+  button('close').onclick = () => dialog.close();
+  dialog.addEventListener('close', () => { presetRead++; });
+  const current = () => binding && MaweAiTextTasks.taskContextCurrent(binding) && cues.every(cue => {
+    const active = AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments[cue.index];
+    return active === cue.segment && active.text === cue.text;
+  });
+  const ready = () => {
+    if (current()) return true;
+    text('status', '选区或工程已变化，请重新打开助手。');
+    return false;
+  };
+  quick.forEach(control => {
+    control.onclick = () => {
+      if (!ready()) return;
+      const kind = control.dataset.moyRun;
+      dialog.close();
+      if (kind === 'align') MaweAiStructureTasks.runTimecodeItems(targets, true);
+      else if (kind === 'external') {
+        const track = AsrEditorUtils.getMainTrack(MaweBoot.DATA);
+        openAgentTask(cues.map(c => ({ track_id: track.id, segment_id: c.segmentId })), editor.value.trim());
+      } else MaweAiTextTasks.runTextTask(kind, targets);
+    };
+  });
+  async function submit() {
+    if (pending || button('submit').disabled || !ready()) return;
+    const question = editor.value.trim();
+    if (mode !== 'combo' && !question) { editor.focus(); return; }
+    if (mode === 'combo') {
+      const options = parameters();
+      if (!options.proofread && !options.resegment && !options.bold) { text('status', '请至少勾选一项处理。'); return; }
+      if (options.resegment && !input('max').checkValidity()) { input('max').reportValidity(); return; }
+      dialog.close();
+      runCombo(cues, options).catch(error => MaweHint.flashHint(error.message, 'invalid'));
+      return;
+    }
+    if (mode === 'edit') {
+      dialog.close();
+      MaweAiTextTasks.runTextTask('ai-instruct', targets, { instruction: question });
+      return;
+    }
+    const token = version;
+    pending = true;
+    text('status', '');
+    update();
+    try {
+      const payload = { question, history: history.slice(-8), cues: cues.map(({ id, text }) => ({ id, text })) };
+      const result = await MaweAiTasks.begin('ai-chat', payload, 'Moy 选区助手');
+      if (version !== token || !ready()) return;
+      history = [...history, { role: 'user', text: question }, { role: 'assistant', text: String(result.answer) }].slice(-32);
+      draft.chat = '';
+      if (mode === 'chat') editor.value = '';
+      renderChat();
+      if (!dialog.open) MaweHint.flashHint('Moy 已回复，打开助手查看。', 'success');
+    } catch (error) {
+      if (version === token) notify(error);
+    } finally {
+      if (version === token) { pending = false; update(); }
+    }
+  }
+  button('submit').onclick = submit;
+  dialog.addEventListener('keydown', event => {
+    event.stopPropagation();
+    if (!event.isComposing && (event.ctrlKey || event.metaKey) && event.key === 'Enter' && event.target === editor) {
+      event.preventDefault();
+      void submit();
+    }
+  });
+  const open = (indices = [...MaweState.selection.indices('main')], initialMode = 'chat') => {
+    if (!MaweAiSettings.aiEnabled()) { openSettings(); return; }
+    targets = [...indices].sort((a, b) => a - b);
+    cues = MaweAiTextTasks.collectTaskCues(targets);
+    const settings = MaweAiSettings.serverSettings;
+    const provider = settings?.providers?.find(p => p.id === settings.providerId);
+    const key = JSON.stringify([settings?.providerId, provider?.model, projectAiContext(),
+      cues.map(({ id, text }) => [id, text])]);
+    if (scopeKey !== key || (binding && !MaweAiTextTasks.taskContextCurrent(binding))) reset();
+    scopeKey = key;
+    binding = MaweAiTextTasks.captureTaskContext();
+    el('count').textContent = tr('已选主字幕') + ' · ' + cues.length;
+    el('model').textContent = provider?.model || tr('请检查 AI 设置');
+    el('excerpt').textContent = cues.slice(0, 3).map(cue => cue.text).join('\n').slice(0, 220)
+      + (cues.length > 3 ? '…' : '');
+    dialog.showModal();
+    switchMode(initialMode);
+  };
+  button('assistant').onclick = () => open();
+  MaweState.observeProjectLoad(() => { if (dialog.open) dialog.close(); reset(); });
+  return open;
+}

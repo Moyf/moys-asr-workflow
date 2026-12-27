@@ -15,6 +15,7 @@ import { hasAiReview } from './editor-ai-review.js';
 import { MaweAiSettings } from './editor-ai-settings.js';
 import { MaweAiStructureTasks } from './editor-ai-structure-tasks.js';
 import { MaweAiTextTasks } from './editor-ai-text-tasks.js';
+import { projectAiContext } from './editor-project-context.js';
 import { MaweAi } from './editor-wiring-ai.js';
 
 export let MaweAiTasks;
@@ -384,6 +385,10 @@ export function initMaweAiTasks() {
     if (MaweAiPreview?.hasPending() || hasAiReview()) {
       return Promise.reject(new Error('请先处理或丢弃已有的 AI 建议'));
     }
+    if (kind.startsWith('ai-') && kind !== 'ai-timecode-items' && MaweBoot.DATA?.ai_context) {
+      const context = projectAiContext();
+      if (context) payload = { ...payload, projectContext: context };
+    }
     hideProgress();
     let resolve;
     let reject;
@@ -455,6 +460,10 @@ export function initMaweAiTasks() {
     };
     const textTask = (kind) => (selected) => MaweAiTextTasks.runTextTask(kind, selected);
     const hasTargets = targets.length > 0;
+    addEntry('选区助手…', selected => MaweAi.openAssistant(selected, 'edit'), { disabled: !hasTargets });
+    addEntry('校对错字…', textTask('ai-proofread'), { disabled: !hasTargets, hint: '核对识别错误、专名和错别字，逐条预览' });
+    addEntry('组合处理…', selected => MaweAi.openAssistant(selected, 'combo'), { disabled: !hasTargets });
+    addSeparator();
     addEntry('加粗关键词…', textTask('ai-bold'), {
       disabled: !hasTargets,
       hint: 'AI 为每条字幕的核心词添加 ** 强调标记（可撤销）',

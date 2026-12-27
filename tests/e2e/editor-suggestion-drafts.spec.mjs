@@ -101,3 +101,53 @@ test('reopen saved AI drafts, guard stale text, retain edits and remove after fi
     cleanupTempDir(directory);
   }
 });
+
+test('project settings save context without consent, keeping unrecognized metadata', async ({ page }) => {
+  const directory = makeTempDir('ai-context');
+  const file = join(directory, 'lesson.mosp');
+  const media = join(directory, 'synthetic.wav');
+  generateWav(media, 5);
+  const project = importProject({ media: 'synthetic.wav', segments: [
+    { id: 'one', start: 100, end: 1500, text: '保存' },
+  ] }).project;
+  project.ai_context = { future: 'keep', notes: '旧备注' };
+  writeFileSync(join(directory, 'fixture.env'), '');
+  writeFileSync(file, JSON.stringify(project));
+  const server = await startServer(file, media, await findFreePort(), {
+    readinessPath: '/api/startup-status', env: { MAW_ENV_FILE: join(directory, 'fixture.env') },
+  });
+  try {
+    await disableOnboarding(page);
+    await page.goto(server.url);
+    const open = async () => {
+      await page.waitForFunction(() => Boolean(window.MaweCoreState?.waveformEditor));
+      await page.evaluate(() => MaweSettings.updateEditorSettings({ autoSaveProject: false }));
+      await page.locator('#project-settings-toggle').click();
+      await page.locator('#editor-settings-tab-project-ai').click();
+      await expect(page.locator('#project-ai-share')).not.toBeChecked();
+    };
+    await open();
+    await expect(page.locator('#project-ai-notes')).toHaveValue('旧备注');
+    await page.locator('#project-ai-topic').fill('保存');
+    await page.locator('#project-ai-glossary').fill('达分奇 → 达芬奇');
+    await page.locator('#project-ai-style').fill('保留口语');
+    await page.locator('#project-ai-notes').fill('');
+    await page.locator('#project-ai-share').check();
+    await page.locator('#project-settings-close').click();
+    const saving = page.waitForResponse(response =>
+      response.url().endsWith('/api/project') && response.request().method() === 'POST');
+    await page.keyboard.press('Control+s');
+    expect((await saving).status()).toBe(200);
+    expect(JSON.parse(readFileSync(file, 'utf8')).ai_context).toEqual({
+      future: 'keep', topic: '保存', glossary: '达分奇 → 达芬奇', style: '保留口语',
+    });
+    await page.reload();
+    await open();
+    await expect(page.locator('#project-ai-topic')).toHaveValue('保存');
+    await expect(page.locator('#project-ai-glossary')).toHaveValue('达分奇 → 达芬奇');
+    await expect(page.locator('#project-ai-notes')).toHaveValue('');
+  } finally {
+    await server.stop();
+    cleanupTempDir(directory);
+  }
+});
