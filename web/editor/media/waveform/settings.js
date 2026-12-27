@@ -13,6 +13,7 @@ export function createWaveformModule(dependencies) {
         columnPercent: parsed.layoutColumnPercent,
         rows: parsed.layoutRows,
         tree: parsed.layoutTree,
+        hiddenModules: parsed.hiddenModules,
       });
       return {
         ...DEFAULT_SETTINGS,
@@ -29,6 +30,7 @@ export function createWaveformModule(dependencies) {
         layoutColumnPercent: layoutData.columnPercent,
         layoutRows: layoutData.rows,
         layoutTree: layoutData.tree,
+        hiddenModules: layoutData.hiddenModules,
         layoutEditing: false,
         waveformScale: clampWaveformScale(Number(parsed.waveformScale) || DEFAULT_SETTINGS.waveformScale),
         // 刻意不从 localStorage 读：振幅的活跃值是浏览器全局的，而「这个工程

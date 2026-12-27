@@ -40,6 +40,12 @@ test('green screen audio is opt-in and survives settings normalization', () => {
   assert.equal(helpers.normalizeEditorSettings({ greenScreenIncludeAudio: 'true' }).greenScreenIncludeAudio, false);
 });
 
+test('subtitle drag overlap requires an explicit Boolean opt-in', () => {
+  assert.equal(helpers.normalizeEditorSettings().allowCueDragOverlap, false);
+  assert.equal(helpers.normalizeEditorSettings({ allowCueDragOverlap: true }).allowCueDragOverlap, true);
+  assert.equal(helpers.normalizeEditorSettings({ allowCueDragOverlap: 'true' }).allowCueDragOverlap, false);
+});
+
 test('translates word-timing audition, editing history and synced text feedback', () => {
   assert.equal(i18n.translateText('试听', 'en'), 'Audition');
   assert.equal(i18n.translateText('请先导入媒体，然后才能试听', 'en'), 'Import media before auditioning');

@@ -157,6 +157,9 @@ MaweDom.timelineTimecodeSeparatorInput?.addEventListener('change', () => {
 MaweDom.autoSnapAdjacentCuesToggle?.addEventListener('change', () => {
   MaweSettings.updateEditorSettings({ autoSnapAdjacentCues: MaweDom.autoSnapAdjacentCuesToggle.checked });
 });
+MaweDom.allowCueDragOverlapToggle?.addEventListener('change', () => {
+  MaweSettings.updateEditorSettings({ allowCueDragOverlap: MaweDom.allowCueDragOverlapToggle.checked });
+});
 // 贴合字幕边界模式：dual（中缝联动，新默认）/ classic（自动吸附开关 + Alt 反转）。
 // classic 下保留“自动吸附调整相邻字幕”开关；dual 下该开关只影响键盘微调，
 // 鼠标手柄始终独立，联动交给波形上的中缝拖动区，因此隐藏开关行避免误解。

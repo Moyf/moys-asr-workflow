@@ -1,6 +1,6 @@
 ---
 surface: editor
-sinceVersion: null
+sinceVersion: 1.14.0
 action: 查看入口
 ---
 

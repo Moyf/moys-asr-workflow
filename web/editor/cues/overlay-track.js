@@ -311,23 +311,62 @@ function convertOverlayCueToMain(index) {
   });
 }
 
-function deleteOverlayCues(indices) {
+// 混合选区由主/副字幕命令统一记录历史。这里仅准备索引，在同一事务中修改叠加轨。
+export function prepareOverlayDeletion(indices) {
   const overlay = getOverlayTrack();
-  const sorted = [...new Set(Array.isArray(indices) ? indices : [])]
-    .filter((idx) => Number.isInteger(idx) && idx >= 0 && idx < (overlay?.segments?.length || 0))
-    .sort((a, b) => a - b);
-  if (!sorted.length) return;
-  detachCuePanelFromTrackEdits();
-  return MaweCommands.run(`删除 ${sorted.length} 条叠加字幕`, (command) => {
-    for (let index = sorted.length - 1; index >= 0; index -= 1) {
-      resetOverlayGroupRefs(sorted[index]);
-      overlay.segments.splice(sorted[index], 1);
-    }
-    MaweState.selection.clear('overlay');
-    MaweState.selection.overlayAnchor = -1;
-    overlay._dirty = true;
+  const segments = overlay?.segments;
+  const removed = new Set((Array.isArray(indices) ? indices : [])
+    .filter(index => Number.isInteger(index) && segments?.[index]));
+  if (!removed.size) return null;
+  return {
+    count: removed.size,
+    apply() {
+      // 同叠加转主轨：先为保留下来的组员提升新组首。只传受影响的组，
+      // 避免重新计算无关组的时间；稀疏数组保留原下标，供拆组逻辑解析引用。
+      for (const field of ['sticker', 'color']) {
+        const ref = field + '_ref';
+        const heads = new Set([...removed].map(i => segments[i][ref]?.headIdx ?? i));
+        const groups = [];
+        segments.forEach((cue, i) => {
+          if (heads.has(cue[ref]?.headIdx ?? i)) groups[i] = cue;
+        });
+        MaweSegmentOps.splitGroupsAtCutPoints(removed, field, ref, groups);
+      }
+      // 一次压缩数组并映射存活引用，避免每删除一条都重新扫描整轨。
+      const shifted = new Map();
+      segments.forEach((cue, i) => {
+        if (removed.has(i)) return;
+        segments[shifted.size] = cue;
+        shifted.set(i, shifted.size);
+      });
+      segments.length = shifted.size;
+      for (const cue of segments) {
+        for (const field of ['sticker_ref', 'color_ref']) {
+          const ref = cue[field];
+          if (!ref) continue;
+          if (shifted.has(ref.headIdx)) ref.headIdx = shifted.get(ref.headIdx);
+          else cue[field] = null;
+        }
+      }
+      MaweState.selection.clear('overlay');
+      MaweState.selection.overlayAnchor = -1;
+      overlay._dirty = true;
+    },
+  };
+}
+
+function deleteOverlayCues(indices) {
+  const removal = prepareOverlayDeletion(indices);
+  if (!removal) return;
+  MaweCuePanel.commitCuePanelEdit();
+  return MaweCommands.run(`删除 ${removal.count} 条叠加字幕`, (command) => {
+    // 右键删除选区外的一条时，保留其余选区的身份和编辑焦点，而不是沿用旧下标。
+    const selection = MaweHistory.snapshotEditorSelection();
+    removal.apply();
+    MaweHistory.restoreEditorSelection(selection);
+    MaweSelection.retargetAfterDeselect('overlay');
     command.commit({ cueList: true, waveform: 'full' }, {
-      text: `已删除 ${sorted.length} 条叠加字幕`, undo: sorted.length > 1,
+      text: `已删除 ${removal.count} 条叠加字幕`, undo: removal.count > 1,
     });
   }, { captureView: true });
 }
@@ -464,8 +503,11 @@ function mergeOverlaySegments(idxs, sourceIndex = null) {
     MaweMultiSubtitleCore.getMainSubtitleSplitMode({ text: segments.map((s) => s.text || '').join('\n') }),
   );
   const assRule = MaweSettings.EDITOR_SETTINGS.assSpecialSymbolRule;
-  const overlayJoin = window.AsrEditorUtils.joinSegmentTextsMassFold(segments, separator, assRule);
-  const correction = window.AsrEditorUtils.planInsertedMergeSeparator(segments, separator, assRule, overlayJoin);
+  const overlayJoin = window.AsrEditorUtils.joinSegmentTextsMassFold(segments, separator, assRule, {
+      deduplicate: MaweSettings.EDITOR_SETTINGS.mergeIdenticalCaptions !== false,
+    });
+  const correction = overlayJoin.deduplicated ? null
+      : window.AsrEditorUtils.planInsertedMergeSeparator(segments, separator, assRule, overlayJoin);
   const merged = {
     id: window.AsrEditorUtils.uniqueStableSegmentId(
       track.segments,

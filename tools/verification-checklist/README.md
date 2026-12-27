@@ -11,8 +11,31 @@ verification-checklist/
   README.md                               使用说明与导出契约
   build.py                                校验 / 生成页面 / JSON⇄MD 转换（仅标准库）
   examples/checklist.json                 JSON 授权数据示例（与 MD 契约等价）
-  templates/verification-checklist.html   唯一页面模板，内含样式与脚本
+  templates/verification-checklist.html   经典版模板，内含样式与脚本
+  templates/pro.html, pro.css, pro.js       默认工作台的模板、样式和脚本
 ```
+
+## Pro 工作台（默认）
+
+使用 `--data` 生成离线工作台。左侧按源清单分区分类，中间可搜索操作、预期、编号、关联 PR 和备注，右侧逐项查看和反馈。按 ↑ / ↓ 换项，按斜杠搜索。只读说明、命令和表格在「范围与证据」中。窄屏可横滑分类与核对项。
+
+- 每项有待查、通过、问题、暂缓四种状态。问题可标为阻断、一般或轻微。「已处理」包含后三种状态。备注自动保存在本机，撤销标记保留备注。
+- 「导出反馈」默认选问题和所有非空备注的并集，也可导出问题和暂缓、当前筛选或全部。复制和下载共用同一份 Markdown 预览。请先脱敏。
+- 换设备或重新生成前备份完整 JSON。导入需确认替换当前进度，支持同标题、同一组核对项 ID 的 Pro 备份和经典版「全部核对项」JSON。经典版忽略项转为暂缓。Markdown 反馈不能用作备份。两版的本机记录独立。Pro 按标题和完整的核对项 ID 集合隔离进度，重排仍能恢复，增删条目会开始一份独立记录。旧版 Pro 原型备份可能只有部分条目，确认导入前请备份当前进度。
+- 需要整行勾选、忽略整组、精简、整页打印或旧版快照格式时给 `--data` 加 `--classic`。`--refresh` 保持原版式。旧 `--sections` 仍用经典版。
+
+### 可选图文指引
+
+把本地 JSON 按分区或核对项 ID 编写，给 `--check` 和 `--data` 都传 `--guide 路径`。分区设置由条目继承，同名字段以条目为准。下例适用于 examples/checklist.json。
+
+```json
+{
+  "manual": { "group": "使用体验", "steps": ["标记问题", "填写备注", "刷新复核"] },
+  "manual-persistence": { "focus": "复核刷新后的状态", "before": "待查", "after": "问题 · 备注仍在" }
+}
+```
+
+`group` 在对应分区前显示一级标题。`prs` 接收本仓库的正整数 PR 号数组。`focus` 在条目上显示原因并加入关注筛选。`before` 和 `after` 必须成对。配图用 `image` 写入 PNG 的纯 Base64 字符串并提供 `caption`，点击可放大。生成器不会按指引读取路径或请求网址。截图和含图片的 JSON 放在本地临时目录，不入库。
 
 ## 生成与更新
 
@@ -34,7 +57,7 @@ python tools/verification-checklist/build.py --scan docs/logs
 
 生成前检查必填字段、字段类型、未知字段、重复字段、稳定 ID、徽标类型和表格列数（MD 与 JSON 同一套校验）；字段校验错误包含路径或行号，拒绝孤立 Unicode 代理字符及 HTML 无法保留的 NUL 字符。完整页面先写到输出目录的临时文件，再替换目标，校验或写入失败保留已有输出。所有数据文本都做 HTML 转义，不支持原始 HTML、脚本；命令只是展示，不会执行。JSON 支持 UTF-8 BOM。
 
-兼容已有分区 HTML 输入：
+经典版兼容已有分区 HTML 输入：
 
 ```powershell
 python tools/verification-checklist/build.py --title "本次功能核对" --subtitle "范围、基线与已知未验证边界" --sections ".artifacts/verification/verification-sections.html" --output ".artifacts/verification/verification.html"
@@ -65,7 +88,7 @@ status: pending                # 核验状态：pending | partial | passed（有
 updated: 2026-10-16            # 最近更新日期（可选）
 ---
 
-# 页面标题（唯一，也是 HTML localStorage 存档键）
+# 页面标题（唯一，决定两种版式各自的本机存档键）
 
 > 副标题一行（范围、基线、已验证证据与未验证边界）
 
@@ -176,7 +199,7 @@ front-matter 填 task/pr/date/status（status 先写 pending），正文按
 
 每项必须是 `.item` 中的一对 checkbox 与 label，并属于 `details.section`。ID 全页唯一且稳定；标题用 `.sec-title` 或 summary 的直接文本，徽标用 `.badge.pass` / `.badge.fixed` / `.badge.todo`。生成器检查重复 ID、checkbox 缺 ID / label；目录、进度、SVG 折叠箭头与备注入口自动装配，不要手写重复组件。
 
-## 维护者使用
+## 经典版使用
 
 1. 点击核对项文字、复选框或整行空白确认（备注、复制、链接等独立控件除外，拖选文字不会误勾），左栏和分区进度自动更新。主题与 Launcher 一致，页头可切换深浅色及精简显示，开关完全沿用 OCR 页样式；精简后每项只显示标题与勾选，操作/预期/说明和辅助按钮隐藏，标题字号不缩小。关闭精简恢复完整内容，备注与导出不变，打印仍显示完整字段。窄屏的「操作与导出」默认收起，点击展开使用。分区内全部核对项已勾选时，标题栏显示淡绿色；取消勾选或重置后恢复原色，只读分区不变色。
 2. 点击每项右侧「备注」输入多行说明。输入即时保存在本机，已有备注刷新后自动展开；收起输入框不会删除备注。
@@ -190,7 +213,7 @@ front-matter 填 task/pr/date/status（status 先写 pending），正文按
 
 存储失败时页面明确提示，请立即导出留存；即使本机存储不可用，当前页面仍能勾选、填写备注与导出。导出的 JSON / Markdown 是核对结果快照，本工具暂不提供导入或跨设备同步。导出文件含你填写的备注，分享前检查内容。
 
-## 核对结果 Markdown 格式
+## 经典版核对结果 Markdown 格式
 
 「导出 Markdown / 复制 Markdown」产出与结果 JSON 同构的可读副本：
 
@@ -199,7 +222,7 @@ front-matter 填 task/pr/date/status（status 先写 pending），正文按
 - 核对项按源格式输出为 `- [x] / - [ ] {目的}` 加缩进字段块（（操作）（预期）（说明）逐行），块尾 `<!-- id: 稳定ID -->`，多行备注紧跟缩进引用行 `  > …`（逐字保留）。
 - 与源清单的核对项块语法对齐，但它不含 badge / note 等只读内容，**不是**可再生的源清单；把它转回 HTML 请用源 `.checklist.md`。
 
-## JSON 结果格式
+## 经典版 JSON 结果格式
 
 ```json
 {
