@@ -249,7 +249,7 @@ function bindEditorEvents() {
   initWiringAssCuePositionModule();
   initMaweExportContextWiring();
   initMaweStickerPreviewWiring();
-  initMaweExportActionsWiring();
+  const exportActions = initMaweExportActionsWiring();
   initMaweBurnVideoWiring();
   initMaweToolbarMenusWiring();
   const projectFileActions = initMaweProjectInputsWiring();
@@ -262,7 +262,7 @@ function bindEditorEvents() {
   initMaweWaveformHintsWiring();
   initMaweServerEventsWiring();
   initMaweFileDropWiring();
-  return { ...projectFileActions, ...mediaFileActions };
+  return { ...projectFileActions, ...mediaFileActions, ...exportActions };
 }
 
 initializeEditorRuntime();

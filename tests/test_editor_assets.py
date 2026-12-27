@@ -38,6 +38,12 @@ class EditorAssetContractTests(CompactContainerAssertions, unittest.TestCase):
         self.assertEqual(json.loads(encoded), data)
         self.assertNotIn("<", encoded)
 
+    def test_editor_favicon_uses_the_launcher_icon(self) -> None:
+        page = edit.render_empty_editor_page()
+        match = re.search(r'<link rel="icon" type="image/webp" href="data:image/webp;base64,([^"]+)"', page)
+        self.assertIsNotNone(match)
+        self.assertEqual(base64.b64decode(match.group(1)), (ROOT / 'assets/show.webp').read_bytes())
+
     def test_local_editor_about_gif_is_self_contained(self) -> None:
         page = edit.render_empty_editor_page()
         match = re.search(r'src="data:image/gif;base64,([^"]+)"', page)

@@ -18,8 +18,8 @@ let keySavePending = false;
 let keyProbeRevision = 0;
 let keyProbeOutcome = "";
 
-function keyProbeOpenAiHost() {
-  try { return new URL($("openaiBaseUrl").value).hostname; } catch { return ""; }
+function keyProbeOpenAiHost(url = $("openaiBaseUrl").value) {
+  try { return new URL(url).hostname; } catch { return ""; }
 }
 function keyDocUrl() {
   if (!keyProbeOutcome.startsWith("probe_") || ["probe_pending", "probe_demo", "probe_bridge", "probe_unsupported"].includes(keyProbeOutcome)) return "";
@@ -27,20 +27,22 @@ function keyDocUrl() {
   if (id === "qwen") return "https://help.aliyun.com/zh/model-studio/" + (keyProbeDocs[keyProbeOutcome] || "error-code");
   return keyProviderDocs[id === "openai" && keyProbeOpenAiHost() === "openrouter.ai" ? "openrouter" : id] || "";
 }
-function renderKeyProbe() {
-  const id = $("provider").value;
-  const supported = id === "qwen" || Object.hasOwn(keyProviderDocs, id);
-  let code = keyProbeOutcome;
+function keyProbeMessage(id, code) {
   const specific = { soniox: ["probe_denied"], moss: ["probe_denied"], doubao: ["probe_model_access", "probe_auth"], openai: ["probe_denied"] };
   if (specific[id]?.includes(code)) code += "_" + id;
   else if (id !== "qwen" && ["probe_pending", "probe_auth", "probe_denied", "probe_model_access",
     "probe_model_unavailable", "probe_balance", "probe_network", "probe_service", "probe_unexpected"].includes(code)) code += "_vendor";
+  return code ? t("key_" + code) : "";
+}
+function renderKeyProbe() {
+  const id = $("provider").value;
+  const supported = id === "qwen" || Object.hasOwn(keyProviderDocs, id);
   $("testSaveSettings").disabled = keySavePending || !supported;
   $("saveSettings").disabled = keySavePending;
   for (const key of ["apiKey", "provider", "workspaceId", "region", "saveDashscopeRegionSettings", "openaiBaseUrl", "openaiModel"]) $(key).disabled = keySavePending;
   if (id !== "local") $("model").disabled = keySavePending;
-  $("keyProbeText").textContent = code ? t("key_" + code) : "";
-  $("keyProbeFeedback").classList.toggle("hidden", !code);
+  $("keyProbeText").textContent = keyProbeMessage(id, keyProbeOutcome);
+  $("keyProbeFeedback").classList.toggle("hidden", !keyProbeOutcome);
   $("keyProbeDocs").classList.toggle("hidden", !keyDocUrl());
   const custom = id === "openai" && !["api.openai.com", "openrouter.ai"].includes(keyProbeOpenAiHost());
   $("keyProbeDocs").textContent = t(custom ? "key_probe_protocol_docs" : "key_probe_docs");
@@ -70,6 +72,35 @@ $("keyProbeDocs").addEventListener("click", () => {
 ["apiKey", "model", "region", "workspaceId", "openaiBaseUrl", "openaiModel"].forEach(id => {
   for (const event of ["input", "change"]) $(id).addEventListener(event, resetKeyProbe);
 });
+// Both forms submit a complete, immutable snapshot. Keep raw responses out of
+// the logs and let each form decide whether it still owns the result.
+async function verifyAndSaveAsrKey(payload, unchanged) {
+  const { providerId } = payload;
+  try {
+    // Do not use bridge()'s raw exception logger for credentials.
+    let result = await api.test_and_save_asr_settings(payload);
+    let sample = false;
+    if (!result?.ok && result?.errorCode === "probe_consent") {
+      const host = providerId === "doubao" ? "openspeech.bytedance.com" : keyProbeOpenAiHost(payload.openaiBaseUrl);
+      if (!host) return { code: "probe_endpoint" };
+      if (!unchanged() || !await confirmAction(t("key_probe_confirm_sample").replace("{host}", host)) ||
+          !unchanged()) {
+        return { code: "" };
+      }
+      sample = true;
+      result = await api.test_and_save_asr_settings({ ...payload, allowSampleRequest: true });
+    }
+    const error = result?.errorCode;
+    const code = result?.ok === true ?
+      (providerId === "qwen" ? "probe_success" : sample ? "probe_success_sample" :
+       providerId === "openai" && keyProbeOpenAiHost(payload.openaiBaseUrl) === "openrouter.ai" ? "probe_success_identity" : "probe_success_model") :
+      (keyProbeFailures.has(error) ? error : "probe_unexpected");
+    return { code, ok: result?.ok === true, maskedApiKey: result?.maskedApiKey };
+  } catch {
+    return { code: "probe_bridge" };
+  }
+}
+
 $("testSaveSettings").addEventListener("click", async () => {
   if (keySavePending) return;
   const { providerId, modelId, apiKey, region, workspaceId, openaiBaseUrl, openaiModel } = formPayload();
@@ -90,19 +121,7 @@ $("testSaveSettings").addEventListener("click", async () => {
   keyProbeOutcome = "probe_pending";
   renderKeyProbe();
   try {
-    // Do not use bridge()'s raw exception logger for credentials.
-    let result = await api.test_and_save_asr_settings(payload);
-    let sample = false;
-    if (!result?.ok && result?.errorCode === "probe_consent") {
-      const host = providerId === "doubao" ? "openspeech.bytedance.com" : keyProbeOpenAiHost();
-      if (!unchanged() || !await confirmAction(t("key_probe_confirm_sample").replace("{host}", host)) ||
-          !unchanged()) {
-        keyProbeOutcome = "";
-        return;
-      }
-      sample = true;
-      result = await api.test_and_save_asr_settings({ ...payload, allowSampleRequest: true });
-    }
+    const result = await verifyAndSaveAsrKey(payload, unchanged);
     if (result?.ok === true) {
       if (providerId === "qwen") Object.assign(state.config, { region, workspaceId });
       if (providerId === "openai") Object.assign(state.config, { openaiBaseUrl, openaiModel });
@@ -114,14 +133,7 @@ $("testSaveSettings").addEventListener("click", async () => {
         renderKeyStatus();
       }
     }
-    if (!unchanged()) { keyProbeOutcome = ""; return; }
-    const code = result?.errorCode;
-    keyProbeOutcome = result?.ok === true ?
-      (providerId === "qwen" ? "probe_success" : sample ? "probe_success_sample" :
-       providerId === "openai" && keyProbeOpenAiHost() === "openrouter.ai" ? "probe_success_identity" : "probe_success_model") :
-      (keyProbeFailures.has(code) ? code : "probe_unexpected");
-  } catch {
-    if (revision === keyProbeRevision) keyProbeOutcome = "probe_bridge";
+    keyProbeOutcome = unchanged() ? result.code : "";
   } finally {
     keySavePending = false;
     renderKeyProbe();

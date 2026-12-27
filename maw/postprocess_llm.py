@@ -16,6 +16,7 @@ from urllib.parse import urlparse
 import requests
 from requests.exceptions import HTTPError, JSONDecodeError, RequestException
 
+from maw.asr_errors import api_key_error_code
 from maw.project_preview import JsonValue
 
 
@@ -48,6 +49,8 @@ class LlmClientError(RuntimeError):
     diagnostic: str = ""
     operation: str = ""
     connection_hint: str = ""
+    connection_param: str = ""
+    connection_code: str = ""
 
     def __post_init__(self) -> None:
         # LLM errors cross the GUI bridge and may be copied into logs or an
@@ -64,9 +67,8 @@ class LlmClientError(RuntimeError):
 LlmDelta = Callable[[str, str], None]
 LlmResponseObserver = Callable[[object | None], None]
 _CANCELLABLE_REQUEST_POLL_SECONDS: Final[float] = 0.025
-REASONING_MODES: Final[frozenset[str]] = frozenset(
-    {"auto", "off", "low", "medium", "high"}
-)
+_EFFORT_LEVELS: Final = ("none", "minimal", "low", "medium", "high", "xhigh", "max")
+REASONING_MODES: Final[frozenset[str]] = frozenset(("auto", "off", "on", *_EFFORT_LEVELS))
 MAX_RESPONSE_ATTEMPTS: Final[int] = 2
 THINK_CLOSED_PATTERN: Final[re.Pattern[str]] = re.compile(
     r"<think>.*?</think>", re.DOTALL | re.IGNORECASE
@@ -76,8 +78,6 @@ MAX_PROVIDER_DIAGNOSTIC_CHARS: Final[int] = 240
 _REASONING_ALIASES: Final[dict[str, str]] = {
     "default": DEFAULT_REASONING_MODE,
     "disabled": "off",
-    "none": "off",
-    "minimal": "low",
 }
 
 
@@ -434,8 +434,13 @@ def _request_completion_once(
             {"role": "system", "content": system_prompt},
             {"role": "user", "content": json.dumps(cues, ensure_ascii=False)},
         ],
-        "temperature": 0.1,
     }
+    # Official reasoning models can reject a non-default sampling temperature.
+    # Compatible servers may have different capabilities for the same model ID.
+    if connection_service(endpoint) != "openai" or not settings.model.lower().startswith(
+        ("gpt-6", "gpt-5", "o1", "o3", "o4")
+    ):
+        payload["temperature"] = 0.1
     if json_format is not None:
         # Endpoints that rejected json_object may still accept json_schema;
         # endpoints proven to fail both run without any response_format and
@@ -841,6 +846,8 @@ def connection_service(base_url: str) -> str:
         "dashscope.aliyuncs.com": "qwen",
         "dashscope-intl.aliyuncs.com": "qwen",
         "dashscope-us.aliyuncs.com": "qwen",
+        "maas.aliyuncs.com": "qwen",
+        "api.zhipuai.cn": "zhipu",
         "api.openai.com": "openai",
         "openrouter.ai": "openrouter",
     }.get(hostname or "", "")
@@ -884,16 +891,32 @@ def _connection_failure_hint(service: str, status: int, data: object) -> str:
     return "response"
 
 
+def _connection_rejection(status: int, data: object) -> tuple[str, str]:
+    # Never pass free-form provider fields through the settings bridge.
+    if status not in (400, 422) or not isinstance(data, dict):
+        return "", ""
+    error = data.get("error")
+    fields = error if isinstance(error, dict) else data
+    param, code = fields.get("param"), fields.get("code")
+    return (
+        param if param in ("model", "messages", "max_tokens", "max_completion_tokens",
+                           "reasoning_effort", "thinking", "enable_thinking") else "",
+        code if code in ("unsupported_parameter", "unsupported_value", "invalid_value",
+                         "invalid_parameter", "model_not_found", "invalid_request_error") else "",
+    )
+
+
 def test_llm_connection(settings: LlmSettings) -> None:
     """Verify a minimal non-streaming chat response, not merely an HTTP 200."""
     try:
         endpoint = _chat_endpoint(settings.base_url)
     except (LlmClientError, ValueError) as error:
         raise LlmClientError("Invalid LLM endpoint.", connection_hint="endpoint") from error
+    service = connection_service(endpoint)
     payload = {
         "model": settings.model,
         "messages": [{"role": "user", "content": "Reply with OK."}],
-        "max_tokens": 1,
+        ("max_completion_tokens" if service == "openai" else "max_tokens"): 1,
     }
     payload.update(_reasoning_parameters(settings))
     try:
@@ -911,10 +934,12 @@ def test_llm_connection(settings: LlmSettings) -> None:
             except ValueError:
                 parsed = None
             if not 200 <= status < 300 or (isinstance(parsed, dict) and parsed.get("error")):
+                param, code = _connection_rejection(status, parsed)
                 raise LlmClientError(
                     f"LLM connection test failed (HTTP {status}).",
                     category="provider_response", status_code=status, operation="connection test",
-                    connection_hint=_connection_failure_hint(connection_service(endpoint), status, parsed),
+                    connection_hint=_connection_failure_hint(service, status, parsed),
+                    connection_param=param, connection_code=code,
                 )
             choices = parsed.get("choices") if isinstance(parsed, dict) else None
             first = choices[0] if isinstance(choices, list) and choices else None
@@ -929,7 +954,9 @@ def test_llm_connection(settings: LlmSettings) -> None:
         ) from error
 
 
-def list_llm_models(settings: LlmSettings) -> list[str]:
+def list_llm_models(
+    settings: LlmSettings, *, reasoning_efforts: dict[str, list[str]] | None = None,
+) -> list[str]:
     """Fetch model IDs from an OpenAI-compatible ``/models`` endpoint."""
     endpoint = _models_endpoint(settings.base_url)
     try:
@@ -986,9 +1013,20 @@ def list_llm_models(settings: LlmSettings) -> list[str]:
         if model_id and model_id not in seen:
             seen.add(model_id)
             models.append(model_id)
+            # OpenRouter exposes per-model effort levels. A parameter name
+            # alone does not establish which values the endpoint accepts.
+            if reasoning_efforts is not None and isinstance(entry, dict):
+                reasoning = entry.get("reasoning")
+                levels = reasoning.get("supported_efforts") if isinstance(reasoning, dict) else None
+                if isinstance(levels, list):
+                    known = [level for level in _EFFORT_LEVELS if level in levels]
+                    if known or not levels:
+                        reasoning_efforts[model_id] = known
+            if len(models) == 200:
+                break
     if not models:
         raise LlmClientError("LLM model list is empty")
-    return models[:200]
+    return models
 
 
 def _chat_endpoint(base_url: str) -> str:
@@ -1021,16 +1059,7 @@ def normalize_reasoning_mode(value: object) -> str:
 
 def _provider_family(settings: LlmSettings) -> str:
     provider = settings.provider_id.strip().lower()
-    if not is_custom_slot(provider):
-        return provider
-    url = settings.base_url.lower()
-    if "dashscope.aliyuncs.com" in url or "maas.aliyuncs.com" in url:
-        return "qwen"
-    if "deepseek.com" in url:
-        return "deepseek"
-    if "bigmodel.cn" in url or "zhipuai.cn" in url:
-        return "zhipu"
-    return "custom"
+    return connection_service(settings.base_url) or ("custom" if is_custom_slot(provider) else provider)
 
 
 def _reasoning_parameters(settings: LlmSettings) -> dict[str, JsonValue]:
@@ -1040,11 +1069,19 @@ def _reasoning_parameters(settings: LlmSettings) -> dict[str, JsonValue]:
 
     family = _provider_family(settings)
     model = settings.model.strip().lower()
+    if family == "openrouter":
+        return {} if mode in ("off", "on") else {"reasoning": {"effort": mode}}
+    if mode == "none" and family in ("qwen", "deepseek", "zhipu"):
+        mode = "off"
     if family == "qwen":
         if mode == "off":
             return {"enable_thinking": False}
         result: dict[str, JsonValue] = {"enable_thinking": True}
-        if "qwen3.8" in model:
+        if mode == "on":
+            return result
+        if model.startswith(("qwen4-max", "qwen4-35b-a3b")):
+            result["reasoning_effort"] = mode
+        elif model.startswith(("qwen3.8-", "qwen3.6-flash")):
             result["reasoning_effort"] = "xhigh" if mode == "high" else mode
         elif "qwen3" in model or "qwq" in model or "qvq" in model:
             budgets = {"low": 4096, "medium": 16384}
@@ -1054,26 +1091,30 @@ def _reasoning_parameters(settings: LlmSettings) -> dict[str, JsonValue]:
 
     if family == "deepseek":
         result = {"thinking": {"type": "disabled" if mode == "off" else "enabled"}}
-        if mode != "off" and "v4" in model:
-            # Current DeepSeek V4 endpoints expose high/max rather than the
-            # full five-level scale. Keep low/medium conservative and stable.
-            result["reasoning_effort"] = "high"
+        if mode not in ("off", "on") and (model.startswith("deepseek-v4") or model == "deepseek-flash"):
+            # Older saved medium settings resolve to high on this API.
+            result["reasoning_effort"] = {"minimal": "low", "medium": "high", "xhigh": "high"}.get(mode, mode)
         return result
 
     if family == "zhipu":
+        if mode == "off" and model.startswith("glm-5.3"):
+            return {}
         result = {"thinking": {"type": "disabled" if mode == "off" else "enabled"}}
-        if mode != "off" and "glm-5.2" in model:
+        if mode not in ("off", "on") and model.startswith(("glm-5.2", "glm-5.3")):
             result["reasoning_effort"] = mode
         return result
 
     # Custom OpenAI-compatible endpoints have no reliable capability
     # discovery. Leaving the parameter out is the safest way to keep the new
     # default compatible; explicit enabled choices use the common parameter.
-    return {} if mode == "off" else {"reasoning_effort": mode}
+    return {} if mode in ("off", "on") else {"reasoning_effort": mode}
 
 
 def _request_headers(settings: LlmSettings, *, streaming: bool) -> dict[str, str]:
-    headers = {"Authorization": f"Bearer {settings.api_key}"}
+    key = settings.api_key.strip()
+    if key and api_key_error_code(key):
+        raise LlmClientError("Invalid API key format. Paste only the API key.")
+    headers = {"Authorization": f"Bearer {key}"}
     if streaming and _provider_family(settings) == "qwen":
         headers["X-DashScope-SSE"] = "enable"
     return headers

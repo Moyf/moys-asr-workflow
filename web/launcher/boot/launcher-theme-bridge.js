@@ -25,6 +25,9 @@ async function bridge(method, payload = {}) {
     if (method === "test_postprocess_connection") {
       return { ok: false, code: "postprocess_connection_failed", connectionHint: "bridge" };
     }
+    if (method === "get_postprocess_models") {
+      return { ok: false, code: "postprocess_models_failed", connectionHint: "models_bridge" };
+    }
     const message = `${method}: ${error && error.message ? error.message : error}`;
     appendLog(`[bridge] ${message}`);
     setStatus(message);

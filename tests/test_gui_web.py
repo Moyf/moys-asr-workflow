@@ -521,6 +521,19 @@ class GuiWebBridgeTests(CompactContainerAssertions, unittest.TestCase):
     def tearDown(self) -> None:
         self.temp_dir.cleanup()
 
+    def test_launcher_first_run_uses_existing_language_and_preferences(self) -> None:
+        home = {key: str(self.root) for key in ("HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA")}
+        with mock.patch.dict(os.environ, home, clear=True):
+            initial = self.api.get_config()
+            self.assertTrue(initial["firstLauncherRun"])
+            self.assertFalse(any(p["apiKey"] or p["maskedApiKey"] for p in initial["providers"]))
+            self.assertTrue(self.api.save_prefs({"guiLang": "zh"})["ok"])
+            self.assertFalse(self.api.get_config()["firstLauncherRun"])
+            for setting in ("MAW_GUI_LAST_MODEL=fun-asr", "MAW_GUI_ZOOM_PERCENT=110", "DASHSCOPE_API_KEY=example"):
+                with self.subTest(setting=setting):
+                    self.env_path.write_text(setting + "\n", encoding="utf-8")
+                    self.assertFalse(self.api.get_config()["firstLauncherRun"])
+
     def test_get_config_returns_registry_and_masked_key_when_env_exists(self) -> None:
         """Given local config, When JS asks for config, Then secrets are masked and registries return."""
         _ = self.env_path.write_text("DASHSCOPE_API_KEY=sk-secret-abcd\nDASHSCOPE_REGION=singapore\nMAW_GUI_LANG=en\n", encoding="utf-8")
@@ -1642,6 +1655,16 @@ class GuiWebBridgeTests(CompactContainerAssertions, unittest.TestCase):
         self.assertEqual(settings.model, "custom-model")
         self.assertFalse(self.env_path.exists())
 
+    def test_llm_verification_follows_the_saved_effort(self) -> None:
+        form = {"providerId": "custom", "apiKey": "test-only", "baseUrl": "https://api.openai.com/v1",
+                "model": "gpt-6.3-astra", "reasoningMode": "xhigh", "save": True}
+        with mock.patch("maw.gui_web.test_llm_connection") as check:
+            result = self.api.test_postprocess_connection(form)
+        self.assertTrue(result["verified"])
+        self.assertEqual(check.call_args.args[0].reasoning_mode, "xhigh")
+        self.assertTrue(self.api.save_postprocess_settings(form)["verified"])
+        self.assertFalse(self.api.save_postprocess_settings({**form, "reasoningMode": "medium"})["verified"])
+
     def test_postprocess_connection_saves_only_after_successful_check(self) -> None:
         events: list[tuple[str, bool]] = []
 
@@ -1765,6 +1788,42 @@ class GuiWebBridgeTests(CompactContainerAssertions, unittest.TestCase):
                 self.assertNotIn(secret, str(result))
                 self.assertNotIn("bad.invalid", str(result))
                 self.assertEqual(self.env_path.read_text(encoding="utf-8"), original)
+
+    def test_postprocess_connection_exposes_only_known_rejected_parameters(self) -> None:
+        for param, code, expected in (
+            ("reasoning_effort", "unsupported_value", "reasoning_effort"),
+            ("max_tokens", "unsupported_parameter", "max_tokens"),
+            ("test-only-secret", "test-only-secret", None),
+            (["model"], {"code": "bad"}, None),
+        ):
+            with self.subTest(param=param), mock.patch("maw.postprocess_llm.requests.Session") as factory:
+                response = factory.return_value.__enter__.return_value.post.return_value
+                response.status_code = 400
+                response.json.return_value = {"error": {"param": param, "code": code, "message": "test-only-secret"}}
+                result = self.api.test_postprocess_connection({
+                    "providerId": "custom", "apiKey": "test-only-secret", "model": "gpt-6.3-astra",
+                    "baseUrl": "https://api.openai.com/v1", "save": True,
+                })
+                self.assertEqual(result.get("connectionParam"), expected)
+                self.assertEqual(result.get("connectionCode"), code if expected else None)
+                self.assertNotIn("test-only-secret", str(result))
+
+    def test_invalid_llm_key_is_rejected_before_request_or_save(self) -> None:
+        key = "sk-demo请在此填写密钥"
+        with mock.patch("maw.gui_web.list_llm_models", return_value=[]) as listing, \
+                mock.patch("maw.gui_web.test_llm_connection") as probe:
+            for action in (self.api.get_postprocess_models, self.api.test_postprocess_connection,
+                           self.api.save_postprocess_settings):
+                with self.subTest(action=action.__name__):
+                    result = action({"providerId": "custom", "apiKey": key, "model": "demo",
+                                     "baseUrl": "https://example.com/v1"})
+                    self.assertFalse(result["ok"])
+                    self.assertEqual(result["field"], "postprocessApiKey")
+                    self.assertEqual(result["code"], "api_key_invalid_format")
+                    self.assertNotIn(key, str(result))
+            listing.assert_not_called()
+            probe.assert_not_called()
+        self.assertFalse(self.env_path.exists())
 
     def test_postprocess_models_use_form_values_without_writing_config(self) -> None:
         with mock.patch("maw.gui_web.list_llm_models", return_value=["model-a", "model-b"]) as list_models:
@@ -5678,6 +5737,48 @@ class GuiWebBridgeTests(CompactContainerAssertions, unittest.TestCase):
         self.assertIn('"errorContext":', event_script)
         self.assertIs(self.api.result, result)
 
+    def test_worker_stage_order_during_local_load_alignment_and_cloud_upload(self) -> None:
+        from maw.gui_web import _transcription_stage
+
+        for provider, line, stage in (
+            ("local", "转写开始: 2026-01-01", "server"),
+            ("local", "[local] loading FireRedASR2-CTC: model", "server"),
+            ("local", "[local] FireRedASR2-CTC 正在识别：audio.wav", "asr"),
+            ("local", "字词时间码对齐开始：model", "align"),
+            ("local", "[waveform] 未生成可用波形缓存", "waveform_skipped"),
+            ("soniox", "[soniox] 上传文件: audio.wav", "upload"),
+            ("soniox", "[soniox] 任务状态: queued", "queued"),
+            ("soniox", "[soniox] 任务状态: processing", "asr"),
+        ):
+            with self.subTest(line=line):
+                self.assertEqual(_transcription_stage(line, provider), stage)
+
+    def test_worker_emits_scoped_transcription_stages_without_provider_output(self) -> None:
+        request = TranscriptionRequest(media_path=self.root / "demo.mp4", srt_path=self.root / "out.srt",
+                                       generate_keyframes=False)
+        events = []
+
+        def transcribe(_request, *, on_event, **kwargs):
+            for line in ("[媒体] 正在准备输入媒体: demo.mp4", "[filetrans] 本地媒体准备完成，开始连接云端...",
+                         "转写开始: 2026-01-01", "[upload] bucket=private", "[filetrans] 任务已提交: task_id=private",
+                         "[filetrans] 任务状态: RUNNING", "[filetrans] 任务状态: RUNNING",
+                         "[解析] 正在整理字幕", "[waveform] 正在生成波形缓存...",
+                         "[reapeaks] 正在生成波形和频谱缓存", "[输出] 正在写入工程文件..."):
+                on_event(line)
+            raise RuntimeError("stop fixture")
+
+        with mock.patch.object(self.api, "_emit", side_effect=events.append), mock.patch(
+            "maw.gui_web.run_transcription", side_effect=transcribe
+        ):
+            self.api._worker_main(request, threading.Event())
+        stages = [event for event in events if event["type"] == "transcription_stage"]
+        self.assertEqual([event["stage"] for event in stages],
+                         ["prepare", "server", "upload", "queued", "asr", "parse", "waveform", "write"])
+        self.assertEqual(len({event["runId"] for event in stages}), 1)
+        self.assertNotIn("private", str(stages))
+        self.assertFalse(stages[0]["frames"])
+        self.assertEqual(events[-1]["type"], "error")
+
     def test_worker_reports_long_path_from_transcription_subprocess(self) -> None:
         request = TranscriptionRequest(media_path=self.root / "clip.wav", srt_path=self.root / "clip.srt")
         failure = TranscriptionProcessError(1, ["OSError: [WinError 206] filename too long"])
@@ -5986,6 +6087,7 @@ class LauncherRuntimeTests(unittest.TestCase):
             run_app()
 
         create_kwargs = fake_webview.create_window.call_args.kwargs
+        self.assertEqual(create_kwargs["width"], 1080)
         self.assertEqual(create_kwargs["url"], paths.launcher_html.resolve().as_uri())
         self.assertNotIn("html", create_kwargs)
         trust = launcher_api_cls.return_value._trusted_launcher_source
@@ -6149,7 +6251,7 @@ class LauncherAssetContractTests(CompactContainerAssertions, unittest.TestCase):
         self.assertIn('data-i18n="llm_quick_actions">快捷功能</label>', page)
         self.assertNotIn('id="llmModelQuick"', page)
         self.assertNotIn("<datalist", page)
-        self.assertIn('llm_reasoning_mode_hint">默认关闭；自动表示跟随模型默认。</p>', page)
+        self.assertIn('llm_reasoning_model">按模型匹配可用档位。自动跟随模型默认值。</p>', page)
         settings_grid = page.index('<div class="toolbox-grid settings-grid">')
         settings_actions = page.index('<div class="field settings-grid-actions">')
         model_status = page.index('id="llmModelStatus"')
@@ -6230,7 +6332,7 @@ class LauncherAssetContractTests(CompactContainerAssertions, unittest.TestCase):
         self.assertIn('let localModelsRequest = 0;', script)
         self.assertIn('statusRequestId !== localStatusRequest', script)
         self.assertIn('Promise.allSettled', script)
-        self.assertIn('revealLauncher();\nwindow.dispatchEvent(new CustomEvent("mawlauncherready"));\ninitializeLauncherWorkflow();\ninitializeLauncherProjects();\nrefreshStartupState();', launcher_sources_dedented(ROOT))
+        self.assertIn('revealLauncher();\ninitializeLauncherOnboarding();\nwindow.dispatchEvent(new CustomEvent("mawlauncherready"));\ninitializeLauncherWorkflow();\ninitializeLauncherProjects();\nrefreshStartupState();', launcher_sources_dedented(ROOT))
         self.assertIn('void init().catch((error) => {', script)
 
     def test_custom_llm_task_requires_a_prompt(self) -> None:
@@ -6486,7 +6588,7 @@ class LauncherAssetContractTests(CompactContainerAssertions, unittest.TestCase):
         page = (ROOT / "web" / "launcher" / "index.html").read_text(encoding="utf-8")
         script = (ROOT / "web" / "launcher" / "postprocess.js").read_text(encoding="utf-8")
 
-        self.assertIn('<input id="postprocessCleanMarkdownSymbols" type="checkbox">', page)
+        self.assertIn('<input id="postprocessCleanMarkdownSymbols" type="checkbox" role="switch">', page)
         self.assertIn("cleanMarkdownSymbols: $(\"postprocessCleanMarkdownSymbols\").checked", script)
         self.assertIn("cleanMarkdownSymbols: Boolean($(\"postprocessCleanMarkdownSymbols\")?.checked)", script)
         self.assertIn('$("postprocessCleanMarkdownSymbols").addEventListener("input"', script)
@@ -6800,7 +6902,9 @@ class LauncherAssetContractTests(CompactContainerAssertions, unittest.TestCase):
         page = (ROOT / "web" / "launcher" / "index.html").read_text(encoding="utf-8")
         script = launcher_sources_text(ROOT)
 
-        self.assertIn('id="openMawe" class="ghost split-main" type="button" data-i18n="start_server_editor"', page)
+        editor_button = page.split('id="openMawe"', 1)[1].split("</button>", 1)[0]
+        self.assertIn('class="ghost split-main" type="button"', editor_button)
+        self.assertIn('<span data-i18n="start_server_editor">打开编辑器</span>', editor_button)
         self.assertNotIn('id="openMose"', page)
         self.assertNotIn("在 MOSE 中打开", page)
         self.assertIn('$("openMawe").addEventListener("click", openServerEditor)', script)
@@ -7067,7 +7171,7 @@ class LauncherAssetContractTests(CompactContainerAssertions, unittest.TestCase):
         self.assertNotIn('<use href="#keycap-5"></use>', page)
         projects = page[page.index('id="pageProjects"'):page.index('id="pageToolbox"')]
         self.assertIn('id="serverCard" class="card"', projects)
-        self.assertIn('<h2 id="serverTitle"><span data-i18n="server">编辑器</span></h2>', projects)
+        self.assertIn('<h2 id="serverTitle" data-i18n="project_open">打开工程</h2>', projects)
         self.assertIn('id="keycap-1"', page)
         # 改版令牌：卡片标题 15px、主文字色（docs/plans/LAUNCHER_REDESIGN.md 字号规则）。
         self.assertIn(".card h2 {\n  margin: 0 0 12px;\n  color: var(--text-primary);\n  font-size: 15px;", stylesheet)
@@ -7520,7 +7624,7 @@ class LauncherAssetContractTests(CompactContainerAssertions, unittest.TestCase):
         self.assertIn('if (activePage !== "settings") return;', close)
         self.assertIn('if (leavingSettings) launcherRuntime?.onSettingsClosed?.();', script)
         self.assertIn('navigateTo(settingsReturnPage);', close)
-        self.assertIn('function expandServer() { $("serverCard").classList.remove("collapsed"); renderChevron("serverCard"); showPage("projects"); }', script)
+        self.assertIn('function expandServer(field = "jsonPath")', script)
         # 窄窗口（< 760px）导航只显示图标，文字保留给读屏。
         self.assertIn('@media (max-width: 760px) {\n  .app-nav {\n    flex-basis: 56px;', stylesheet)
         self.assertIn('  .nav-item > span[data-i18n] {\n    position: absolute;', stylesheet)

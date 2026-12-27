@@ -527,6 +527,39 @@ def _launcher_icon_path() -> Path:
     return asset_path("assets/maw.ico")
 
 
+def _transcription_stage(line: str, provider: str) -> str:
+    """Convert only known child-process milestones to fixed UI identifiers."""
+    if line.startswith("转写开始:"):
+        if provider == "qwen":
+            return ""  # FileTrans reports its own upload and queue milestones.
+        return "server" if provider in {"local", "soniox", "moss"} else "asr"
+    if line.startswith(("[filetrans] 任务状态: RUNNING", "[soniox] 任务状态: processing",
+                        "[moss] 任务仍在处理中")):
+        return "asr"
+    if line.startswith(("[filetrans] 任务已提交", "[filetrans] 任务状态: PENDING",
+                        "[soniox] 任务已提交", "[soniox] 任务状态: queued", "[moss] 任务仍在排队中")):
+        return "queued"
+    if line.startswith(("[upload]", "[soniox] 上传文件")):
+        return "upload"
+    if line.startswith(("[filetrans] 本地媒体准备完成", "[filetrans] 提交", "[local] loading",
+                        "[soniox] 本地媒体准备完成", "[moss] 本地媒体准备完成")):
+        return "server"
+    if line.startswith(("[解析]", "[filetrans] 正在下载", "转写结束:")):
+        return "parse"
+    if line.startswith(("[openai-asr] 请求", "[moss] 任务已提交", "[local] transcribing",
+                        "[local] 正在识别", "[local] FireRedASR2-CTC 正在识别", "[local] MOSS-Transcribe-Diarize loaded")):
+        return "asr"
+    if line.startswith("字词时间码对齐开始"):
+        return "align"
+    if line.startswith(("[waveform] 正在生成", "[reapeaks] 正在生成")):
+        return "waveform"
+    if line.startswith("[waveform] 未生成可用波形缓存"):
+        return "waveform_skipped"
+    if line.startswith(("[输出] 正在生成 SRT", "[输出] 正在写入工程", "字幕已保存到:")):
+        return "write"
+    return ""
+
+
 @final
 class LauncherApi:
     def __init__(
@@ -573,7 +606,9 @@ class LauncherApi:
         self.alignment_media_path: Path | None = None
         self.alignment_gap_remove: dict[str, int | float] | None = None
         self._media_tool_lock = Lock()
-        self.launcher_recent_projects = RecentProjects(default_app_data_root() / "launcher-recent-projects.json")
+        self.launcher_recent_projects = RecentProjects(
+            default_app_data_root() / "launcher-recent-projects.json", load_recent_projects
+        )
         self.media_tool_process: subprocess.Popen[str] | None = None
         self.media_tool_cancel_event: Event | None = None
         self.result: TranscriptionResult | None = None
@@ -771,6 +806,12 @@ class LauncherApi:
             "openaiModel": os.environ.get("MAW_OPENAI_ASR_MODEL") or stored_env.get("MAW_OPENAI_ASR_MODEL", OPENAI_ASR_DEFAULT_MODEL),
             "language": config.language,
             "guiLang": config.gui_lang,
+            # The Launcher persists its initial language on first open, including
+            # when the user skips setup. Respect preferences from earlier builds.
+            "firstLauncherRun": not (
+                config.gui_lang or config.last_model or selected_api_key
+                or any(key.startswith("MAW_GUI_") and value for key, value in stored_env.items())
+            ),
             "appVersion": _app_version(self.paths),
             "releaseTarget": _launcher_release_target(),
             "autoCheckUpdates": config.auto_check_updates,
@@ -1020,8 +1061,11 @@ class LauncherApi:
             "apiKey": file_values["apiKey"],
             "baseUrl": file_values["baseUrl"] or preset.base_url,
             "model": file_values["model"] or preset.model,
+            "reasoningMode": file_values["reasoningMode"],
         }
         api_key = str(payload.get("apiKey") or "").strip() or file_values["apiKey"]
+        if api_key and api_key_error_code(api_key):
+            return _error_result("postprocessApiKey", "api_key_invalid_format")
         display_name = str(payload.get("displayName") or "").strip()
         try:
             reasoning_mode = normalize_reasoning_mode(
@@ -1060,6 +1104,7 @@ class LauncherApi:
                 "apiKey": api_key,
                 "baseUrl": updates[f"{preset.env_prefix}_BASE_URL"],
                 "model": updates[f"{preset.env_prefix}_MODEL"],
+                "reasoningMode": reasoning_mode,
             },
         )
         return {
@@ -1105,6 +1150,8 @@ class LauncherApi:
         )
         if not settings.api_key and _postprocess_api_key_required(preset.id, settings.base_url):
             return _error_result("postprocessApiKey", "api_key_missing", "Post-processing API key is required.")
+        if settings.api_key and api_key_error_code(settings.api_key):
+            return _error_result("postprocessApiKey", "api_key_invalid_format")
         if not settings.base_url or not settings.model:
             detail = "LLM API URL and model are required."
             return {"ok": False, "field": "postprocessProvider", "code": "postprocess_connection_failed", "detail": detail, "error": detail}
@@ -1122,6 +1169,10 @@ class LauncherApi:
             result["connectionService"] = connection_service(settings.base_url)
             if error.connection_hint:
                 result["connectionHint"] = error.connection_hint
+            if error.connection_param:
+                result["connectionParam"] = error.connection_param
+            if error.connection_code:
+                result["connectionCode"] = error.connection_code
             return result
         if bool(payload.get("save")):
             saved = self.save_postprocess_settings({
@@ -1138,6 +1189,7 @@ class LauncherApi:
                 "apiKey": settings.api_key,
                 "baseUrl": settings.base_url,
                 "model": settings.model,
+                "reasoningMode": settings.reasoning_mode,
             })
             return {
                 **saved,
@@ -1149,11 +1201,13 @@ class LauncherApi:
             stored["apiKey"] == settings.api_key
             and (stored["baseUrl"] or preset.base_url) == settings.base_url
             and (stored["model"] or preset.model) == settings.model
+            and (stored["reasoningMode"] or DEFAULT_REASONING_MODE) == settings.reasoning_mode
         ):
             record_llm_verification(self.paths.env_path, preset.id, {
                 "apiKey": settings.api_key,
                 "baseUrl": settings.base_url,
                 "model": settings.model,
+                "reasoningMode": settings.reasoning_mode,
             })
         return {"ok": True, "providerId": preset.id, "verified": is_llm_verified(self.paths.env_path, preset.id)}
 
@@ -1168,8 +1222,11 @@ class LauncherApi:
         )
         if not settings.api_key and _postprocess_api_key_required(preset.id, settings.base_url):
             return _error_result("postprocessApiKey", "api_key_missing", "Post-processing API key is required.")
+        if settings.api_key and api_key_error_code(settings.api_key):
+            return _error_result("postprocessApiKey", "api_key_invalid_format")
         try:
-            models = list_llm_models(settings)
+            efforts: dict[str, list[str]] = {}
+            models = list_llm_models(settings, reasoning_efforts=efforts)
         except LlmClientError as error:
             return _llm_error_result(
                 "postprocessModel",
@@ -1179,7 +1236,7 @@ class LauncherApi:
                 operation="model list",
                 preserve_provider_response_code=False,
             )
-        return {"ok": True, "providerId": preset.id, "models": models}
+        return {"ok": True, "providerId": preset.id, "models": models, "reasoningEfforts": efforts}
 
     def run_fixed_process(self, payload: Mapping[str, object]) -> dict[str, object]:
         self._emit_postprocess_status("toolbox_status_reading")
@@ -3681,20 +3738,28 @@ class LauncherApi:
                     stream.flush()
             self._log_sink.close()
 
-    def _transcribe_with_background_thumbnails(self, request: TranscriptionRequest, **kwargs) -> TranscriptionResult:
+    def _transcribe_with_background_thumbnails(
+        self, request: TranscriptionRequest, *, on_frames: Callable[[str], None] | None = None, **kwargs,
+    ) -> TranscriptionResult:
         result = run_transcription(replace(request, generate_keyframes=False, generate_thumbnails=False), **kwargs)
         if (request.generate_keyframes and os.environ.get("MAW_MEDIA_KEYFRAMES", "1") != "0"
                 and not (kwargs.get("cancel_event") and kwargs["cancel_event"].is_set())):
             try:
                 ffmpeg = _postprocess_ffmpeg(self.paths.env_path)
+                if on_frames:
+                    on_frames("queued")
                 queued = self.thumbnail_queue.submit(
-                    request.media_path, ffmpeg_path=str(ffmpeg) if ffmpeg else None,
+                    request.media_path, on_state=on_frames, ffmpeg_path=str(ffmpeg) if ffmpeg else None,
                     exact=request.generate_thumbnails and os.environ.get("MAW_MEDIA_THUMBNAILS", "1") != "0",
                     duration_limit_sec=TEST_RUN_KEYFRAME_LIMIT_SEC if request.test_run else None,
                 )
                 if not queued:
+                    if on_frames:
+                        on_frames("skipped")
                     self._emit({"type": "log", "message": "[thumbnails] 后台队列已满或已关闭；可在编辑器中按需补帧。"})
             except Exception as error:  # noqa: BLE001 - optional cache must not hide saved subtitles
+                if on_frames:
+                    on_frames("failed")
                 self._emit({"type": "log", "message": f"[thumbnails] 无法安排后台画面缓存：{error}"})
         return result
 
@@ -3702,13 +3767,34 @@ class LauncherApi:
         child_output: list[str] = []
         flow_t0 = time.perf_counter()
 
+        run_id = str(time.monotonic_ns())
+        last_stage = ""
+        align = ""
+        if request.alignment_model:
+            align = "after_write" if str(request.engine or "").strip().casefold() == "moss" else "before_cache"
+
+        def stage(name: str, **details: object) -> None:
+            nonlocal last_stage
+            if name and name != last_stage:
+                last_stage = name
+                self._emit({"type": "transcription_stage", "runId": run_id, "stage": name, **details})
+
+        def frames(status: str) -> None:
+            self._emit({"type": "transcription_frames", "runId": run_id, "status": status})
+
         def on_child_event(line: str) -> None:
+            stage(_transcription_stage(line, request.provider))
             child_output.append(line)
             self._emit({"type": "log", "message": redact_asr_text(line, request.api_key)})
 
         try:
+            stage("prepare", local=request.provider == "local", align=align,
+                  frames=request.generate_keyframes and os.environ.get("MAW_MEDIA_KEYFRAMES", "1") != "0",
+                  exact=request.generate_thumbnails and os.environ.get("MAW_MEDIA_THUMBNAILS", "1") != "0",
+                  postprocess=bool(request.postprocess_plan))
             result = self._transcribe_with_background_thumbnails(
                 request,
+                on_frames=frames,
                 on_event=on_child_event,
                 cancel_event=cancel_event,
                 on_process_start=lambda pid: self._emit({"type": "log", "message": f"[info] 转写进程已启动 (pid {pid})"}),
@@ -3751,8 +3837,9 @@ class LauncherApi:
                 self.worker = None
             self.pump.flush()
             return
-        if request.alignment_model and str(request.engine or "").strip().casefold() == "moss":
+        if align == "after_write":
             try:
+                stage("align")
                 result = self._align_transcription_result(request, result, cancel_event)
             except (LocalRuntimeCancelled, TimestampAlignmentError, LocalRuntimeError, OSError, ValueError) as error:
                 if isinstance(error, LocalRuntimeCancelled) or cancel_event.is_set():
@@ -4526,7 +4613,7 @@ def run_app(*, debug: bool = False, devtools: bool = False, server_port: int | N
         WINDOW_TITLE,
         url=launcher_url,
         js_api=api,
-        width=900,
+        width=1080,
         height=880,
         min_size=(760, 640),
         background_color="#1c1c20",
