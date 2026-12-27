@@ -98,7 +98,11 @@ class BoundaryEditsTests(unittest.TestCase):
         return artifact, read_project(artifact.project_path)
 
     def blocks(self, n):
-        return [timed(f"词{i}", ["词", str(i)], 3000 * i) for i in range(n)]
+        rows = [timed(f"词{i}", ["词", str(i)], 3000 * i) for i in range(n)]
+        for row in rows:
+            row["items"][0]["end"] = row["items"][1]["start"] = row["start"] + 600
+            row["end"] = row["items"][1]["end"] = row["start"] + 1200
+        return rows
 
     def test_local_numbering_implicit_tail_final_cuts_and_word_times(self):
         segments = [
@@ -152,7 +156,7 @@ class BoundaryEditsTests(unittest.TestCase):
         segments = [timed("甲", ["甲"]), timed("乙", ["乙"], 500), timed("丙丁", ["丙", "丁"], 3000)]
         artifact, project = self.process(segments, complete, packed=True)
         self.assertEqual(artifact.stats["requests"], 1)
-        self.assertEqual([s["text"] for s in project["segments"]], ["甲乙", "丙", "丁"])
+        self.assertEqual([s["text"] for s in project["segments"]], ["甲乙", "丙丁"])
 
     def test_redundant_additions_must_accompany_a_real_unambiguous_edit(self):
         block = {"cuts": [2], "units": [1, 2, 3, 4]}
@@ -170,7 +174,7 @@ class BoundaryEditsTests(unittest.TestCase):
         art, project = self.process(segments, lambda *_: reply({"add": [1, 2], "remove": []}))
         self.assertEqual(art.stats["requests"], 4)
         self.assertEqual(art.stats["fallbackBatches"], 1)
-        self.assertEqual([s["text"] for s in project["segments"]], ["60fps", "你", "好"])
+        self.assertEqual([s["text"] for s in project["segments"]], ["60fps", "你好"])
 
     def test_final_retry_excludes_protected_positions_from_suggestions(self):
         prompts = []
@@ -179,7 +183,9 @@ class BoundaryEditsTests(unittest.TestCase):
             prompts.append(prompt)
             return reply(SPLIT if len(prompts) < 3 else {"add": [2], "remove": []})
 
-        art, project = self.process([timed("60fps视频", ["60", "fps", "视频"])], complete)
+        source = timed("60fps视频", ["60", "fps", "视频"])
+        source["items"][-1]["end"] = source["end"] = 1200
+        art, project = self.process([source], complete)
         self.assertEqual(art.stats["requests"], 3)
         self.assertIn("严禁在 [1]", prompts[-1])
         self.assertIn("cuts 编号范围仅限 [2]", prompts[-1])
@@ -445,6 +451,14 @@ class BoundaryEditsTests(unittest.TestCase):
         _, project = self.process(segments, lambda *_: self.fail("No editable boundary"))
         self.assertEqual([s.get("speaker") for s in project["segments"]], ["A", None, "B"])
 
+    def test_japanese_ending_rebalanced_without_absorbing_next_sentence(self):
+        words = ["明日の", "朝に", "荷物を", "発送"]
+        first = timed("".join(words), words)
+        tail = timed("した", ["した"], 800)
+        next_cue = timed("次の話題に移ります", ["次の", "話題に", "移ります"], 1600)
+        _, project = self.process([first, tail, next_cue], lambda *_: reply(KEEP), asr_max_len=10)
+        self.assertEqual([s["text"] for s in project["segments"]], ["明日の朝に", "荷物を発送した", "次の話題に移ります"])
+
     def test_many_flash_splits_revert_locally_but_distinct_replies_survive(self):
         segments = [
             timed("まだですよ", ["ま", "だ", "です", "よ"]),
@@ -456,7 +470,8 @@ class BoundaryEditsTests(unittest.TestCase):
 
     def test_cross_cue_spacing_keeps_word_items(self):
         for left, right, expected in [
-            ("New", "York", "New York"), ("Hello ", "world", "Hello world"),
+            ("We have", "3 apples", "We have 3 apples"), ("in 2024", "we went", "in 2024 we went"),
+            ("3", "D", "3D"), ("New", "York", "New York"), ("Hello ", "world", "Hello world"),
             ("Café", "noir", "Café noir"), ("まだ", "です。", "まだです。"),
             ("今日の", "MAW", "今日のMAW"), ("don", "'t", "don't"),
         ]:
@@ -520,6 +535,50 @@ class BoundaryEditsTests(unittest.TestCase):
         self.assertEqual(enabled_steps(plan)[0]["target"], "ja")
         _, errors = validate_plan(plan, env_path=self.root / "absent", media_path=self.src, llm_settings={})
         self.assertTrue(any(e["field"] == "autoTranslateTarget" for e in errors))
+
+    def test_retry_does_not_resend_prefetched_blocks(self):
+        calls = []
+
+        def complete(_, blocks):
+            calls.append([b["text"] for b in blocks])
+            if blocks[0]["text"] == "词4" and len(blocks) > 1:
+                raise LlmClientError("gateway", category="provider_response", status_code=522)
+            return reply(KEEP if len(blocks) == 1 else {str(b["block"]): KEEP for b in blocks})
+
+        art, _ = self.process(self.blocks(12), complete, packed=True)
+        self.assertEqual(art.stats["requests"], 5)
+        self.assertEqual([c for c in calls if "词8" in c], [["词8", "词9", "词10", "词11"]])
+
+    def test_empty_success_envelope_retries_only_the_failed_batch(self):
+        from maw.postprocess_llm import _response_content
+
+        def complete(_, blocks):
+            if blocks[0]["text"] == "词1":
+                _response_content({"choices": []})
+            return reply(KEEP)
+
+        art, _ = self.process(self.blocks(3), complete)
+        self.assertEqual((art.stats["requests"], art.stats["fallbackBatches"]), (5, 1))
+
+    def test_dense_automatic_checkpoint_is_reusable_in_toolbox(self):
+        words = ["今日", "も", "元気", "です。"]
+        segments = [timed("".join(words), words, i * 900) for i in range(24)]
+
+        def incomplete(_, blocks):
+            return reply({str(b["block"]): KEEP for b in blocks if b["block"] != 1})
+
+        art, _ = self.process(segments, incomplete, packed=True)
+        self.assertEqual(art.stats["fallbackBatches"], 1)
+        art, _ = self.process(segments, lambda *_: reply(KEEP))
+        self.assertEqual((art.stats["restoredBatches"], art.stats["requests"]), (3, 1))
+
+    def test_oversize_fallback_never_isolates_zero_duration_punctuation(self):
+        first = timed("開始。", ["開始", "。"])
+        first["items"][0]["end"] = first["items"][1]["start"] = first["end"]
+        long = "分割できない非常に長い単独の音声認識結果です"
+        art, project = self.process([first, timed(long, [long], 500)], lambda *_: reply({"cuts": [1]}))
+        self.assertTrue(art.warnings)
+        self.assertTrue(all(s["start"] < s["end"] for s in project["segments"]))
 
     def test_parallel_calls_limited_and_ordered(self):
         barrier = threading.Barrier(2, timeout=4)
@@ -602,5 +661,5 @@ class BoundaryEditsTests(unittest.TestCase):
         art, project = self.process(segments, lambda *_: reply(SPLIT))
         self.assertEqual(art.stats["fallbackBatches"], 1)
         self.assertEqual(
-            [s["text"] for s in project["segments"]], ["60fps", "你", "好"]
+            [s["text"] for s in project["segments"]], ["60fps", "你好"]
         )

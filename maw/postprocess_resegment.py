@@ -295,6 +295,11 @@ def _word_letter(char: str) -> bool:
 
 
 def _separator(left: str, right: str) -> str:
+    if left and right and (
+        (left[-1].isdecimal() and _word_letter(right[0]) and len(right) > 1 and _word_letter(right[1]))
+        or (right[0].isdecimal() and _word_letter(left[-1]) and len(left) > 1 and _word_letter(left[-2]))
+    ):
+        return " "
     if left and right and _word_letter(right[0]) and (
         _word_letter(left[-1]) or (left[-1] in ",.!?;:" and len(left) > 1 and _word_letter(left[-2]))
     ):
@@ -316,10 +321,11 @@ def _undo_flash_splits(groups: list[list[Unit]]) -> list[list[Unit]]:
     for _, run in groupby(groups, key=lambda g: g[0].source):
         parts = list(run)
         if (
-            len(parts) >= 3
+            len(parts) >= 2
             and (not output or output[-1][-1].source != parts[0][0].source)
             and parts[-1][-1].source == parts[0][0].source
             and all(g[-1].end - g[0].start < 500 for g in parts)
+            and all(b[0].start - a[-1].end < 350 for a, b in zip(parts, parts[1:]))
             and not any(re.search(r"[。！？.!?]", _group_text(g)) for g in parts[:-1])
         ):
             output.append([unit for part in parts for unit in part])
@@ -332,7 +338,7 @@ _SENTENCE_END = re.compile(r'(?:[。！？!?]|[a-z]{2}\.)[」”’）"]?\s*$')
 
 
 def _partition_batch(batch: list[dict]) -> list[list[dict]]:
-    """Reset numbering at existing sentence ends in dense automatic requests."""
+    """Reset numbering at existing sentence ends in dense requests, independent of transport packing."""
     total = sum(len(row["items"]) for row in batch)
     if total <= 64:
         return [batch]
@@ -422,7 +428,15 @@ def boundary_penalty(left: str, right: str, language: str = "") -> int:
         # Short section labels still depend on their following action.
         return 40 if language == "zh" and re.fullmatch(r"第[一二三四五六七八九十]+[，,:：]?", left) else 0
     if language == "ja":
-        return 40 if re.match(r"(?:ました|ません|ます|です|でした|ている|ていた|ので|からです)", right) else 0
+        if re.match(r"(?:ました|ません|ます|です|でした|ている|ていた|ので|からです)", right):
+            return 40
+        if right[0] in "ぁぃぅぇぉっゃゅょァィゥェォッャュョー" or re.fullmatch(r"(?:した|された|った|ていた)[。！？]?", right):
+            return 40
+        if re.search(r"[ァ-ヺー]$", left) and re.match(r"[ァ-ヺ]", right):
+            return 30
+        if left.endswith("も") and right.startswith("のは"):
+            return 30
+        return 0
     if language != "zh" or re.search(r"[ぁ-ヿ가-힣]", left + right):
         return 0
     penalty = (
@@ -463,7 +477,7 @@ def _japanese_cut_cost(left: str, right: str) -> int:
         return 0
     if right[0] in "ぁぃぅぇぉっゃゅょァィゥェォッャュョー、。！？）」』":
         return 30
-    if re.match(r"(?:ません|ました|です|ます|でした|ください|ている|ていた|ので|ながら)", right):
+    if boundary_penalty(left, right, "ja") or re.match(r"(?:ください|ながら|[をにのがはで])", right):
         return 25
     if (left.endswith("な") and right.startswith(("い", "く", "けれ", "かった"))) or (
         left.endswith("ま") and right.startswith(("す", "し", "せん"))
@@ -608,7 +622,9 @@ def refine_groups(
             else ""
         )
         text = "".join(u.text for u in group)
-        if next_text and boundary_penalty(text, next_text, language):
+        if next_text and boundary_penalty(text, next_text, language) and not (
+            language == "ja" and _has_break_hint(group[-1], groups[index + 1][0])
+        ):
             continue
         if len(preferred) == 1:
             # Check an oversized model merge against the original cues first.
@@ -625,7 +641,7 @@ def _protected_parts(
 ) -> list[list[Unit]]:
     """Retain usable source breaks instead of making a new oversized cue."""
     original = [list(part) for _, part in groupby(group, key=lambda u: u.source)]
-    if len(original) > 1:
+    if len(original) > 1 and all(part[0].start < part[-1].end for part in original):
         lengths = [_length(_group_text(part), measure) for part in original]
         total = _length(_group_text(group), measure)
         if not maximum:
@@ -642,7 +658,11 @@ def _protected_parts(
     result = []
     for part in parts:
         if part[0].source != part[-1].source and _length(_group_text(part), measure) > maximum:
-            result.extend(list(piece) for _, piece in groupby(part, key=lambda u: u.source))
+            pieces = [list(piece) for _, piece in groupby(part, key=lambda u: u.source)]
+            if all(piece[0].start < piece[-1].end for piece in pieces):
+                result.extend(pieces)
+            else:
+                result.append(part)
         else:
             result.append(part)
     return result
@@ -946,7 +966,7 @@ def _run_resegment(
     if rows:
         blocks.append(rows)
     batches = [batch for block in blocks for batch in _llm_batches(block)]
-    if request.boundary_profile and request.pack_boundaries:
+    if request.boundary_profile:
         batches = [part for batch in batches for part in _partition_batch(batch)]
     _notify_status(on_status, "toolbox_status_preparing_llm")
     output_groups: list[list[Unit]] = []

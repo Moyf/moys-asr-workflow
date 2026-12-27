@@ -64,6 +64,13 @@ class GuiWebBridgeTests(CompactContainerAssertions, unittest.TestCase):
             self.assertEqual(self.api.open_postprocess_folder(), {"ok": True})
         opened.assert_called_once_with(self.root)
 
+    def test_partial_resegment_does_not_log_full_success(self) -> None:
+        with mock.patch.object(self.api, "_emit") as emit:
+            self.api._handle_postprocess_pipeline_event({"stage": "done", "fallbackBatches": 2})
+        messages = [call.args[0].get("message", "") for call in emit.call_args_list]
+        self.assertTrue(any("部分完成" in m and "2 批" in m for m in messages))
+        self.assertFalse(any("全部完成" in m for m in messages))
+
     def test_pipeline_done_logs_final_comparison_paths(self) -> None:
         with mock.patch.object(self.api, "_emit") as emit:
             self.api._handle_postprocess_pipeline_event({

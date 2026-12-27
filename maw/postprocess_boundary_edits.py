@@ -141,7 +141,7 @@ class BoundaryCheckpoint:
         self.path = None
 
 
-def _pack(number, batches, checkpoint):
+def _pack(number, batches, checkpoint, *, stop=None):
     """Combine at most four small blocks, without joining their editable cuts."""
     from maw.postprocess import (
         MAX_LLM_CUES_PER_REQUEST,
@@ -154,6 +154,8 @@ def _pack(number, batches, checkpoint):
     chars = cues = 0
     group = batches[number - 1][0].get("packGroup") if number <= len(batches) else None
     for index in range(number, min(number + 4, len(batches) + 1)):
+        if index == stop:
+            break
         batch = batches[index - 1]
         if batch[0].get("packGroup") != group:
             break
@@ -208,7 +210,7 @@ class BoundaryRequests:
         else:
             future = None
             blocks = (
-                _pack(number, batches, checkpoint)
+                _pack(number, batches, checkpoint, stop=self.ahead[0] if self.ahead else None)
                 if self.pack and attempt == 1
                 else [request_block(batches[number - 1], 1)]
             )

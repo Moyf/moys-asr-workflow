@@ -1335,16 +1335,16 @@ def _is_loopback_host(host: str | None) -> bool:
 
 def _response_content(body: JsonValue) -> str:
     if not isinstance(body, dict):
-        raise LlmClientError("LLM response must be a JSON object")
+        raise LlmClientError("LLM response must be a JSON object", category="protocol")
     choices = body.get("choices")
     if not isinstance(choices, list) or not choices or not isinstance(choices[0], dict):
-        raise LlmClientError("LLM response is missing choices[0]")
+        raise LlmClientError("LLM response is missing choices[0]", category="protocol")
     message = choices[0].get("message")
     if not isinstance(message, dict):
-        raise LlmClientError("LLM response is missing message content")
+        raise LlmClientError("LLM response is missing message content", category="protocol")
     content = message.get("content")
     if not isinstance(content, str):
-        raise LlmClientError("LLM response is missing message content")
+        raise LlmClientError("LLM response is missing message content", category="protocol")
     return content
 
 
