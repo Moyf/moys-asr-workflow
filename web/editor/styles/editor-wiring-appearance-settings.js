@@ -6,7 +6,7 @@ MaweDom.subtitleFontSizeSelect?.addEventListener('change', () => {
   MaweHistory.pushPreviewUndo('调整字幕字号', MaweHistory.snapshotPreviewState());
   MaweAppearance.setSubtitleAppearance({ font_size: value === 'auto' ? null : Number(value) });
 });
-subtitleFontFamilyInput?.addEventListener('change', () => {
+subtitleFontFamilyInput?.addEventListener('mawe-font-commit', () => {
   MaweHistory.pushPreviewUndo('调整字幕字体', MaweHistory.snapshotPreviewState());
   MaweAppearance.setSubtitleAppearance({ font_family: MaweAppearance.subtitleFontFamilyInputToStored(subtitleFontFamilyInput.value) });
   MaweAppearance.syncSubtitleAppearanceControls();

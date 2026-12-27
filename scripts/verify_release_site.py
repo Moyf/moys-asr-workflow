@@ -152,7 +152,7 @@ def _validate_expected_tag(expected_tag: str) -> None:
         if re.fullmatch(r'v(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)-beta\.(?:0|[1-9]\d*)', expected_tag) is None:
             stable_key(expected_tag[1:])
     except ValueError as error:
-        raise ValueError('expected_tag must be empty or a stable release tag vX.Y.Z') from error
+        raise ValueError('expected_tag must be empty, vX.Y.Z or vX.Y.Z-beta.N') from error
 
 
 def _compact(value, limit: int) -> str:

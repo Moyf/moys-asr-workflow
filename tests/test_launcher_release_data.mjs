@@ -90,6 +90,18 @@ test('only opted-in beta tags compete by numeric version; drafts, alpha and unve
   assert.equal(await feed.check({ ...options, includeBeta: true, currentVersion: '1.14.0' }), null);
 });
 
+test('GitHub beta fallback skips blank notes and keeps the public release link without packages', async () => {
+  const empty = preview('1.14.0-beta.4', { body: '  ' });
+  const feed = setup({ [pages + 'index.json']: { data: stableIndex() },
+    [api + '1']: { data: [empty, preview('1.14.0-beta.3', { assets: [] })] } });
+  const release = await feed.check({ ...options, includeBeta: true });
+  assert.equal(release.version, '1.14.0-beta.3');
+  assert.equal(release.downloadUrl, github + 'tag/v1.14.0-beta.3');
+  assert.equal(await feed.loadNotes(release), '## Beta');
+  const stable = setup({ [pages + 'index.json']: { data: stableIndex() }, [api + '1']: { data: [empty] } });
+  assert.equal((await stable.check({ ...options, includeBeta: true })).version, version);
+});
+
 test('same-number final release supersedes installed or available beta', async () => {
   const feed = setup({ [pages + 'index.json']: { data: stableIndex('1.14.0') },
     [api + '1']: { data: [preview('1.14.0-beta.12')] } });
@@ -114,7 +126,9 @@ test('partial channel failure preserves confirmed updates, but cannot claim up t
   assert.deepEqual(betaOnly.calls, [index, api + '1']);
 
   const usableBetaIndex = { latest_stable: [version], beta_channel: { latest: {
-    version: betaVersion, published_at: published, downloads: [], body: 'Beta notes',
+    version: betaVersion, published_at: published, body: 'Beta notes',
+    downloads: [{ platform: 'windows', arch: 'x64', variant: 'lite', size_bytes: 123,
+      url: assetUrl(betaVersion, 'MAW-lite-Windows-x64') }],
   } } };
   const staticBetaOnly = setup({ [index]: { data: usableBetaIndex }, [api + '1']: { status: 503 } });
   assert.equal((await staticBetaOnly.check(wanted)).unavailableChannel, 'stable');
@@ -123,6 +137,20 @@ test('partial channel failure preserves confirmed updates, but cannot claim up t
   const safe = await truncated.check(wanted);
   assert.equal(safe.version, version);
   assert.equal(safe.unavailableChannel, 'beta');
+});
+
+test('empty beta notes or attachments fall back to a complete GitHub response', async () => {
+  const betaVersion = '1.14.0-beta.3';
+  for (const data of [{ body: '  ' }, { downloads: [] }]) {
+    const index = stableIndex();
+    index.beta_channel = { latest: { version: betaVersion, published_at: published, body: '## Static',
+      downloads: [{ platform: 'windows', arch: 'x64', variant: 'lite', size_bytes: 123,
+        url: assetUrl(betaVersion, 'MAW-lite-Windows-x64') }], ...data } };
+    const feed = setup({ [pages + 'index.json']: { data: index }, [api + '1']: { data: [preview(betaVersion)] } });
+    const item = await feed.check({ ...options, includeBeta: true });
+    assert.deepEqual(feed.calls, [pages + 'index.json', api + '1']);
+    assert.equal(await feed.loadNotes(item), '## Beta');
+  }
 });
 
 test('complete Pages beta channel avoids GitHub, including known empty beta', async () => {
