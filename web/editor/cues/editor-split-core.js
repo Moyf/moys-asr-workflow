@@ -18,6 +18,8 @@ import { fmtShort, rememberTemporaryVisibleSplitCues } from './editor-cue-elemen
 import { captureCueListVisualAnchor } from './editor-cue-list-anchor.js';
 import { commitCuePanelEdit, setCuePanelTarget } from './editor-cue-panel.js';
 import { caretCharFromPoint, finishEdit } from './editor-inline-edit.js';
+import { projectTimebase, syncSegmentTimebase } from './editor-timeline.js';
+import { syncTimelineGroupRanges } from './editor-text-cleanup.js';
 import { clearSelection, selectOnly, selectOnlyExtension } from './editor-selection.js';
 import { AsrEditorUtils } from '../../shared/editor-utils.js';
 
@@ -1410,7 +1412,9 @@ export function renderLinkedSplitText(state) {
     MaweDom.multiSubtitleSplitTimestampHint.hidden = state.mainTimestampLocked !== true;
   }
   if (MaweDom.multiSubtitleSplitTitle) {
-    MaweDom.multiSubtitleSplitTitle.textContent = state.kind === 'main'
+    MaweDom.multiSubtitleSplitTitle.textContent = state.splitMerge
+      ? (state.splitMerge.direction === 'previous' ? '拆分后将左半句并入上一条' : '拆分后将右半句并入下一条')
+      : state.kind === 'main'
       ? '选择主字幕拆分点'
       : state.kind === 'extension'
         ? '选择副字幕拆分点'
@@ -1479,7 +1483,7 @@ export function isSplitAutoSubmitEnabled() {
 
 
 export function splitAutoSubmitReady(state) {
-  if (!state?.valid) return false;
+  if (!state?.valid || state.splitMerge) return false;
   if (state.kind === 'main') return splitLaneLocked(state, 'main');
   if (state.kind === 'extension' || state.kind === 'overlay') {
     return splitLaneLocked(state, 'extension');
@@ -1596,9 +1600,16 @@ export function updateLinkedSplitPreview(offset, lane = 'extension') {
   const mainTimingValid = !main || Boolean(mainParts
     && state.mainCutMs - main.start >= MaweMultiSubtitleCore.SUBTITLE_MIN_DURATION_MS
     && main.end - state.mainCutMs >= MaweMultiSubtitleCore.SUBTITLE_MIN_DURATION_MS);
-  const extensionTimingValid = !extension || Boolean(extensionParts
+  let extensionTimingValid = !extension || Boolean(extensionParts
     && state.extensionCutMs - extension.start >= MaweMultiSubtitleCore.SUBTITLE_MIN_DURATION_MS
     && extension.end - state.extensionCutMs >= MaweMultiSubtitleCore.SUBTITLE_MIN_DURATION_MS);
+  if (state.splitMerge && extensionOnly && extensionTimingValid && extension.items?.length) {
+    // A real word gap can leave less than 100 ms on one side of an otherwise valid text cut.
+    const bounds = splitItemsAtChar(extension, extensionParts.offset, state.extensionCutMs,
+      { preserveCutMs: Number.isFinite(state.fixedCutMs) });
+    extensionTimingValid = bounds.leftEndMs - extension.start >= MaweMultiSubtitleCore.SUBTITLE_MIN_DURATION_MS
+      && extension.end - bounds.rightStartMs >= MaweMultiSubtitleCore.SUBTITLE_MIN_DURATION_MS;
+  }
   const mainValid = mainTextValid && mainTimingValid;
   const extensionValid = extensionTextValid && extensionTimingValid;
   const valid = mainValid && extensionValid;
@@ -1676,9 +1687,15 @@ export function updateLinkedSplitPreview(offset, lane = 'extension') {
   if (MaweDom.multiSubtitleSplitConfirm) {
     MaweDom.multiSubtitleSplitConfirm.disabled = !valid && !state.mainOnlyFallbackEligible;
   }
+  const autoSubmit = MaweDom.multiSubtitleSplitAutoSubmit?.closest('label');
+  if (autoSubmit) autoSubmit.hidden = Boolean(state.splitMerge);
+  if (MaweDom.multiSubtitleSplitConfirm) {
+    MaweDom.multiSubtitleSplitConfirm.textContent = state.splitMerge ? '拆分后合并（Enter / B）' : '拆分（Enter / B）';
+  }
   // 拆分选项控件可能缺席，使用时再查找。
   const multiSubtitleSplitDuplicate = /** @type {HTMLButtonElement} */ (document.getElementById('multi-subtitle-split-duplicate'));
   if (multiSubtitleSplitDuplicate) {
+    multiSubtitleSplitDuplicate.hidden = Boolean(state.splitMerge);
     multiSubtitleSplitDuplicate.disabled = !state.duplicateTimingValid;
   }
   updateLinkedSplitLockVisual();
@@ -1735,6 +1752,156 @@ export function openExtensionSplitModal(
 }
 
 
+
+function splitMergeTarget(trackKind, segments, index, direction, track) {
+  const neighborIndex = index + (direction === 'previous' ? -1 : 1);
+  const cue = segments?.[index];
+  const neighbor = segments?.[neighborIndex];
+  if (!cue || !neighbor) return { reason: '同轨没有可合并的相邻字幕' };
+  const [first, second] = direction === 'previous' ? [neighbor, cue] : [cue, neighbor];
+  if (first.end > second.start) return { reason: '相邻字幕时间重叠，无法安全合并' };
+  const isBound = (i) => trackKind === 'main'
+    ? MaweMultiSubtitleCore.bindingForMainIndex(i)
+    : trackKind === 'extension' && MaweMultiSubtitleCore.bindingForExtensionIndex(i, track);
+  if (isBound(index) || isBound(neighborIndex)) return { reason: '请先解除相邻字幕的主副绑定' };
+  const cleanup = MaweBoot.DATA.gap_remove?.provenance?.sources?.ai_cleanup;
+  if (trackKind === 'main' && Array.isArray(cleanup)
+      && cleanup.some(item => [cue.id, neighbor.id].includes(item.cleanup_scope?.segment_id)
+        && item.cleanup_scope?.segment_id)) {
+    return { reason: '相邻字幕关联了局部剪除范围，无法安全合并' };
+  }
+  // Keep both IDs and all cue metadata. Only moving between compatible
+  // render contexts can preserve the moved half's appearance.
+  const sameField = (key) => JSON.stringify(cue[key] ?? null) === JSON.stringify(neighbor[key] ?? null);
+  if (Boolean(cue.disabled) !== Boolean(neighbor.disabled)
+      || !['assOverride', 'assStyle', 'speaker', 'speaker_id', 'review', 'color_group_id', 'sticker_group_id'].every(sameField)) {
+    return { reason: '相邻字幕样式或标记不同，无法安全合并' };
+  }
+  return { neighborIndex, cue, neighbor };
+}
+
+function openSplitThenMerge(trackKind, index, direction, { timeMs = null, textOffset = null, track = null } = {}) {
+  commitCuePanelEdit();
+  const segments = trackKind === 'main' ? AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments : track?.segments;
+  const target = splitMergeTarget(trackKind, segments, index, direction, track);
+  if (target.reason) {
+    MaweHint.flashHint(target.reason, 'warning');
+    return false;
+  }
+  const initial = { timeMs, ...(Number.isFinite(textOffset)
+    ? { mainOffset: textOffset, extensionOffset: textOffset, timeSource: 'text' } : {}) };
+  const state = trackKind === 'main'
+    ? mainWaveformSplitState(index, initial)
+    : extensionOnlySplitState(index, track, initial);
+  if (!state) {
+    MaweHint.flashHint('这条字幕没有可用的文字边界', 'invalid');
+    return false;
+  }
+  state.kind = trackKind;
+  state.splitMerge = { direction, cue: target.cue, neighbor: target.neighbor,
+    fingerprint: JSON.stringify([target.cue, target.neighbor]) };
+  pendingLinkedSplit = state;
+  MaweDom.multiSubtitleSplitModal?.classList.add('show');
+  renderLinkedSplitText(state);
+  return true;
+}
+
+function splitMergeLiveTarget(state) {
+  const kind = state.kind;
+  const track = kind === 'extension' ? MaweMultiSubtitleCore.getExtensionTrack(state.trackId)
+    : kind === 'overlay' ? getOverlayTrack() : null;
+  const segments = kind === 'main' ? AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments : track?.segments;
+  const index = segments?.indexOf(state.splitMerge.cue) ?? -1;
+  // The preview reads mainIndex. Reject moved/replaced cues before updating
+  // it, so a cached index can never supply another cue's cut position.
+  if (index < 0 || (kind === 'main' && index !== state.mainIndex)) {
+    MaweHint.flashHint('字幕已变更，请重新选择拆分点', 'warning');
+    return null;
+  }
+  const target = splitMergeTarget(kind, segments, index, state.splitMerge.direction, track);
+  if (target.reason || target.neighbor !== state.splitMerge.neighbor
+      || JSON.stringify([target.cue, target.neighbor]) !== state.splitMerge.fingerprint) {
+    MaweHint.flashHint(target.reason || '字幕已变更，请重新选择拆分点', 'warning');
+    return null;
+  }
+  return { cue: target.cue, neighbor: target.neighbor, neighborIndex: target.neighborIndex, track, segments, index };
+}
+
+function commitSplitThenMerge(state, { cue, neighbor, neighborIndex, track, segments, index }) {
+  const kind = state.kind;
+  const { direction } = state.splitMerge;
+  const main = kind === 'main';
+  const mode = main ? state.mainMode : state.extensionMode;
+  const pair = buildSplitPair(cue, main ? state.mainOffset : state.offset,
+    main ? state.mainCutMs : state.extensionCutMs, cue.id, true, mode,
+    { preserveCutMs: Number.isFinite(state.fixedCutMs), headIndex: index });
+  if (!pair) {
+    MaweHint.flashHint('此断点无法保留最短时长，请调整断点或检查字词时间码', 'warning');
+    return false;
+  }
+  const previous = direction === 'previous';
+  const kept = previous ? pair.right : pair.left;
+  const moved = previous ? pair.left : pair.right;
+  const ordered = previous ? [neighbor, moved] : [moved, neighbor];
+  const separator = MaweMultiSubtitleCore.mergeJoinSeparatorForMode(mode);
+  const join = AsrEditorUtils.joinSegmentTextsMassFold(
+    ordered, separator, MaweSettings.EDITOR_SETTINGS.assSpecialSymbolRule,
+    { deduplicate: MaweSettings.EDITOR_SETTINGS.mergeIdenticalCaptions !== false },
+  );
+  // A compound edit can be replayed as two replacements, not a splice: IDs
+  // and group indices remain unchanged. Retain both cues' own metadata.
+  const nextCue = { ...cue, start: kept.start, end: kept.end, text: kept.text, items: kept.items, _dirty: true };
+  const nextNeighbor = { ...neighbor, start: ordered[0].start, end: ordered[1].end,
+    text: join.text,
+    // For dedup keep the receiving cue's timing when it already has items;
+    // the repeated half is deliberately represented only once.
+    items: join.deduplicated && neighbor.items?.length ? neighbor.items : join.items.length ? join.items : null,
+    _dirty: true };
+  if ((cue.items?.length && (!kept.items?.length || !moved.items?.length))
+      || (neighbor.items?.length && !nextNeighbor.items?.length)) {
+    MaweHint.flashHint('此断点会丢失字词时间码，无法安全合并', 'warning');
+    return false;
+  }
+  const before = neighborIndex < index ? nextNeighbor : nextCue;
+  const after = neighborIndex < index ? nextCue : nextNeighbor;
+  for (const updated of [nextCue, nextNeighbor]) {
+    // Clone timing items: timebase projection must not mutate the undo baseline.
+    // The project serializer omits an empty item list; use the same shape
+    // before and after replay, including subtitle and overlay tracks.
+    if (updated.items?.length) updated.items = updated.items.map(item => ({ ...item }));
+    else delete updated.items;
+    syncSegmentTimebase(updated, projectTimebase());
+  }
+  const crossesOtherCue = segments.some((item, i) => (
+    i !== index && i !== neighborIndex
+    && nextNeighbor.start < item.end && item.start < nextNeighbor.end
+  ));
+  if (before.end > after.start || crossesOtherCue) {
+    MaweHint.flashHint('相邻字幕时间重叠，无法安全合并', 'warning');
+    return false;
+  }
+  return MaweCommands.run('拆分后合并', (command) => {
+    clearSelection({ silent: true, commitCuePanel: false });
+    segments[index] = nextCue;
+    segments[neighborIndex] = nextNeighbor;
+    if (main) MaweMultiSubtitleCore.markMainSegmentsDirty([nextCue, nextNeighbor]);
+    else if (kind === 'extension') MaweMultiSubtitleCore.markMultiSubtitleDirty();
+    else track._dirty = true;
+    syncTimelineGroupRanges();
+    closeLinkedSplitModal();
+    command.commit({ cueList: true });
+    if (main) selectOnly(index);
+    else if (kind === 'extension') selectOnlyExtension(index);
+    else {
+      MaweState.selection.add('overlay', index);
+      MaweState.selection.overlayAnchor = index;
+      setCuePanelTarget('overlay', index);
+    }
+    MaweViewUpdates.invalidate({ preview: 'update' });
+    MaweHint.flashHint(previous ? '已将左半句合并至上一条' : '已将右半句合并至下一条', 'success');
+    return true;
+  }, { captureView: true });
+}
 
 export function commitMainWaveformSplit(
   state,
@@ -1929,6 +2096,11 @@ export function confirmLinkedSplit({ duplicateText = false } = {}) {
   }
   const previewLane = state.kind === 'main' ? 'main' : 'extension';
   const previewOffset = state.kind === 'main' ? state.mainOffset : state.offset;
+  if (state.splitMerge) {
+    const target = !duplicateText && splitMergeLiveTarget(state);
+    if (target && updateLinkedSplitPreview(previewOffset, previewLane)) commitSplitThenMerge(state, target);
+    return;
+  }
   const previewValid = updateLinkedSplitPreview(previewOffset, previewLane);
   let force = false;
   if (duplicateText && !state.duplicateTimingValid) {
@@ -2569,6 +2741,8 @@ function commitOverlaySplit(
 
 export const MaweSplitCore = {
   openOverlaySplitModal,
+  openSplitThenMerge,
+  splitMergeTarget,
   get pendingLinkedSplit() { return pendingLinkedSplit; },
   set pendingLinkedSplit(v) { pendingLinkedSplit = v; },
   splitTimeForTextOffset,

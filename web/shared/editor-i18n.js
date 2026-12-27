@@ -13,6 +13,20 @@ export function initEditorI18n() {
   // The editor keeps one source template. Exact UI strings are translated at
   // the DOM boundary; project content is excluded from traversal below.
   const EN_TEXT = {
+    '已添加中间空格': 'Inserted a space at the join', '已添加中间字符': 'Inserted a separator at the join',
+    '移除合并分隔': 'Remove merge separator',
+    '已清除叠加字幕表情包': 'Removed overlay subtitle sticker',
+    '此断点无法保留最短时长，请调整断点或检查字词时间码': 'This split would leave a subtitle too short. Move the split or check word timings.',
+    '启用选中的副字幕': 'Enable selected secondary subtitles', '禁用选中的副字幕': 'Disable selected secondary subtitles',
+    '启用选中的叠加字幕': 'Enable selected overlay subtitles', '禁用选中的叠加字幕': 'Disable selected overlay subtitles',
+    '删除选中的叠加字幕': 'Delete selected overlay subtitles', '编辑此条文本': 'Edit this subtitle',
+    '仅将此条转为主字幕': 'Convert only this subtitle to primary',
+    '仅为此条分配表情包…': 'Assign a sticker to this subtitle only…', '更换此组表情包…': 'Replace group sticker…',
+    '仅移除此条表情包': 'Remove sticker from this subtitle only',
+    '请直接选中主字幕或叠加字幕，再分配表情包': 'Select a primary or overlay subtitle directly to assign a sticker',
+    '字幕或选区已变更，请重新打开菜单': 'Subtitles or selection changed. Reopen the menu.',
+    '请选择至少两个副字幕块': 'Select at least two secondary subtitles',
+    '选中的副字幕必须连续': 'Select consecutive secondary subtitles',
     '导出去空隙版本': 'Export gap-removed version',
     '去空隙媒体与数据 ▾': 'Gap-removed media & data ▾',
     '仅在至少一个空隙已标记为移除时可用；切换只改变导出时间线，不会修改工程或媒体。': 'Available when at least one gap is marked for removal. The switch changes only the export timeline, never the project or media.',
@@ -336,7 +350,13 @@ export function initEditorI18n() {
     "确认标记、删除标记和修改空隙是不同操作；确认复核状态不会实际剪切媒体。导出前检查保留区间。": "Confirming a marker, deleting it and modifying gaps are separate operations. Confirming review status does not cut the media. Check the retained ranges before export.",
     "FFmpeg 将重新编码源视频并烧录当前字幕；长视频可能需要较长时间。": "FFmpeg will re-encode the source video with current subtitles; long videos may take a while.",
     "将当前字幕烧录进源视频；关闭 ASS 模式时使用样式库指定的 SRT 烧录样式，输出 MP4。": "Burn current subtitles into the source video as MP4; with ASS mode off, use the library’s assigned SRT burn style.",
+    '叠加字幕 ASS 定位': 'Overlay ASS cue positioning',
+    '多种样式': 'Mixed styles',
+    '部分字幕无法定位，请检查 ASS 预览后重试': 'Could not position all cues. Check ASS preview and retry.',
+    '选中的字幕没有可调整的位置': 'The selected cues have no positions to adjust.',
+    '副字幕 ASS 定位': 'Secondary ASS cue positioning',
     '主字幕 ASS 定位': 'Main ASS cue positioning',
+    '双击添加': 'Double-click to add',
     '逐句 ASS 定位': 'Per-cue ASS positioning',
     '重置定位': 'Reset position', '重置大小': 'Reset size', '倍率': 'Scale',
     'ASS 字幕缩放倍率': 'ASS subtitle scale multiplier',
@@ -711,6 +731,25 @@ export function initEditorI18n() {
     '开启后定时备份，手动保存也创建带时间戳的版本；超出上限清理最早版本。备份位于工程对应的 _maw/备份（英文界面为 backups）。': 'Create scheduled and manual-save snapshots; remove the oldest versions above the limit. Backups are stored in the project’s _maw/backups folder.',
     '工程备份需要本地 Server 绑定工程；浏览器另存为的文件不支持目录备份。': 'Project backups require a project bound to the local server. Files selected with browser Save As do not support directory backups.',
     '撤销': 'Undo', '重做': 'Redo', '撤销失败': 'Could not undo',
+    '显示分区': 'Show panels', '至少保留一个分区': 'Keep at least one panel visible',
+    '视频预览区': 'Video preview',
+    '合并相同字幕时只保留一次': 'Keep one copy when merging identical subtitles',
+    '拆分后合并': 'Split and merge',
+    '左半句合并至上一条': 'Merge left half into previous cue',
+    '右半句合并至下一条': 'Merge right half into next cue',
+    '拆分后将左半句并入上一条': 'Split and merge left half into previous cue',
+    '拆分后将右半句并入下一条': 'Split and merge right half into next cue',
+    '拆分后合并（Enter / B）': 'Split and merge (Enter / B)',
+    '同轨没有可合并的相邻字幕': 'There is no adjacent cue to merge on this track',
+    '相邻字幕时间重叠，无法安全合并': 'The operation would overlap cues on this track',
+    '请先解除相邻字幕的主副绑定': 'Unlink the adjacent cues before splitting and merging',
+    '相邻字幕关联了局部剪除范围，无法安全合并': 'An adjacent cue has a word-level cut that would be invalidated',
+    '相邻字幕样式或标记不同，无法安全合并': 'The adjacent cues have different formatting or labels',
+    '字幕已变更，请重新选择拆分点': 'The cues have changed. Choose the split point again.',
+    '此断点会丢失字词时间码，无法安全合并': 'This split point would lose word timing',
+    '已将左半句合并至上一条': 'Merged the left half into the previous cue',
+    '已将右半句合并至下一条': 'Merged the right half into the next cue',
+    '调整分区显示': 'Change panel visibility',
     '新建工程': 'New project', '创建并保存一个空白工程': 'Create and save a blank project',
     '当前有未保存的改动，是否确定新建工程？将丢失未保存内容。': 'There are unsaved changes. Create a new project and discard them?',
     '打开工程': 'Open project',
@@ -1076,6 +1115,18 @@ export function initEditorI18n() {
     '无法完成烧录文件操作，请检查保存位置权限或可用空间后重试': 'Could not finish the video file operation. Check the save location permissions and available space',
     '无法打开启动器保存对话框': 'Could not open the Launcher save dialog',
     '启动器已有保存对话框，请先完成或关闭': 'A Launcher save dialog is already open. Complete or close it first',
+    '将 MP3 转为 M4A': 'Convert MP3 to M4A',
+    '为避免跳转时声音错位，请选择工程所在的文件夹保存 M4A。原 MP3 会保留。': 'To keep audio in sync when seeking, choose the project folder to save the M4A. The original MP3 will be kept.',
+    '取消导入': 'Cancel import',
+    '选择工程文件夹': 'Choose project folder',
+    '正在将 MP3 转为 M4A…': 'Converting MP3 to M4A…',
+    'MP3 已转为 M4A 并保存。': 'MP3 converted and saved as M4A.',
+    'MP3 已转为 M4A，保存工程后将使用 M4A。': 'MP3 converted to M4A. Save the project to keep using the M4A.',
+    'MP3 转 M4A 失败，仍使用原音频，跳转可能不准。请检查 FFmpeg 和磁盘空间。': 'Could not convert MP3 to M4A. Seeking may be inaccurate with the original audio. Check FFmpeg and free disk space.',
+    'MP3 导入失败': 'MP3 import failed',
+    '工程正在保存或已切换，请在保存完成后重新导入。': 'The project is saving or has changed. Import again after saving finishes.',
+    '备份写入失败': 'Could not save the backup',
+    '最近工程设置写入失败': 'Could not save recent project settings',
     '与本地服务的连接中断，请重试': 'The connection to the local server was interrupted. Please try again',
     'FFmpeg 将重新编码源视频并烧录当前 ASS 字幕；长视频可能需要较长时间。': 'FFmpeg re-encodes the source video and burns the current ASS subtitles; long videos may take a while.',
     '按保留区域重新编码并烧录当前 ASS 字幕；切点帧级精确。': 'Re-encodes kept intervals and burns the current ASS subtitles; cuts are frame-accurate.',
@@ -1198,7 +1249,7 @@ export function initEditorI18n() {
     '双语字幕的副字幕在 ASS 导出与「ASS 字幕模式」预览中共用此样式。': 'Bilingual-subtitle extension cues share this style in ASS export and "ASS subtitle mode" preview.',
     'ASS 字幕模式下主字幕使用的样式；即当前 ASS 输出方案关联的样式，与样式库中的选择同步': 'The style used by the main subtitle in ASS subtitle mode; it is the style linked to the current ASS export profile and stays in sync with the style library',
     'ASS 字幕模式下副字幕使用的样式；双语字幕的副字幕共用一个样式，与样式库「副字幕样式」槽位同步': 'The style used by extension subtitles in ASS subtitle mode; bilingual-subtitle extension cues share one style, in sync with the "Extension-subtitle style" slot in the style library',
-    '展开字体列表': 'Toggle the font list', '可选字体': 'Available fonts', '无匹配字体': 'No matching fonts',
+    '展开字体列表': 'Toggle the font list', '可选字体': 'Available fonts', '无匹配字体': 'No matching fonts', '使用此字体名称': 'Use this font name',
     '选择播放器画面内字幕预览使用的字体族；输入可筛选可用字体': 'Choose the font family used by the subtitle preview in the player; type to filter available fonts',
     '开启后，播放器预览尽量按当前 ASS 默认方案渲染，只保留字幕文本中的显式换行；关闭时保持原有预览效果': 'When enabled, the player approximates the current ASS default profile and keeps only explicit subtitle line breaks; when disabled, the original preview is kept',
     '关闭时保持原有 CSS 预览；开启后使用 ASS 的字体、颜色、粗体、斜体、下划线、描边、阴影、对齐和动画预览，并只保留字幕文本中的显式换行，不自动折行。': 'When disabled, the original CSS preview is kept; when enabled, the player previews ASS font, color, bold, italic, underline, outline, shadow, alignment, and animations while keeping only explicit subtitle line breaks.',
@@ -1437,6 +1488,9 @@ export function initEditorI18n() {
     '保存工作区': 'Save workspace', '另存为工作区': 'Save workspace as', '删除工作区': 'Delete workspace',
     '工作区配置 ▾': 'Workspace configuration ▾', '导出工作区配置': 'Export workspace configuration', '导入工作区配置': 'Import workspace configuration',
     '开启后，拖动或微调同轨相邻字幕时默认保持联动；按住 {alt} 临时解除。关闭后默认独立调整；按住 {alt} 临时联动': 'When enabled, dragging or fine-tuning adjacent cues on the same track links them by default; hold {alt} to temporarily separate them. When disabled, they adjust independently by default; hold {alt} to temporarily link them.',
+    '允许拖动字幕覆盖': 'Allow subtitle drag overlap',
+    '已停在相邻字幕边界。按住 {alt} 拖动可覆盖。': 'Stopped at the adjacent subtitle boundary. Hold {alt} while dragging to overwrite.',
+    '开启后，直接拖动字幕块可越过同轨相邻字幕的边界，并缩短被覆盖的部分；不改变手柄或 Shift 换轨。': 'When enabled, drag subtitle blocks directly past neighboring cues on the same track and shorten the covered portions. Handles and Shift track switching are unchanged.',
     '关闭后默认独立调整相邻字幕；按住 {alt} 临时反转为联动。开启后默认吸附联动；按住 {alt} 临时解除。': 'When disabled, adjacent cues adjust independently by default; hold {alt} to temporarily link them. When enabled, linking is the default; hold {alt} to temporarily separate them.',
     '当前为相邻字幕自动吸附模式，按住 {alt} 可以临时解除吸附。': 'Auto-snap between adjacent subtitles is on. Hold {alt} to temporarily disable it.',
     '当前未启用相邻字幕自动吸附，按住 {alt} 可以临时启用。': 'Auto-snap between adjacent subtitles is off. Hold {alt} to temporarily enable it.',
@@ -1897,7 +1951,7 @@ export function initEditorI18n() {
     '按音频位置拆分副字幕': 'Split secondary subtitle at audio position',
     '按文字位置拆分': 'Split at text position', '跳转到字幕并播放': 'Seek to subtitle and play',
     '渐进拆分': 'Progressive split', '复制拆分': 'Duplicate split',
-    '分配表情包…': 'Assign sticker…', '删除表情包': 'Remove sticker',
+    '分配表情包…': 'Assign sticker…', '移除表情包': 'Remove sticker', '已移除表情包': 'Sticker removed',
     '标记颜色': 'Mark color', '清除颜色': 'Clear color',
     '移出颜色组': 'Remove from color group', '已移出颜色组': 'Removed from color group',
     '切换主字幕语言': 'Change main subtitle language',
@@ -2035,8 +2089,8 @@ export function initEditorI18n() {
     '点击复制媒体文件名': 'Click to copy the media file name',
     '点击复制媒体完整路径': 'Click to copy the full media path',
     '复制失败，请检查剪贴板权限。': 'Could not copy. Check clipboard permission.',
-    '点击替换；右键删除': 'Click to replace; right-click to delete',
-    '点击选择表情包；右键删除引用': 'Click to pick a sticker; right-click to remove the reference',
+    '点击替换；右键移除': 'Click to replace; right-click to remove',
+    '点击选择表情包；右键移除引用': 'Click to pick a sticker; right-click to remove the reference',
     '点击添加表情包': 'Click to add a sticker',
     '请用带工程文件路径的服务器命令启动，才能直接保存':
       'Start the server with a project file path to enable direct saving',
@@ -2620,6 +2674,23 @@ export function initEditorI18n() {
     }
     match = /^合并\s+(\d+)\s+条字幕$/.exec(text);
     if (match) return `Merge ${match[1]} subtitles`;
+    match = /^已移动 (\d+) 条字幕$/.exec(text);
+    if (match) return 'Moved ' + match[1] + (match[1] === '1' ? ' subtitle' : ' subtitles');
+    match = /^已分配表情包「(.+)」$/.exec(text);
+    if (match) return `Assigned sticker “${match[1]}”`;
+    match = /^ASS 样式 · (\d+) 条(?:，跳过 (\d+) 条)?$/.exec(text);
+    if (match) return `ASS style · ${match[1]} cues` + (match[2] ? `, ${match[2]} skipped` : '');
+    match = /^已修改 (\d+) 条字幕的 ASS (样式|位置|大小)(?:，跳过 (\d+) 条)?$/.exec(text);
+    if (match) {
+      const field = { 样式: 'style', 位置: 'position', 大小: 'scale' }[match[2]];
+      return `Updated ASS ${field} for ${match[1]} cue${match[1] === '1' ? '' : 's'}` + (match[3] ? `, ${match[3]} skipped` : '');
+    }
+    match = /^已清除 (\d+) 条字幕的颜色$/.exec(text);
+    if (match) return 'Cleared color from ' + match[1] + (match[1] === '1' ? ' subtitle' : ' subtitles');
+    match = /^已(禁用|启用) (\d+) 条$/.exec(text);
+    if (match) return `${match[1] === '禁用' ? 'Disabled' : 'Enabled'} ${match[2]} subtitle${match[2] === '1' ? '' : 's'}`;
+    match = /^已删除 (\d+) 条叠加字幕$/.exec(text);
+    if (match) return `Deleted ${match[1]} overlay subtitle${match[1] === '1' ? '' : 's'}`;
     match = /^已合并\s+(\d+)\s+条副字幕(，原绑定已解除)?$/.exec(text);
     if (match) return `Merged ${match[1]} secondary subtitle${match[1] === '1' ? '' : 's'}${match[2] ? '; previous bindings were removed' : ''}`;
     match = /^已合并\s+(\d+)\s+条(?:，(.+))?$/.exec(text);

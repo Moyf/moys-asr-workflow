@@ -25,7 +25,7 @@ function fixture() {
     MaweBoot: { DATA: project },
     AsrEditorUtils: { ...projectModel, ...groups, expandMainBoundCueRefs },
     MaweColors: { COLOR_BY_NAME: { blue: { name: 'blue', label: '蓝', value: '#00f' } } },
-    MaweCommands: { run(_label, mutate) { return mutate(); } },
+    MaweCommands: { run(_label, mutate) { return mutate({ commit() {} }); } },
     MaweHint: { flashHint() {} },
     MaweDom: { stickerModal: { classList: { remove() {} } } },
     overlaySticker: { stickerTargetTrack: 'main' },

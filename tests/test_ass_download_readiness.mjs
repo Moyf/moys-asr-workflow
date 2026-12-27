@@ -6,15 +6,13 @@ import { initModuleSource } from './helpers/init-module-source.mjs';
 import { exposeWindowGlobals } from './helpers/vm-window-globals.mjs';
 
 const source = initModuleSource('editor/io/editor-wiring-export-actions.js', { isolate: false });
-// initModuleSource has removed the initializer wrapper, leaving its return statement.
-const fn = parse(source, { ecmaVersion: 'latest', allowReturnOutsideFunction: true }).body
-  .find(node => node.type === 'FunctionDeclaration' && node.id.name === 'downloadPreparedAss');
+const fn = parse(source, { ecmaVersion: 'latest', allowReturnOutsideFunction: true }).body.find(node => node.type === 'FunctionDeclaration' && node.id.name === 'downloadPreparedAss');
 const code = source.slice(fn.start, fn.end);
 function fixture({ trackError, pickerError, writeError } = {}) {
   const calls = [];
   let release, reject;
   const ready = new Promise((resolve, fail) => { release = resolve; reject = fail; });
-  const context = { Blob, MaweBoot: { DATA: {} }, MaweProjectLoad: { projectBindingEpoch: 1 }, window: {
+  const context = { Blob, MaweBoot: { DATA: {} }, window: {
     AsrEditorUtils: { TrackPolicy: { assertExportable() { if (trackError) throw trackError; } } }, MaweAssFontAliases: {
     ensureCoverage: () => ready, pending: () => true, whenReady: () => ready,
   } }, MaweHost: { files: { hasSavePicker: () => true,
@@ -59,8 +57,8 @@ test('font/write failure propagates without silently exporting a second copy', a
 });
 
 test('project switch during cold ASS download never writes new project into the old filename', async () => {
-  const h = fixture();
-  const pending = h.run(); h.context.MaweProjectLoad.projectBindingEpoch++;
+  const h = fixture(); h.context.window.MaweProjectLoad = { projectBindingEpoch: 1 };
+  const pending = h.run(); h.context.window.MaweProjectLoad.projectBindingEpoch = 2;
   h.release(); await assert.rejects(pending, /工程已切换/);
   assert.deepEqual(h.calls, ['picker']);
 });

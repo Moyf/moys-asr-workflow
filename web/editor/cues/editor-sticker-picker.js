@@ -1,7 +1,6 @@
 import { editorDialogs } from '../../shared/editor-dialogs.js';
 import { MaweBoot } from '../boot/editor-boot.js';
 import { MaweCommands } from '../state/editor-commands.js';
-import { MaweCoreState } from '../state/editor-core-state.js';
 import { MaweMultiSubtitleCore } from '../state/editor-multi-subtitle-core.js';
 import { MaweSettings } from '../state/editor-settings.js';
 import { MaweState } from '../state/editor-state.js';
@@ -11,11 +10,10 @@ import { MaweSpeakerLabels } from '../styles/editor-speaker-labels.js';
 import { MaweDisplaySettings } from '../ui/editor-display-settings.js';
 import { MaweDom } from '../ui/editor-dom.js';
 import { MaweHint } from '../ui/editor-hint.js';
-import { updateSelectionCountText } from './editor-overlay-cue-selection.js';
 import { splitGroupsAtCutPoints } from './editor-segment-ops.js';
 import { refreshColorAssignmentUi, refreshStickerAssignmentUi } from './editor-color-filter.js';
-import { stickerUrl, updateMultiSelectionClasses } from './editor-selection.js';
-import { getOverlayTrack, stickerSegmentsForTrack, overlaySticker } from './overlay-track.js';
+import { pruneHiddenSelections, stickerUrl } from './editor-selection.js';
+import { getOverlayTrack, updateOverlayColors, stickerSegmentsForTrack, overlaySticker } from './overlay-track.js';
 import { AsrEditorUtils } from '../../shared/editor-utils.js';
 
 // 表情包选择器：网格渲染、分配/清除与时长拓展。
@@ -95,24 +93,29 @@ export function assignSticker(sticker) {
       MaweDisplaySettings.applyCueEditorDisplaySettings();
     }
     refreshStickerAssignmentUi();
-    MaweHint.flashHint(`已分配「${sticker.name}」`, 'success');
+    MaweHint.flashHint(`已分配表情包「${sticker.name}」`, 'success');
   });
 }
 
 
+
+function removeStickers(idxs, overlay) {
+  const track = overlay ? getOverlayTrack() : AsrEditorUtils.getMainTrack(MaweBoot.DATA);
+  const targets = new Set(idxs.filter(index => track?.segments?.[index]?.sticker_group_id));
+  if (!targets.size) return;
+  return MaweCommands.run('移除表情包', command => {
+    splitGroupsAtCutPoints(targets, 'sticker', 'sticker_ref', track.segments);
+    for (const index of targets) track.segments[index]._dirty = true;
+    if (overlay) track._dirty = true;
+    refreshStickerAssignmentUi();
+    command.commit({}, { text: '已移除表情包', undo: true });
+  });
+}
 
 export function clearStickerOnTargets() {
-  return MaweCommands.run('清除表情包', () => {
-    // 一次性切除所有目标 idx，触发组拆分
-    splitGroupsAtCutPoints(new Set(stickerTargetIdxs), 'sticker', 'sticker_ref',
-      overlaySticker.stickerTargetTrack === 'overlay' ? (getOverlayTrack()?.segments || []) : AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments);
-    MaweDom.stickerModal.classList.remove('show');
-    refreshStickerAssignmentUi();
-    MaweHint.flashHint('已清除', 'success');
-  });
+  MaweDom.stickerModal.classList.remove('show');
+  return removeStickers(stickerTargetIdxs, overlaySticker.stickerTargetTrack === 'overlay');
 }
-
-
 
   // 表情包预览 modal
 let previewIdx = -1;
@@ -131,20 +134,9 @@ export function openStickerPreview(idx, { overlay = false } = {}) {
 
 
 
-  // 删除表情包时级联清理引用：
-  // - 如果 idx 是 head，清掉所有 headIdx===idx 的 sticker_ref
-  // - 如果 idx 是 ref，仅清自己（不影响 head）
 export function removeStickerCascade(idx, { overlay = false } = {}) {
-  return MaweCommands.run('删除表情包', () => {
-    // 走组拆分：被切除的 idx 后面的同 group ref 自动晋升新 head
-    splitGroupsAtCutPoints(
-      new Set([idx]), 'sticker', 'sticker_ref',
-      overlay ? (getOverlayTrack()?.segments || []) : AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments,
-    );
-  });
+  return removeStickers([idx], overlay);
 }
-
-
 
   // 拓展表情包时间到多选范围
   // 选中范围内可以包含 sticker（head）或 sticker_ref（引用），都视作"已有表情包"
@@ -171,6 +163,7 @@ export function expandStickerTime(idxs) {
   // 数据结构与表情包同构：head 持完整 color，后续条持 color_ref（仅 name + headIdx）
   // 单选 → 设为 head；多选 → 第一条为 head，时间跨整个范围，后续为 ref
 function syncBoundMainColors(idxs, color) {
+  let changedCount = 0;
   const project = MaweBoot.DATA;
   const main = AsrEditorUtils.getMainTrack(project);
   const refs = idxs.filter(index => main.segments[index])
@@ -185,14 +178,16 @@ function syncBoundMainColors(idxs, color) {
       return changed ? [index] : [];
     });
     if (!indexes.length) continue;
+    changedCount += indexes.length;
     // A separate group prevents later independent secondary color edits from
     // changing the main track or unrelated members of an old secondary group.
     if (color) AsrEditorUtils.assignSubtitleGroup(project, track.segments, indexes, 'color', color);
     else splitGroupsAtCutPoints(new Set(indexes), 'color', 'color_ref', track.segments);
   }
+  return changedCount;
 }
 
-export function assignColor(idxs, colorName) {
+export function assignColor(idxs, colorName, overlayIdxs = []) {
   if (!idxs.length) return;
   if (MaweSpeakerLabels?.assignFromColorShortcut(AsrEditorUtils.getMainTrack(MaweBoot.DATA), idxs, colorName)) return;
   const def = MaweColors.COLOR_BY_NAME[colorName];
@@ -200,6 +195,7 @@ export function assignColor(idxs, colorName) {
   return MaweCommands.run('标记颜色', () => {
     const sorted = [...idxs].sort((a, b) => a - b);
     const main = AsrEditorUtils.getMainTrack(MaweBoot.DATA);
+    if (overlayIdxs.length) updateOverlayColors(getOverlayTrack(), overlayIdxs, { name: colorName, value: def.value });
     const currentGroupId = main.segments[sorted[0]]?.color_group_id;
     const currentColor = AsrEditorUtils.getSubtitleGroupValue(MaweBoot.DATA, main.segments[sorted[0]], 'color');
     const alreadyUnified = currentGroupId && currentColor?.name === colorName && currentColor?.value === def.value
@@ -212,7 +208,7 @@ export function assignColor(idxs, colorName) {
       ? main.segments.flatMap((segment, index) => segment.color_group_id === groupId ? [index] : []) : sorted;
     syncBoundMainColors(affected, { name: colorName, value: def.value });
     // 单条修改 lead（其 color_ref 成员仍指向它）或多选统一分配时，视为整组联动修改
-    const isUnifiedGroup = sorted.length > 1
+    const isUnifiedGroup = overlayIdxs.length > 0 || sorted.length > 1
       || AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments.filter(s => s.color_group_id === AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments[sorted[0]].color_group_id).length > 1;
     refreshColorAssignmentUi();
     MaweHint.flashHint(isUnifiedGroup
@@ -234,14 +230,17 @@ export function removeColorCascade(idx) {
 
 
 
-export function clearColorOnTargets(idxs) {
+export function clearColorOnTargets(idxs, overlayIdxs = []) {
   if (MaweSpeakerLabels?.assignFromColorShortcut(AsrEditorUtils.getMainTrack(MaweBoot.DATA), idxs, null)) return;
-  return MaweCommands.run('清除颜色', () => {
-    // 一次性切除所有目标 idx，触发组拆分
-    splitGroupsAtCutPoints(new Set(idxs), 'color', 'color_ref');
-    syncBoundMainColors(idxs, null);
+  return MaweCommands.run('清除颜色', (command) => {
+    const main = AsrEditorUtils.getMainTrack(MaweBoot.DATA);
+    const targets = new Set(idxs.filter(index => main.segments[index]?.color_group_id));
+    if (targets.size) splitGroupsAtCutPoints(targets, 'color', 'color_ref');
+    const count = targets.size + syncBoundMainColors(idxs, null)
+      + (overlayIdxs.length ? updateOverlayColors(getOverlayTrack(), overlayIdxs, null) : 0);
+    if (!count) return;
     refreshColorAssignmentUi();
-    MaweHint.flashHint('已清除颜色', 'success');
+    command.commit({}, { text: '已清除 ' + count + ' 条字幕的颜色', undo: true });
   });
 }
 
@@ -253,10 +252,16 @@ function assignTrackColor(track, idxs, colorName) {
   if (track.role === 'main') return colorName === null ? clearColorOnTargets(valid) : assignColor(valid, colorName);
   const color = colorName === null ? null : MaweColors.COLOR_BY_NAME[colorName];
   if (colorName !== null && !color) return;
-  return MaweCommands.run(color ? '标记颜色' : '清除颜色', () => {
+  return MaweCommands.run(color ? '标记颜色' : '清除颜色', command => {
     if (color) AsrEditorUtils.assignSubtitleGroup(MaweBoot.DATA, track.segments, valid, 'color',
       { name: color.name, value: color.value }, null, { replaceHead: true });
-    else splitGroupsAtCutPoints(new Set(valid), 'color', 'color_ref', track.segments);
+    else {
+      const targets = new Set(valid.filter(index => track.segments[index].color_group_id));
+      if (!targets.size) return;
+      splitGroupsAtCutPoints(targets, 'color', 'color_ref', track.segments);
+      command.commit({ cueList: true, waveform: 'full', preview: 'update' },
+        { text: '已清除 ' + targets.size + ' 条字幕的颜色', undo: true });
+    }
   }, { invalidate: { cueList: true, waveform: 'full', preview: 'update' } });
 }
 
@@ -305,35 +310,11 @@ export function toggleDisabled(idxs, track = 'main', { successDetail = null } = 
         if (targets.size) boundExtensionTargets.set(boundTrack, targets);
       });
     }
-    if (isExtension || boundExtensionTargets.size) MaweMultiSubtitleCore.markMultiSubtitleDirty();
+    if (isExtension) MaweMultiSubtitleCore.markMultiSubtitleStateDirty();
+    else if (boundExtensionTargets.size) MaweMultiSubtitleCore.markMultiSubtitleDirty();
+    if (isOverlay) overlayTrackObj._dirty = true;
     command.commit({ cueList: true });
-    // 隐藏开关开启时，刚禁用的项需从选中集移除（保持状态一致）
-    if (MaweDom.hideDisabled && !allDisabled) {
-      if (isOverlay) {
-        validIdxs.forEach((index) => {
-          MaweState.selection.remove('overlay', index);
-          MaweCoreState.container.querySelector(`.cue[data-overlay-idx="${index}"]`)?.classList.remove('selected');
-        });
-      } else {
-        const mainDisabled = new Set();
-        if (!isExtension) validIdxs.forEach((index) => mainDisabled.add(index));
-        const extensionDisabled = isExtension
-          ? new Map([[extensionTrack, new Set(validIdxs)]])
-          : boundExtensionTargets;
-        mainDisabled.forEach((index) => {
-          MaweState.selection.remove('main', index);
-          MaweCoreState.container.querySelector(`.cue[data-idx="${index}"]`)?.classList.remove('selected');
-        });
-        extensionDisabled.forEach((indexes) => indexes.forEach((index) => {
-          MaweState.selection.remove('extension', index);
-          MaweCoreState.container.querySelectorAll(
-            `.multi-cue[data-ext-idx="${index}"], .multi-extension-cue[data-ext-idx="${index}"]`,
-          ).forEach((el) => el.classList.remove('selected'));
-        }));
-        updateMultiSelectionClasses();
-        updateSelectionCountText();
-      }
-    }
+    if (MaweDom.hideDisabled && nextDisabled) pruneHiddenSelections();
     const action = allDisabled ? '启用' : '禁用';
     const extensionCount = [...boundExtensionTargets.values()]
       .reduce((total, indexes) => total + indexes.size, 0);

@@ -2,14 +2,21 @@
 // 颜色/合并/清除与波形新增等领域逻辑已收入 ESM 纯模块 overlay-track.js
 // （含 stickerTargetTrack / previewTrack 可变状态，经 overlaySticker 访问器
 // 读写）。
+import { MaweState } from '../state/editor-state.js';
 import { MaweDom } from '../ui/editor-dom.js';
-import { MaweHint } from '../ui/editor-hint.js';
-import { renderAll } from './editor-cue-panel.js';
 import { MaweStickerPicker } from './editor-sticker-picker.js';
 import { overlaySticker } from './overlay-track.js';
 
 export function initOverlayActionsWiring() {
   'use strict';
+
+// 目标下标只在本次工程中有效。拖入工程可绕过表情包弹窗。
+MaweState.observeProjectLoad(() => {
+  MaweDom.stickerModal?.classList.remove('show');
+  MaweDom.stickerPreviewModal?.classList.remove('show');
+  MaweStickerPicker.stickerTargetIdxs = [];
+  MaweStickerPicker.previewIdx = -1;
+});
 
 // === 表情包 ===
   // 顶层 DOM 监听随函数体在装配器调用位次执行，时机不变（G07 gate）。
@@ -27,16 +34,9 @@ document.getElementById('sticker-preview-close')?.addEventListener('click', () =
 MaweDom.stickerPreviewModal?.addEventListener('click', (e) => { if (e.target === MaweDom.stickerPreviewModal) MaweDom.stickerPreviewModal.classList.remove('show'); });
 document.getElementById('sticker-preview-delete')?.addEventListener('click', () => {
   if (MaweStickerPicker.previewIdx < 0) return;
-  // 如果删除的是 head，要把所有引用它的 sticker_ref 也清掉
   MaweStickerPicker.removeStickerCascade(MaweStickerPicker.previewIdx, { overlay: overlaySticker.previewTrack === 'overlay' });
   MaweDom.stickerPreviewModal.classList.remove('show');
-  renderAll();
-  MaweHint.flashHint('已删除', 'success');
 });
-
-// 删除表情包时级联清理引用：
-// - 如果 idx 是 head，清掉所有 headIdx===idx 的 sticker_ref
-// - 如果 idx 是 ref，仅清自己（不影响 head）
 
 document.getElementById('sticker-preview-replace')?.addEventListener('click', () => {
   if (MaweStickerPicker.previewIdx < 0) return;

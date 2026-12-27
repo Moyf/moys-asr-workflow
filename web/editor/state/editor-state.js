@@ -8,6 +8,7 @@ export function createEditorState(project) {
   // Cue references are the selection source of truth. Legacy index views are
   // resolved against the current project each time, including after a splice.
   const refs = new Map();
+  const passive = new Set(); // Paired highlighting is not an explicit edit target.
   const anchors = { main: null, extension: null, overlay: null };
   let currentRef = null;
   const key = ref => JSON.stringify([ref.track_id, ref.segment_id]);
@@ -35,14 +36,18 @@ export function createEditorState(project) {
       [track.id, new Set((track.segments || []).map(segment => segment?.id))]));
     return [...refs.values()].filter(ref => ids.get(ref.track_id)?.has(ref.segment_id));
   }
-  function putRef(ref, { activate = true } = {}) {
+  function putRef(ref, { activate = true, linked = false } = {}) {
     const stable = copy(ref);
-    refs.set(key(stable), stable);
+    const id = key(stable);
+    if (!linked) passive.delete(id);
+    else if (!refs.has(id)) passive.add(id);
+    refs.set(id, stable);
     if (activate) currentRef = stable;
   }
   function addRef(ref, options) { if (ref && resolve(ref)) putRef(ref, options); }
   function removeRef(ref) {
     if (!ref) return false;
+    passive.delete(key(ref));
     const removed = refs.delete(key(ref));
     if (currentRef && key(currentRef) === key(ref)) currentRef = null;
     return removed;
@@ -85,6 +90,8 @@ export function createEditorState(project) {
     set extensionAnchor(index) { setAnchor('extension', index); },
     get overlayAnchor() { return anchor('overlay'); },
     set overlayAnchor(index) { setAnchor('overlay', index); },
+    isPassiveMain(index) { const ref = refAt('main', index); return !!ref && passive.has(key(ref)); },
+    isPassiveExtension(index) { const ref = refAt('extension', index); return !!ref && passive.has(key(ref)); },
     indices(kind) { trackForKind(kind); return views[kind]; },
     add(kind, index, options) { const ref = refAt(kind, index); if (ref) putRef(ref, options); },
     addRef,
@@ -101,7 +108,7 @@ export function createEditorState(project) {
       next.forEach(ref => putRef(ref));
     },
     replaceRefs(next, active = null) {
-      refs.clear(); currentRef = null;
+      refs.clear(); passive.clear(); currentRef = null;
       const ids = new Map((project.tracks || []).map(track =>
         [track.id, new Set((track.segments || []).map(segment => segment?.id))]));
       for (const ref of next || []) if (ids.get(ref?.track_id)?.has(ref.segment_id)) putRef(ref, { activate: false });
@@ -111,10 +118,11 @@ export function createEditorState(project) {
     getSelectedCueRefs() { return validRefs().map(copy); },
     getCurrentCueRef() { return copy(current()); },
     getCurrentTrack() { return findTrack(current()?.track_id) || trackForKind('main'); },
-    snapshot() { return { refs: validRefs().map(copy), current: copy(current()),
+    snapshot() { return { linked: validRefs().filter(ref => passive.has(key(ref))).map(copy), refs: validRefs().map(copy), current: copy(current()),
       anchors: Object.fromEntries(Object.entries(anchors).map(([kind, ref]) => [kind, resolve(ref) ? copy(ref) : null])) }; },
     restore(snapshot) {
       this.replaceRefs(snapshot?.refs || [], snapshot?.current);
+      for (const ref of snapshot?.linked || []) if (refs.has(key(ref))) passive.add(key(ref));
       for (const kind of Object.keys(anchors)) anchors[kind] = resolve(snapshot?.anchors?.[kind]) ? copy(snapshot.anchors[kind]) : null;
     },
     // Existing transfer callers invoke this after the source splice. Removed
@@ -130,7 +138,7 @@ export function createEditorState(project) {
       return { wasSelected, nextAnchor: anchor(kind) };
     },
     anchor, setAnchor,
-    reset() { refs.clear(); currentRef = null; for (const kind of Object.keys(anchors)) anchors[kind] = null; },
+    reset() { refs.clear(); passive.clear(); currentRef = null; for (const kind of Object.keys(anchors)) anchors[kind] = null; },
   });
 
   const preferences = Object.seal({ editor: {} });

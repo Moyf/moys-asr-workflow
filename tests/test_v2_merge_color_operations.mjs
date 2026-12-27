@@ -39,6 +39,7 @@ function fixture() {
   const context = {
     MaweBoot: { DATA: project },
     AsrEditorUtils: {
+      planInsertedMergeSeparator: initRealEditorUtils().planInsertedMergeSeparator,
       ...groups, ...utils, ...projectModel, cloneJsonValue: structuredClone,
       getOverlayTrack: data => data.tracks.find(track => track.role === 'overlay'),
       canMergeSpeakerSegments: () => true,
@@ -76,6 +77,7 @@ function fixture() {
   };
   context.window = context;
   vm.createContext(exposeWindowGlobals(context));
+  vm.runInContext(plainModuleSource('editor/cues/editor-merge-separator.js'), context);
   vm.runInContext(plainModuleSource('editor/ui/editor-forge.js'), context);
   vm.runInContext(plainModuleSource('editor/cues/editor-segment-ops.js'), context);
   vm.runInContext(plainModuleSource('editor/cues/overlay-track.js'), context);
