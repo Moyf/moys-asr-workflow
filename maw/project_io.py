@@ -10,7 +10,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
-from maw.media import probe_audio_tracks, probe_video_fps, project_media_reference
+from maw.media import MediaConversionError, probe_audio_tracks, probe_video_fps, project_media_reference, project_mp3_m4a
 from maw.project import normalize_project
 
 # 工程级波形缓存键。生成端把它们合并进运行态工程供页面即时使用，落盘边界
@@ -201,12 +201,25 @@ def write_mosp(
         probe_media_path = Path(raw_media.strip()).expanduser()
         if not probe_media_path.is_absolute():
             probe_media_path = target.resolve().parent / probe_media_path
+    if probe_media_path and Path(probe_media_path).suffix.lower() == ".mp3":
+        try:
+            converted = project_mp3_m4a(
+                Path(probe_media_path), target.parent, ffmpeg_path=Path(ffprobe_path) if ffprobe_path else None,
+            )
+        except (OSError, MediaConversionError) as error:
+            print(f"[警告] MP3 转 M4A 失败，工程保留原音频，跳转可能不准：{error}")
+        else:
+            if converted != Path(probe_media_path):
+                print(f"[媒体] MP3 已转为 M4A：{converted.name}")
+                portable = rebase_project_media(portable, target, media_path=converted)
+                portable.pop("media_metadata", None)
+                probe_media_path = converted
     content = serialize_mosp(
-            portable,
-            media_path=probe_media_path,
-            ffprobe_path=ffprobe_path,
-            selected_audio_track=selected_audio_track,
-        )
+        portable,
+        media_path=probe_media_path,
+        ffprobe_path=ffprobe_path,
+        selected_audio_track=selected_audio_track,
+    )
     target.parent.mkdir(parents=True, exist_ok=True)
     descriptor, temporary = tempfile.mkstemp(prefix=f".{target.name}-", suffix=".tmp", dir=target.parent)
     try:

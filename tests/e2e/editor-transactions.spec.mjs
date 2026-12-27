@@ -145,7 +145,7 @@ test('no-op command and clearing an uncolored cue preserve redo with project sty
   expect(await snapshot(page)).toEqual(before);
   await page.evaluate(() => document.activeElement.blur());
   await page.keyboard.press('0');
-  await expect(page.getByText('已清除颜色', { exact: true })).toBeVisible();
+  await expect(page.locator('.hint-card').filter({ hasText: /已清除.*颜色/ })).toHaveCount(0);
   expect(await snapshot(page)).toEqual(before);
 });
 
