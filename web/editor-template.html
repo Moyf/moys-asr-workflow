@@ -202,6 +202,11 @@ __WAVEFORM_CSS__
       <span id="ai-preview-ready" role="status" aria-live="polite"></span>
       <button type="button" id="ai-preview-open" aria-haspopup="dialog" aria-controls="ai-preview-dialog">查看建议</button>
     </div>
+    <div class="ai-preview-entry" id="ai-saved-entry" hidden>
+      <span id="ai-saved-status" role="status"></span>
+      <button type="button" id="ai-saved-open" aria-haspopup="dialog">恢复核对</button>
+      <button type="button" id="ai-saved-delete">删除草稿</button>
+    </div>
   </div>
 </div>
 <dialog id="recovery-drafts-dialog" class="recovery-drafts-dialog" aria-labelledby="recovery-drafts-title">
@@ -3430,6 +3435,7 @@ __WAVEFORM_CSS__
 <dialog class="modal ai-preview-dialog" id="ai-preview-dialog" aria-labelledby="ai-preview-title" aria-describedby="ai-preview-hint">
   <div class="ai-preview-header">
     <h3 id="ai-preview-title">AI 建议</h3>
+    <button type="button" id="ai-preview-save" hidden title="保存当前建议到本机，后续编辑会自动更新。丢弃或全部应用后删除。">存到本机</button>
     <button type="button" id="ai-preview-close" autofocus>稍后查看</button>
   </div>
   <p class="modal-desc" id="ai-preview-hint">检查并编辑建议，再应用勾选的字幕。关闭窗口会保留建议。</p>

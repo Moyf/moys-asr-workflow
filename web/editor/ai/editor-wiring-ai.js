@@ -4,6 +4,8 @@
 import { MaweSettings } from '../state/editor-settings.js';
 import { MaweHint } from '../ui/editor-hint.js';
 import { MaweSettingsPanels } from '../ui/editor-settings-panels.js';
+import { wireSuggestionDrafts } from './editor-ai-drafts.js';
+import { MaweAiPreview } from './editor-ai-preview.js';
 import { MaweAiSettings } from './editor-ai-settings.js';
 import { MaweAiTasks } from './editor-ai-tasks.js';
 import { MaweAiStructureTasks } from './editor-ai-structure-tasks.js';
@@ -131,6 +133,7 @@ export function initMaweAiWiring() {
 
   wireSettingsControls();
   wireEditorSpeechRange();
+  wireSuggestionDrafts(MaweAiPreview);
   // 启动即预取一次设置：右键菜单与后续任务入口可用 provider 列表判断状态；
   // file:// 打开时 fetchSettings 返回 null，静默跳过。
   if (MaweAiSettings.serverAvailable()) {

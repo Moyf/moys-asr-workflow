@@ -1,0 +1,158 @@
+import { MaweBoot } from '../boot/editor-boot.js';
+import { MaweHost } from '../boot/editor-host.js';
+import { MaweState } from '../state/editor-state.js';
+import { MaweHint } from '../ui/editor-hint.js';
+import { MAWE_I18N } from '../../shared/editor-i18n.js';
+import { MaweAiTasks } from './editor-ai-tasks.js';
+import { MaweAiTextTasks } from './editor-ai-text-tasks.js';
+import { hasAiReview } from './editor-ai-review.js';
+
+const tr = message => MAWE_I18N.translateText(message);
+
+// Capture the source before the task starts. Only this digest, the cue ID,
+// proposed text and current check mark are needed to reconstruct a review.
+export async function originalDigests(cues) {
+  const originals = new Map();
+  await Promise.all(cues.map(async cue => {
+    const { id, text, segment, extension, bindingSnapshot } = cue;
+    const bytes = new TextEncoder().encode(JSON.stringify([
+      id, text, segment.start, segment.end, segment.items ?? null, extension, bindingSnapshot,
+    ]));
+    const digest = await crypto.subtle.digest('SHA-256', bytes);
+    originals.set(id, Array.from(new Uint8Array(digest), value => value.toString(16).padStart(2, '0')).join(''));
+  }));
+  return originals;
+}
+
+export function wireSuggestionDrafts(preview) {
+  const config = MaweBoot.SERVER_CONFIG;
+  const save = /** @type {HTMLButtonElement} */ (document.getElementById('ai-preview-save'));
+  const banner = document.getElementById('ai-saved-entry');
+  const restore = /** @type {HTMLButtonElement} */ (document.getElementById('ai-saved-open'));
+  const remove = /** @type {HTMLButtonElement} */ (document.getElementById('ai-saved-delete'));
+  if (!config?.recoveryDraftUrl || !config.canSave || !save || !banner || !crypto.subtle) return;
+  const binding = { bindingGeneration: config.bindingGeneration, sourceMediaId: config.sourceMediaId };
+  const valid = () => config.canSave && config.bindingGeneration === binding.bindingGeneration
+    && config.sourceMediaId === binding.sourceMediaId && !MaweState.projectLoadPending;
+  let saved, attached = null, active = null, timer, latest = '', ready = false;
+  let queue = Promise.resolve();
+  let saving = false;
+  const warn = error => MaweHint.flashHint(tr(error?.message || '无法保存本机核对草稿'), 'warning');
+
+  const request = async (action, extra = {}) => {
+    if (!valid()) throw new Error('工程或媒体已切换');
+    const response = await MaweHost.server.fetch(config.recoveryDraftUrl, {
+      method: 'POST', headers: { 'Content-Type': 'application/json', 'X-MAW-Request-Token': config.requestToken },
+      body: JSON.stringify({ action, binding, ...extra }),
+    });
+    const body = await response.json();
+    if (!body.ok || !response.ok) throw new Error(body.error || '无法保存本机核对草稿');
+    return body;
+  };
+  function display() {
+    const canSave = Boolean(ready && valid() && active?.draft);
+    save.hidden = !canSave;
+    save.disabled = saving || Boolean(active?.busy);
+    save.textContent = tr(saving ? '正在存草稿…' : attached ? '已存到本机' : '存到本机');
+    banner.hidden = !valid() || !saved?.draft || Boolean(active);
+    if (!banner.hidden) document.getElementById('ai-saved-status').textContent =
+      tr('本机有未完成的 AI 建议') + ' · ' + saved.draft.rows.length;
+    restore.disabled = remove.disabled = saving;
+  }
+  // Serialize writes and compare an opaque revision on every save/delete.
+  // A newer save from another window is never silently overwritten.
+  function update(draft) {
+    clearTimeout(timer);
+    const encoded = JSON.stringify(draft);
+    if (encoded === latest) return;
+    latest = encoded;
+    saving = true;
+    display();
+    queue = queue.then(async () => {
+      if (!valid()) return;
+      const result = await request(draft ? 'ai-save' : 'ai-delete', {
+        stamp: saved?.stamp ?? null, ...(draft ? { draft } : {}),
+      });
+      saved = { draft, stamp: result.stamp };
+    }).catch(error => {
+      if (encoded === latest) { latest = ''; attached = null; }
+      warn(error);
+    }).finally(() => {
+      if (encoded === latest || !latest) { saving = false; display(); }
+    });
+  }
+  function persist() {
+    if (active && attached === active.identity && active.draft && !active.busy) {
+      update(active.draft.capture(active.rows));
+    }
+  }
+  function sync(pending, immediate = false) {
+    active = pending;
+    if (pending?.draft?.resumed) {
+      attached = pending.identity;
+      pending.draft.resumed = false;
+    }
+    display();
+    if (!attached) return;
+    clearTimeout(timer);
+    if (immediate) persist();
+    else timer = setTimeout(persist, 300);
+  }
+  function clear(pending) {
+    clearTimeout(timer);
+    if (attached && attached === pending?.identity) {
+      attached = null;
+      update(null);
+    }
+    active = null;
+    display();
+  }
+  save.onclick = () => {
+    if (!active?.draft || !ready || !valid() || saving) return;
+    if (saved?.draft && !attached && !confirm(tr('本机已有一份未完成的核对草稿。要用当前建议替换吗？'))) return;
+    attached = active.identity;
+    persist();
+  };
+  remove.onclick = () => {
+    if (!saving && saved?.draft && confirm(tr('删除本机保存的核对草稿？工程内容不会改变。'))) update(null);
+  };
+  restore.onclick = async () => {
+    if (saving || !saved?.draft || !valid()) return;
+    if (MaweAiTasks.active) return warn(new Error('已有 AI 任务进行中，请等它完成或取消后再试'));
+    if (preview.hasPending() || hasAiReview()) return warn(new Error('请先处理或丢弃已有的 AI 建议'));
+    restore.disabled = remove.disabled = true;
+    try {
+      const { draft } = saved;
+      await MaweAiTextTasks.resumeDraft(draft);
+    } catch (error) { warn(error); }
+    finally { display(); }
+  };
+  // A cancelled or invalid file open leaves the same native project in place.
+  // Wait for earlier writes and check the binding again after the load settles.
+  async function readSaved() {
+    const generation = MaweState.projectLoadGeneration;
+    const current = () => generation === MaweState.projectLoadGeneration && valid();
+    await queue;
+    if (!current()) return;
+    try {
+      const result = await request('ai-read');
+      if (!current()) return;
+      saved = result;
+      latest = JSON.stringify(result.draft);
+      ready = true;
+      display();
+    } catch (error) { if (current()) warn(error); }
+  }
+  preview.setRecovery({ sync, clear, persist });
+  MaweState.observeProjectLoad(() => {
+    clearTimeout(timer);
+    attached = null;
+    ready = false;
+    saved = null;
+    if (active?.draft) preview.clear();
+    display();
+  }, readSaved);
+  document.addEventListener('visibilitychange', () => { if (document.hidden) persist(); });
+  document.addEventListener('mawe:languagechange', display);
+  void readSaved();
+}

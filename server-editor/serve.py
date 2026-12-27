@@ -4091,7 +4091,25 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
             request = self.read_json_request()
             store = RecoveryDrafts(default_app_data_root() / "editor-recovery")
             action = request.pop("action", None)
-            if action == "list" and not request:
+            if action in ("ai-read", "ai-save", "ai-delete"):
+                from maw.editor_suggestion_drafts import SuggestionDrafts
+
+                server = self.editor_server
+                with server.settings_lock:
+                    binding = request.pop("binding", None)
+                    if not isinstance(binding, dict):
+                        raise ValueError
+                    server._check_project_binding_locked(binding)
+                    project = server.project
+                if not project.json_path:
+                    raise DraftConflict("请先保存工程")
+                project.require_current_media()
+                media = project.source_media_path or project.media_path
+                result = SuggestionDrafts(default_app_data_root() / "editor-ai-suggestions").exchange(
+                    project.json_path, media, project.audio_track, dict(project.media_revisions).get(media),
+                    action, request,
+                )
+            elif action == "list" and not request:
                 result = {"drafts": store.list()}
             elif action == "load" and request.keys() == {"draft_id", "revision"}:
                 result = {"draft": store.load(**request)}
@@ -4113,8 +4131,8 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
             status, result = HTTPStatus.FORBIDDEN, {"error": "草稿目录或文件无法保证隐私", "code": "draft_privacy"}
         except FileNotFoundError:
             status, result = HTTPStatus.CONFLICT, {"error": "草稿已删除，请重新查看", "code": "draft_missing"}
-        except DraftConflict:
-            status, result = HTTPStatus.CONFLICT, {"error": "草稿已更新或删除，请重新查看"}
+        except (DraftConflict, ProjectBindingChangedError):
+            status, result = HTTPStatus.CONFLICT, {"error": "工程或草稿已变化，请重新查看"}
         except (ValueError, TypeError, KeyError, ProjectValidationFailed):
             status, result = HTTPStatus.BAD_REQUEST, {"error": "草稿内容无效或保存位置不安全"}
         except OSError:

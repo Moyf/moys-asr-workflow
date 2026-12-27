@@ -70,16 +70,21 @@ test('the main text evidence stays unavailable until a valid new checkpoint is e
 test('only the current project load can release saving, and replacement cancels registered media work', () => {
   const state = loadState();
   let cancelled = 0;
-  const stop = state.observeProjectLoad(() => cancelled++);
+  const finished = [];
+  const stop = state.observeProjectLoad(() => cancelled++, () => finished.push(state.projectLoadGeneration));
   const old = state.beginProjectLoad();
   const next = state.beginProjectLoad();
   state.finishProjectLoad(old);
+  assert.deepEqual(finished, []);
   assert.equal(state.projectLoadPending, true);
   state.finishProjectLoad(next);
+  state.finishProjectLoad(next);
+  assert.deepEqual(finished, [next]);
   assert.equal(state.projectLoadPending, false);
   assert.equal(cancelled, 2);
   stop();
-  state.beginProjectLoad();
+  state.finishProjectLoad(state.beginProjectLoad());
+  assert.deepEqual(finished, [next]);
   assert.equal(cancelled, 2);
 });
 

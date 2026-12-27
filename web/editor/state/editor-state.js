@@ -393,19 +393,21 @@ export function createEditorState(project) {
 
   let projectLoadGeneration = 0;
   let projectLoadPending = false;
-  const projectLoadObservers = new Set();
-  function observeProjectLoad(callback) {
-    projectLoadObservers.add(callback);
+  const projectLoadObservers = new Map();
+  function observeProjectLoad(callback, onFinish = null) {
+    projectLoadObservers.set(callback, onFinish);
     return () => projectLoadObservers.delete(callback);
   }
   function beginProjectLoad() {
     projectLoadPending = true;
     projectLoadGeneration += 1;
-    for (const callback of [...projectLoadObservers]) callback();
+    for (const callback of [...projectLoadObservers.keys()]) callback();
     return projectLoadGeneration;
   }
   function finishProjectLoad(generation) {
-    if (generation === projectLoadGeneration) projectLoadPending = false;
+    if (generation !== projectLoadGeneration || !projectLoadPending) return;
+    projectLoadPending = false;
+    for (const callback of [...projectLoadObservers.values()]) callback?.();
   }
   function waitForProjectLoad(promise, generation) {
     return new Promise((resolve, reject) => {

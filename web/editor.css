@@ -5359,7 +5359,9 @@
 
   .ai-preview-entry[hidden], .ai-preview-dialog:not([open]) { display: none; }
   #ai-preview-filter[hidden] { display: none; }
-  #ai-preview-ready { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+  #ai-preview-save[hidden] { display: none; }
+  #ai-preview-save { margin-inline-start: auto; }
+  #ai-saved-status, #ai-preview-ready { flex: 1; min-width: 0; overflow-wrap: anywhere; }
   .ai-preview-entry button, .ai-preview-header button, .ai-preview-copy, #ai-preview-filter {
     flex-shrink: 0; border: 1px solid var(--btn-border); border-radius: var(--radius-sm);
     background: var(--btn-bg); color: var(--btn-text); padding: 5px 9px; cursor: pointer; font-size: 12px;

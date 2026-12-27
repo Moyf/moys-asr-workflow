@@ -28,6 +28,9 @@ import { submitAiBatch } from './editor-ai-batch.js';
 import { aiReviewEnabled } from './editor-ai-preferences.js';
 import { hasAiReview } from './editor-ai-review.js';
 
+import { originalDigests } from './editor-ai-drafts.js';
+import { offerTerms } from './editor-ai-review-tools.js';
+
 export let MaweAiTextTasks;
 
 export function initMaweAiTextTasks() {
@@ -37,6 +40,9 @@ export function initMaweAiTextTasks() {
   const PROMPTS_STORAGE_KEY = 'moy.asr.editor.ai.prompts.v1';
   const TEXT_TASK_KINDS = Object.freeze(['ai-bold', 'ai-translate', 'ai-emoji']);
   const TEXT_TASK_LABELS = Object.freeze({
+    'ai-proofread': 'AI 校对',
+    'ai-terms': '专名统一',
+    'ai-instruct': '选区指令',
     'ai-bold': 'AI 加粗关键词',
     'ai-translate': 'AI 翻译为副字幕',
     'ai-emoji': 'AI Emoji 点缀',
@@ -528,8 +534,19 @@ export function initMaweAiTextTasks() {
 
   // === 任务入口 ===
 
-  function runTextTask(kind, targets = [], { targetLanguage = null } = {}) {
-    if (!MaweAiSettings.serverAvailable()) {
+  function resumeDraft(saved) {
+    const track = AsrEditorUtils.getMainTrack(MaweBoot.DATA);
+    const ids = new Map(track.segments.map((segment, index) => [segment.id, index]));
+    const targets = saved.rows.map(row => ids.get(row.id));
+    if (track.id !== saved.track || !targets.every(Number.isInteger)) {
+      throw new Error('原字幕已修改或删除，无法恢复这份草稿。');
+    }
+    return runTextTask(saved.kind, targets, { targetLanguage: saved.language, saved });
+  }
+
+  function runTextTask(kind, targets = [], { targetLanguage = null, instruction = '', saved = null } = {}) {
+    const local = kind === 'ai-terms';
+    if (!local && !MaweAiSettings.serverAvailable()) {
       MaweHint.flashHint('AI 功能仅在本地服务器版编辑器可用（当前通过 file:// 打开）', 'invalid');
       return;
     }
@@ -558,28 +575,42 @@ export function initMaweAiTextTasks() {
         ? (targetLanguage === 'zh' || targetLanguage === 'en' ? targetLanguage : translationTargetLang(cues, extensionTrack))
         : detectTaskLang(cues),
       customPrompt: customPrompts[kind] || null,
+      ...(kind === 'ai-instruct' ? { instruction } : {}),
     };
-    const validatePreset = !payload.customPrompt;
-    const reviewAtStart = kind !== 'ai-translate' && aiReviewEnabled('internal');
+    const validatePreset = (saved ? saved.validatePreset : !payload.customPrompt) && ['ai-bold', 'ai-emoji'].includes(kind);
+    // Only the two existing formatting presets can bypass preview. Free-form
+    // changes and proofreading must reach the risk screen even when it is off.
+    const reviewAtStart = saved || !['ai-bold', 'ai-emoji'].includes(kind) || aiReviewEnabled('internal');
     const label = TEXT_TASK_LABELS[kind] || 'AI 文本任务';
     const previewLabel = kind !== 'ai-translate' ? label : payload.customPrompt ? 'AI 按提示词翻译为副字幕'
       : payload.lang === 'en' ? 'AI 翻译为英文副字幕' : 'AI 翻译为中文副字幕';
     // 提交时记录工程/媒体绑定：完成时不一致说明上下文已切换，结果整体丢弃（#4）。
     const taskContext = captureTaskContext();
+    const trackId = AsrEditorUtils.getMainTrack(MaweBoot.DATA)?.id;
+    const canRecover = MaweBoot.SERVER_CONFIG?.canSave && trackId && !taskContext.localMedia
+      && cues.length <= 2000 && cues.every(cue => cue.segmentId) && globalThis.crypto?.subtle;
+    const digestTask = canRecover ? originalDigests(cues).catch(() => null) : null;
     let presented = false;
     let expectedTrackId = extensionTrack?.id ?? null;
     const presentResult = async (result, isCurrent = () => true, onWait = () => {}) => {
       if (!taskContextCurrent(taskContext)) return false;
       if (!await waitForOtherReview(taskContext, isCurrent, onWait)) return false;
+      const originals = await digestTask;
+      if (!taskContextCurrent(taskContext) || !isCurrent()) return false;
+      if (saved && (!originals || saved.extension !== expectedTrackId || saved.rows.length !== cues.length
+        || saved.rows.some(row => originals.get(row.id) !== row.original))) {
+        throw new Error('原字幕、时间或副轨绑定已变化，无法恢复这份草稿。');
+      }
+      const selected = new Map(saved?.rows.map(row => [row.id, row.checked]) || []);
       const texts = result && typeof result.texts === 'object' && result.texts ? result.texts : {};
       const byId = new Map(cues.map((cue) => [cue.id, cue]));
       const translation = kind === 'ai-translate';
-      const rows = cues.map((cue) => ({
+      const rows = cues.filter(cue => !local || typeof texts[cue.id] === 'string').map((cue) => ({
         id: cue.id, index: cue.index, start: cue.segment?.start, end: cue.segment?.end,
         source: cue.text, before: translation ? cue.extension?.text || '' : cue.text,
         after: typeof texts[cue.id] === 'string' ? texts[cue.id] : '',
-        checked: !(translation && cue.extension), translation,
-        editable: kind === 'ai-bold' || kind === 'ai-emoji',
+        checked: selected.get(cue.id) ?? !(translation && cue.extension), translation, restored: Boolean(saved),
+        editable: !translation, screenRisk: kind === 'ai-proofread' || kind === 'ai-instruct',
         formatPreset: validatePreset && !translation ? kind : null,
       }));
       const refresh = (currentRows, direct = false) => currentRows.map((row) => {
@@ -642,10 +673,34 @@ export function initMaweAiTextTasks() {
           return taskContextCurrent(taskContext);
         }
       }
-      if (!MaweAiPreview?.present({ label: previewLabel, rows, refresh, apply })) throw new Error('无法保存 AI 建议，请先处理已有结果');
+      const draft = originals && {
+        resumed: Boolean(saved),
+        capture(remaining) {
+          return { kind, track: trackId, extension: expectedTrackId, validatePreset, language: payload.lang,
+            rows: remaining.map(row => ({ id: row.id, after: row.after, checked: Boolean(row.checked), original: originals.get(row.id) })) };
+        },
+      };
+      if (!MaweAiPreview?.present({ label: previewLabel, rows, refresh, apply, draft })) throw new Error('无法保存 AI 建议，请先处理已有结果');
       presented = true;
       return true;
     };
+    if (saved) {
+      const texts = Object.fromEntries(saved.rows.map(row => [row.id, row.after]));
+      return presentResult({ texts }).then(accepted => {
+        if (!accepted) throw new Error('工程或媒体已切换');
+        MaweAiPreview.open();
+      });
+    }
+    if (local) {
+      offerTerms(cues.map(cue => ({ id: cue.id, before: cue.text, after: cue.text, editable: true })), async edits => {
+        try {
+          const texts = Object.fromEntries(edits.map(({ row, value }) => [row.id, value]));
+          if (await presentResult({ texts })) MaweAiPreview.open();
+          else MaweHint.flashHint('工程或媒体已切换，已丢弃本次 AI 结果', 'warning');
+        } catch (error) { MaweHint.flashHint(error.message, 'warning'); }
+      });
+      return;
+    }
     MaweAiTasks.begin(kind, payload, label, {
       beforeComplete: (isCurrent, result, onWait) => presentResult(result, isCurrent, onWait),
     }).then(
@@ -659,7 +714,7 @@ export function initMaweAiTextTasks() {
 
 
   MaweAiTextTasks = Object.freeze({
-    runTextTask,
+    runTextTask, resumeDraft,
     beginPipeline(options) { return beginAiPipeline(options); },
     openPromptsModal,
     collectTaskCues,
