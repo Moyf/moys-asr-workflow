@@ -143,7 +143,7 @@ test('copy review supports scoped collapse, editing, reset and matching result p
 test('generated checklist is standalone, preserves legacy progress and expands narrow controls',async({page},testInfo)=>{
   const output=testInfo.outputPath('checklist.html');
   execFileSync(process.env.MAW_E2E_PYTHON||'python',[
-    'tools/verification-checklist/build.py','--data','tools/verification-checklist/examples/checklist.json','--output',output,
+    'tools/verification-checklist/build.py','--classic','--data','tools/verification-checklist/examples/checklist.json','--output',output,
   ],{timeout:15000});
   const html=readFileSync(output,'utf8');
   expect(html).not.toContain('src="../../shared/');
@@ -236,7 +236,7 @@ test('changelog editor keeps empty unreleased selected and supports adding its f
 
 test('narrow checklist exposes storage warnings outside its collapsed actions',async({page},testInfo)=>{
   const output=testInfo.outputPath('checklist-warning.html');
-  execFileSync(process.env.MAW_E2E_PYTHON||'python',['tools/verification-checklist/build.py','--data','tools/verification-checklist/examples/checklist.json','--output',output],{timeout:15000});
+  execFileSync(process.env.MAW_E2E_PYTHON||'python',['tools/verification-checklist/build.py','--classic','--data','tools/verification-checklist/examples/checklist.json','--output',output],{timeout:15000});
   await page.setViewportSize({width:375,height:812});
   await page.goto(fileUrl(output));
   await page.evaluate(()=>{Storage.prototype.setItem=function(){throw new DOMException('quota','QuotaExceededError');};});

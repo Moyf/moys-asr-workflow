@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import test from 'node:test';
 import { createUtilsModule } from '../web/shared/utils/history.js';
+import { createScopedUndoNotice } from '../web/editor/state/editor-scoped-undo.js';
 import { initModuleSource, invokedInitModuleSource } from './helpers/init-module-source.mjs';
 
 const source = readFileSync(new URL('../web/editor/media/editor-audio-processing.js', import.meta.url), 'utf8');
@@ -15,7 +16,7 @@ const clone = value => JSON.parse(JSON.stringify(value));
 const result = (extra = {}) => ({ ok: true, status: 'measured', integratedLufs: -30, truePeakDbtp: -3,
   audioTrack: 0, measurementSource: 'preview', bindingGeneration: 1, sourceMediaId: 'source-a', ...extra });
 const response = data => ({ ok: true, json: async () => data });
-function fixture(transport = async () => response(result())) {
+function fixture(transport = async () => response(result()), enqueue = queueMicrotask) {
   const calls = [], routes = [], contexts = [], nodes = new Map(), panels = [], gainNodes = [];
   function node() {
     const listeners = new Map(), classes = new Set();
@@ -49,7 +50,7 @@ function fixture(transport = async () => response(result())) {
       routes.push(route); return route;
     }
   }
-  const context = vm.createContext({ URL, AbortController, DOMException, setTimeout, clearTimeout, AudioContext,
+  const context = vm.createContext({ URL, queueMicrotask: enqueue, AbortController, DOMException, setTimeout, clearTimeout, AudioContext,
     location: { href: 'http://localhost/', origin: 'http://localhost' },
     document: { getElementById(id) { if (!nodes.has(id)) nodes.set(id, node()); return nodes.get(id); }, addEventListener() {} },
     MaweBoot: { DATA: { segments: [] }, SERVER_CONFIG: { requestToken: 'token', bindingGeneration: 1, sourceMediaId: 'source-a' } },
@@ -68,11 +69,23 @@ function fixture(transport = async () => response(result())) {
   context.MaweWordTiming = { clearSelection() {} };
   context.MaweHint = { flashHint() {} };
   context.MaweInlineEdit = {};
+  context.createScopedUndoNotice = createScopedUndoNotice;
   vm.runInContext(invokedInitModuleSource('editor/state/editor-history.js', 'initMaweHistory'), context);
   vm.runInContext(source, context);
   context.MaweAudioProcessing.init();
   return { context, api: context.MaweAudioProcessing, state: context.MaweState, calls, routes, contexts, nodes, panels, player, node, gainNodes };
 }
+
+test('audio changes schedule undo notice refresh again after the first refresh', async () => {
+  let refreshes = 0;
+  const f = fixture(undefined, callback => queueMicrotask(() => { refreshes++; callback(); }));
+  f.api.change({ gain_db: 6 });
+  await Promise.resolve();
+  assert.equal(refreshes, 1);
+  f.api.change({ gain_db: -6 });
+  await Promise.resolve();
+  assert.equal(refreshes, 2);
+});
 
 test('gap audio automation uses a separate gate at unity project gain and preserves listening controls', async () => {
   const f = fixture();

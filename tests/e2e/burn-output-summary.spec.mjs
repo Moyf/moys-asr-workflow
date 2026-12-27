@@ -53,6 +53,9 @@ test('burn summary describes the selected subtitle route, audio, gaps and sugges
       return [r('dl').top - r('h3').bottom, r('.burn-video-encoding-fields').top - r('dl').bottom];
     });
     expect(Math.min(...layout)).toBeGreaterThanOrEqual(8);
+    const rowGap = await summary.evaluate(el => Number.parseFloat(getComputedStyle(el).rowGap));
+    expect(rowGap).toBeGreaterThanOrEqual(8);
+    console.log(`Burn summary spacing: above=${layout[0]}px, below=${layout[1]}px, row=${rowGap}px`);
     await dialog.screenshot({ path: testInfo.outputPath('burn-summary.png') });
     await dialog.locator('[data-cancel]').click();
     await mode.click();

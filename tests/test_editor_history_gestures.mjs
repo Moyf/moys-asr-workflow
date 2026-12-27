@@ -3,6 +3,8 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import vm from 'node:vm';
 import { createUtilsModule } from '../web/shared/utils/history.js';
+import { createEditorState } from '../web/editor/state/editor-state.js';
+import { createScopedUndoNotice } from '../web/editor/state/editor-scoped-undo.js';
 import { invokedInitModuleSource } from './helpers/init-module-source.mjs';
 
 const clone = value => JSON.parse(JSON.stringify(value));
@@ -18,12 +20,13 @@ function fixture() {
   const context = vm.createContext({ window: { AsrEditorUtils: {
     ...utils, normalizeMarkers: clone, cloneMarkerValue: clone,
   }, removeEventListener() {} }, document: { getElementById: id => buttons[id] },
-  MaweBoot: { DATA: data }, MaweState: { changes: {}, markProjectDirty() {} },
+  MaweBoot: { DATA: data }, MaweState: createEditorState(data), queueMicrotask,
   MaweCoreState: {}, MaweHint: { flashHint() {} },
   MaweInlineEdit: { editingState: null },
   MaweWordTiming: { clearSelection() {} },
   MaweMarkerEditing: { afterExternalMarkersChange() {} },
   });
+  context.createScopedUndoNotice = createScopedUndoNotice;
   vm.runInContext(invokedInitModuleSource('editor/state/editor-history.js', 'initMaweHistory'), context);
   // Exercise the production cancellation path, including releasing the drag
   // and its transaction, rather than replacing cancelCueDrag with a spy.
