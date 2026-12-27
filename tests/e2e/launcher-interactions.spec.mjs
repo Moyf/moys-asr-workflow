@@ -381,7 +381,9 @@ test('alignment model shortcut opens the selected model without changing the ASR
   // Complete setup through the real UI flow while retaining cloud ASR settings.
   await expect(page.locator('#prepareAlignmentModel')).toBeDisabled();
   await expect(page.locator('#localAlignmentModelStatus')).toContainText('Missing dependencies');
-  await page.locator('#localAlignmentModelStatus button').click();
+  await expect(page.locator('#prepareAlignmentModel')).toBeHidden();
+  await expect(page.locator('#localAlignmentModelDetails')).toContainText('Install local model support');
+  await page.getByRole('button', { name: 'Open local runtime', exact: true }).click();
   await expect(page.locator('#localRuntimePanel')).toBeVisible();
   await expect(page.locator('#settingsRuntimeTab')).toHaveAttribute('aria-selected', 'true');
   await page.locator('#refreshLocalRuntime').click();
@@ -394,6 +396,8 @@ test('alignment model shortcut opens the selected model without changing the ASR
   await expect(page.locator('#model')).toHaveValue(asrModel);
   await page.locator('#navToolbox').click();
   await shortcut.click();
+  await expect(page.locator('#prepareAlignmentModel')).toBeVisible();
+  await expect(page.locator('#localAlignmentModelStatus button')).toHaveCount(0);
   await expect(page.locator('#prepareAlignmentModel')).toBeEnabled();
   const selectedModel = page.locator(`#localAlignmentModelList [data-model-id="${modelId}"]`);
   await expect(selectedModel).not.toHaveClass(/\bready\b/);
@@ -885,6 +889,13 @@ test('runtime upgrade and alignment model states distinguish files, validation, 
   expect(modelLayout.noteRight).toBeGreaterThanOrEqual(modelLayout.statusRight - 1);
   expect(modelLayout.statusHeight).toBeLessThan(24);
   await expect(page.locator('#localAlignmentModelStatus')).toContainText('未下载 · 缺少依赖');
+  const setup = page.locator('#localAlignmentModelStatus button');
+  await expect(setup).toHaveText('前往本地运行环境');
+  await expect(page.locator('#localAlignmentModelDetails')).toContainText('升级并验证运行环境');
+  expect(await setup.evaluate(button => {
+    const hint = document.querySelector('#localAlignmentModelDetails .hint');
+    return hint.getBoundingClientRect().top - button.getBoundingClientRect().bottom;
+  })).toBeGreaterThanOrEqual(8);
   const recognitionModel = await page.evaluate(() => window.MAWLauncher.config.providers
     .find((item) => item.id === 'local').models.find((model) => !model.supportsWordTimestamps).id);
   await page.locator('#navTranscribe').click();

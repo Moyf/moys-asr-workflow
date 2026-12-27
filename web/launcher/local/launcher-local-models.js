@@ -448,6 +448,11 @@ function renderAlignmentComponent() {
     : t("component_checking");
 }
 
+function localRuntimeAction(runtime) {
+  if (localRuntimeUpgradeInfo(runtime)) return t("local_runtime_upgrade_action");
+  return t(runtime.status === "missing" ? "local_runtime_install" : "local_runtime_repair");
+}
+
 function renderLocalRuntime({ syncPaths = true } = {}) {
   const runtime = state.config.localRuntime || {};
   const installing = state.localRuntimeInstalling || runtime.status === "installing";
@@ -479,7 +484,7 @@ function renderLocalRuntime({ syncPaths = true } = {}) {
   const button = $("installLocalRuntime");
   button.disabled = false;
   button.classList.toggle("hidden", !installing && runtime.status === "ready");
-  button.textContent = installing || runtime.status === "installing" ? t("local_runtime_cancel") : (upgrade ? t("local_runtime_upgrade_action") : (runtime.status === "missing" ? t("local_runtime_install") : t("local_runtime_repair")));
+  button.textContent = installing || runtime.status === "installing" ? t("local_runtime_cancel") : localRuntimeAction(runtime);
   renderStopping("runtime");
   $("refreshLocalRuntime").disabled = installing;
   $("localRuntimeProgress").classList.toggle("hidden", !installing);
@@ -822,12 +827,12 @@ function alignmentModelStatus(model) {
   return { preparing, runtimeReady, dependenciesMissing, statusKey };
 }
 
-function appendAlignmentModelDependencyStatus(target) {
-  target.append(document.createTextNode(` · ${t("alignment_model_dependencies_missing")} · `));
+function appendAlignmentRuntimeLink(target, needsSetup) {
+  if (!needsSetup) target.append(document.createTextNode(" · "));
   const configure = document.createElement("button");
   configure.type = "button";
-  configure.className = "inline-link";
-  configure.textContent = t("local_runtime_configure");
+  configure.className = needsSetup ? "ghost" : "inline-link";
+  configure.textContent = t(needsSetup ? "alignment_runtime_open" : "local_runtime_configure");
   configure.addEventListener("click", () => {
     openSettings("localRuntimePanel");
     void refreshLocalRuntime();
@@ -835,14 +840,18 @@ function appendAlignmentModelDependencyStatus(target) {
   target.append(configure);
 }
 
-function renderAlignmentModelStatus(target, model, status) {
+function renderAlignmentModelStatus(target, model, status, needsSetup = false) {
   target.replaceChildren();
   const statusText = status.preparing && state.alignmentProgressMessage
     ? state.alignmentProgressMessage
     : t(status.statusKey);
   target.append(document.createTextNode(statusText));
   if (!status.preparing && model.status !== "checking" && status.dependenciesMissing) {
-    appendAlignmentModelDependencyStatus(target);
+    target.append(document.createTextNode(" · " + t("alignment_model_dependencies_missing")));
+    if (!needsSetup) appendAlignmentRuntimeLink(target, false);
+  }
+  if (needsSetup) {
+    appendAlignmentRuntimeLink(target, true);
   }
 }
 
@@ -942,6 +951,8 @@ function renderLocalAlignmentModel() {
   const button = $("prepareAlignmentModel");
   const statusTarget = $("localAlignmentModelStatus");
   if (!button || !statusTarget) return;
+  const hint = $("localAlignmentModelDetails").querySelector("[data-i18n='local_alignment_model_hint']");
+  hint.textContent = t("local_alignment_model_hint");
   const section = $("alignmentModelSettingsSection");
   const models = Array.isArray(state.config?.alignmentModels) ? state.config.alignmentModels : [];
   section?.classList.remove("hidden");
@@ -962,10 +973,17 @@ function renderLocalAlignmentModel() {
   }
   const status = alignmentModelStatus(model);
   const { preparing, runtimeReady } = status;
-  renderAlignmentModelStatus(statusTarget, model, status);
-  statusTarget.className = `local-status ${model.installed && runtimeReady && !preparing ? "ready" : "warn"}`;
   const missing = alignmentModelMissing(model);
-  button.classList.toggle("hidden", !preparing && !missing);
+  const needsSetup = missing && !preparing && !runtimeReady;
+  if (needsSetup) {
+    const runtime = state.config.localRuntime || {};
+    const waiting = state.localRuntimeInstalling || ["installing", "checking", "ready"].includes(runtime.status);
+    hint.textContent = waiting ? t("alignment_runtime_wait")
+      : t("alignment_runtime_setup").replace("{action}", localRuntimeAction(runtime));
+  }
+  renderAlignmentModelStatus(statusTarget, model, status, needsSetup);
+  statusTarget.className = `local-status ${model.installed && runtimeReady && !preparing ? "ready" : "warn"}`;
+  button.classList.toggle("hidden", needsSetup || (!preparing && !missing));
   button.disabled = !preparing && (!runtimeReady || !missing || savingModelCache);
   button.textContent = t(preparing ? "alignment_model_cancel" : "alignment_model_download");
   renderStopping("alignment");
