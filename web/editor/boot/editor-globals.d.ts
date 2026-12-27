@@ -167,6 +167,8 @@ declare const __NINJA_SFX_BASE_URL_JSON__: string;
 interface MaweHostApi {
   storage: { getItem(key: string): string | null; setItem(key: string, value: string): void };
   files: {
+    hasDirectoryPicker(): boolean;
+    pickDirectory(options: object): Promise<FileSystemDirectoryHandle>;
     hasSavePicker(): boolean;
     pickSaveFile(options: object): Promise<FileSystemFileHandle>;
     writeBlob(handle: FileSystemFileHandle, buildBlob: () => Blob): Promise<void>;

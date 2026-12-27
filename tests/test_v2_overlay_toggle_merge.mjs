@@ -31,6 +31,7 @@ test('overlay toggle creates or updates the canonical track inside an undoable c
       history.push(structuredClone(project));
       mutate({ commit: options => commits.push(options) });
     } },
+    MaweSelection: { pruneHiddenSelections() {} },
     MaweHint: { flashHint() {} },
   };
   context.window = context;

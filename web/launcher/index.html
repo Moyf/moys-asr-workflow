@@ -1929,6 +1929,35 @@
       </section>
       <section id="settingsAboutPanel" class="settings-panel hidden" role="tabpanel" aria-labelledby="settingsAboutTab" data-settings-panel="about" aria-hidden="true">
         <div class="settings-section about-launcher"><img src="artwork/dictation-1.webp" alt="MAW" class="about-mascot"><h2>Moy's ASR Workflow</h2><p id="aboutAppVersion" class="hint"></p><p data-i18n="redesign_about_description">从本地媒体到字幕工程，再到浏览器校对。保持简单，专注字幕。</p><div class="project-open-actions"><button id="aboutSupport" class="primary" type="button" data-i18n="support_maw">支持 MAW</button><button id="aboutGithub" class="ghost" type="button" data-i18n="help_github">GitHub</button><button id="aboutGuide" class="inline-link" type="button" data-i18n="help_guide">使用指南</button></div></div>
+        <section class="settings-section about-credits" aria-labelledby="aboutCreditsTitle">
+          <h3 id="aboutCreditsTitle" data-i18n="about_credits_title">特别感谢</h3>
+          <p><span data-i18n="about_credits_development">协助开发：</span><span>荆轲剑术精、量子猫</span></p>
+          <p><span data-i18n="about_credits_stickers">表情包：</span><span>刘大狗</span></p>
+        </section>
+        <section class="settings-section supporters-section" aria-labelledby="supportersTitle">
+          <div class="supporters-heading">
+            <h3 id="supportersTitle" data-i18n="supporters_title">感谢每一份支持</h3>
+            <button id="supportersRefresh" class="ghost small" type="button" data-i18n="supporters_refresh">刷新名单</button>
+          </div>
+          <p class="supporters-intro" data-i18n="supporters_intro">这些朋友的支持，让 MAW 能继续变得更好。</p>
+          <p id="supportersCount" class="supporters-count hint"></p>
+          <ul id="supportersList" class="supporters-list" aria-busy="false"></ul>
+          <div id="supportersFullSection" class="supporters-full-section hidden">
+            <div class="supporters-full-controls">
+              <button id="supportersFullToggle" class="ghost small" type="button" aria-expanded="false" aria-controls="supportersFullPanel supportersFullFilter">显示完整名单</button>
+              <input id="supportersFullFilter" class="hidden" type="text" data-i18n-placeholder="supporters_full_filter_hint" data-i18n-aria-label="supporters_full_filter_label" aria-label="过滤公开昵称" placeholder="过滤公开昵称…">
+            </div>
+            <div id="supportersFullPanel" class="supporters-full-panel hidden">
+              <p class="hint" data-i18n="supporters_full_hint">完整昵称名单，可选中复制；按赞助金额排序。</p>
+              <textarea id="supportersFullList" readonly rows="7" data-i18n-aria-label="supporters_full_label" aria-label="完整赞助者昵称名单"></textarea>
+            </div>
+          </div>
+          <p id="supportersEmpty" class="supporters-empty" data-i18n="supporters_empty">感谢每一位支持 MAW 的朋友，赞助名单正在整理中。</p>
+          <p id="supportersStatus" class="supporters-status" role="status" aria-live="polite"></p>
+          <p class="supporters-contact"><span data-i18n="supporters_contact_before">如果你想要显示出名称，可以B站联系</span><button id="supportersContact" class="inline-link" type="button">Moy</button><span data-i18n="supporters_contact_after">！</span></p>
+          <p class="supporters-contact"><span data-i18n="supporters_source_before">名单由B站小店购买记录生成，如果你通过其他方式捐赠并且没列在上面，同样请联系</span><button id="supportersContactSource" class="inline-link" type="button">Moy</button><span data-i18n="supporters_source_after">！</span></p>
+          <p id="supportersPrivacy" class="supporters-status" data-i18n="supporters_privacy">名单仅展示公开展示名，默认打码；如需修改或移除，请联系 Moy。</p>
+        </section>
       </section>
       </div>
     </div>
