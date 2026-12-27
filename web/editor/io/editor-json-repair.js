@@ -41,10 +41,8 @@ function importRequiresSave(changes) {
 
 function buildJson({ forFileExport = false } = {}) {
   MaweTimeline.syncProjectTimebaseAndBindingOffsets(MaweBoot.DATA, { preferFrames: false });
-  const repairedTimingCount = repairCurrentProjectTimings();
-  if (repairedTimingCount > 0) {
-    MaweHint.flashHint(`已自动修复 ${repairedTimingCount} 处异常时间码（保底 100ms）`, 'warning');
-  }
+  const timingReport = {};
+  showTimingRepairs(repairCurrentProjectTimings(timingReport), timingReport);
   MaweTimeline.syncProjectTimebaseAndBindingOffsets(MaweBoot.DATA, { preferFrames: false });
   const out = projectSnapshot();
   if (forFileExport && !MaweProjectMediaInputs.currentMediaBlobUrl
@@ -250,12 +248,23 @@ function hasValidTimingRanges(segments) {
   });
 }
 
-function normalizeProjectTimings(project, { repairSegmentRanges = true, preserveValid = false } = {}) {
+function showTimingRepairs(fixed, { micro = 0, usedFloor = false }) {
+  if (micro) console.debug('[MAW] 已校正字词间 1–2ms 微重叠', micro);
+  const visible = fixed - micro;
+  if (visible <= 0) return false;
+  const suffix = usedFloor ? '（保底 100ms）' : '';
+  MaweHint.flashHint(`已自动修复 ${visible} 处异常时间码${suffix}`, 'warning');
+  return true;
+}
+
+/** @param {{ repairSegmentRanges?: boolean, preserveValid?: boolean, report?: { micro?: number, usedFloor?: boolean } }} [options] */
+function normalizeProjectTimings(project, options = {}) {
+  const { repairSegmentRanges = true, preserveValid = false, report } = options;
   if (!project || typeof project !== 'object') return 0;
   if (preserveValid && (project.tracks || []).every(track => hasValidTimingRanges(track.segments))) return 0;
   const normalize = (segments) => (repairSegmentRanges
     ? AsrEditorUtils.normalizeSegmentTimings
-    : AsrEditorUtils.normalizeItemTimingRanges)(segments, 100, { preserveZero: preserveValid });
+    : AsrEditorUtils.normalizeItemTimingRanges)(segments, 100, { preserveZero: preserveValid, report });
   const cleanup = captureCleanupNormalization((project.tracks || []).flatMap(track => track.segments || []), project);
   let fixed = 0;
   for (const track of project.tracks || []) fixed += normalize(track.segments);
@@ -284,14 +293,16 @@ function timingRepairSignature(segment) {
 
 
 
-function repairTimingGroup(segments, { preserveValid = false } = {}) {
+/** @param {{ preserveValid?: boolean, report?: { micro?: number, usedFloor?: boolean } }} [options] */
+function repairTimingGroup(segments, options = {}) {
+  const { preserveValid = false, report } = options;
   const source = Array.isArray(segments) ? segments : [];
   if (preserveValid && hasValidTimingRanges(source)) return { fixed: 0, changed: [] };
   const before = source.map((segment) => timingRepairSignature(segment));
   const project = MaweBoot.DATA;
   const cleanup = captureCleanupNormalization(source,
     project.tracks.some((track) => track.segments === source) ? project : null);
-  const fixed = Math.max(0, AsrEditorUtils.normalizeItemTimingRanges(source, 100, { preserveZero: preserveValid })
+  const fixed = Math.max(0, AsrEditorUtils.normalizeItemTimingRanges(source, 100, { preserveZero: preserveValid, report })
     - migrateCleanupNormalization(cleanup));
   const changed = source.filter((segment, index) => (
     timingRepairSignature(segment) !== before[index]
@@ -301,15 +312,15 @@ function repairTimingGroup(segments, { preserveValid = false } = {}) {
 
 
 
-function repairCurrentProjectTimings() {
-  const main = repairTimingGroup(AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments, { preserveValid: true });
+function repairCurrentProjectTimings(report) {
+  const main = repairTimingGroup(AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments, { preserveValid: true, report });
   const extension = AsrEditorUtils.getTracksByRole(MaweBoot.DATA, 'secondary').reduce((result, track) => {
-    const repaired = repairTimingGroup(track?.segments, { preserveValid: true });
+    const repaired = repairTimingGroup(track?.segments, { preserveValid: true, report });
     result.fixed += repaired.fixed;
     result.changed.push(...repaired.changed);
     return result;
   }, { fixed: 0, changed: [] });
-  const overlay = repairTimingGroup(getOverlayTrack()?.segments, { preserveValid: true });
+  const overlay = repairTimingGroup(getOverlayTrack()?.segments, { preserveValid: true, report });
   const fixed = main.fixed + extension.fixed + overlay.fixed;
   if (fixed > 0) {
     MaweMultiSubtitleCore.markMainSegmentsDirty(main.changed);
@@ -332,6 +343,7 @@ export const MaweJsonRepair = Object.freeze({
   setMarkerContainer,
   get lastImportReport() { return JSON.parse(JSON.stringify(lastImportReport)); },
   projectSnapshot,
+  showTimingRepairs,
   normalizeProjectTimings,
   timingRepairSignature,
   projectTimingSignature,

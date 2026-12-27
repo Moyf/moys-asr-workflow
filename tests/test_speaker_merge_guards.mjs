@@ -56,6 +56,7 @@ function fixture({ main = [], secondary = [], overlay = [], bindings = [], langu
   const translateText = context.MAWE_I18N.translateText;
   context.MAWE_I18N.translateText = text => translateText(text, language);
   vm.createContext(exposeWindowGlobals(context));
+  vm.runInContext(plainModuleSource('editor/ui/editor-forge.js'), context);
   vm.runInContext(initModuleSource('editor/cues/editor-segment-ops.js'), context);
   vm.runInContext(plainModuleSource('editor/cues/overlay-track.js'), context);
   return { data, context, effects, utils, api: context.MaweSegmentOps };

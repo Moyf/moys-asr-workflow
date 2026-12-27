@@ -10,7 +10,7 @@ import { getOverlayTrack, mergeOverlayCues, mergeOverlaySegments } from './overl
 import { AsrEditorUtils } from '../../shared/editor-utils.js';
 
 // UI callers opt in to quick edit. Batch and AI operations keep using the merge primitives.
-export function mergeSubtitlesFromUser(indices, { kind = 'main', track = null, detachPanel = false } = {}) {
+export function mergeSubtitlesFromUser(indices, { kind = 'main', track = null, detachPanel = false, sourceIndex = null } = {}) {
   const waveform = MaweSettings.EDITOR_SETTINGS.quickEditAfterMerge ? MaweCoreState.waveformEditor : null;
   // Close any older popup before replacing its cue, whose ID the merge can reuse.
   if (waveform?.cueQuickEdit) waveform.closeCueQuickEdit();
@@ -19,11 +19,11 @@ export function mergeSubtitlesFromUser(indices, { kind = 'main', track = null, d
     if (!waveform.firstVisibleCueBlock(kind, index)) waveform.revealTime(segment.start, true, { behavior: 'auto' });
     waveform.openCueQuickEditAtIndex(kind, index, null, caretOffset);
   });
-  if (kind === 'extension') return mergeExtensionSegments(indices, track, onMerged);
+  if (kind === 'extension') return mergeExtensionSegments(indices, track, onMerged, sourceIndex);
   if (kind === 'overlay') {
-    return detachPanel ? mergeOverlayCues(indices, onMerged) : mergeOverlaySegments(indices, { onMerged });
+    return detachPanel ? mergeOverlayCues(indices, onMerged, sourceIndex) : mergeOverlaySegments(indices, { onMerged, sourceIndex });
   }
-  return mergeSegments(indices, onMerged);
+  return mergeSegments(indices, onMerged, sourceIndex);
 }
 
 // 相邻字幕合并。
@@ -49,5 +49,5 @@ export function mergeAdjacentSubtitle(direction, target = getCurrentCuePanelTarg
   }
   const indices = direction < 0 ? [neighbor, index] : [index, neighbor];
   finishEdit?.();
-  return mergeSubtitlesFromUser(indices, { kind: target?.kind, track }) !== false;
+  return mergeSubtitlesFromUser(indices, { kind: target?.kind, track, sourceIndex: index }) !== false;
 }

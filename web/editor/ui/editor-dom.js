@@ -253,6 +253,7 @@ export function initMaweDom() {
   const selectGroupMembersToggle = document.getElementById('select-group-members');
 
 
+  const mergeForgeToggle = document.getElementById('merge-forge-effect');
   const ninjaModeToggle = document.getElementById('ninja-mode');
 
 
@@ -916,6 +917,8 @@ export function initMaweDom() {
   const gapRemoveList = document.getElementById('gap-remove-list');
 
 
+  const gapRemoveClearRestoredButton = document.getElementById('gap-remove-clear-restored');
+  const gapRemoveFillEntireButton = document.getElementById('gap-remove-fill-entire');
   const gapRemoveClearAllButton = document.getElementById('gap-remove-clear-all');
 
 
@@ -1123,6 +1126,7 @@ export function initMaweDom() {
     cueEditorShowStickerToggle,
     cueEditorCancelOnEscapeToggle,
     selectGroupMembersToggle,
+    mergeForgeToggle,
     ninjaModeToggle,
     ninjaSoundToggle,
     ninjaSoundField,
@@ -1352,6 +1356,8 @@ export function initMaweDom() {
     gapRemoveScanButton,
     gapRemoveSkipPlayback,
     gapRemoveList,
+    gapRemoveClearRestoredButton,
+    gapRemoveFillEntireButton,
     gapRemoveClearAllButton,
     MARKERS_PANEL_POSITION_KEY,
     markersPanel,
