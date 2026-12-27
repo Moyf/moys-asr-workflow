@@ -48,6 +48,35 @@ test('overlay right-click presets and custom characters save and undo on the cli
     };
     const original = saveState(importProject(project).project);
 
+    const main = page.locator('.cue[data-idx="0"]').first();
+    const other = page.locator('.overlay-track-cue[data-overlay-idx="1"]');
+    for (const [first, second, clicked] of [[row, other, row], [main, row, block], [row, main, main]]) {
+      await first.click();
+      await second.click({modifiers: ['ControlOrMeta']});
+      const colors = () => page.evaluate(() => [AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments[0], ...AsrEditorUtils.getOverlayTrack(MaweBoot.DATA).segments]
+        .map(s => Boolean(s.color_group_id)));
+      await page.keyboard.press('1');
+      await expect.poll(colors).toEqual(second === other ? [false, true, true] : [true, true, false]);
+      await page.keyboard.press('0');
+      await expect.poll(colors).toEqual([false, false, false]);
+      await page.keyboard.press('ControlOrMeta+z');
+      await expect.poll(colors).toEqual(second === other ? [false, true, true] : [true, true, false]);
+      await page.keyboard.press('ControlOrMeta+z');
+      await expect.poll(colors).toEqual([false, false, false]);
+      await first.click();
+      await second.click({modifiers: ['ControlOrMeta']});
+      await chooseWrapChars(page, clicked, '中括号');
+      const texts = () => page.evaluate(() => [AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments[0], ...AsrEditorUtils.getOverlayTrack(MaweBoot.DATA).segments].map(s => s.text));
+      const after = second === other ? ['main cue', '[overlay cue]', '[untouched overlay]']
+        : ['[main cue]', '[overlay cue]', 'untouched overlay'];
+      await expect.poll(texts).toEqual(after);
+      await page.keyboard.press('ControlOrMeta+z');
+      await expect.poll(texts).toEqual(['main cue', 'overlay cue', 'untouched overlay']);
+      await page.keyboard.press('ControlOrMeta+Shift+z');
+      await expect.poll(texts).toEqual(after);
+      await page.keyboard.press('ControlOrMeta+z');
+    }
+
     for (const { source, preset, left, right } of [
       { source: row, preset: '中括号', left: '[', right: ']' },
       { source: block, left: '«', right: '' },

@@ -703,6 +703,13 @@ export function initMaweServerSave() {
     scheduleAutoSave,
     configureServerAutoSave,
     hasUnsavedProjectChanges,
+    get currentServerBinding() { return { ...serverBinding }; },
+    acceptSavedBinding(result) {
+      if (!Number.isInteger(result.bindingGeneration) || !result.sourceMediaId
+          || result.bindingGeneration <= serverBinding.bindingGeneration) return;
+      serverBinding = { bindingGeneration: result.bindingGeneration, sourceMediaId: result.sourceMediaId };
+      Object.assign(MaweBoot.SERVER_CONFIG, serverBinding);
+    },
     scheduleAutoSaveFlush,
     openRecentProject,
     attachProjectToServer,

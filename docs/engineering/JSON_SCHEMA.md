@@ -336,6 +336,7 @@ v1.5 是历史输入，使用顶层 `segments`、`overlay_track`、`multi_subtit
   "schema": "moy.asr.editor.workspace.v1",
   "preset": "custom",
   "selectedPreset": "cinema",
+  "hiddenModules": ["cues"],
   "waveformMode": "basic",
   "waveformSettings": { "visibleSeconds": 20, "secondsPerRow": 10, "rowHeight": 120, "waveformScale": 1, "waveformScaleAuto": true, "side": "left", "disabledDisplay": "dim", "showGroupBadges": true, "dragPlayhead": true },
   "editorDisplay": { "cueListShowIndex": true, "cueListShowTime": true, "cueListShowSticker": false, "cueListShowCharcount": true, "cueEditorShowNavigation": false, "cueEditorShowTimeActions": true, "cueEditorShowSticker": false },
@@ -372,6 +373,7 @@ v1.5 是历史输入，使用顶层 `segments`、`overlay_track`、`multi_subtit
 
 - `preset` 是**渲染器**，决定这份窗口布局如何绘制：`classic`（标准堆叠网格）、`wave-right`（右侧整列波形网格）或 `custom`（由 `tree` 渲染；「字幕列表编辑」「大荧幕布局」与用户自定义工作区都走这条路）。未知值回退到 `wave-right`。
 - `selectedPreset` 记录用户最后在**工作区下拉框**选择的项：内置工作区为 `classic` / `wave-right` / `three-fold` / `cinema`（大荧幕布局），本机命名工作区为 `saved:<名称>`。它与 `tree` 一起保存，使内部以 `custom` 渲染的工作区在重开工程后仍显示用户所见的名称。
+- `hiddenModules` 可选，列出隐藏的分区 ID，可取 `player`、`panel`、`cues`、`wave`。缺省为空数组。忽略未知值和重复值，若全部隐藏则恢复全部显示。布局树仍保留所有分区。隐藏时临时按 `custom` 布局渲染，保留原预设，显示全部分区后恢复。主动编辑布局或拖动自定义分隔条时才保存为自定义布局。
 - `waveformMode` 可为 `multi`（多行）或 `basic`（单行）。工作区中存在该字段时随恢复一并切换；缺失时保持当前浏览器设置。
 - `waveformSettings` 保存波形区数值与显示偏好：基础模式窗口长度、多行每行长度及高度、振幅、振幅是否仍由响度自动决定、左右侧、禁用字幕显示、分组徽章与拖动播放头。字段缺失时保持浏览器本机设置。
 - `waveformScaleAuto` 决定编辑器要不要用媒体响度统计给波形定垂直缩放：**缺失按 `true` 处理**，让老工程升级后也能吃到自动缩放；只有用户在波形设置里手动调过振幅才写 `false`，此后不再覆盖他调的值。它必须落在这个**工程内**的 workspace 块里而不是浏览器偏好：`waveformScale` 的活跃值同时存在 `localStorage`，是跨工程共享的，所以"等于默认值"和"哨兵值"都无法判断*本*工程是否已定过振幅。
@@ -799,7 +801,7 @@ v2 工程可在根字段 `styles` 保存 ASS 样式快照，轨道的 `style.sty
 - `scale` 是整体缩放倍率，范围 `0.10–5.00`，归一化到两位小数；`1.00` 是默认值并省略。它统一缩放字体、句内相对字号、字距、描边、阴影和字号动画目标。只设置 `scale` 不创建 `pos`，字幕继续参与全局自动排布、避碰与整体适配。
 - `pos` 存储当前 ASS `PlayResX / PlayResY` 画布坐标，必须同时包含有限数字 `x` 和 `y`；允许历史工程中的小数、负值与画布外位置。编辑器显示坐标为整数，新输入、方向键微调和拖动保存时四舍五入到整数；读取旧小数或只改大小时不自动改写坐标。显式 `pos` 优先于方案 `move` 与自动排布，该句导出为固定 `\pos` 事件，不参与自动组平移或避碰。
 - 逐句不保存 `an`；文字块附着点由该句有效 ASS 样式的 alignment 规定，拖动、缩放、预览与导出始终共用该锚点。震动叠加时保存基准坐标，不包含瞬时抖动偏移。
-- 重置大小只清除 `scale`，重置定位只清除 `pos`；未设置位置时隐藏定位控件，副字幕与叠加字幕选中后仍显示倍率入口。选择或原地点选不写位置覆盖。
+- 重置大小只清除 `scale`，重置定位只清除 `pos`。批量操作逐条更新当前轨目标字幕的覆盖，不新增批量字段。选择或原地点选不写位置覆盖。
 - 不存在或空对象表示样式默认；规范化与保存不写空对象。非数字、非有限或超范围的倍率、非法坐标、缺少任一坐标或逐句 `an` 被拒绝。普通预览和 SRT 不消费该字段。
 - 拆分（包括复制/渐进拆分）两端各自深拷贝原覆盖；合并取时间顺序中最左句的完整覆盖，左句没有覆盖时合并结果也没有覆盖。复制/历史记录不得共享嵌套 `pos` 对象。主副/主叠换轨保留元数据，各轨均应用逐句定位与缩放。
 

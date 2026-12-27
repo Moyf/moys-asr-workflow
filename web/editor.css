@@ -64,6 +64,9 @@
   white-space: nowrap;
 }
 
+#mp3-m4a-dialog { width: min(440px, 90vw); min-width: 0; margin: auto; color: var(--text-primary); line-height: 1.6; }
+#mp3-m4a-dialog:not([open]) { display: none; }
+#mp3-m4a-dialog::backdrop { background: #0007; }
 .word-conversion-dialog {
   width: min(560px, calc(100vw - 32px)); min-width: 0; max-width: none;
   box-sizing: border-box; overflow: auto;
@@ -3409,8 +3412,9 @@
     display: flex; align-items: center; gap: 6px; margin: 0; color: var(--text-muted);
     cursor: pointer; user-select: none; white-space: nowrap;
   }
+  .modal .multi-subtitle-split-auto-submit[hidden] { display: none; }
   .multi-subtitle-split-auto-submit input { margin: 0; accent-color: var(--accent); }
-  .multi-subtitle-split-footer .actions { margin-top: 0; flex-wrap: wrap; }
+  .multi-subtitle-split-footer .actions { margin-top: 0; margin-inline-start: auto; flex-wrap: wrap; }
   .multi-subtitle-split-key-hints {
     display: flex; align-items: center; flex-wrap: wrap; gap: 6px 14px;
     margin-top: 12px; color: var(--text-muted); font-size: 11px;
@@ -4852,6 +4856,7 @@
   .modal .preview,
   :is(.text-process-modal, .text-process-step-scroll, .text-preset-import-preview),
   .settings-panel,
+  .font-combobox-options,
   .editor-settings-pages,
   .editor-settings-nav,
   .multi-subtitle-import-preview,
@@ -4874,6 +4879,7 @@
   .modal .preview::-webkit-scrollbar,
   :is(.text-process-modal, .text-process-step-scroll, .text-preset-import-preview)::-webkit-scrollbar,
   .settings-panel::-webkit-scrollbar,
+  .font-combobox-options::-webkit-scrollbar,
   .multi-subtitle-import-preview::-webkit-scrollbar,
   .gap-remove-list::-webkit-scrollbar,
   .gap-remove-panel-body::-webkit-scrollbar,
@@ -4891,6 +4897,7 @@
   .modal .preview::-webkit-scrollbar-track,
   :is(.text-process-modal, .text-process-step-scroll, .text-preset-import-preview)::-webkit-scrollbar-track,
   .settings-panel::-webkit-scrollbar-track,
+  .font-combobox-options::-webkit-scrollbar-track,
   .multi-subtitle-import-preview::-webkit-scrollbar-track,
   .gap-remove-list::-webkit-scrollbar-track,
   .gap-remove-panel-body::-webkit-scrollbar-track,
@@ -4908,6 +4915,7 @@
   .modal .preview::-webkit-scrollbar-thumb,
   :is(.text-process-modal, .text-process-step-scroll, .text-preset-import-preview)::-webkit-scrollbar-thumb,
   .settings-panel::-webkit-scrollbar-thumb,
+  .font-combobox-options::-webkit-scrollbar-thumb,
   .multi-subtitle-import-preview::-webkit-scrollbar-thumb,
   .gap-remove-list::-webkit-scrollbar-thumb,
   .gap-remove-panel-body::-webkit-scrollbar-thumb,
@@ -4928,6 +4936,7 @@
   .modal .preview::-webkit-scrollbar-thumb:hover,
   :is(.text-process-modal, .text-process-step-scroll, .text-preset-import-preview)::-webkit-scrollbar-thumb:hover,
   .settings-panel::-webkit-scrollbar-thumb:hover,
+  .font-combobox-options::-webkit-scrollbar-thumb:hover,
   .multi-subtitle-import-preview::-webkit-scrollbar-thumb:hover,
   .gap-remove-list::-webkit-scrollbar-thumb:hover,
   .gap-remove-panel-body::-webkit-scrollbar-thumb:hover,
@@ -4939,6 +4948,7 @@
   .ass-frame-window-body::-webkit-scrollbar-thumb:hover,
   .ass-frame-image-wrap.ass-frame-native::-webkit-scrollbar-thumb:hover { background: var(--scroll-thumb-hover); background-clip: padding-box; }
 
+  .font-combobox-options::-webkit-scrollbar-button,
   :is(.text-process-modal, .text-process-step-scroll, .text-preset-import-preview)::-webkit-scrollbar-button { display: none; }
 
 /* === 标记与区段管理窗 —— 复用 .gap-remove-panel 家族样式，只补充自有差异 ===

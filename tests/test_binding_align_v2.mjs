@@ -24,7 +24,7 @@ function fixture({ mainSelected = [], extensionSelected = [] } = {}) {
       },
     },
     MaweBoot: { DATA: project },
-    MaweSelection: { selectedIdxs: new Set(mainSelected), selectedExtensionIdxs: new Set(extensionSelected) },
+    MaweSelection: { pruneHiddenSelections() {}, selectedIdxs: new Set(mainSelected), selectedExtensionIdxs: new Set(extensionSelected) },
     MaweMultiSubtitleCore: {
       getMultiSubtitleState: () => project,
       getActiveExtensionTrack: () => secondary,

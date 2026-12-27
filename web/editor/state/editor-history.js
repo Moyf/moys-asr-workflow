@@ -196,18 +196,10 @@ export function initMaweHistory() {
     : panelTrack.role === 'secondary' ? 'extension' : panelTrack.role;
   MaweCuePanelState.currentCuePanelTrackId = panelIndex >= 0 && panelTrack.role === 'secondary' ? panelTrack.id : null;
   MaweCuePanelState.currentCuePanelIdx = panelIndex;
-  MaweDom.selCountEl.textContent = String(
-    MaweSelection.selectedIdxs.size + MaweSelection.selectedExtensionIdxs.size + MaweState.selection.indices('overlay').size,
-  );
-  MaweSelection.selectedIdxs.forEach((index) => {
-    MaweCoreState.container.querySelector(`.cue[data-idx="${index}"]`)?.classList.add('selected');
-  });
-  MaweState.selection.indices('overlay').forEach((index) => {
-    MaweCoreState.container.querySelector(`.cue[data-overlay-idx="${index}"]`)?.classList.add('selected');
-  });
-  MaweSelection.updateMultiSelectionClasses();
-  MaweCoreState.waveformEditor?.updateSelection();
+  // Restore the fields before pruning. Retargeting commits the old panel and
+  // must never write the empty pre-Undo inputs into a restored hidden cue.
   renderCurrentCuePanel();
+  MaweSelection.pruneHiddenSelections();
 }
 
 
@@ -356,9 +348,13 @@ export function initMaweHistory() {
   });
   MaweState.observeProjectLoad(() => undoNotice.refresh());
 
-  function notifyDeleted(record, count, message) {
-    const undoAction = count > 1 && record?.kind === 'segments' ? undoNotice.issue(record) : null;
-    MaweHint.flashHint(message, 'success', undoAction ? { undoAction } : {});
+  function notifyChange(record, { text, type = 'success', undo = false }) {
+    const undoAction = undo && record?.kind === 'segments' ? undoNotice.issue(record) : null;
+    MaweHint.flashHint(text, type, undoAction ? { undoAction } : {});
+  }
+
+  function notifyDeleted(record, count, text) {
+    notifyChange(record, { text, undo: count > 1 });
   }
 
   function performUndo() {
@@ -409,6 +405,7 @@ export function initMaweHistory() {
   }
   return MaweDom.textProcessModal.classList.contains('show')
       || document.getElementById('wrap-chars-modal')?.classList.contains('show')
+      || MaweDom.multiSubtitleSplitModal?.classList.contains('show')
       || MaweDom.timedTextEditModal.classList.contains('show')
       || MaweDom.stickerModal.classList.contains('show')
       || MaweDom.stickerPreviewModal.classList.contains('show')
@@ -449,6 +446,10 @@ export function initMaweHistory() {
     applyHistoryRecord,
     performUndo,
     performRedo,
+    createMergeSeparatorUndo: (record, apply) => (
+      record?.kind === 'segments' && typeof apply === 'function' ? undoNotice.issue(record, apply) : null
+    ),
+    notifyChange,
     notifyDeleted,
     historyGuarded,
     undoBtn,

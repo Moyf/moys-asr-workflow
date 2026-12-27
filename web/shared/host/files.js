@@ -3,6 +3,8 @@ export function createFiles(dependencies) {
   'use strict';
   const { browser, environment } = dependencies;
   return Object.freeze({
+    hasDirectoryPicker: () => typeof browser.showDirectoryPicker === 'function',
+    pickDirectory: (options) => browser.showDirectoryPicker(options),
     hasSavePicker: () => typeof browser.showSaveFilePicker === 'function',
     pickSaveFile: (options) => browser.showSaveFilePicker(options),
     async writeBlob(handle, buildBlob) {

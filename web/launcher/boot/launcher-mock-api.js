@@ -57,6 +57,7 @@ function mockApi() {
       try { localStorage.setItem("maw.launcher.mock.recent_projects", JSON.stringify(recentHistory)); } catch (_) { return { ok: false, code: "recent_projects_failed" }; }
       return recentPayload();
     },
+    get_supporters: async () => ({ ok: true, supporters: [], updatedAt: "", checkedAt: "", source: "none", refreshing: false, error: "" }),
     get_config: async () => {
       const verifiedProvider = (id) => Boolean(saved.postprocessVerified?.[id]);
       const config = {
