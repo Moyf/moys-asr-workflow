@@ -56,6 +56,7 @@ async function openPairing(page) {
 }
 
 async function approve(dialog, includeSecondary = false) {
+  if (await dialog.locator('#agent-bridge-form').isHidden()) await dialog.locator('#agent-bridge-renew').click();
   const scope = dialog.locator('#agent-bridge-secondary');
   await expect(scope).not.toBeChecked();
   if (includeSecondary) await scope.check();
@@ -249,6 +250,8 @@ test('lost replacement pairing response clears old credential and a new pairing 
   const old = await pair(page, { keepOpen: true });
   const dialog = page.locator('#agent-bridge-dialog');
   await expect(dialog.getByRole('heading')).toHaveText('External AI connection');
+  await expect(dialog.locator('#agent-bridge-form')).toBeHidden();
+  await dialog.locator('#agent-bridge-renew').click();
   await expect(dialog.getByText('Local approval code', { exact: true })).toBeVisible();
   await expect(dialog.getByText(/read the main and overlay tracks/)).toBeVisible();
   await expect(dialog.getByText(/Canceling Open Project before choosing a file keeps access/)).toBeVisible();

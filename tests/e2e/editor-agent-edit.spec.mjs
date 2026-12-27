@@ -84,7 +84,8 @@ async function openEditor(page, {
   const envFile = join(directory, 'fixture.env');
   writeFileSync(envFile, '');
   server = await startServer(projectPath, media, await findFreePort(), {
-    entrypoint: 'server-editor/serve.py',
+    // Probe the lightweight instance endpoint before loading the full editor in Chromium.
+    entrypoint: 'server-editor/serve.py', readinessPath: '/api/startup-status',
     env: { ...isolated, MAW_EDITOR_AGENT_APPROVAL: approval, MAW_ENV_FILE: envFile },
   });
   await disableOnboarding(page);
@@ -117,6 +118,10 @@ async function manager(page) {
 
 async function pair(page, permissions = [], { scope = 'tracks', secondary = false, keepPairingField = false } = {}) {
   await manager(page);
+  if (await page.locator('#agent-bridge-grant').isVisible()) {
+    await page.locator('#agent-bridge-revoke').click();
+    await expect(page.locator('#agent-bridge-status')).toHaveText('服务端已确认撤销。');
+  }
   await expect(page.locator('.agent-bridge-permissions input:checked')).toHaveCount(0);
   await expect(page.locator('#agent-bridge-secondary')).not.toBeChecked();
   if (secondary) await page.locator('#agent-bridge-secondary').check();
@@ -257,7 +262,7 @@ async function sendProofreadingTask(page, index) {
   return dialog;
 }
 
-test('MCP stdio links one authorized selection, reviews a claimed task and respects revocation', async ({ page }) => {
+test('MCP stdio links one authorized selection, reviews a claimed task and respects revocation', async ({ page }, info) => {
   await openEditor(page);
   const client = spawn(PYTHON_RUNNER.command,
     [...PYTHON_RUNNER.prefixArgs, 'maw_gui.py', '--mcp', '--port', new URL(server.url).port],
@@ -306,6 +311,21 @@ test('MCP stdio links one authorized selection, reviews a claimed task and respe
     await expect(status).toContainText('MCP 已连接');
     await expect(field).toBeDisabled();
     await expect(field).toBeHidden();
+    await expect(page.locator('#agent-bridge-client')).toContainText('自报） · test');
+    await expect(page.locator('#agent-bridge-form')).toBeHidden();
+    await expect(page.locator('#agent-bridge-grant-summary')).toContainText('固定的选区 (1)');
+    await expect(page.locator('#agent-bridge-timer')).toHaveText(/授权剩余 \d+:\d\d/);
+    await expect(page.locator('#agent-bridge-pairing')).toBeHidden();
+    await page.locator('#agent-bridge-dialog').screenshot({ path: info.outputPath('connected.png') });
+    expect(await page.locator('.agent-bridge-details').evaluate(el => parseFloat(getComputedStyle(el).gap))).toBeGreaterThanOrEqual(8);
+    await page.locator('#agent-bridge-renew').click();
+    await expect(page.locator('#agent-bridge-scope')).toHaveValue('selection');
+    await expect(page.locator('#agent-bridge-approval')).toHaveValue('');
+    await expect(page.locator('.agent-bridge-permissions input[value="replace_text"]')).toBeChecked();
+    await page.locator('#agent-bridge-scope').selectOption('tracks');
+    await page.locator('#agent-bridge-edit-cancel').click();
+    await expect(page.locator('#agent-bridge-form')).toBeHidden();
+    await expect(page.locator('#agent-bridge-grant-summary')).toContainText('固定的选区 (1)');
     await page.locator('#agent-bridge-close').click();
     await cue(page, 1).click();
     const context = await call('get_context');

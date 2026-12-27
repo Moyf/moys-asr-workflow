@@ -483,7 +483,7 @@ async function launchServerProcess(pythonArgs, port, env, {
 
 export async function startServer(projectJsonPath, mediaPath, port, {
   readinessTimeoutMs = 30_000, extractWaveform = false, waitForStartup = true,
-  entrypoint = null, env = {}, sampleSession = false, sampleExportMedia = null,
+  entrypoint = null, env = {}, sampleSession = false, sampleExportMedia = null, readinessPath = '/',
 } = {}) {
   const settingsRoot = join(dirname(projectJsonPath), '.settings');
   mkdirSync(settingsRoot, { recursive: true });
@@ -508,7 +508,7 @@ export async function startServer(projectJsonPath, mediaPath, port, {
     ...(entrypoint && process.env.MAW_E2E_EDITOR_FIXTURE
       ? { MAW_E2E_EDITOR_FIXTURE: process.env.MAW_E2E_EDITOR_FIXTURE } : {}),
     ...env,
-  }), { waitForStartup, readinessTimeoutMs });
+  }), { waitForStartup, readinessTimeoutMs, readinessPath });
 }
 
 // 空白服务器（--blank）：用于「浏览器打开工程后由服务器接管」的回归测试。

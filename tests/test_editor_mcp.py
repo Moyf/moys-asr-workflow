@@ -100,6 +100,17 @@ class StdioTests(unittest.TestCase):
                     self.assertNotIn("private", str(reply))
             send.assert_not_called()
 
+    def test_pairing_label_optional_untrusted_and_not_returned_to_client(self):
+        link = {"status": "pairing_required", "code": "AABBCCDDEE", "expiresIn": 30}
+        with patch.object(EditorMcp, "_post", return_value=link) as send:
+            replies = exchange(*handshake(), rpc("tools/call", 2, name="get_context"))
+            send.assert_called_once_with("connect-mcp", {"clientName": "test"})
+            self.assertNotIn("clientName", str(replies))
+        with patch.object(EditorMcp, "_post", return_value=link) as send:
+            exchange(rpc("initialize", protocolVersion=LEGACY[0], clientInfo={"name": "Spoof\nGrant"},
+                         capabilities={}), handshake()[1], rpc("tools/call", 2, name="get_task"))
+            send.assert_called_once_with("connect-mcp", {})
+
     def test_modern_inline_calls_and_legacy_tool_results(self):
         data = {"status": "task", "taskId": "t", "prompt": "检查字幕\n保持原意"}
         with patch.object(EditorMcp, "call", return_value=data):

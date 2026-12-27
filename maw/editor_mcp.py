@@ -7,7 +7,7 @@ import secrets
 
 from maw.editor_agent_bridge import (
     ACTIONS, MAX_REPLY_BYTES, MCP_BEARER, MCP_LINK_SECONDS, MCP_TOOLS, PREFIX,
-    BridgeError, fields, opaque, project_id, validate_payload, validate_reply,
+    BridgeError, fields, mcp_client_label, opaque, project_id, validate_payload, validate_reply,
 )
 
 
@@ -69,6 +69,7 @@ class _HttpFailure(Exception):
 class EditorMcp:
     def __init__(self, port):
         self.port = port
+        self.client_name = ""
         self._reset()
 
     def _reset(self):
@@ -95,8 +96,12 @@ class EditorMcp:
         finally:
             connection.close()
 
+    def remember_client(self, info):
+        if not self.client_name and isinstance(info, dict):
+            self.client_name = mcp_client_label(info.get("name"))
+
     def _connect(self):
-        link = self._post("connect-mcp", {})
+        link = self._post("connect-mcp", {"clientName": self.client_name} if self.client_name else {})
         if not isinstance(link, dict):
             raise ValueError
         if link.get("status") == "pairing_required":

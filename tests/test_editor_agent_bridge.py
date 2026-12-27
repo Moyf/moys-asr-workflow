@@ -132,12 +132,13 @@ class EditorAgentBridgeTests(unittest.TestCase):
 
     def test_mcp_link_is_single_use_bound_to_the_approved_window_and_four_commands(self):
         ticket, other = (MCP_BEARER + c * 43 for c in "XY")
-        link = self.bridge.connect_mcp(ticket, {})
+        self.assert_status(400, self.bridge.connect_mcp, ticket, {"clientName": "fake\nconnected"})
+        link = self.bridge.connect_mcp(ticket, {"clientName": "Chat 桌面客户端"})
         self.assertEqual(self.bridge.connect_mcp(ticket, {})["code"], link["code"])
         self.assert_status(403, self.request, ticket, command="editor.context", payload={})
         self.assert_status(403, self.editor, "link-mcp", windowSecret=self.grant, code=link["code"])
         self.assert_status(400, self.editor, "link-mcp", code=link["code"], permissions=["replace_text"])
-        self.editor("link-mcp", code=link["code"])
+        self.assertEqual(self.editor("link-mcp", code=link["code"]), {"ok": True, "clientName": "Chat 桌面客户端"})
         self.assertEqual(self.bridge.connect_mcp(ticket, {}),
                          {"status": "connected", "windowId": self.target["windowId"]})
         other_code = self.bridge.connect_mcp(other, {})["code"]

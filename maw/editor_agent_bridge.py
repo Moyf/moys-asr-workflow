@@ -61,6 +61,15 @@ def matches(provided, expected):
             and bool(expected) and secrets.compare_digest(provided, expected))
 
 
+def mcp_client_label(name) -> str:
+    """An optional, unverified display label. Never use it for authorization."""
+    if not isinstance(name, str) or not 1 <= len(name) <= 48 or not name[0].isalpha():
+        return ""
+    if any(not (c.isalnum() or c in ".-_ ()") for c in name) or name.startswith(AGENT_BEARER):
+        return ""
+    return name.strip()
+
+
 def _mcp_digest(bearer):
     if not isinstance(bearer, str) or not re.fullmatch(MCP_BEARER + r"[A-Za-z0-9_-]{43}", bearer):
         raise denied()
@@ -119,7 +128,7 @@ class EditorAgentBridge:
         self._changed = Condition()
         self._windows: dict[str, EditorWindow] = {}
         # The display code identifies a pending client, but never authorizes a request.
-        self._mcp_links: dict[str, tuple[str, float]] = {}
+        self._mcp_links: dict[str, tuple[str, float, str]] = {}
         self._revoking = False
 
     @property
@@ -150,7 +159,10 @@ class EditorAgentBridge:
 
     def connect_mcp(self, bearer, body):
         """Only the stdio process has the private ticket. Never return a window grant."""
-        fields(body)
+        optional_field(body, "clientName")
+        client_name = mcp_client_label(body.get("clientName"))
+        if "clientName" in body and not client_name:
+            raise invalid()
         if not self.enabled:
             raise denied()
         digest = _mcp_digest(bearer)
@@ -163,7 +175,7 @@ class EditorAgentBridge:
                 if window.authorized(now) and matches(digest, window.mcp_digest):
                     return {"status": "connected", "windowId": window_id}
             self._mcp_links = {code: entry for code, entry in self._mcp_links.items() if entry[1] > now}
-            for code, (key, deadline) in self._mcp_links.items():
+            for code, (key, deadline, _) in self._mcp_links.items():
                 if matches(digest, key):
                     return {"status": "pairing_required", "code": code, "expiresIn": ceil(deadline - now)}
             if len(self._mcp_links) >= MAX_WINDOWS:
@@ -171,7 +183,7 @@ class EditorAgentBridge:
             code = secrets.token_hex(5).upper()
             while code in self._mcp_links:
                 code = secrets.token_hex(5).upper()
-            self._mcp_links[code] = (digest, now + MCP_LINK_SECONDS)
+            self._mcp_links[code] = (digest, now + MCP_LINK_SECONDS, client_name)
             return {"status": "pairing_required", "code": code, "expiresIn": MCP_LINK_SECONDS}
 
     def register(self, body):
@@ -243,6 +255,7 @@ class EditorAgentBridge:
                     raise denied()
                 window.mcp_digest = link[0]
                 del self._mcp_links[code]
+                return {"ok": True, **({"clientName": link[2]} if link[2] else {})}
             elif action == "poll":
                 window.deadline = now + WINDOW_SECONDS
                 delivery = window.pending

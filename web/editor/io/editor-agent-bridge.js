@@ -9,9 +9,9 @@ import { aiReviewReason, aiReviewLabel, aiRecordDescription } from '../ai/editor
 
 const ROOT = '/api/agent-bridge/editor/';
 const MAX_REPLY_BYTES = 4 * 1024 * 1024;
-/** @type {(refs?: Array<{track_id: string, segment_id: string}>) => void} */
-let openTask = () => {};
-export function openAgentTask(refs) { openTask(refs); }
+/** @type {(refs?: Array<{track_id: string, segment_id: string}>, prompt?: string) => void} */
+let openTask = (_refs = null, _prompt = '') => {};
+export function openAgentTask(refs, prompt = '') { openTask(refs, prompt); }
 
 /** @param {{register: (command: {id: string, title: string, category: string, keywords: string[], run: () => void}) => void}} MaweCommandPalette */
 export function initEditorAgentBridge(MaweCommandPalette) {
@@ -49,6 +49,10 @@ export function initEditorAgentBridge(MaweCommandPalette) {
   const includeSecondary = /** @type {HTMLInputElement} */ (document.getElementById('agent-bridge-secondary'));
   const pairing = /** @type {HTMLTextAreaElement} */ (document.getElementById('agent-bridge-pairing'));
   const grant = document.getElementById('agent-bridge-grant');
+  const renew = /** @type {HTMLButtonElement} */ (document.getElementById('agent-bridge-renew'));
+  const keep = document.getElementById('agent-bridge-edit-cancel');
+  const legacy = /** @type {HTMLDetailsElement} */ (document.getElementById('agent-bridge-legacy'));
+  const editNote = document.getElementById('agent-bridge-edit-note');
   const mcpForm = document.getElementById('agent-bridge-mcp');
   const mcpCode = /** @type {HTMLInputElement} */ (document.getElementById('agent-bridge-mcp-code'));
   const mcpLink = /** @type {HTMLButtonElement} */ (document.getElementById('agent-bridge-mcp-link'));
@@ -111,12 +115,37 @@ export function initEditorAgentBridge(MaweCommandPalette) {
     form.querySelectorAll('.agent-bridge-permissions input').forEach(node => { /** @type {HTMLInputElement} */ (node).checked = false; });
     scope.value = 'tracks'; scopeExplicit = false; approval.value = ''; includeSecondary.checked = false;
   }
+  function editGrant(editing = false) {
+    const current = Boolean(grantDetails);
+    form.hidden = current && !editing;
+    keep.hidden = editNote.hidden = !current || !editing;
+    renew.disabled = editing;
+    approval.value = '';
+    if (current && editing) {
+      for (const field of form.querySelectorAll('.agent-bridge-permissions input')) {
+        const input = /** @type {HTMLInputElement} */ (field);
+        input.checked = grantDetails.permissions.includes(input.value);
+      }
+      includeSecondary.checked = grantDetails.includeSecondary;
+      scope.value = grantDetails.scope;
+      scopeExplicit = scope.value === 'selection' || grantDetails.permissions.length > 0;
+      approval.focus();
+      dialog.scrollTop = 0;
+    }
+  }
+  function countdown() {
+    const timer = document.getElementById('agent-bridge-timer');
+    const seconds = connection && !connection.invalid ? Math.max(0, Math.ceil((connection.deadline - Date.now()) / 1000)) : 0;
+    timer.textContent = seconds ? MAWE_I18N.translateText('授权剩余') + ' ' + Math.floor(seconds / 60) + ':'
+      + String(seconds % 60).padStart(2, '0') : '';
+  }
   function renderGrant() {
+    countdown();
     const summary = document.getElementById('agent-bridge-grant-summary');
     if (connection?.invalid) { summary.textContent = MAWE_I18N.translateText('原授权字幕已失效，请重新配对。'); return; }
     if (!grantDetails) { summary.textContent = ''; return; }
     const names = grantDetails.permissions.map(value => form.querySelector(`input[value="${value}"]`)?.parentElement?.textContent.trim() || value);
-    summary.textContent = `${bilingual('已授权范围', 'Authorized scope')}: ${grantDetails.scope === 'selection' ? bilingual('授权时固定的选区', 'Selection fixed at authorization') : bilingual('授权轨道的全部字幕', 'All subtitles in authorized tracks')} · ${grantDetails.includeSecondary ? bilingual('包含指定双语轨', 'Bilingual track allowed') : bilingual('不含双语轨', 'No bilingual track')} · ${bilingual('权限', 'Permissions')} ${names.length}: ${names.join('、') || bilingual('只读', 'Read only')}`;
+    summary.textContent = `${bilingual('已授权范围', 'Authorized scope')}: ${grantDetails.scope === 'selection' ? bilingual('授权时固定的选区', 'Selection fixed at authorization') + ' (' + grantDetails.count + ')' : bilingual('授权轨道的全部字幕', 'All subtitles in authorized tracks')} · ${grantDetails.includeSecondary ? bilingual('包含指定双语轨', 'Bilingual track allowed') : bilingual('不含双语轨', 'No bilingual track')} · ${bilingual('权限', 'Permissions')} ${names.length}: ${names.join('、') || bilingual('只读', 'Read only')}`;
   }
 
   function showStatus(text = statusText) {
@@ -149,9 +178,10 @@ export function initEditorAgentBridge(MaweCommandPalette) {
     if (!available) showStatus('本机配对不可用。');
     else showStatus();
     if (!dialog.open) dialog.showModal();
+    renderGrant();
     renderTask();
   }
-  openTask = refs => {
+  openTask = (refs = null, prompt = '') => {
     const authorization = connection?.session?.checkAuthorization();
     if (authorization === false) markInvalid(connection);
     if (connection?.session && authorization !== true && !connection.invalid) { showStatus('连接已过期或失去租约。'); openManager(); return; }
@@ -160,6 +190,7 @@ export function initEditorAgentBridge(MaweCommandPalette) {
     taskRefs = (Array.isArray(refs) ? refs : MaweState.selection.getSelectedCueRefs()).map(ref => ({ ...ref }));
     if (!taskRefs.length) { showStatus('请先选择字幕。'); openManager(); return; }
     taskError.textContent = '';
+    taskPrompt.value = prompt;
     if (dialog.open) dialog.close();
     if (!taskDialog.open) taskDialog.showModal();
   };
@@ -218,7 +249,7 @@ export function initEditorAgentBridge(MaweCommandPalette) {
     pairing.value = '';
     /** @type {HTMLButtonElement} */ (document.getElementById('agent-bridge-copy')).disabled = true;
     grant.hidden = true;
-    grantDetails = null; renderGrant();
+    grantDetails = null; editGrant(); renderGrant();
   }
 
   const mcpMessages = {
@@ -232,6 +263,10 @@ export function initEditorAgentBridge(MaweCommandPalette) {
     mcpCode.disabled = mcpLink.disabled = !connection || connection.invalid || (!!state && state !== 'invalid');
     if (mcpCode.disabled) mcpCode.value = '';
     mcpForm.classList.toggle('is-linked', state === 'linked');
+    const client = document.getElementById('agent-bridge-client');
+    client.textContent = state === 'linked' && !connection.invalid
+      ? (connection.clientName ? MAWE_I18N.translateText('MCP 客户端（自报）') + ' · ' + connection.clientName
+        : MAWE_I18N.translateText('MCP 客户端未提供名称')) : '';
     mcpStatus.textContent = state && !connection.invalid ? MAWE_I18N.translateText(mcpMessages[state]) : '';
   }
   mcpForm.addEventListener('submit', async event => {
@@ -249,7 +284,15 @@ export function initEditorAgentBridge(MaweCommandPalette) {
     try {
       const response = await post('link-mcp', { ...target.keys, code }, { signal: target.controller.signal });
       if (response.status === 403) target.mcp = 'invalid';
-      else target.mcp = response.ok && (await response.json()).ok === true ? 'linked' : 'unknown';
+      else {
+        const result = response.ok && await response.json();
+        target.mcp = result?.ok === true ? 'linked' : 'unknown';
+        if (target === connection && target.mcp === 'linked') {
+          target.clientName = result.clientName;
+          legacy.open = false;
+          renew.focus();
+        }
+      }
     } catch {
       target.mcp = 'unknown';
     }
@@ -357,14 +400,21 @@ export function initEditorAgentBridge(MaweCommandPalette) {
   window.addEventListener('pagehide', () => { active = false; pause(); });
   window.addEventListener('pageshow', () => { active = true; });
   document.addEventListener('mawe:languagechange', () => { translateAgentUi(); showStatus(); renderTask(); renderGrant(); renderMcp(); });
-  dialog.addEventListener('close', resetForm);
+  dialog.addEventListener('close', () => {
+    if (!grantDetails) resetForm();
+    mcpCode.value = '';
+    legacy.open = false;
+    editGrant();
+  });
+  renew.addEventListener('click', () => editGrant(true));
+  keep.addEventListener('click', () => { editGrant(); renew.focus(); });
   document.getElementById('agent-bridge-close').addEventListener('click', () => dialog.close());
   document.getElementById('agent-bridge-revoke').addEventListener('click', pause);
   retry.addEventListener('click', () => { void confirmClose(); });
 
   form.addEventListener('submit', async event => {
     event.preventDefault();
-    if (submit.disabled || !ready() || !available) { showStatus('本机配对不可用。'); return; }
+    if (form.hidden || submit.disabled || !ready() || !available) { showStatus('本机配对不可用。'); return; }
     const generation = lifetime;
     const sameProject = () => ready() && generation === lifetime;
     const code = approval.value.replaceAll(' ', '');
@@ -378,7 +428,7 @@ export function initEditorAgentBridge(MaweCommandPalette) {
     try { pinnedRefs = selectedScope === 'selection' ? pinAgentSelection(refs) : undefined; }
     catch { showStatus('选中的字幕已失效，请重新选择。'); return; }
     if (selectedScope === 'selection' && !pinnedRefs) { showStatus('选中的字幕已失效，请重新选择。'); return; }
-    resetForm();
+    approval.value = '';
     submit.disabled = true;
     let target = null;
     try {
@@ -418,10 +468,15 @@ export function initEditorAgentBridge(MaweCommandPalette) {
       /** @type {HTMLButtonElement} */ (document.getElementById('agent-bridge-copy')).disabled = false;
       grant.hidden = false;
       renderMcp();
-      grantDetails = { permissions, scope: selectedScope, includeSecondary: secondaryAllowed }; renderGrant();
+      const count = refs.filter(ref => secondaryAllowed || !MaweBoot.DATA.tracks.some(track =>
+        track.id === ref.track_id && track.role === 'secondary')).length;
+      grantDetails = { permissions, scope: selectedScope, includeSecondary: secondaryAllowed, count };
+      legacy.open = dialog.open;
+      editGrant();
+      renderGrant();
       showStatus(permissions.length ? '已授权此窗口。' : secondaryAllowed ? '已授权只读访问；每次指定的双语轨也可读取。' : '已授权只读访问。');
       renderTask();
-      if (dialog.open) mcpForm.scrollIntoView({ block: 'nearest' });
+      if (dialog.open) { mcpCode.focus({ preventScroll: true }); dialog.scrollTop = 0; }
       expiryTimer = window.setTimeout(() => { showStatus('连接已过期或失去租约。'); void retire(true); renderTask(); }, Math.max(0, target.deadline - Date.now()));
       void poll(target);
     } catch {
@@ -443,5 +498,5 @@ export function initEditorAgentBridge(MaweCommandPalette) {
     id: 'agent.send-task', title: '交给外部 AI…', category: '工程', keywords: ['Orca', 'agent', 'task'],
     run: () => openTask(),
   });
-  window.setInterval(() => { if (connection) { if (Date.now() >= connection.deadline || Date.now() >= connection.leaseDeadline) { showStatus('连接已过期或失去租约。'); void retire(true); } renderTask(); } }, 1000);
+  window.setInterval(() => { if (connection) { if (Date.now() >= connection.deadline || Date.now() >= connection.leaseDeadline) { showStatus('连接已过期或失去租约。'); void retire(true); } if (dialog.open) countdown(); renderTask(); } }, 1000);
 }

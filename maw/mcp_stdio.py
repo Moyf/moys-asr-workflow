@@ -96,6 +96,7 @@ class _Server:
             requested = params.get("protocolVersion")
             if self.legacy or not isinstance(requested, str) or not isinstance(params.get("capabilities"), dict):
                 return _error(ident, -32602, "Invalid initialization")
+            self.editor.remember_client(params.get("clientInfo"))
             self.legacy = requested if requested in LEGACY else LEGACY[0]
             return _result(ident, {**DISCOVERY, "serverInfo": INFO, "protocolVersion": self.legacy}, self.legacy)
         if META + "protocolVersion" in meta or method == "server/discover" or not self.legacy:
@@ -104,6 +105,7 @@ class _Server:
             if version != MODERN:
                 return _error(ident, -32022, "Unsupported protocol version",
                               data={"supported": [MODERN, *LEGACY], "requested": version})
+            self.editor.remember_client(meta.get(META + "clientInfo"))
         else:
             version = self.legacy
             if method == "ping":

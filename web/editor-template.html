@@ -273,8 +273,12 @@ __WAVEFORM_CSS__
 </dialog>
 
 <dialog class="modal" id="agent-bridge-dialog" aria-labelledby="agent-bridge-title">
-  <form id="agent-bridge-form">
+  <div class="agent-bridge-heading">
     <h3 id="agent-bridge-title" data-agent-en="External AI connection" data-agent-zh="外部 AI 连接">外部 AI 连接</h3>
+    <button type="button" id="agent-bridge-close" data-agent-en="Close" data-agent-zh="关闭">关闭</button>
+  </div>
+  <form id="agent-bridge-form">
+    <p id="agent-bridge-edit-note" hidden>正在准备新授权。提交时会撤销旧授权，选区按提交时重新固定，MCP 需要重新连接。</p>
     <p data-agent-en="Allow a local agent to read the main and overlay tracks and their selection in this window, and send read-only probes, for up to 10 minutes. Reading and actions are limited to the chosen scope; writing and notifications require separate authorization." data-agent-zh="允许本机 Agent 读取此窗口的主轨、拓展轨及其选区并发送只读探测，有效期 10 分钟。读取和操作受所选范围限制；写入与通知须分别授权。">允许本机 Agent 读取此窗口的主轨、拓展轨及其选区并发送只读探测，有效期 10 分钟。读取和操作受所选范围限制；写入与通知须分别授权。</p>
     <p>在启动器中选择启用外部 AI 配对并打开新编辑器，然后在此输入本机批准码。使用 MCP 时，授权此窗口后再填客户端的连接码。</p>
     <p data-agent-en="Canceling Open Project before choosing a file keeps access. Once loading begins (even if it fails or is canceled), or when this window closes or reloads, it stops replying and requests revocation." data-agent-zh="打开工程时，没选文件就取消会保留授权。进入工程加载后（即使失败或取消）、关闭或刷新时，本窗口会停发回执并请求撤销。">打开工程时，没选文件就取消会保留授权。进入工程加载后（即使失败或取消）、关闭或刷新时，本窗口会停发回执并请求撤销。</p>
@@ -290,7 +294,7 @@ __WAVEFORM_CSS__
     </fieldset>
     <div class="actions">
       <button type="submit" class="primary" data-agent-en="Authorize this window" data-agent-zh="授权此窗口">授权此窗口</button>
-      <button type="button" id="agent-bridge-close" data-agent-en="Close" data-agent-zh="关闭">关闭</button>
+      <button type="button" id="agent-bridge-edit-cancel" hidden>保留当前授权</button>
     </div>
   </form>
   <p id="agent-bridge-status" role="status"></p>
@@ -299,7 +303,18 @@ __WAVEFORM_CSS__
   <div id="agent-bridge-record-list"></div>
   <div class="actions"><button type="button" id="agent-bridge-retry" hidden data-agent-en="Retry revocation" data-agent-zh="重试撤销">重试撤销</button></div>
   <div id="agent-bridge-grant" hidden>
-    <p id="agent-bridge-grant-summary"></p>
+    <div class="agent-bridge-details">
+      <div class="agent-bridge-heading">
+        <strong>当前授权</strong>
+        <span id="agent-bridge-timer" role="timer" aria-live="off"></span>
+      </div>
+      <p id="agent-bridge-grant-summary"></p>
+      <p id="agent-bridge-client"></p>
+      <div class="actions">
+        <button type="button" id="agent-bridge-renew">重新授权…</button>
+        <button type="button" id="agent-bridge-revoke" data-agent-en="Revoke access" data-agent-zh="撤销授权">撤销授权</button>
+      </div>
+    </div>
     <form id="agent-bridge-mcp">
       <label for="agent-bridge-mcp-code">MCP 连接码</label>
       <div class="actions">
@@ -309,10 +324,13 @@ __WAVEFORM_CSS__
       <p id="agent-bridge-mcp-hint">核对上方授权范围，只输入你在可信客户端调用 get_context 或 get_task 得到的连接码。请勿把批准码或配对凭据发到聊天里。</p>
       <p id="agent-bridge-mcp-status" role="status"></p>
     </form>
-    <label><span data-agent-en="Pairing credential (share only with a trusted agent)" data-agent-zh="配对凭据（仅提供给你信任的 Agent）">配对凭据（仅提供给你信任的 Agent）</span>
-      <textarea id="agent-bridge-pairing" readonly rows="3" spellcheck="false"></textarea>
-    </label>
-    <div class="actions"><button type="button" id="agent-bridge-copy" data-agent-en="Copy credential" data-agent-zh="复制配对凭据">复制配对凭据</button><button type="button" id="agent-bridge-revoke" data-agent-en="Revoke access" data-agent-zh="撤销授权">撤销授权</button></div>
+    <details id="agent-bridge-legacy">
+      <summary>其他本机客户端的配对凭据</summary>
+      <label><span data-agent-en="Pairing credential (share only with a trusted agent)" data-agent-zh="配对凭据（仅提供给你信任的 Agent）">配对凭据（仅提供给你信任的 Agent）</span>
+        <textarea id="agent-bridge-pairing" readonly rows="3" spellcheck="false"></textarea>
+      </label>
+      <div class="actions"><button type="button" id="agent-bridge-copy" data-agent-en="Copy credential" data-agent-zh="复制配对凭据">复制配对凭据</button></div>
+    </details>
   </div>
 </dialog>
 <div class="agent-bridge-notice" hidden><strong id="agent-bridge-notice-source"></strong><span id="agent-bridge-notification" role="status" aria-live="polite"></span><button type="button" id="agent-bridge-dismiss" data-agent-en="Dismiss" data-agent-zh="关闭">关闭</button></div>

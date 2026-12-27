@@ -5295,6 +5295,24 @@
     display: grid;
     gap: 12px;
   }
+  #agent-bridge-dialog [hidden] { display: none; }
+  #agent-bridge-dialog .agent-bridge-heading {
+    display: flex; justify-content: space-between; gap: 12px; align-items: center;
+  }
+  #agent-bridge-dialog > .agent-bridge-heading { margin-bottom: 12px; }
+  #agent-bridge-dialog .agent-bridge-heading button {
+    background: var(--btn-bg); border: 1px solid var(--btn-border); border-radius: var(--radius-sm);
+    color: var(--btn-text); padding: 6px 12px; cursor: pointer; font-size: 12px;
+  }
+  #agent-bridge-dialog .agent-bridge-heading button:hover { background: var(--btn-bg-hover); }
+  #agent-bridge-dialog .agent-bridge-details {
+    display: grid; gap: 10px; padding: 14px; background: var(--bg-input);
+    border-radius: 8px; border: 1px solid var(--border); overflow-wrap: anywhere;
+  }
+  #agent-bridge-timer { font-variant-numeric: tabular-nums; }
+  #agent-bridge-edit-note, #agent-bridge-timer, #agent-bridge-client { color: var(--accent-hover); }
+  #agent-bridge-client:empty, #agent-bridge-timer:empty { display: none; }
+  #agent-bridge-legacy label { margin-block: 12px; }
   #agent-bridge-dialog :is(h3, p) { margin: 0; }
   #agent-bridge-dialog label { margin: 0; }
   #agent-bridge-dialog label:has(> #agent-bridge-approval), #agent-bridge-dialog label:has(> #agent-bridge-scope) { display: grid; gap: 8px; }
