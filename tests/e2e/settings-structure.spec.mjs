@@ -463,6 +463,7 @@ test('Toast position changes immediately, stays in the viewport and persists as 
   await settings(page, 'interface');
   const select = page.locator('#editor-toast-position');
   await expect(select).toHaveValue('top-center');
+  await expect(select.locator('option[value="top-center"]')).toHaveText('正上方');
   for (const position of ['top-center', 'top-right', 'bottom-right']) {
     await select.selectOption(position);
     await page.evaluate(() => {
@@ -502,13 +503,26 @@ test('Toast position changes immediately, stays in the viewport and persists as 
     await page.screenshot({ path: testInfo.outputPath('toast-' + position + '.png') });
     await newest.hover();
     await expect(lane).toHaveAttribute('data-expanded', 'true');
+    await expect(page.locator('#hint-stack')).toHaveCSS('scrollbar-width', 'auto');
     const [openFront, openBack] = await boxes();
     const gap = position === 'bottom-right'
       ? openFront.y - openBack.y - openBack.height : openBack.y - openFront.y - openFront.height;
     expect(gap).toBeGreaterThanOrEqual(8);
     await page.screenshot({ path: testInfo.outputPath('toast-expanded-' + position + '.png') });
+    await page.emulateMedia({ reducedMotion: 'no-preference' });
     await page.mouse.move(1, 1);
     await expect(lane).toHaveAttribute('data-expanded', 'false');
+    const frames = await page.evaluate(async () => {
+      const stack = document.getElementById('hint-stack');
+      const widths = [];
+      for (let i = 0; i < 16; i++) {
+        await new Promise(requestAnimationFrame);
+        widths.push(getComputedStyle(stack).scrollbarWidth);
+      }
+      return widths;
+    });
+    expect(frames.every(width => width === 'none')).toBe(true);
+    await page.emulateMedia({ reducedMotion: 'reduce' });
     const saved = await page.evaluate(() => ({
       personal: JSON.parse(localStorage.getItem(MaweSettings.EDITOR_SETTINGS_KEY)),
       project: JSON.parse(MaweJsonRepair.buildJson()),

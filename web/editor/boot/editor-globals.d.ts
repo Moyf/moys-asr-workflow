@@ -304,9 +304,14 @@ interface ViewInvalidation {
   preview?: false | 'update' | 'refresh'; save?: boolean;
 }
 interface EditorTransaction {
-  commit(invalidation?: ViewInvalidation): boolean;
+  commit(invalidation?: ViewInvalidation, notice?: EditorCommandNotice | ((record: any) => EditorCommandNotice | null)): boolean;
   cancel(): boolean;
   discard(): void;
+}
+interface EditorCommandNotice {
+  text: string;
+  type?: 'default' | 'success' | 'info' | 'invalid' | 'warning';
+  undo?: boolean;
 }
 interface MaweCommandsApi {
   begin(label: string, options?: { captureView?: boolean }): EditorTransaction;

@@ -104,6 +104,14 @@ test('text timing consumes one line per successful drag and tracks the last thre
   const toggle = page.locator('#text-timing-toggle');
   await input.fill('第一句来自预先粘贴的长文稿\n\n第二句\n第三句\n第四句');
   await toggle.click();
+  const panel = page.locator('#text-timing-panel');
+  await expect(panel).toHaveAttribute('data-state', 'armed');
+  await expect(header).toHaveCSS('box-shadow', 'none');
+  const stage = panel.locator('.text-timing-stage');
+  expect(await stage.evaluate(el => getComputedStyle(el, '::before').content)).toBe('none');
+  await expect(stage).toHaveCSS('border-left-width', '1px');
+  await expect(panel.locator('.text-timing-progress-track')).toBeVisible();
+  await panel.screenshot({ path: '.artifacts/qa33-text-timing.png' });
   const row = page.locator('.waveform-row[data-start-ms="0"]').first();
   const move = time => moveToWaveformTime(page, row, time);
   const drag = (from, to) => dragWaveformRange(page, row, from, to);
@@ -1217,6 +1225,8 @@ test('字词码模式：双击字词块弹出字词气泡，等长改字同步�
   await expect(textarea).toHaveValue('第A');
 
   // 字词码模式下整句块双击不再被拦截：弹出字幕气泡（句文本）。
+  await textarea.press('Escape');
+  await expect(popup).toHaveCount(0);
   const cueBlock = page.locator('.waveform-cue-block[data-track="main"][data-idx="0"]').first();
   await expect(cueBlock).toBeVisible();
   const cueBox = await cueBlock.boundingBox();
@@ -1225,6 +1235,107 @@ test('字词码模式：双击字词块弹出字词气泡，等长改字同步�
   await expect(textarea).toHaveValue('第A句原文');
   await textarea.press('Escape');
   await expect(popup).toHaveCount(0);
+});
+
+test('formatted sentence mapping depends on matching audible word text', async ({ page }) => {
+  await openEditor(page);
+  const result = await page.evaluate(() => {
+    const text = '这里是示例工程按空格！播放或暂停 123 123 双击字幕试着**改几个字**';
+    const aligned = [{ text: '这里是示例工程按空格播放或暂停123123双击字幕试着' }, { text: '改几个字' }];
+    const mismatched = [{ text: '这里是示例工程按空格播放或暂停123123双击字幕试着' }, { text: '其他文字' }];
+    return {
+      aligned: window.AsrEditorUtils.wordCharRanges(text, aligned),
+      mismatched: window.AsrEditorUtils.wordCharRanges(text, mismatched),
+    };
+  });
+  expect(result.aligned).toHaveLength(2);
+  expect(result.aligned.every(Boolean)).toBe(true);
+  expect(result.mismatched).toBeNull();
+});
+
+test('word mode sentence editing preserves timings and warns on an existing mismatch', async ({ page }) => {
+  await openEditor(page);
+  await page.evaluate(() => {
+    MaweWordTiming.setEnabled(true);
+    MaweCoreState.waveformEditor.scroll.scrollTop = 0;
+  });
+  const block = page.locator('.waveform-cue-block[data-track="main"][data-idx="0"]').first();
+  await expect(block).toBeVisible();
+  const before = await page.evaluate(() => MaweBoot.DATA.segments[0].items.map(({start,end}) => [start,end]));
+  await block.dblclick();
+  let input = page.locator('.waveform-cue-quick-edit textarea');
+  await expect(input).toHaveValue('第一句原文');
+  await input.fill('第新一句原文');
+  await input.press('Escape'); // Existing quick-edit semantics commit on Escape.
+  await expect.poll(() => page.evaluate(() => MaweBoot.DATA.segments[0].text)).toBe('第新一句原文');
+  expect(await page.evaluate(() => MaweBoot.DATA.segments[0].items.map(item => item.text))).toEqual(['第新一', '句原文']);
+  expect(await page.evaluate(() => MaweBoot.DATA.segments[0].items.map(({start,end}) => [start,end]))).toEqual(before);
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect.poll(() => page.evaluate(() => MaweBoot.DATA.segments[0].text)).toBe('第一句原文');
+  await page.keyboard.press('ControlOrMeta+Shift+z');
+  await expect.poll(() => page.evaluate(() => MaweBoot.DATA.segments[0].text)).toBe('第新一句原文');
+  await page.keyboard.press('ControlOrMeta+z');
+  await page.evaluate(() => { MaweBoot.DATA.segments[0].items[0].text = '错位'; });
+  const stale = await page.evaluate(() => JSON.stringify(MaweBoot.DATA.segments[0].items));
+  await block.dblclick();
+  input = page.locator('.waveform-cue-quick-edit textarea');
+  await expect(input).toBeVisible();
+  await input.fill('改过的句子');
+  await input.press('Escape');
+  await expect(page.locator('.hint-card').last()).toContainText('句文本与字词无法对应，已保留原字词时间码');
+  expect(await page.evaluate(() => JSON.stringify(MaweBoot.DATA.segments[0].items))).toBe(stale);
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect.poll(() => page.evaluate(() => MaweBoot.DATA.segments[0].text)).toBe('第一句原文');
+  expect(await page.evaluate(() => JSON.stringify(MaweBoot.DATA.segments[0].items))).toBe(stale);
+  await page.evaluate(() => { MaweBoot.DATA.segments[0].items[0].text = '第一'; });
+  const aligned = await page.evaluate(() => JSON.stringify(MaweBoot.DATA.segments[0].items));
+  await block.dblclick();
+  input = page.locator('.waveform-cue-quick-edit textarea');
+  await input.fill('全新字幕');
+  await input.press('Escape');
+  await expect(page.locator('.hint-card').last()).toContainText('字词无法可靠对应改动');
+  expect(await page.evaluate(() => JSON.stringify(MaweBoot.DATA.segments[0].items))).toBe(aligned);
+});
+
+test('word mode sentence edit persists without changing word timing after reopen', async ({ page }) => {
+  const root = makeTempDir('word-sentence-save');
+  const project = join(root, 'project.json');
+  const source = JSON.parse(readFileSync(projectPath, 'utf8'));
+  source.segments[0].id = 'qa-main';
+  source.segments[0].color = { name: 'red', value: '#df5d67', start: 1000, end: 5000 };
+  source.multi_subtitle = { schema: 'moy.asr.multi_subtitle.v1', enabled: true, display_mode: 'both',
+    active_track_id: 'qa-secondary', tracks: [{ id: 'qa-secondary', name: 'Fixture',
+      segments: [{ id: 'qa-sub', start: 1000, end: 5000, text: 'fixture subtitle' }] }],
+    bindings: [{ id: 'qa-binding', track_id: 'qa-secondary', main_segment_ids: ['qa-main'], extension_segment_ids: ['qa-sub'] }] };
+  writeFileSync(project, JSON.stringify(source));
+  let ownServer;
+  try {
+    ownServer = await startServer(project, join(tempDir, 'synthetic.wav'), await findFreePort());
+    await page.goto(ownServer.url);
+    await page.waitForFunction(() => document.querySelector('.waveform-cue-block[data-track="main"]'));
+    await page.evaluate(() => {
+      MaweWordTiming.setEnabled(true);
+      MaweCoreState.waveformEditor.scroll.scrollTop = 0;
+    });
+    const initial = await page.evaluate(() => MaweBoot.DATA.segments[0].items.map(({start,end}) => [start,end]));
+    const appearance = await page.evaluate(() => JSON.stringify(MaweBoot.DATA.segments[0].color));
+    const bindings = await page.evaluate(() => JSON.stringify(MaweMultiSubtitleCore.getMultiSubtitleState().bindings));
+    await page.locator('.waveform-cue-block[data-track="main"][data-idx="0"]').first().dblclick({ position: { x: 12, y: 4 } });
+    const input = page.locator('.waveform-cue-quick-edit textarea');
+    await expect(input).toBeVisible();
+    await input.fill('第新一句原文');
+    await input.press('Escape');
+    await page.keyboard.press('ControlOrMeta+s');
+    await expect.poll(() => JSON.parse(readFileSync(project, 'utf8')).segments[0].text).toBe('第新一句原文');
+    await page.reload();
+    await expect.poll(() => page.evaluate(() => MaweBoot.DATA.segments[0].text)).toBe('第新一句原文');
+    expect(await page.evaluate(() => MaweBoot.DATA.segments[0].items.map(({start,end}) => [start,end]))).toEqual(initial);
+    expect(await page.evaluate(() => JSON.stringify(MaweBoot.DATA.segments[0].color))).toBe(appearance);
+    expect(await page.evaluate(() => JSON.stringify(MaweMultiSubtitleCore.getMultiSubtitleState().bindings))).toBe(bindings);
+  } finally {
+    await ownServer?.stop();
+    cleanupTempDir(root);
+  }
 });
 
 test('word-playback: 双击字词编辑不切换播放，随后双击空白波形仍切换播放', async ({ page }) => {
@@ -1473,10 +1584,45 @@ test('merge forge sparks follow the last selected edge across a gap, and setting
   await expect(page.locator('#ninja-mode')).toBeChecked();
   await expect(page.locator('#merge-forge-effect')).toBeChecked();
   const cues = page.locator('#cues-container .cue[data-idx]');
-  const sfx = await page.request.get(new URL('/sfx/sfx_merge_forge.opus', server.url).href);
-  expect(sfx.ok()).toBe(true);
-  expect((await sfx.body()).subarray(0, 4).toString()).toBe('OggS');
-  for (const [last, both] of [[0, true], [1, true], [0, false], [1, false]]) {
+  for (const suffix of ['01', '02', '03']) {
+    const sfx = await page.request.get(new URL(`/sfx/sfx_merge_forge_${suffix}.opus`, server.url).href);
+    expect(sfx.ok()).toBe(true);
+    expect((await sfx.body()).subarray(0, 4).toString()).toBe('OggS');
+  }
+  expect((await page.request.get(new URL('/sfx/sfx_merge_forge.opus', server.url).href)).status()).toBe(404);
+  const durations = await page.evaluate(async () => {
+    const context = new AudioContext();
+    try {
+      const results = [];
+      for (const suffix of ['01', '02', '03']) {
+        const response = await fetch(`/sfx/sfx_merge_forge_${suffix}.opus`);
+        results.push((await context.decodeAudioData(await response.arrayBuffer())).duration);
+      }
+      return results;
+    } finally { await context.close(); }
+  });
+  expect(durations.every(duration => duration > 0)).toBe(true);
+  await page.evaluate(() => {
+    window.__forgePlays = [];
+    window.__forgeActive = new Set();
+    window.__forgeMaxActive = 0;
+    const originalPlay = HTMLMediaElement.prototype.play;
+    const originalPause = HTMLMediaElement.prototype.pause;
+    HTMLMediaElement.prototype.play = function () {
+      const src = this.querySelector('source')?.src || this.src;
+      if (!src.includes('sfx_merge_forge_')) return originalPlay.call(this);
+      window.__forgePlays.push(src);
+      window.__forgeActive.add(this);
+      window.__forgeMaxActive = Math.max(window.__forgeMaxActive, window.__forgeActive.size);
+      return Promise.resolve();
+    };
+    HTMLMediaElement.prototype.pause = function () {
+      const src = this.querySelector('source')?.src || this.src;
+      if (!src.includes('sfx_merge_forge_')) return originalPause.call(this);
+      window.__forgeActive.delete(this);
+    };
+  });
+  for (const [last, both, random] of [[0, true, 0], [1, true, 0], [0, false, 0], [1, false, 0.99]]) {
     // Fit the two distinct, non-touching edges in the first visible waveform row.
     await page.evaluate(() => {
       Object.assign(MaweBoot.DATA.segments[1], { start: 6800, end: 8600 });
@@ -1496,6 +1642,7 @@ test('merge forge sparks follow the last selected edge across a gap, and setting
       observer.observe(document.body, { childList: true });
       return [point.clientX, point.clientY];
     }, last);
+    await page.evaluate(value => { Math.random = () => value; }, random);
     await page.keyboard.press(both ? 'c' : last ? 'ControlOrMeta+Shift+a' : 'ControlOrMeta+Shift+d');
     await expect(cues).toHaveCount(1);
     await expect.poll(() => page.evaluate(() => window.__forgePoint)).not.toBeNull();
@@ -1507,6 +1654,10 @@ test('merge forge sparks follow the last selected edge across a gap, and setting
     await page.keyboard.press('ControlOrMeta+z');
     await expect(cues).toHaveCount(2);
   }
+  const played = await page.evaluate(() => window.__forgePlays);
+  expect(played).toHaveLength(4);
+  expect(played.map(src => src.match(/_(\d\d)\.opus$/)[1])).toEqual(['01', '02', '01', '03']);
+  expect(await page.evaluate(() => window.__forgeMaxActive)).toBe(1);
   await page.evaluate(() => MaweSettingsPanels.openEditorSettingsAtTab('editor-settings-tab-easter-eggs'));
   await page.locator('#merge-forge-effect').uncheck();
   await page.locator('#ninja-mode').uncheck();
@@ -1514,12 +1665,21 @@ test('merge forge sparks follow the last selected edge across a gap, and setting
   await expect(page.locator('#merge-forge-effect')).not.toBeChecked();
   await expect(page.locator('#ninja-mode')).not.toBeChecked();
   const sounds = [];
+  await page.evaluate(() => {
+    window.__forgePlays = [];
+    HTMLMediaElement.prototype.play = function () {
+      const src = this.querySelector('source')?.src || this.src;
+      if (src.includes('sfx_merge_forge_')) window.__forgePlays.push(src);
+      return Promise.resolve();
+    };
+  });
   page.on('request', request => { if (request.url().includes('sfx_merge_forge')) sounds.push(request.url()); });
   await cues.first().click();
   await page.keyboard.press('ControlOrMeta+Shift+d');
   await expect(cues).toHaveCount(1);
   await expect(page.locator('.merge-forge-sparks')).toHaveCount(0);
   expect(sounds).toEqual([]);
+  expect(await page.evaluate(() => window.__forgePlays)).toEqual([]);
 });
 
 test('跨行合并定位在第二句起点，关闭铁匠特效仍可定位', async ({ page }) => {

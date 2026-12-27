@@ -482,13 +482,13 @@ def _run_llm_postprocess(
         warnings = (*degraded_warnings, *warnings)
     if preserved_blank_source_ids:
         warnings = (
-            f"翻译时已跳过并原样保留 {len(preserved_blank_source_ids)} 条空字幕；这些字幕未发送给模型。",
+            f"翻译时已跳过并原样保留 {len(preserved_blank_source_ids)} 条空字幕。",
             *warnings,
         )
     if preserved_target_source_ids:
         target_name = TRANSLATION_TARGET_NAMES["zh"]["zh" if request.operation == "translate_zh" else "en"]
         warnings = (
-            f"翻译时已跳过并原样保留 {len(preserved_target_source_ids)} 条已是{target_name}的字幕；这些字幕未发送给模型。",
+            f"翻译时已跳过并原样保留 {len(preserved_target_source_ids)} 条已是{target_name}的字幕。",
             *warnings,
         )
     if len(batches) > 1:

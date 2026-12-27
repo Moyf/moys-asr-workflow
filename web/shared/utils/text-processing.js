@@ -1025,6 +1025,79 @@ export function createUtilsModule(dependencies) {
     return { text, items, firstJoinOffset };
   }
 
+  function sameMassRangesAfterCut({ before, after, start, end }, rule) {
+    if (start < 0 || end > before.length || before.slice(0, start) + before.slice(end) !== after) return false;
+    const previous = massMarkedRanges(before, rule);
+    const next = massMarkedRanges(after, rule);
+    const project = (index) => index >= end ? index - (end - start) : index;
+    return previous.length === next.length && previous.every((range, index) => {
+      // Removing a literal separator must not remove even part of a recognized
+      // opening/closing marker, or create one by joining two old literals.
+      const overlapsCut = (at) => at < end && at + range.width > start;
+      const projected = next[index];
+      return !overlapsCut(range.start) && !overlapsCut(range.end)
+        && range.marker === projected.marker
+        && project(range.start) === projected.start && project(range.end) === projected.end;
+    });
+  }
+
+  function removeMergeCheckShell(stage, kind, rule) {
+    const { before, after, start, end } = stage;
+    const shellRule = kind === 'shake' ? undefined : rule;
+    const old = sentenceShells(before, shellRule);
+    const next = sentenceShells(after, shellRule);
+    if (JSON.stringify(old.shells) !== JSON.stringify(next.shells)) return null;
+    const left = old.shells.reduce((width, shell) => width + shell.left.length, 0);
+    if (start < left || end > left + old.body.length) return null;
+    const cutShift = old.shells.filter(shell => shell.kind === kind)
+      .reduce((width, shell) => width + shell.left.length, 0);
+    const parse = kind === 'shake' ? parseSentenceShakeMarkers
+      : kind === 'fade' ? parseSentenceFadeMarkers : parseSentencePopMarkers;
+    return { before: parse(before, rule).text, after: parse(after, rule).text,
+      start: start - cutShift, end: end - cutShift };
+  }
+
+  function mergeSeparatorPreservesFormatting(before, after, start, end) {
+    // Do not create a new escape at the seam. Plain text needs no style scan.
+    if (/[\\]/.test(before.slice(Math.max(0, start - 1), end + 1))) return false;
+    if (!/[*_+~%/!<>{}-]/u.test(before)) return true;
+    // Use the same token ranges and effects as preview/export. Comparing each
+    // kind before ASS feature filtering also covers disabled inline effects.
+    // ASS export strips fade/pop before shake; also check the shake-first path.
+    for (const rule of ['double', 'both']) {
+      for (const order of [['fade', 'pop', 'shake'], ['shake', 'fade', 'pop']]) {
+        let stage = { before, after, start, end };
+        if (!sameMassRangesAfterCut(stage, rule)) return false;
+        for (const kind of order) {
+          stage = removeMergeCheckShell(stage, kind, rule);
+          if (!stage || !sameMassRangesAfterCut(stage, rule)) return false;
+        }
+      }
+    }
+    return true;
+  }
+
+  // The normal merge reports the actual UTF-16 join offset (after any style
+  // folding). Never search for the separator in the merged text: identical
+  // whitespace and other characters may already belong to either source cue.
+  function planInsertedMergeSeparator(segments, separator, rule, joined) {
+    if (segments?.length !== 2 || typeof separator !== 'string' || !separator) return null;
+    const end = joined?.firstJoinOffset;
+    const text = joined?.text;
+    if (!Number.isSafeInteger(end) || typeof text !== 'string' || !Array.isArray(joined.items)) return null;
+    const start = end - separator.length;
+    if (start <= 0 || end >= text.length || text.slice(start, end) !== separator) return null;
+    const without = joinSegmentTextsMassFold(segments, '', rule);
+    // A custom separator can alter which style markers the parser folds. In
+    // that case there is no literal, style-safe one-separator correction.
+    if (text.slice(0, start) + text.slice(end) !== without.text
+        || !mergeSeparatorPreservesFormatting(text, without.text, start, end)) return null;
+    if (joined.items.length !== without.items.length || joined.items.some((item, index) =>
+      JSON.stringify({ ...item, text: undefined }) !== JSON.stringify({ ...without.items[index], text: undefined })
+    )) return null;
+    return { separator, originalText: text, text: without.text, items: without.items };
+  }
+
 
   // 「左右添加字符」预设：主字幕右键菜单与批量面板共用同一张数据表，便于后续加项。
   // 一律使用双符号形式；「单双符号」设置只影响识别/解析，不影响这里插入的内容。
@@ -1091,6 +1164,7 @@ export function createUtilsModule(dependencies) {
     prependMassMarkersToFirstItem,
     foldMassPairJunction,
     joinSegmentTextsMassFold,
+    planInsertedMergeSeparator,
     massMarkedRanges,
     stripMassMarkers,
     convertChineseNumbers,

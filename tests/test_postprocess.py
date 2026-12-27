@@ -2073,7 +2073,7 @@ class PostprocessTests(unittest.TestCase):
             segment_items(translated[0]),
             segment_items(project_segments(read_project(self.project_path))[0]),
         )
-        self.assertIn("已是中文的字幕；这些字幕未发送给模型", "\n".join(result.warnings))
+        self.assertIn("已是中文的字幕。", "\n".join(result.warnings))
 
     def test_llm_translation_sends_latin_cues_when_translating_to_english(self) -> None:
         source = read_project(self.project_path)

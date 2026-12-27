@@ -152,6 +152,7 @@ export interface WaveformOptions {
   getCrossTrackSnapTargets?(track?: string, excludedSegments?: Set<Cue>): number[];
   getWaveShapeSource?(): string;
   getAutoSnapAdjacentCues?(): boolean;
+  getAllowCueDragOverlap?(): boolean;
   getAdjacentBoundaryMode?(): string;
   getGapOperationMode?(): string;
   getClickBehavior?(): string;
@@ -222,6 +223,7 @@ export interface WaveformOptions {
 }
 
 export interface WaveformState {
+  _lastWordModeCuePress?: { index: number; segment: unknown; x: number; y: number; time: number; complete: boolean; moved: boolean } | null;
   thumbnailController: ReturnType<ReturnType<typeof import('../editor-thumbnails.js').createThumbnailModule>['createController']>;
   thumbnailPlayListener: () => void;
   thumbnailLayoutHeight: number;

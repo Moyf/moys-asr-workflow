@@ -4210,14 +4210,6 @@
     top: 64px; left: 16px; right: auto; width: min(388px, calc(100vw - 16px));
     transition: border-color var(--t-fast), box-shadow var(--t-fast);
   }
-  .gap-remove-panel.text-timing-panel[data-state="armed"] {
-    border-color: color-mix(in srgb, var(--accent) 55%, var(--border-subtle));
-    box-shadow: var(--shadow-3), 0 0 0 1px color-mix(in srgb, var(--accent) 26%, transparent) inset;
-  }
-  .text-timing-panel[data-state="armed"] .gap-remove-panel-header {
-    border-bottom-color: color-mix(in srgb, var(--accent) 32%, var(--border-subtle));
-    box-shadow: inset 0 2px 0 var(--accent);
-  }
   .text-timing-title-row { display: flex; align-items: center; gap: 8px; min-width: 0; }
   .text-timing-badge {
     flex: 0 0 auto; display: inline-flex; align-items: center; gap: 5px;
@@ -4269,23 +4261,14 @@
     background: var(--bg-panel);
     transition: background-color var(--t-fast), border-color var(--t-fast);
   }
-  .text-timing-stage::before {
-    content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 3px;
-    background: var(--border); transition: background-color var(--t-fast);
-  }
-  .text-timing-panel[data-state="ready"] .text-timing-stage::before {
-    background: color-mix(in srgb, var(--accent) 55%, var(--border));
-  }
   .text-timing-panel[data-state="armed"] .text-timing-stage {
     border-color: color-mix(in srgb, var(--accent) 44%, var(--border-subtle));
     background: color-mix(in srgb, var(--accent) 9%, var(--bg-panel));
   }
-  .text-timing-panel[data-state="armed"] .text-timing-stage::before { background: var(--accent); }
   .text-timing-panel[data-state="done"] .text-timing-stage {
     border-color: color-mix(in srgb, var(--green) 36%, var(--border-subtle));
     background: color-mix(in srgb, var(--green) 8%, var(--bg-panel));
   }
-  .text-timing-panel[data-state="done"] .text-timing-stage::before { background: var(--green); }
   .text-timing-stage-meta {
     display: flex; align-items: center; justify-content: space-between; gap: 8px;
   }
@@ -4716,6 +4699,11 @@
     /* 在滚动容器裁剪完成后按整叠卡片的轮廓投影，避免逐层阴影叠黑。 */
     filter: drop-shadow(0 3px 5px rgb(0 0 0 / 24%));
   }
+  /* The moving back cards can briefly expand scrollable overflow during
+     collapse; keep scrolling available without flashing a native scrollbar. */
+  :is(#hint-stack, #hint-stack-bottom-right):has(.hint-transient[data-expanded="false"]):not(:has(.hint-transient[data-expanded="true"])) {
+    scrollbar-width: none;
+  }
   [data-theme="light"] :is(#hint-stack, #hint-stack-bottom-right) {
     filter: drop-shadow(0 3px 5px rgb(15 23 35 / 14%));
   }
@@ -4809,6 +4797,22 @@
   }
   .hint-dismissible { padding-right: 42px; }
   .hint-dismissible > .hint-close { position: absolute; right: 8px; top: 8px; }
+  .hint-with-undo {
+    display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center;
+    gap: 8px; padding-block: 7px; padding-right: 9px;
+  }
+  .hint-with-undo .hint-message { min-width: 0; }
+  .hint-with-undo > .hint-undo {
+    color: #20242a; background: #edf0f3; border: 1px solid #87919b;
+    border-radius: 999px; padding: 3px 11px; min-height: 28px;
+    font-family: inherit; font-size: 12px;
+    font-weight: 600; line-height: 18px; white-space: nowrap; cursor: pointer;
+  }
+  .hint-with-undo > .hint-undo:hover:not(:disabled) { background: #fff; }
+  .hint-with-undo > .hint-undo:disabled { opacity: .55; cursor: default; }
+  .hint-with-undo > :is(.hint-undo, .hint-close):focus-visible {
+    outline: 2px solid var(--accent-line); outline-offset: 2px;
+  }
   .hint-burn-detail { margin-top: 8px; color: var(--text-muted); }
   .hint-burn-detail summary { cursor: pointer; }
   .hint-burn-report { margin: 8px 0 0; max-height: 35vh; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }

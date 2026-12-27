@@ -73,7 +73,15 @@ function renderKeyHint() {
   const mossCredits = $("mossCreditsHint");
   if (mossCredits) mossCredits.classList.toggle("hidden", !isMoss);
 }
-function renderKeyStatus() { const masked = state.config && !isLocalProvider() ? provider().maskedApiKey : ""; $("keyStatus").textContent = masked ? t("key_loaded").replace("{key}", masked) : t("key_empty"); }
+function renderKeyStatus() {
+  const masked = state.config && !isLocalProvider() ? provider().maskedApiKey : "";
+  const target = $("keyStatus");
+  if (!masked) { target.textContent = t("key_empty"); return; }
+  const [before, after] = t("key_loaded").split("{key}");
+  const code = document.createElement("code");
+  code.textContent = masked;
+  target.replaceChildren(before, code, after || "");
+}
 function syncQwenAudioOptions(model) { const enabled = provider().id === "qwen" && Boolean(model?.supportsContext || model?.supportsHotwords); $("qwenAudioOptions").classList.toggle("hidden", !enabled); $("qwenAudioContextField").classList.toggle("hidden", !(provider().id === "qwen" && model?.supportsContext)); $("qwenAudioKeepDialectField").classList.toggle("hidden", !(provider().id === "qwen" && model?.supportsKeepDialect)); $("qwenAudioHotwordsSection").classList.toggle("hidden", !(provider().id === "qwen" && model?.supportsHotwords)); syncQwenAudioHotwordsMode(); }
 function syncSonioxContextOptions(model) { const enabled = provider().id === "soniox" && Boolean(model?.supportsContext); $("sonioxContextOptions").classList.toggle("hidden", !enabled); }
 function syncMossOptions(model) { const enabled = provider().id === "moss" && Boolean(model?.supportsKeywords); $("mossAdvancedOptions").classList.toggle("hidden", !enabled); $("mossKeytermsField").classList.toggle("hidden", !enabled); }

@@ -27,7 +27,7 @@ document.getElementById('sticker-preview-delete')?.addEventListener('click', () 
   MaweStickerPicker.removeStickerCascade(MaweStickerPicker.previewIdx, { overlay: overlaySticker.previewTrack === 'overlay' });
   MaweDom.stickerPreviewModal.classList.remove('show');
   MaweCuePanel.renderAll();
-  MaweHint.flashHint('已删除', 'success');
+  MaweHint.flashHint('已移除表情包', 'success');
 });
 
 // 删除表情包时级联清理引用：

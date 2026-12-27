@@ -1,5 +1,7 @@
 import { getOverlayTrack, overlayTrackVisible, convertMainCueToOverlayForDrag, convertOverlayCueToMainForDrag } from '../cues/overlay-track.js';
 
+import { countShiftedCues } from '../state/editor-scoped-undo.js';
+
 export function initMaweWaveformInit() {
 'use strict';
 
@@ -342,6 +344,7 @@ export function initMaweWaveformInit() {
     getClickBehavior: () => MaweSettings.EDITOR_SETTINGS.clickBehavior,
     getClickTarget: () => MaweSettings.EDITOR_SETTINGS.clickTarget,
     getAutoSnapAdjacentCues: () => MaweSettings.EDITOR_SETTINGS.autoSnapAdjacentCues,
+    getAllowCueDragOverlap: () => MaweSettings.EDITOR_SETTINGS.allowCueDragOverlap,
     getAdjacentBoundaryMode: () => MaweSettings.EDITOR_SETTINGS.adjacentBoundaryMode,
     getCueTiming: () => MaweTimeline.timelineTimingAdapter(),
     getSnapToFrame: () => MaweTimeline.timelineIsFrameMode() && MaweSettings.EDITOR_SETTINGS.timelineSnapToFrame,
@@ -408,24 +411,41 @@ export function initMaweWaveformInit() {
         ? (track === 'main' ? { mainIndices: idxs } : { overlayIndices: idxs })
         : null;
       const listInvalidation = cueListPatch ? { cueListPatch } : { cueList: true };
-      if (command && !command.commit(listInvalidation)) return;
+      const impactMessages = () => {
+        const impacts = details?.dragImpacts || [];
+        const shortened = impacts.filter(({ action }) => action === 'shorten').length;
+        const removed = impacts.filter(({ action }) => action === 'remove').length;
+        const unbound = impacts.filter(({ unbound }) => unbound).length;
+        return [
+          shortened && `已裁短 ${shortened} 条副字幕`,
+          removed && `已移除 ${removed} 条副字幕`,
+          unbound && `已解绑 ${unbound} 条副字幕`,
+        ].filter(Boolean);
+      };
+      let showedMoveNotice = false;
+      const moveNotice = kind === 'move' && !details?.transferred ? record => {
+        const count = countShiftedCues(record?.segs, MaweBoot.DATA, { frameMode: MaweTimeline.timelineIsFrameMode() });
+        if (count < 2) return null;
+        showedMoveNotice = true;
+        const impacts = impactMessages();
+        const messages = [`已移动 ${count} 条字幕`, ...impacts];
+        return {
+          text: messages.join('，'),
+          type: impacts.length ? 'warning' : 'success',
+          undo: true,
+        };
+      } : null;
+      if (command && !command.commit(listInvalidation, moveNotice)) return;
       if (!command) MaweViewUpdates.invalidate(listInvalidation);
       MaweViewUpdates.invalidate({ preview: 'update' });
+      if (showedMoveNotice) return;
       if (details?.transferred) {
         MaweHint.flashHint(track === 'main' ? '已转为主字幕'
           : details.dragImpacts?.some(({ unbound }) => unbound) ? '已转为叠加字幕并解除副字幕绑定' : '已转为叠加字幕');
         return;
       }
       if (details?.dragImpacts?.length) {
-        const shortened = details.dragImpacts.filter(({ action }) => action === 'shorten').length;
-        const removed = details.dragImpacts.filter(({ action }) => action === 'remove').length;
-        const unbound = details.dragImpacts.filter((impact) => impact.unbound).length;
-        const results = [
-          shortened && `已裁短 ${shortened} 条副字幕`,
-          removed && `已移除 ${removed} 条副字幕`,
-          unbound && `已解绑 ${unbound} 条副字幕`,
-        ].filter(Boolean);
-        MaweHint.flashHint(results.map((text) => window.MAWE_I18N?.translateText(text) || text).join(' · '), 'warning');
+        MaweHint.flashHint(impactMessages().map((text) => window.MAWE_I18N?.translateText(text) || text).join(' · '), 'warning');
         return;
       }
       MaweHint.flashHint(kind === 'move'

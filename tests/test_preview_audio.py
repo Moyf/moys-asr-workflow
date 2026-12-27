@@ -166,11 +166,25 @@ class PreviewAudioTests(unittest.TestCase):
         self.binding = self.read_binding()
         job = self.wait(self.submit(1))
         self.assertIsNone(self.request("GET", job["waveformUrl"])[2]["waveform"])
-        status, headers, payload = self.request("GET", job["mediaUrl"], raw=True)
-        self.assertEqual(status, 200)
-        self.assertEqual(headers["Content-Type"], "audio/mp4")
+        # Reproduce hosts whose MIME database maps the generated .m4a to LATM.
+        with mock.patch.object(server_editor.mimetypes, "guess_type", return_value=("audio/mp4a-latm", None)):
+            status, headers, payload = self.request("GET", job["mediaUrl"], raw=True)
+            self.assertEqual(status, 200)
+            self.assertEqual(headers["Content-Type"], "audio/mp4")
+            status, headers, body = self.request("HEAD", job["mediaUrl"], raw=True)
+            self.assertEqual((status, headers["Content-Type"], headers["Content-Length"], body),
+                             (200, "audio/mp4", str(len(payload)), b""))
+            status, headers, body = self.request("GET", job["mediaUrl"], headers={"Range": "bytes=0-63"}, raw=True)
+            self.assertEqual((status, headers["Content-Type"], headers["Content-Range"], body),
+                             (206, "audio/mp4", f"bytes 0-63/{len(payload)}", payload[:64]))
         variant = self.root / "switched.m4a"
         variant.write_bytes(payload)
+        info = json.loads(subprocess.check_output(
+            ["ffprobe", "-v", "error", "-show_entries", "format=format_name:stream=codec_type,codec_name",
+             "-of", "json", str(variant)], timeout=20,
+        ))
+        self.assertIn("mp4", info["format"]["format_name"].split(","))
+        self.assertEqual(info["streams"], [{"codec_name": "aac", "codec_type": "audio"}])
         self.assertTrue(self.ffmpeg("-i", str(variant), "-map", "0:a:0", "-f", "s16le", "-"))
         # Disappearing source cannot leave a stale preview available.
         audio.unlink()

@@ -104,6 +104,21 @@ def check_active(root: Path, shortcut: Path, version: str) -> None:
     assert Path(resolved.strip()) == root / version / "MAW.exe", "Shortcut selector and registration disagree"
 
 
+def read_blocked_by_lock(path: Path) -> bool:
+    # CPython's CRT open() loses winerror 32. Probe GENERIC_READ with all
+    # sharing allowed so only the existing handle can deny the read.
+    import _winapi
+
+    try:
+        handle = _winapi.CreateFile(str(path), 0x80000000, 7, 0, 3, 0x80, 0)
+    except OSError as error:
+        if error.winerror == 32:  # ERROR_SHARING_VIOLATION
+            return True
+        raise
+    _winapi.CloseHandle(handle)
+    return False
+
+
 def incomplete_copy(stage: Path) -> None:
     # Only the test wrapper skips a required runtime file at [Files] time.
     # Inno ExtractTemporaryFiles ignores Check, so the preflight still passes.
@@ -202,14 +217,12 @@ def main() -> None:
     deadline = time.monotonic() + 120
     while process.poll() is None and time.monotonic() < deadline:
         if new_exe.parent.exists():
-            try:
-                with old_exe.open("rb"):
-                    pass
-            except OSError as error:
-                locked = error.winerror == 32  # ERROR_SHARING_VIOLATION
+            if read_blocked_by_lock(old_exe):
+                locked = True
                 break
         time.sleep(0.02)
-    assert process.wait(timeout=30) == 12 and locked, "Expected a guarded, post-copy activation failure"
+    code = process.wait(timeout=30)
+    assert code == 12 and locked, f"Expected guarded activation failure, got exit={code}, locked={locked}"
     assert new_exe.is_file() and not (new_exe.parent / "_internal/base_library.zip").exists()
     check_active(root, shortcut, OLD)
     check_stable()

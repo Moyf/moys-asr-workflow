@@ -12,6 +12,7 @@ async function openPlan(page, mode, {configuredRoot, rootAfterRuntime} = {}) {
     const cache = '/tmp/maw-test-models';
     config.modelCacheRoot = configuredRoot ?? cache;
     const done = new Set(), calls = window.planCalls = [];
+    window.planOpened = [];
     const local = config.providers.find(p => p.id === 'local');
     window.pywebview = { api: new Proxy({}, { get: (_, method) => method === 'then' ? undefined : async payload => {
       if (method === 'get_config') return config;
@@ -22,9 +23,13 @@ async function openPlan(page, mode, {configuredRoot, rootAfterRuntime} = {}) {
         return {ok:true,modelCacheRoot:configuredRoot ?? cache,models:config.alignmentModels || []};
       }
       if (method === 'get_prepare_plan_busy') return {ok:true,busy:false};
+      if (method === 'open_local_prepare_resource') {
+        window.planOpened.push(payload);
+        return window.failPlanOpen ? {ok:false} : {ok:true};
+      }
       if (method === 'get_local_prepare_plan') {
         const root = done.has('runtime') && rootAfterRuntime ? rootAfterRuntime : cache;
-        const rows = ['runtime', 'model'].map(a => ({kind:a === 'model' ? 'weights':a, label:a, ready:done.has(a),
+        const rows = ['runtime', 'model'].map(a => ({kind:a === 'model' ? 'weights':a, label:mode === 'long' && a === 'model' ? 'long-model-name-'.repeat(15) : a, ready:done.has(a),
           source:'ModelScope', path:root}));
         const action = ['runtime','model'].find(a => !done.has(a));
         return {ok:true,cacheRoot:root,modelId:payload.modelId, rows, ready:!action, nextStep: action && {action,target:payload.modelId}};
@@ -85,4 +90,31 @@ test('a completed callback without verified readiness never loops or advertises 
   await page.locator('#localPlanRun').click();
   await expect(page.locator('#localPlanStatus')).toContainText('验证未通过');
   expect(await page.evaluate(() => window.planCalls)).toEqual(['runtime']);
+});
+
+test('resource rows show status, code and accessible path actions', async ({ page }) => {
+  await page.setViewportSize({ width: 420, height: 760 });
+  await openPlan(page, 'long');
+  const rows = page.locator('#localPlanRows > li');
+  await expect(rows.first().locator('.plan-badge')).toHaveText('待准备');
+  await expect(rows.first().locator('.plan-path')).toHaveCount(0);
+  await page.locator('#localPlanRun').click();
+  await expect(page.locator('#localPlanStatus')).toContainText('可转写');
+  await expect(rows.first().locator('.plan-badge')).toHaveText('已就绪');
+  await expect(rows.nth(1)).toContainText('模型权重');
+  await expect(rows.nth(1).locator('code').first()).toContainText('long-model-name-');
+  await expect(rows.first().locator('code')).toHaveText(['runtime', 'ModelScope']);
+  const link = rows.first().getByRole('button', { name: '本地路径' });
+  await link.focus();
+  await expect(rows.first().getByRole('tooltip')).toHaveText('/tmp/maw-test-models');
+  await expect(rows.first().getByRole('tooltip')).toBeVisible();
+  await page.screenshot({ path: '.artifacts/qa16-resource-rows.png' });
+  await link.click();
+  expect(await page.evaluate(() => window.planOpened.at(-1))).toMatchObject({
+    resourceIndex: 0, kind: 'runtime', label: 'runtime',
+  });
+  await page.evaluate(() => { window.failPlanOpen = true; });
+  await link.click();
+  await expect(page.locator('#localPlanStatus')).toHaveText('无法打开资源目录，请重新检查资源。');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });

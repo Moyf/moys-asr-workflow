@@ -3,10 +3,11 @@ import hashlib
 import json
 import runpy
 import subprocess
+import sys
 from pathlib import Path
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from maw import windows_lite_install as runtime
 from scripts.packaging import smoke_editor, windows_lite as build
@@ -23,6 +24,41 @@ class WindowsLitePackageTests(CompactContainerAssertions, unittest.TestCase):
             path = self.bundle / name
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_bytes(name.encode("utf-8"))
+
+    def test_upgrade_probe_distinguishes_sharing_violations_from_other_errors(self):
+        with patch.dict("sys.modules", {"smoke_editor": smoke_editor, "windows_lite": build}):
+            probe = runpy.run_path(str(build.ROOT / "scripts/packaging/smoke_windows_lite.py"))["read_blocked_by_lock"]
+        sample = self.bundle / "MAW.exe"
+        api = Mock()
+        with patch.dict("sys.modules", {"_winapi": api}):
+            for code in (32, 5):
+                error = PermissionError()
+                error.winerror = code
+                api.CreateFile.side_effect = error
+                if code == 32:
+                    self.assertTrue(probe(sample))
+                else:
+                    with self.assertRaises(PermissionError):
+                        probe(sample)
+            api.CloseHandle.assert_not_called()
+            api.CreateFile.side_effect = None
+            self.assertFalse(probe(sample))
+            api.CloseHandle.assert_called_once_with(api.CreateFile.return_value)
+
+        if sys.platform != "win32":
+            return
+        import _winapi
+
+        self.assertFalse(probe(sample))
+        # Mirror HoldVersion in windows_lite.iss, including FILE_SHARE_DELETE.
+        handle = _winapi.CreateFile(str(sample), 0xC0000000, 4, 0, 3, 0x80, 0)
+        try:
+            self.assertTrue(probe(sample))
+        finally:
+            _winapi.CloseHandle(handle)
+        self.assertFalse(probe(sample))
+        with self.assertRaises(FileNotFoundError):
+            probe(self.stage / "missing")
 
     def test_smoke_reports_only_safe_payload_diagnostics_and_checks_the_block_reason(self):
         with patch.dict("sys.modules", {"smoke_editor": smoke_editor, "windows_lite": build}):
@@ -79,6 +115,26 @@ class WindowsLitePackageTests(CompactContainerAssertions, unittest.TestCase):
         for invalid in ("2.0.0", "1.01.2", "1.2.3-rc.0", "v1.2.3", "1.2.3-beta.001", "1.2.3/../z", "1.2.3\n"):
             with self.subTest(version=invalid), self.assertRaises(ValueError):
                 build.windows_version(invalid)
+
+    def test_manifest_preserves_unicode_paths_in_both_directories(self):
+        for i in range(70):
+            (self.bundle / "_internal" / f"000-{i}.txt").write_bytes(b"fixture")
+        name = "FAQ-常见问题.txt"
+        for parent in (self.bundle, self.bundle / "_internal"):
+            (parent / name).write_bytes(b"faq")
+        build.prepare(self.bundle, build.project_version(), self.stage)
+        raw = (self.stage / "payload.sha256").read_bytes()
+        self.assertTrue(raw.startswith(b"\xef\xbb\xbf"))
+        self.assertTrue(raw.endswith(b"\n"))
+        self.assertGreater(raw.index(("_internal\\" + name).encode("utf-8")), 4096)
+        rows = raw.decode("utf-8-sig").removesuffix("\n").split("\n")
+        self.assertCountEqual([row[65:] for row in rows if name in row], ["_internal\\" + name, name])
+        setup = (build.ROOT / "scripts/packaging/windows_lite.iss").read_text("utf-8")
+        self.assertNotIn("Copy(Manifest[I], 66", setup)
+        self.assertIn("FileName := Manifest[I];", setup)
+        self.assertIn("Delete(FileName, 1, 65);", setup)
+        self.assertIn("Extracted <> GetArrayLength(Manifest)", setup)
+        self.assertIn("GetSHA256OfFile(FileName)", setup)
 
     def test_marker_matches_runtime_and_is_not_backfilled_into_the_zip(self):
         version = build.project_version()

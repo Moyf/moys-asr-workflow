@@ -15,6 +15,11 @@ test.afterAll(async () => { await server?.stop(); cleanupTempDir(tempDir); });
 
 async function seed(page, { neighbor = false, frames = false } = {}) {
   await disableOnboarding(page);
+  // This fixture serves the standalone editor, which reads gallery preferences
+  // from browser storage rather than the localhost preferences endpoint.
+  await page.addInitScript(() => {
+    localStorage.setItem('maw.new-features.editor.v1', JSON.stringify({ enabled: false, seen: [], recent: '' }));
+  });
   await page.goto(server.url);
   await page.evaluate(({ waveform, neighbor, frames }) => {
     const cue = (id, start, end) => ({ id, start, end, text: id, items: [{ start, end, text: id }] });
@@ -267,6 +272,75 @@ test('Alt squeeze previews restore unselected neighbors when the group is dragge
   expect(await ranges(page)).toEqual(before);
   await page.mouse.up();
   await page.keyboard.up('Alt');
+});
+
+async function openDragSettings(page) {
+  await page.locator('#editor-settings-toggle').click();
+  await page.locator('#editor-settings-tab-general').click();
+  return page.locator('#allow-cue-drag-overlap');
+}
+
+test('drag overlap opt-in persists and moves the selected tracks with one undo', async ({ page }, testInfo) => {
+  await seed(page, { neighbor: true });
+  let setting = await openDragSettings(page);
+  await expect(setting).not.toBeChecked();
+  await page.locator('#editor-settings-close').click();
+  const before = await ranges(page);
+  const slide = async (alt = false) => {
+    const drag = await grab(page, '.waveform-cue-block[data-track="main"]');
+    if (alt) await page.keyboard.down('Alt');
+    await page.mouse.move(drag.x + 1000 / drag.msPerPixel, drag.y, { steps: 5 });
+    const preview = await ranges(page);
+    await page.mouse.up();
+    if (alt) await page.keyboard.up('Alt');
+    expect(await ranges(page)).toEqual(preview);
+    return preview;
+  };
+  const clamped = await slide();
+  expect(clamped[2][1]).toEqual(before[2][1]);
+  await page.locator('#undo-btn').click();
+  expect(await ranges(page)).toEqual(before);
+  const alt = await slide(true);
+  expect(alt[2][1].start).toBeGreaterThan(before[2][1].start);
+  await page.locator('#undo-btn').click();
+
+  setting = await openDragSettings(page);
+  await setting.check();
+  await page.locator('.editor-settings-field').filter({ has: setting })
+    .screenshot({ path: testInfo.outputPath('allow-cue-drag-overlap.png') });
+  await seed(page, { neighbor: true });
+  setting = await openDragSettings(page);
+  await expect(setting).toBeChecked();
+  await page.locator('#editor-settings-close').click();
+  expect(await slide()).toEqual(alt);
+  await page.locator('#undo-btn').click();
+  expect(await ranges(page)).toEqual(before);
+
+  setting = await openDragSettings(page);
+  await setting.uncheck();
+  await seed(page, { neighbor: true });
+  setting = await openDragSettings(page);
+  await expect(setting).not.toBeChecked();
+  await page.locator('#editor-settings-close').click();
+  expect(await slide()).toEqual(clamped);
+});
+
+test('cancelling an opt-in overlap restores the neighbors and timing', async ({ page }) => {
+  await seed(page, { neighbor: true });
+  const setting = await openDragSettings(page);
+  await setting.check();
+  await page.locator('#editor-settings-close').click();
+  const before = await ranges(page);
+  const drag = await grab(page, '.waveform-cue-block[data-track="main"]');
+  await page.mouse.move(drag.x + 1000 / drag.msPerPixel, drag.y, { steps: 5 });
+  expect((await ranges(page))[2][1].start).toBeGreaterThan(before[2][1].start);
+  await page.evaluate(() => {
+    const { pointerId } = MaweCoreState.waveformEditor.drag;
+    window.dispatchEvent(new PointerEvent('pointercancel', { pointerId }));
+  });
+  await page.mouse.up();
+  expect(await ranges(page)).toEqual(before);
+  await expect(page.locator('#undo-btn')).toBeDisabled();
 });
 
 test('all selected indices on each track move together and are saved together', async ({ page }) => {

@@ -332,7 +332,7 @@ export function initMaweServerSave() {
       window.clearInterval(autoSaveTimer);
       autoSaveTimer = null;
     }
-    if (!projectSaveTargetEnabled() || !MaweSettings.EDITOR_SETTINGS.autoSaveProject) return;
+    if ((MaweBoot.SERVER_CONFIG?.sampleSession && !projectFileHandle) || !projectSaveTargetEnabled() || !MaweSettings.EDITOR_SETTINGS.autoSaveProject) return;
     autoSaveTimer = window.setInterval(() => {
       if (hasUnsavedProjectChanges() && !projectSaveInFlight && !projectCheckpointInFlight) {
         void MaweProjectSave.saveCurrentProject({ silent: true });
@@ -387,7 +387,7 @@ export function initMaweServerSave() {
       window.clearTimeout(autoSaveFlushTimer);
       autoSaveFlushTimer = null;
     }
-    if (!projectSaveTargetEnabled() || !MaweSettings.EDITOR_SETTINGS.autoSaveProject) return;
+    if ((MaweBoot.SERVER_CONFIG?.sampleSession && !projectFileHandle) || !projectSaveTargetEnabled() || !MaweSettings.EDITOR_SETTINGS.autoSaveProject) return;
     autoSaveFlushTimer = window.setTimeout(() => {
       autoSaveFlushTimer = null;
       // The pointer can remain held across several debounce intervals.

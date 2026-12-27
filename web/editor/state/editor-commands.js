@@ -4,7 +4,7 @@
 //（register/resolve 注册表随之退役，G16 后窗口出接口同样退役）。
 export function createEditorCommands(dependencies) {
   'use strict';
-  const { capture, hasChanges, publish, restore, refresh } = dependencies;
+  const { capture, hasChanges, publish, restore, refresh, notify } = dependencies;
   const beforeBeginListeners = new Set();
   function onBeforeBegin(listener) {
     if (typeof listener !== 'function') throw new TypeError('Command before-begin listener must be a function');
@@ -16,16 +16,18 @@ export function createEditorCommands(dependencies) {
     const snapshot = capture(label, options);
     let finished = false;
     return Object.freeze({
-      commit(invalidation = {}) {
+      commit(invalidation = {}, notice = null) {
         if (finished) return false;
         if (!hasChanges(snapshot)) {
           restore(snapshot, { dirtyOnly: true });
           finished = true;
           return false;
         }
-        publish(snapshot);
+        const record = publish(snapshot);
         finished = true;
         refresh(invalidation);
+        const message = typeof notice === 'function' ? notice(record) : notice;
+        if (message) notify?.(record, message);
         return true;
       },
       cancel() {
@@ -77,8 +79,13 @@ export function initMaweCommands() {
     },
     hasChanges: snapshot => fingerprint(projectSegments()) !== snapshot.fingerprint,
     publish(snapshot) {
-      MaweHistory.commitRecord(snapshot.record);
+      const record = MaweHistory.commitRecord(snapshot.record);
       MaweState.changes.projectImportDirty = true;
+      return record;
+    },
+    notify(record, { text, type = 'success', undo = false }) {
+      const action = undo ? MaweHistory.createToastUndo(record) : null;
+      MaweHint.flashHint(text, type, action ? { undoAction: action } : {});
     },
     restore(snapshot, { dirtyOnly }) {
       if (dirtyOnly) restoreDirtyFlags(projectSegments(), snapshot.record.segs);

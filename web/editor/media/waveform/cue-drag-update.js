@@ -45,7 +45,10 @@ export function createWaveformModule(dependencies) {
       // 调整过的字幕重新吸回邻居；下一次拖动再按设置决定默认模式。
       const adjacentCueAdjustmentIndependent = this.isAdjacentCueAdjustmentIndependent(event.altKey);
       // Shift+拖动不做同轨挤压；重叠关闭时由邻居夹住。
-      if (drag.kind === 'move' && adjacentCueAdjustmentIndependent && !drag.shiftOverlay) drag.allowSqueeze = true;
+      if (drag.kind === 'move' && !drag.shiftOverlay
+          && (adjacentCueAdjustmentIndependent || this.options.getAllowCueDragOverlap?.() === true)) {
+        drag.allowSqueeze = true;
+      }
       // 主字幕/副字幕绑定的独立调整仍只由 Alt 临时触发，不受同轨自动吸附开关影响。
       if (drag.track === 'extension' && event.altKey) drag.independent = true;
       // Shift+拖动全程禁用吸附，与重叠开关无关，

@@ -335,7 +335,11 @@ begin
     Exit;
   end;
   for I := 0 to GetArrayLength(Manifest) - 1 do begin
-    FileName := Directory + '\' + Copy(Manifest[I], 66, Length(Manifest[I]));
+    { Copy on an indexed array element can take the ANSI path in Pascal
+      Script. Remove the digest and space from a Unicode string instead. }
+    FileName := Manifest[I];
+    Delete(FileName, 1, 65);
+    FileName := Directory + '\' + FileName;
     if not FileExists(FileName) then begin
       Log('MAW-LITE-CHECK: missing ' + IntToStr(I + 1));
       Exit;

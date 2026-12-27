@@ -299,8 +299,11 @@ export function initMaweSelection() {
   hideCueSplitPreview();
   releaseTemporaryVisibleSplitCuesUnless('main', b);
   const lo = Math.min(a, b), hi = Math.max(a, b);
+  // 屏外行仍在 DOM 中（content-visibility 只跳过渲染），按过滤后的行选择。
+  const visibleIndices = new Set([...MaweCoreState.container.querySelectorAll(':scope > .cue:not(.hidden)')]
+    .map(el => Number(el.dataset.mainIdx ?? el.dataset.idx)));
   for (let i = lo; i <= hi; i++) {
-    if (isHiddenDisabled(i)) continue;  // 跳过隐藏禁用项
+    if (!visibleIndices.has(i) || isHiddenDisabled(i)) continue;
     MaweState.selection.add('main', i);
     syncBoundSelection('main', i);
   }
