@@ -222,6 +222,11 @@
 
 [打开正文](plans/EDITOR_SETTINGS_PLAN.md)
 
+<a name="plan-supporters"></a>
+### 关于页与在线赞助名单
+
+[数据维护、缓存与交付方案](plans/SUPPORTERS.md)
+
 <a name="plan-launcher-redesign"></a>
 ### Launcher 现代化改版设计方案
 
