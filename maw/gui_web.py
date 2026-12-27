@@ -31,6 +31,7 @@ from send2trash import send2trash
 from maw.project_tracks import get_main_track, make_project
 from maw.editor_entry_policy import RETIREMENT_MESSAGE, standalone_editor_supported
 from maw.app_paths import application_directory, default_app_data_root
+from maw.supporters import SupporterDirectory
 from maw.web_build import BundlePreflightError, ensure_bundle
 from maw.asr_presets import (
     MAX_NAME_LENGTH,
@@ -112,7 +113,7 @@ from maw.local_models import (
 from maw.local_prepare_plan import model_prepare_plan, usable_cached_main, vad_path
 from maw.script_match_review import ScriptMatchReview, ScriptMatchReviewApi
 from maw.tool_windows import open_comparison_window, timestamp_compare_payload, transcript_compare_payload
-from maw.media import probe_audio_tracks, resolve_project_media
+from maw.media import probe_audio_tracks, project_mp3_m4a, resolve_project_media
 from maw.native_burn_host import BurnDialogBusy, BurnHost
 from maw.native_burn_output import BurnDestination
 from maw.notify import send_system_notification
@@ -574,6 +575,8 @@ class LauncherApi:
         self.window_getter = window_getter or _active_window
         self.default_server_port = default_server_port
         self._log_sink = log_sink
+        self._supporter_directory: SupporterDirectory | None = None
+        self._supporter_directory_lock = Lock()
         self.cancel_event: Event | None = None
         self.worker: threading.Thread | None = None
         self.batch_worker: threading.Thread | None = None
@@ -2360,6 +2363,18 @@ class LauncherApi:
         starred = payload == {} and self._is_trusted_launcher_source() and star_maw()
         return {"starred": True if starred else None}
 
+    def _get_supporter_directory(self) -> SupporterDirectory:
+        with self._supporter_directory_lock:
+            if self._supporter_directory is None:
+                self._supporter_directory = SupporterDirectory()
+            return self._supporter_directory
+
+    def get_supporters(self, payload: Mapping[str, object] | None = None) -> dict[str, object]:
+        directory = self._get_supporter_directory()
+        if payload and payload.get("refresh") is True:
+            directory.refresh(automatic=payload.get("automatic") is True)
+        return directory.snapshot()
+
     def open_url(self, payload: Mapping[str, object]) -> dict[str, object]:
         url = str(payload.get("url") or "").strip()
         if not url.startswith(("https://", "http://")):
@@ -3176,10 +3191,12 @@ class LauncherApi:
 
         output_seed = unique_output_path(media_path.with_suffix(".waveform.srt"))
         project_path = output_seed.with_suffix(".mosp")
-        project = make_project([], project_fields={"media": str(media_path)})
+        original_media = media_path
         try:
             ffmpeg_tools = _postprocess_ffmpeg_tools(self.paths.env_path)
             ffmpeg_path = ffmpeg_tools.ffmpeg
+            media_path = project_mp3_m4a(media_path, project_path.parent, ffmpeg_path=ffmpeg_path)
+            project = make_project([], project_fields={"media": str(media_path)})
             cached = embed_media_caches(
                 project,
                 media_path,
@@ -3209,6 +3226,8 @@ class LauncherApi:
             return _error_result("mediaPath", "waveform_generation_failed", str(error))
 
         warnings: list[str] = []
+        if media_path != original_media:
+            warnings.append(f"MP3 已转为 M4A：{media_path.name}")
         if cached.reapeaks_path is None:
             warnings.append("reapeaks cache was not generated.")
         return {

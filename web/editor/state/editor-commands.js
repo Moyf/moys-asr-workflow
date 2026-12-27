@@ -7,7 +7,7 @@ import { AsrEditorUtils } from '../../shared/editor-utils.js';
 export let MaweCommands;
 export function createEditorCommands(dependencies) {
   'use strict';
-  const { capture, hasChanges, publish, restore, refresh } = dependencies;
+  const { capture, hasChanges, publish, restore, refresh, notify } = dependencies;
   const beforeBeginListeners = new Set();
   function onBeforeBegin(listener) {
     if (typeof listener !== 'function') throw new TypeError('Command before-begin listener must be a function');
@@ -23,7 +23,7 @@ export function createEditorCommands(dependencies) {
     return Object.freeze({
       get committed() { return committed; },
       get record() { return record; },
-      commit(invalidation = {}) {
+      commit(invalidation = {}, notice = null) {
         if (finished) return false;
         if (!hasChanges(snapshot)) {
           restore(snapshot, { dirtyOnly: true });
@@ -34,6 +34,8 @@ export function createEditorCommands(dependencies) {
         finished = true;
         committed = true;
         refresh(invalidation);
+        const message = typeof notice === 'function' ? notice(record) : notice;
+        if (message) notify?.(record, message);
         return true;
       },
       cancel() {
@@ -108,6 +110,7 @@ export function initMaweCommands() {
       // 也可能变清洁；事件只表示「脏态可能已变」，指示器回调按当前状态整体重算。
       MaweState.markProjectDirty();
     },
+    notify: (record, notice) => MaweHistory.notifyChange(record, notice),
     refresh: invalidation => MaweViewUpdates.invalidate({ save: true, ...invalidation }),
   });
 

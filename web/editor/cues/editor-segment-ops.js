@@ -1,3 +1,5 @@
+import { showMergeSeparatorNotice } from './editor-merge-separator.js';
+import { prepareOverlayDeletion } from './overlay-track.js';
 import { MaweBoot } from '../boot/editor-boot.js';
 import { MawePlaybackLoop } from '../media/editor-playback-loop.js';
 import { MaweCommands } from '../state/editor-commands.js';
@@ -103,7 +105,7 @@ function firstGroupSpeakerMergeConflict(groups) {
 
   // 把主轨连续下标 sorted 合并为一条，并维护 group 引用与组时间范围。
   // 入口先检查说话人；这里再次守卫，避免内部调用静默清除身份。
-function mergeContiguousIndicesWithJunction(sorted, syncImpact) {
+function mergeContiguousIndicesWithJunction(sorted, syncImpact, manual = false) {
   const sources = collectMainMergeSources(sorted);
   const conflict = speakerMergeConflict(sources);
   if (conflict) { showSpeakerMergeConflict(conflict); return null; }
@@ -117,10 +119,15 @@ function mergeContiguousIndicesWithJunction(sorted, syncImpact) {
   );
   // 拼接后折叠相邻「闭符号+开符号」的同符号对（防止拼出 ** 被误解析为强调），
   // items 层同步裁掉被折叠的符号，保持 items 拼接 == 合并文本。
+  const separator = MaweMultiSubtitleCore.mergeJoinSeparatorForMode(MaweMultiSubtitleCore.getMainSubtitleSplitMode({ text: segs.map((s) => s.text || '').join('\n') }));
   const mainJoin = AsrEditorUtils.joinSegmentTextsMassFold(
     segs,
-    MaweMultiSubtitleCore.mergeJoinSeparatorForMode(MaweMultiSubtitleCore.getMainSubtitleSplitMode({ text: segs.map((s) => s.text || '').join('\n') })),
+    separator,
     MaweSettings.EDITOR_SETTINGS.assSpecialSymbolRule,
+    { deduplicate: MaweSettings.EDITOR_SETTINGS.mergeIdenticalCaptions !== false },
+  );
+  const correction = manual && AsrEditorUtils.planInsertedMergeSeparator(
+    segs, separator, MaweSettings.EDITOR_SETTINGS.assSpecialSymbolRule, mainJoin,
   );
   const merged = {
     ...AsrEditorUtils.cloneJsonValue(segs[0]),
@@ -149,6 +156,7 @@ function mergeContiguousIndicesWithJunction(sorted, syncImpact) {
         text: extensionMergeSegments.map((s) => s.text || '').join('\n'),
       })),
       MaweSettings.EDITOR_SETTINGS.assSpecialSymbolRule,
+      { deduplicate: MaweSettings.EDITOR_SETTINGS.mergeIdenticalCaptions !== false },
     );
     mergedExtension = {
       ...AsrEditorUtils.cloneJsonValue(extensionMergeSegments[0]),
@@ -229,7 +237,7 @@ function mergeContiguousIndicesWithJunction(sorted, syncImpact) {
     MaweMultiSubtitleCore.markMultiSubtitleDirty();
   }
   syncTimelineGroupRanges();
-  return { merged, firstJunctionOffset: mainJoin.firstJunctionOffset };
+  return { merged, firstJunctionOffset: mainJoin.firstJunctionOffset, correction };
 }
 
 export function mergeContiguousIndices(sorted, syncImpact = null) {
@@ -256,7 +264,7 @@ export function mergeSegments(idxs, onMerged = null, sourceIndex = null) {
   return MaweCommands.run('合并字幕', (command) => {
     clearSelection({ silent: true });
     const syncImpact = {};
-    const result = mergeContiguousIndicesWithJunction(sorted, syncImpact);
+    const result = mergeContiguousIndicesWithJunction(sorted, syncImpact, true);
     if (!result) { command.cancel(); return false; }
     const committed = command.commit({ cueList: true, cueListAnchor });
     // 合并完成后选中合并结果，方便继续对这句新字幕操作
@@ -267,7 +275,8 @@ export function mergeSegments(idxs, onMerged = null, sourceIndex = null) {
     const message = `已合并 ${sorted.length} 条${impactText ? `，${impactText}` : ''}${speakerText ? `，${speakerText}` : ''}`;
     MaweHint.flashHint(MAWE_I18N?.translateText?.(message) || message, impactText ? 'warning' : 'success');
     if (committed) showForgeSeam(forgeSeam);
-    if (committed) onMerged?.(sorted[0], result.merged, result.firstJunctionOffset);
+    if (committed) showMergeSeparatorNotice(command.record, result.correction, 'main', result.merged);
+    if (committed) onMerged?.(sorted[0], result.merged, result.firstJunctionOffset, forgeSeam);
   }, { captureView: true });
 }
 
@@ -300,12 +309,17 @@ export function mergeExtensionSegments(idxs, track = MaweMultiSubtitleCore.getAc
   const cueListAnchor = captureVisibleCueListVisualAnchor(sourceEl);
 
   const oldIds = segments.map((segment) => segment.id).filter(Boolean);
+  const separator = MaweMultiSubtitleCore.mergeJoinSeparatorForMode(MaweMultiSubtitleCore.getExtensionSubtitleSplitMode(track, {
+      text: segments.map((s) => s.text || '').join('\n'),
+    }));
   const extensionJoin = AsrEditorUtils.joinSegmentTextsMassFold(
     segments,
-    MaweMultiSubtitleCore.mergeJoinSeparatorForMode(MaweMultiSubtitleCore.getExtensionSubtitleSplitMode(track, {
-      text: segments.map((s) => s.text || '').join('\n'),
-    })),
+    separator,
     MaweSettings.EDITOR_SETTINGS.assSpecialSymbolRule,
+    { deduplicate: MaweSettings.EDITOR_SETTINGS.mergeIdenticalCaptions !== false },
+  );
+  const correction = AsrEditorUtils.planInsertedMergeSeparator(
+    segments, separator, MaweSettings.EDITOR_SETTINGS.assSpecialSymbolRule, extensionJoin,
   );
   const colorGroup = AsrEditorUtils.resolveMergedColorInheritance(track.segments, sorted, MaweBoot.DATA);
   const merged = {
@@ -352,7 +366,8 @@ export function mergeExtensionSegments(idxs, track = MaweMultiSubtitleCore.getAc
       'success',
     );
     if (committed) showForgeSeam(forgeSeam);
-    if (committed) onMerged?.(sorted[0], merged, extensionJoin.firstJunctionOffset);
+    if (committed) showMergeSeparatorNotice(command.record, correction, 'extension', merged, track.id);
+    if (committed) onMerged?.(sorted[0], merged, extensionJoin.firstJunctionOffset, forgeSeam);
     return true;
   }, { captureView: true });
 }
@@ -497,7 +512,14 @@ export function applySubtitleTimeOffset(indices, rawOffset) {
     if (linkedChanged) MaweMultiSubtitleCore.markMultiSubtitleStateDirty();
     MaweMultiSubtitleCore.syncBindingOffsets();
     syncTimelineGroupRanges();
-    command.commit({ cueList: true, preview: 'update' });
+    const movedCount = plan.changes.length + [...followerPlans.values()].reduce((total, entry) => total + entry.changes.length, 0);
+    command.commit({ cueList: true, preview: 'update' }, {
+      text: ui(
+        `已将 ${movedCount} 条字幕平移 ${offsetMs > 0 ? '+' : ''}${offsetMs} ms`,
+        `Shifted ${movedCount} cue(s) by ${offsetMs > 0 ? '+' : ''}${offsetMs} ms`,
+      ),
+      undo: movedCount > 1,
+    });
     return true;
   }, { captureView: true });
 
@@ -507,10 +529,6 @@ export function applySubtitleTimeOffset(indices, rawOffset) {
     MaweHint.flashHint(ui('无法调整：绑定的副字幕空间受阻，未更改任何字幕', 'Cannot adjust: bound subtitles have no free space; no cues were changed'), 'invalid');
     return false;
   }
-  MaweHint.flashHint(ui(
-    `已将 ${plan.changes.length} 条字幕平移 ${offsetMs > 0 ? '+' : ''}${offsetMs} ms`,
-    `Shifted ${plan.changes.length} cue(s) by ${offsetMs > 0 ? '+' : ''}${offsetMs} ms`,
-  ), 'success');
   return true;
 }
 
@@ -719,15 +737,14 @@ export function splitGroupsAtCutPoints(cutSet, headField, refField, segments = A
   //   当被删的是 ref：head 仍是 head，但 group 被切成两块——这是用户原话
   //     "删除中间的 3 → 4 变 head，5 改 ref→4"
 function resetCuePanelBeforeDeletion() {
-  // Pending text must be committed before a splice changes cue indices.
-  commitCuePanelEdit();
+  // Clear the panel only after the history snapshot retains its original target.
   MaweCuePanelState.currentCuePanelIdx = -1;
   MaweCuePanelState.currentCuePanelKind = 'main';
   MaweCuePanelState.currentCuePanelTrackId = null;
   MaweCuePanelState.resetCuePanelEditState();
 }
 
-export function deleteSegments(idxs, extensionSelection = null) {
+export function deleteSegments(idxs, extensionSelection = null, overlaySelection = []) {
   if (!idxs.length) return;
   const segments = AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments;
   const sorted = [...new Set(idxs)].filter(index => Number.isInteger(index) && index >= 0 && index < segments.length)
@@ -737,7 +754,7 @@ export function deleteSegments(idxs, extensionSelection = null) {
     MaweHint.flashHint('不能删除全部字幕', 'warning');
     return;
   }
-  resetCuePanelBeforeDeletion();
+  commitCuePanelEdit();
   const pairedMainIds = sorted.map(index => segments[index]?.id).filter(Boolean);
   const multi = MaweMultiSubtitleCore.getMultiSubtitleState();
   const extensionTrack = MaweMultiSubtitleCore.multiSubtitleVisible() ? MaweMultiSubtitleCore.getActiveExtensionTrack() : null;
@@ -755,8 +772,10 @@ export function deleteSegments(idxs, extensionSelection = null) {
       });
     }
   }
-  const count = sorted.length + extensionIndices.size;
+  const overlay = prepareOverlayDeletion(overlaySelection);
+  const count = sorted.length + extensionIndices.size + (overlay?.count || 0);
   return MaweCommands.run(`删除 ${count} 条字幕`, (command) => {
+    resetCuePanelBeforeDeletion();
     // 关闭多字幕时仍清理已失效的主轨绑定，但不删除隐藏的副字幕。
     MaweMultiSubtitleCore.removeBindingsForSegmentIds(
       pairedMainIds,
@@ -780,38 +799,43 @@ export function deleteSegments(idxs, extensionSelection = null) {
       splitGroupsAtCutPoints(extensionIndices, 'sticker', 'sticker_ref', extensionTrack.segments);
       [...extensionIndices].sort((a, b) => b - a).forEach((index) => extensionTrack.segments.splice(index, 1));
     }
+    overlay?.apply();
     if (extensionIndices.size) MaweMultiSubtitleCore.markMultiSubtitleDirty();
     else MaweMultiSubtitleCore.markMultiSubtitleStateDirty();
     clearSelection({ silent: true });
     MawePlaybackLoop.lastActive = -1;
-    if (command.commit({ cueList: true })) MaweHistory.notifyDeleted(command.record, count, `已删除 ${count} 条字幕`);
+    if (command.commit({ cueList: true, ...(overlay ? { waveform: 'full' } : {}) })) MaweHistory.notifyDeleted(command.record, count, `已删除 ${count} 条字幕`);
   });
 }
 
 
 
-export function deleteExtensionSegments(indices, track = MaweMultiSubtitleCore.getActiveExtensionTrack()) {
+export function deleteExtensionSegments(indices, track = MaweMultiSubtitleCore.getActiveExtensionTrack(), overlaySelection = []) {
   if (!track || !indices?.length) return;
   const sorted = [...new Set(indices)].filter((index) => Number.isInteger(index)
     && index >= 0 && index < track.segments.length).sort((a, b) => a - b);
   if (!sorted.length) return;
-  resetCuePanelBeforeDeletion();
+  commitCuePanelEdit();
+  const overlay = prepareOverlayDeletion(overlaySelection);
+  const count = sorted.length + (overlay?.count || 0);
   const ids = sorted.map((index) => track.segments[index]?.id).filter(Boolean);
   const bindings = MaweMultiSubtitleCore.getMultiSubtitleState().bindings || [];
   const unboundCount = bindings.filter(binding => ids.includes(binding.target?.segment_id)).length;
   return MaweCommands.run(`删除 ${sorted.length} 条副字幕`, (command) => {
+    resetCuePanelBeforeDeletion();
     // 明确从副轨删除只解除绑定，主字幕与其他副轨保持原样。
     MaweMultiSubtitleCore.removeBindingsForSegmentIds([], ids);
     const removed = new Set(sorted);
     splitGroupsAtCutPoints(removed, 'color', 'color_ref', track.segments);
     splitGroupsAtCutPoints(removed, 'sticker', 'sticker_ref', track.segments);
     [...sorted].reverse().forEach((index) => track.segments.splice(index, 1));
+    overlay?.apply();
     MaweMultiSubtitleCore.markMultiSubtitleDirty();
     clearSelection({ silent: true });
-    if (!command.commit({ cueList: true })) return;
+    if (!command.commit({ cueList: true, ...(overlay ? { waveform: 'full' } : {}) })) return;
     const message = `已删除 ${sorted.length} 条副字幕`;
-    MaweHistory.notifyDeleted(command.record, sorted.length,
-      unboundCount ? `${message}，已解除 ${unboundCount} 组绑定，主字幕已保留` : message);
+    MaweHistory.notifyDeleted(command.record, count,
+      overlay ? '已删除 ' + count + ' 条字幕' : unboundCount ? `${message}，已解除 ${unboundCount} 组绑定，主字幕已保留` : message);
   });
 }
 
