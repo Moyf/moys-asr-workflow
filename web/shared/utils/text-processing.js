@@ -948,8 +948,13 @@ export function createUtilsModule(dependencies) {
   // `!!This is a short test video!!`）；折叠后分隔符插回 junction，items 层
   // 同步裁掉被折叠的符号、并把分隔符归位到后段首个存活 item 的开头，
   // 保证每段 items 拼接 == 其文本的守恒契约随文本一起成立。
-  function joinSegmentTextsMassFold(segments, separator, rule) {
-    const source = Array.isArray(segments) ? segments : [];
+  function joinSegmentTextsMassFold(segments, separator, rule, { deduplicate = false } = {}) {
+    const input = Array.isArray(segments) ? segments : [];
+    // Exact adjacent raw text only: punctuation, style syntax, whitespace and
+    // legitimate repetitions separated by other captions remain distinct.
+    const source = deduplicate ? input.filter((cue, index) => (
+      !cue?.text || index === 0 || cue.text !== input[index - 1]?.text
+    )) : input;
     const texts = source.map((segment) => String(segment?.text || ''));
     const leadingSlices = source.map(() => 0);
     const trailingSlices = source.map(() => 0);
@@ -1022,7 +1027,7 @@ export function createUtilsModule(dependencies) {
         items.push(item);
       }
     });
-    return { text, items, firstJoinOffset };
+    return { text, items, firstJoinOffset, ...(source.length !== input.length ? { deduplicated: true } : {}) };
   }
 
   function sameMassRangesAfterCut({ before, after, start, end }, rule) {

@@ -1,6 +1,7 @@
 """Generate or refresh a standalone verification checklist; no server required."""
 
 import argparse
+import base64
 import html
 from html.parser import HTMLParser
 import json
@@ -599,7 +600,62 @@ def render(title, subtitle, sections, heading=None):
     return result
 
 
+PRO_DATA = re.compile(r'<script type="application/json" id="checklist-source">(.*?)</script>', re.S)
+
+
+def validate_guide(source, guide):
+    """Optional per-section or per-item illustration data. Never follow paths or URLs."""
+    ids = {entry["id"] for section in source["sections"] for entry in [section, *section["blocks"]]
+           if "id" in entry}
+    object_fields(guide, (), ids, "guide")
+    for key, entry in guide.items():
+        path = f"guide.{key}"
+        object_fields(entry, (), ("group", "focus", "prs", "steps", "image", "caption", "before", "after"), path)
+        for field in ("group", "focus", "caption", "before", "after"):
+            if field in entry:
+                text_field(entry[field], f"{path}.{field}")
+        if ("before" in entry) != ("after" in entry):
+            raise ValueError(f"{path}: before and after must be paired")
+        for field in ("prs", "steps"):
+            if field in entry:
+                for value in array_field(entry[field], f"{path}.{field}"):
+                    if field == "steps":
+                        text_field(value, path)
+                    elif type(value) is not int or not 0 < value <= 99999999:
+                        raise ValueError(f"{path}: expected positive PR numbers")
+        if "image" in entry:
+            text_field(entry.get("caption"), f"{path}.caption")
+            image = text_field(entry["image"], f"{path}.image")
+            if not base64.b64decode(image, validate=True).startswith(b"\x89PNG\r\n\x1a\n"):
+                raise ValueError(f"{path}.image: expected base64 PNG")
+
+
+def render_pro(source, guide):
+    source_sections(source)
+    validate_guide(source, guide)
+    templates = TEMPLATE.parent
+    shared = templates.parent.parent / "shared"
+    payload = json.dumps({"data": source, "guide": guide}, ensure_ascii=False, sort_keys=True)
+    values = {
+        "TITLE": html.escape(source["title"]),
+        "DATA": payload.replace("<", r"\u003c"),
+        "BASE": (shared / "tool-page.css").read_text(encoding="utf-8"),
+        "BOOT": (shared / "tool-page.js").read_text(encoding="utf-8"),
+        "CSS": (templates / "pro.css").read_text(encoding="utf-8"),
+        "JS": (templates / "pro.js").read_text(encoding="utf-8"),
+    }
+    return re.sub(r"{{([A-Z]+)}}", lambda m: values[m[1]], (templates / "pro.html").read_text(encoding="utf-8"))
+
+
+def pro_payload(match):
+    payload = json.loads(match[1], object_pairs_hook=unique_json_object)
+    object_fields(payload, ("data", "guide"), (), "payload")
+    return payload
+
+
 def extract_page(content):
+    if match := PRO_DATA.search(content):
+        return extract_page(render_source(pro_payload(match)["data"]))
     patterns = {
         "title": r"<title>(.*?)</title>",
         "heading": r"<h1>(.*?)</h1>",
@@ -632,8 +688,16 @@ def main(argv=None):
     parser.add_argument("--sections", type=Path, help="UTF-8 HTML containing the section cards")
     parser.add_argument("--output", type=Path, help="Output HTML/MD; defaults to refresh input")
     parser.add_argument("--refresh", type=Path, help="Apply latest template to an existing checklist")
+    parser.add_argument("--classic", action="store_true", help="Use the original checklist layout with --data")
+    parser.add_argument("--guide", type=Path, help="Optional JSON illustrations keyed by section or item ID")
     args = parser.parse_args(argv)
+    if args.classic and (not args.data or args.guide):
+        parser.error("--classic requires --data without --guide")
+    if args.guide and not (args.data or args.check):
+        parser.error("--guide requires --data or --check")
     try:
+        guide = (json.loads(args.guide.read_text(encoding="utf-8-sig"), object_pairs_hook=unique_json_object)
+                 if args.guide else {})
         if args.scan:
             if any(value is not None for value in (args.data, args.check, args.to_md, args.refresh,
                                                    args.title, args.subtitle, args.sections, args.output)) \
@@ -647,6 +711,7 @@ def main(argv=None):
                 parser.error("--check cannot be combined with other generation flags")
             _, source = load_authoring_data(args.check)
             source_sections(source)
+            validate_guide(source, guide)
             print(f"Checklist OK: {args.check}")
             return
         if args.to_md:
@@ -675,20 +740,26 @@ def main(argv=None):
             if args.output.suffix.lower() == ".md":
                 parser.error("--data 生成 HTML 时 --output 请使用 .html（导出 MD 请用 --to-md）")
             _, source = load_authoring_data(args.data)
-            result = render_source(source)
+            result = render_source(source) if args.classic else render_pro(source, guide)
             output = args.output
         elif args.refresh:
             if any(value is not None for value in (args.title, args.subtitle, args.sections)):
                 parser.error("--refresh cannot be combined with --title, --subtitle or --sections")
-            fields = extract_page(args.refresh.read_text(encoding="utf-8"))
-            result = render(**fields)
+            content = args.refresh.read_text(encoding="utf-8")
+            if match := PRO_DATA.search(content):
+                payload = pro_payload(match)
+                result = render_pro(payload["data"], payload["guide"])
+            else:
+                result = render(**extract_page(content))
             output = args.output or args.refresh
         else:
             if any(value is None for value in (args.title, args.subtitle, args.sections, args.output)):
                 parser.error("Generation requires --title, --subtitle, --sections and --output")
             result = render(args.title, args.subtitle, args.sections.read_text(encoding="utf-8"))
             output = args.output
-        if output.resolve() == TEMPLATE.resolve():
+        if args.guide and output.resolve() == args.guide.resolve():
+            parser.error("Output must not overwrite the guide")
+        if output.resolve() in {p.resolve() for p in TEMPLATE.parent.iterdir()}:
             parser.error("Output must not overwrite the template")
         if args.sections and output.resolve() == args.sections.resolve():
             parser.error("Output must not overwrite the sections source")

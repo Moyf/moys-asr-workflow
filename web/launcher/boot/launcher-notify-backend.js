@@ -120,7 +120,6 @@ function handleBackendEvent(event) {
   if (event.type === "batch_item" || event.type === "batchItem") rememberBatchNotificationEvent(event);
   if (event.type === "done") notifySingleComplete(event.result);
   if (event.type === "batch_done" || event.type === "batchDone") notifyBatchComplete(event);
-  if (event.type === "error") notifySingleFailure(event);
   if (["batchStarted", "batchItem", "batchItemLog", "batchDone", "batch_started", "batch_item", "batch_item_log", "batch_done"].includes(event.type)) window.MAWLauncher?.onBatchEvent?.(event);
   if (event.type === "log") appendLog(event.message, { quietLatest: Boolean(state.localRuntimeInstalling || state.ocrRuntimeInstalling || state.alignmentPreparing) });
   if (event.type === "postprocess_status") window.MAWLauncher?.onPostprocessStatus?.(event);
@@ -330,11 +329,15 @@ function handleBackendEvent(event) {
     }
   }
   if (event.type === "error") {
-    setRunning(false);
-    $("retryPostprocess")?.classList.toggle("hidden", !event.canRetry);
-    if (event.originalSrtPath) $("srtPath").value = String(event.originalSrtPath);
-    if (event.originalProjectPath) $("jsonPath").value = String(event.originalProjectPath);
-    if (event.originalSrtPath || event.originalProjectPath) $("openFolder")?.classList.remove("hidden");
+    // Downloads can fail while a separate transcription still owns the Stop button.
+    if (!downloadKind) {
+      notifySingleFailure(event);
+      setRunning(false);
+      $("retryPostprocess")?.classList.toggle("hidden", !event.canRetry);
+      if (event.originalSrtPath) $("srtPath").value = String(event.originalSrtPath);
+      if (event.originalProjectPath) $("jsonPath").value = String(event.originalProjectPath);
+      if (event.originalSrtPath || event.originalProjectPath) $("openFolder")?.classList.remove("hidden");
+    }
     const detail = redactSensitive(event.detail || event.message || "");
     const diagnostics = diagnosticText(event.diagnostics);
     const baseMessage = event.code ? errText(event.code, detail, event) : detail || t("failed");
