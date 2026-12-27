@@ -1,4 +1,5 @@
 // cue-blocks: waveform class methods with explicit dependencies.
+import { handleSpeechDrag } from './speech-range.js';
 export function createWaveformModule(dependencies) {
   'use strict';
   const { colorForSegment, cueBlockContinuationEdges, findActiveCueIndex, firstCueIndexOverlapping, formatCompact, gapOperationAllowsBoundary, gapOperationAllowsMiddle, gapRemoveDisplayLabel, hasSubtitleColor, isActiveCueVisualHit, localizedWaveformMessage, wordTimingFullLane: wordTimingFullLanePredicate } = dependencies;
@@ -128,6 +129,7 @@ export function createWaveformModule(dependencies) {
         // 清除选中会提交当前字幕面板编辑，而提交可能同步重建虚拟行。
         // 在调用外部回调前保存坐标，后续 seek 不依赖可能已脱离 DOM 的 row。
         const geometry = this.captureRowGeometry(row);
+        if (handleSpeechDrag(this, event, row, geometry)) return;
         // 普通左键点击空白波形：清除字幕选中并跳转播放头
         this.options.clearSelection?.();
         // 「允许拖动指针」开启时，继续按住左键拖动则指针跟随鼠标位置

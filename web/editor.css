@@ -1229,6 +1229,19 @@
     overflow-x: auto; overflow-y: hidden;
     scrollbar-width: none;
   }
+  .speech-range-tools, #speech-range-actions:not([hidden]) { display: flex; align-items: center; gap: 8px; }
+  #waveform-drag-mode { min-height: 26px; max-width: 10em; font: inherit; }
+  #speech-range-transcribe { color: var(--accent); font-variant-numeric: tabular-nums; }
+  #speech-range-dialog { width: min(460px, 92vw); max-height: 90vh; overflow: auto; }
+  .speech-range-form { display: grid; gap: 16px; }
+  #speech-range-form :is(h3, p, label, .actions) { margin: 0; }
+  #speech-range-form label { display: grid; gap: 8px; min-width: 0; }
+  #speech-range-form p { color: var(--text-secondary); line-height: 1.55; }
+  #speech-range-form .actions { gap: 10px; }
+  .speech-range-form :is(select, input, textarea) { width: 100%; min-width: 0; box-sizing: border-box; }
+  .speech-range-form :is([hidden], p:empty) { display: none; }
+  .speech-range-times { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+  #speech-range-status { color: var(--accent); }
   .waveform-toolbar-controls::-webkit-scrollbar { display: none; }
   .waveform-toolbar-controls > * { flex: 0 0 auto; }
   .waveform-toolbar-controls button { white-space: nowrap; }
@@ -3383,6 +3396,8 @@
     z-index: 460;
   }
   .modal-mask.show { display: flex; }
+  /* Closed native dialogs must not intercept clicks on editor controls. */
+  dialog.modal:not([open]) { display: none; }
   .modal {
     background: var(--bg-overlay); border: 1px solid var(--border-subtle); border-radius: var(--radius-lg);
     box-shadow: var(--shadow-3);

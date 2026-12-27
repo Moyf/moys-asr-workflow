@@ -615,6 +615,17 @@ export function initMaweContextMenus() {
   }
 
   if (MaweWordTiming.enabled) advancedList.appendChild(convertWords);
+  if (MaweAi?.serverAvailable?.() && MaweAi.canFillTiming?.(targetIdxs)) {
+    const align = document.createElement('button');
+    align.type = 'button';
+    align.className = 'item';
+    align.textContent = '仅补缺失的字词时间码…';
+    align.addEventListener('click', () => {
+      MaweDom.ctxmenu.classList.remove('show');
+      MaweAi.fillTiming(targetIdxs);
+    });
+    advancedList.appendChild(align);
+  }
   // 「左右添加字符」与「高级操作」同组不加分隔线（账本 #31）；组前的
   // 分隔线已由上方各分支在 addWrapCharsSubmenu 之前画好。
   MaweDom.ctxmenu.appendChild(advanced);

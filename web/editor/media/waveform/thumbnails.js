@@ -1,6 +1,7 @@
 // The filmstrip shell adds height without changing subtitle/marker lane geometry.
 // Newly loaded pictures fade in over the placeholder grid to avoid popping in.
 import { beginEditorSpan, endEditorSpan } from '../../ui/editor-performance-diagnostics.js';
+import { handleSpeechDrag } from './speech-range.js';
 
 export function createWaveformModule(dependencies) {
   'use strict';
@@ -131,6 +132,7 @@ export function createWaveformModule(dependencies) {
         if (event.button !== 0) return;
         event.preventDefault();
         const geometry = this.captureRowGeometry(row);
+        if (handleSpeechDrag(this, event, row, geometry, false)) return;
         if (this.settings.dragPlayhead) this.beginPlayheadDrag(event, row, geometry);
         this.seekFromPointer(event, row, false, geometry);
       });

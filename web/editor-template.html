@@ -1827,6 +1827,16 @@ __WAVEFORM_CSS__
       <input type="checkbox" id="waveform-drag-playhead" checked> 允许拖动指针
     </label>
 <div class="editor-settings-field">
+    <label class="editor-settings-item">波形空白处拖动
+      <select id="waveform-drag-mode-setting" data-waveform-drag-mode>
+        <option value="move">移动指针</option>
+        <option value="none">拖动无操作</option>
+        <option value="range">创建选区</option>
+      </select>
+    </label>
+    <small class="editor-settings-hint">单击仍可定位。创建选区后，可从波形工具栏转写这段音频。</small>
+</div>
+<div class="editor-settings-field">
     <label class="editor-settings-item" title="设置相接字幕边界的拖动方式：新模式拖动贴合中缝时两侧联动，传统模式沿用自动吸附开关">      边界拖动
       <select id="adjacent-boundary-mode">
         <option value="dual" selected>中缝联动</option>
@@ -2719,6 +2729,17 @@ __WAVEFORM_CSS__
         </div>
       </div>
       <div class="waveform-toolbar-controls">
+      <div class="speech-range-tools">
+        <select id="waveform-drag-mode" data-waveform-drag-mode aria-label="波形空白处拖动" title="波形空白处拖动">
+          <option value="move">移动指针</option>
+          <option value="none">拖动无操作</option>
+          <option value="range">创建选区</option>
+        </select>
+        <div id="speech-range-actions" hidden>
+          <button type="button" id="speech-range-transcribe" aria-haspopup="dialog" aria-controls="speech-range-dialog"><span>转写选区</span> <span id="speech-range-duration"></span></button>
+          <button type="button" id="speech-range-clear" title="清除选区 (Esc)" aria-label="清除选区">×</button>
+        </div>
+      </div>
       <span class="waveform-mode-switch" role="group" aria-label="波形显示模式">
         <button type="button" data-waveform-mode="multi">多行</button>
         <button type="button" data-waveform-mode="basic">单行</button>
@@ -3384,6 +3405,28 @@ __WAVEFORM_CSS__
   </div>
 </div>
 
+<dialog class="modal" id="speech-range-dialog" aria-labelledby="speech-range-title">
+  <form class="speech-range-form" id="speech-range-form">
+    <h3 id="speech-range-title">临时转写</h3>
+    <div class="speech-range-times">
+      <label>起点（秒）<input type="number" required step="0.001" min="0" id="speech-range-start"></label>
+      <label>终点（秒）<input type="number" required step="0.001" min="0" id="speech-range-end"></label>
+    </div>
+    <label>转写服务与模型<select id="speech-range-model" required></select></label>
+    <label id="speech-range-terms-field">热词（每行一个）<textarea id="speech-range-terms" rows="3" maxlength="4096"></textarea></label>
+    <label>写入位置<select id="speech-range-track">
+      <option value="main">主字幕轨</option>
+      <option value="overlay">叠加字幕轨</option>
+    </select></label>
+    <p class="modal-hint" id="speech-range-overlaps"></p>
+    <p class="modal-desc" id="speech-range-note"></p>
+    <p class="modal-hint" id="speech-range-status" role="status"></p>
+    <div class="actions">
+      <button type="button" id="speech-range-cancel">取消</button>
+      <button type="submit" class="primary" id="speech-range-submit">开始转写</button>
+    </div>
+  </form>
+</dialog>
 <dialog class="modal ai-preview-dialog" id="ai-preview-dialog" aria-labelledby="ai-preview-title" aria-describedby="ai-preview-hint">
   <div class="ai-preview-header">
     <h3 id="ai-preview-title">AI 建议</h3>

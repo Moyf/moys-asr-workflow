@@ -5391,18 +5391,30 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
         前端只回传 bindingGeneration/sourceMediaId 做提交时一致性校验；客户端
         提供的任何路径字段都会被覆盖，避免该任务变成任意文件路径入口。
         """
-        if kind != "ai-timecode-items":
+        if kind not in {"ai-timecode-items", "asr-range"}:
             return
         server = self.editor_server
         with server.settings_lock:
             binding = (server.binding_generation, server.source_media_id)
             if (type(payload.get("bindingGeneration")) is not int
                     or (payload.get("bindingGeneration"), payload.get("sourceMediaId")) != binding):
-                raise ProjectBindingChangedError("工程或媒体绑定已变更，请重新执行时间码对齐")
+                raise ProjectBindingChangedError("工程或媒体绑定已变更，请重新执行" + ("选区转写" if kind == "asr-range" else "时间码对齐"))
             server.project.require_current_media()
             media = server.project.source_media_path or server.project.media_path
+            track = server.project.audio_track
+            payload["audioTrack"] = track
+            if kind == "asr-range":
+                def check_binding():
+                    with server.settings_lock:
+                        if (binding != (server.binding_generation, server.source_media_id)
+                                or (server.project.source_media_path or server.project.media_path) != media
+                                or server.project.audio_track != track):
+                            raise ProjectBindingChangedError("工程、媒体或音轨已变更，请重新选择转写范围。")
+                        server.project.require_current_media()
+
+                payload["checkBinding"] = check_binding
         if media is None:
-            raise ValueError("当前工程没有可用于时间码对齐的媒体")
+            raise ValueError("当前工程没有可用于选区转写的媒体" if kind == "asr-range" else "当前工程没有可用于时间码对齐的媒体")
         tools = editor_ffmpeg_tools()
         payload["mediaPath"] = str(media)
         payload["ffmpegPath"] = str(tools.ffmpeg) if tools.ffmpeg else ""
@@ -5698,6 +5710,11 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
                 self.send_json(HTTPStatus.OK, read_ass_style_state())
             except (OSError, ValueError, UnicodeError) as error:
                 self.send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": str(error)})
+            return
+        if path == "/api/ai/asr-models":
+            from maw.editor_speech import recognition_models
+
+            self.send_json(HTTPStatus.OK, {"ok": True, "models": recognition_models(DEFAULT_ENV_PATH)})
             return
         if path == "/api/ai/settings":
             from maw.editor_ai import read_settings

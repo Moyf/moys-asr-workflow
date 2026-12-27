@@ -27,6 +27,7 @@ from pathlib import Path
 from typing import Any
 
 from maw.editor_assistant import context_block, run_chat, run_combo
+from maw.editor_speech import run_speech_range
 from maw.gui_config import load_env, save_env
 from maw.postprocess_llm import (
     DEFAULT_REASONING_MODE,
@@ -565,11 +566,13 @@ def run_timecode_alignment(
 
     对齐依赖（torch / qwen_asr）只存在于独立运行环境，发布版编辑器
     serve 进程不引入；本函数只做临时工程准备、进度转发与结果抽取。
-    mediaPath 由 serve.py 从当前工程绑定注入（不接受前端任意路径）；
-    serve.py 注入的 ffmpegPath 此处不消费，运行环境自行解析 ffmpeg。
+    serve.py 从当前工程绑定注入媒体和音轨，工具路径和模型缓存沿用本机配置。
     结果按 cue id 回传 items，前端核对快照后写回。
     """
-    from maw.alignment_models import QWEN_FORCED_ALIGNER_MODEL_ID, normalize_alignment_model_id
+    from maw.alignment_models import (
+        ALIGNMENT_MODELS, FIRERED_ASR2_CTC_MODEL_ID, QWEN_FORCED_ALIGNER_MODEL_ID,
+        find_alignment_model_path, normalize_alignment_model_id,
+    )
     from maw.local_runtime import LocalRuntimeCancelled, LocalRuntimeError, run_timestamp_alignment_in_runtime
     from maw.postprocess_io import import_project
 
@@ -579,7 +582,25 @@ def run_timecode_alignment(
         raise AiTaskError("当前工程的媒体文件不可用，无法对齐。")
     report("loading_model", 15)
     language = str(payload.get("lang") or "")
-    model_id = normalize_alignment_model_id(str(payload.get("modelId") or QWEN_FORCED_ALIGNER_MODEL_ID))
+    requested = normalize_alignment_model_id(str(payload.get("modelId") or ""))
+    model_id = requested or QWEN_FORCED_ALIGNER_MODEL_ID
+    cache = (os.environ.get("MAW_MODEL_CACHE_ROOT") or load_env(env_path).get("MAW_MODEL_CACHE_ROOT") or "").strip() or None
+    model_path = None
+    if payload.get("missingOnly") is True:
+        # This shortcut runs without a download dialog. Pin the cached path so
+        # even a disappearing snapshot cannot trigger a download in the worker.
+        lang = language.strip().lower().replace("_", "-").split("-")[0]
+        for candidate in ALIGNMENT_MODELS:
+            if requested and requested != candidate.id:
+                continue
+            if candidate.id == FIRERED_ASR2_CTC_MODEL_ID and lang not in ("", "auto", *candidate.languages):
+                continue
+            model_path = find_alignment_model_path(candidate.id, model_cache_root=cache)
+            if model_path is not None:
+                model_id = candidate.id
+                break
+        if model_path is None:
+            raise AiTaskError("未找到适用的本机对齐模型，请先在启动器中准备 Qwen3-ForcedAligner 或 FireRed（中英文）。")
     total = len(cues)
     progress_state = {"events": 0}
 
@@ -596,6 +617,8 @@ def run_timecode_alignment(
         # 主轨（v2 工程顶层没有 language 字段，worker 只认轨上的语言）。
         # 校验失败是 ValueError 家族，统一映射为带前缀的 AiTaskError。
         project = import_project({"segments": [dict(cue) for cue in cues], "language": language})
+        if "audioTrack" in payload:
+            project["media_metadata"] = {"selected_audio_track": payload["audioTrack"]}
         for track in project.get("tracks", []):
             if track.get("role") == "main":
                 track["language"] = language
@@ -609,6 +632,9 @@ def run_timecode_alignment(
                 model_id=model_id,
                 output_mode="json",
                 alignment_mode="fill",
+                model_cache_root=cache,
+                model_path=model_path,
+                ffmpeg_path=payload.get("ffmpegPath") or None,
                 on_event=on_event,
                 cancel_event=_CancelProbe(cancel),
             )
@@ -634,18 +660,21 @@ def run_timecode_alignment(
                     continue
                 segments = track.get("segments") or []
                 break
+            expected = {cue["id"]: cue for cue in cues}
             for segment in segments:
                 if not isinstance(segment, Mapping):
                     continue
                 cue_id = str(segment.get("id") or "")
                 items = segment.get("items")
-                if not cue_id or not isinstance(items, list) or not items:
-                    continue
-                items_by_id[cue_id] = [
-                    {"text": str(item.get("text")), "start": int(item.get("start")), "end": int(item.get("end"))}
+                source = expected.get(cue_id)
+                if not source or not isinstance(items, list) or not items or not all(
+                    isinstance(item, dict) and isinstance(item.get("text"), str) and item["text"]
+                    and type(item.get("start")) is int and type(item.get("end")) is int
+                    and source["start"] <= item["start"] <= item["end"] <= source["end"]
                     for item in items
-                    if isinstance(item, dict) and item.get("text") and type(item.get("start")) is int
-                ]
+                ):
+                    continue
+                items_by_id[cue_id] = [{key: item[key] for key in ("text", "start", "end")} for item in items]
     except LocalRuntimeCancelled as error:
         raise AiTaskError(f"时间码对齐已取消：{error}") from error
     except (LocalRuntimeError, ValueError, OSError) as error:
@@ -690,6 +719,7 @@ TASK_RUNNERS: dict[str, TaskRunner] = {
         "ai-suggest-split", env_path, payload, report, cancel),
     "ai-smart-merge": run_ai_smart_merge,
     "ai-timecode-items": run_timecode_alignment,
+    "asr-range": run_speech_range,
 }
 
 

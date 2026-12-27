@@ -378,7 +378,16 @@ export function initMaweAiStructureTasks() {
 
   // === 时间码→字词：本地对齐模型经后端 runner 生成 items，按 id 回写 ===
 
-  function runTimecodeItems(targets = []) {
+  function missingTimingTargets(targets = []) {
+    const segments = AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments;
+    return normalizeTargets(targets).filter(index => {
+      const segment = segments[index];
+      return segment.text?.trim() && !segment.items?.some(item =>
+        item?.text && Number.isFinite(item.start) && Number.isFinite(item.end) && item.end > item.start);
+    });
+  }
+
+  function runTimecodeItems(targets = [], missingOnly = false) {
     if (!MaweAiSettings.serverAvailable()) {
       MaweHint.flashHint('AI 功能仅在本地服务器版编辑器可用（当前通过 file:// 打开）', 'invalid');
       return;
@@ -388,12 +397,13 @@ export function initMaweAiStructureTasks() {
       MaweHint.flashHint('当前编辑器没有绑定媒体，无法做时间码对齐', 'invalid');
       return;
     }
-    const cues = collectCues(targets, { withTime: true });
+    const cues = collectCues(missingOnly ? missingTimingTargets(targets) : targets, { withTime: true });
     if (!cues.length) {
-      MaweHint.flashHint('选中字幕缺少有效的文本与时间范围', 'invalid');
+      MaweHint.flashHint(missingOnly ? '选中字幕均已有字词时间码或没有有效文本' : '选中字幕缺少有效的文本与时间范围', 'invalid');
       return;
     }
     beginStructureTask('ai-timecode-items', {
+      missingOnly,
       cues: cues.map(({ id, text, start, end }) => ({ id, text, start, end })),
       lang: AsrEditorUtils.getMainTrack(MaweBoot.DATA).language || '',
       bindingGeneration: typeof config.bindingGeneration === 'number' ? config.bindingGeneration : null,
@@ -475,6 +485,7 @@ export function initMaweAiStructureTasks() {
     runSmartMerge,
     runSuggestSplit,
     runTimecodeItems,
+    missingTimingTargets,
     collectCues,
   });
 }

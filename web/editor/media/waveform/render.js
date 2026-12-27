@@ -1,5 +1,6 @@
 // render: waveform class methods with explicit dependencies.
 import { beginEditorSpan, endEditorSpan } from '../../ui/editor-performance-diagnostics.js';
+import { paintSpeechRange } from './speech-range.js';
 
 export function createWaveformModule(dependencies) {
   'use strict';
@@ -261,6 +262,7 @@ export function createWaveformModule(dependencies) {
         this.appendTimelineRow(row, true);
       }
       this.renderedRows = [row];
+      paintSpeechRange(this);
       this.drawRow(row, { measure: !reused });
       if (this.markerQuickEdit) reanchorMarker(this);
       this.syncThumbnailView();
@@ -342,6 +344,7 @@ export function createWaveformModule(dependencies) {
         this.thumbnailController.setView([{ start: newStart, end: endMs, width }], this.durationMs);
       }
       this.panThumbnailStrip(row, shift, newStart, endMs, width);
+      paintSpeechRange(this);
       this.positionPlayheads();
       this.refreshPointerLine({ left: rect.left + row.clientLeft, width: Math.max(1, row.clientWidth) });
       if (this.basicPanSettleTimer) clearTimeout(this.basicPanSettleTimer);
@@ -422,6 +425,7 @@ export function createWaveformModule(dependencies) {
         created.push(this.appendTimelineRow(this.createMultiRow(index, rowDurationMs, groupBadges, bindingMarkers)));
       }
       this.renderedRows = force ? created : [...(/** @type {NodeListOf<import('./waveform-types.js').WaveformRow>} */ (this.content.querySelectorAll('.waveform-row')))];
+      paintSpeechRange(this);
       // 挂载后批量读取几何，再写入所有波形和缩略图 Canvas。
       if (created.length) this.measureCanvasRows(created);
       const thumbnailView = this.measureThumbnailView();

@@ -40,6 +40,8 @@ export function initMaweAiTasks() {
     queued: '排队中…',
     starting: '启动中…',
     connecting: '连接供应商…',
+    extract: '正在提取选区音频…',
+    transcribe: '正在转写选区…',
     waiting_provider: '等待供应商响应…',
     waiting_edit: '结果已生成，等待结束字幕编辑…',
     applying: '正在应用结果…',
@@ -482,6 +484,10 @@ export function initMaweAiTasks() {
     addEntry('AI 智能合并…', () => structure?.runSmartMerge(targets), {
       disabled: targets.length < 2,
       hint: '预览连续字幕合并及润色结果，确认后一次应用（可撤销）',
+    });
+    addEntry('仅补缺失的字词时间码…', () => structure?.runTimecodeItems(targets, true), {
+      disabled: !hasTargets || !timecodeReady || !structure?.missingTimingTargets?.(targets)?.length,
+      hint: '用本地对齐模型补齐时间码，跳过已有字词时间码的字幕',
     });
     addEntry('时间码→字词…', () => structure?.runTimecodeItems(targets), {
       disabled: !hasTargets || !timecodeReady,

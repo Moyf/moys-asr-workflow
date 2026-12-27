@@ -27,6 +27,7 @@ from pathlib import Path
 from typing import Any, Protocol
 
 from maw.project_tracks import get_main_track, project_tracks, make_project
+from maw.project_io import selected_audio_track_from_metadata
 from maw.project import normalize_project
 from maw.alignment_models import (
     FIRERED_ASR2_CTC_MODEL_ID,
@@ -369,6 +370,7 @@ def align_project(
     ffmpeg_path: str | Path | None = None,
     on_event: Callable[[str], None] | None = None,
     cancel_event: Any = None,
+    audio_track: int | None = None,
 ) -> TimestampAlignmentReport:
     """Fill or regenerate item timestamps in every subtitle track."""
     original_project = project
@@ -420,6 +422,7 @@ def align_project(
                         language=language,
                         ffmpeg_path=ffmpeg_path,
                         temp_dir=Path(temp_dir),
+                        audio_track=audio_track,
                         cancel_event=cancel_event,
                     )
                 except TimestampAlignmentCancelled:
@@ -553,6 +556,7 @@ def run_timestamp_alignment(
         media_path=media,
         model_id=request.model_id,
         mode=request.mode,
+        audio_track=selected_audio_track_from_metadata(project.get("media_metadata")),
         model_path=request.model_path or "",
         model_cache_root=request.model_cache_root,
         device=request.device,
@@ -586,6 +590,7 @@ def _align_span(
     ffmpeg_path: str | Path | None,
     temp_dir: Path,
     cancel_event: Any,
+    audio_track: int | None = None,
 ) -> list[TimedToken]:
     duration = end_ms - start_ms
     chunks = _split_text_for_duration(text, duration)
@@ -594,7 +599,8 @@ def _align_span(
     for index, (chunk_text, chunk_duration) in enumerate(chunks):
         _check_cancel(cancel_event)
         chunk_path = temp_dir / f"span-{start_ms}-{index}.wav"
-        _extract_audio_span(media_path, chunk_path, cursor_ms, chunk_duration, ffmpeg_path=ffmpeg_path)
+        _extract_audio_span(media_path, chunk_path, cursor_ms, chunk_duration,
+                            ffmpeg_path=ffmpeg_path, audio_track=audio_track)
         raw_items = backend.align(chunk_path, chunk_text, language=language)
         all_items.extend(
             TimedToken(item.text, item.start + cursor_ms, item.end + cursor_ms)
@@ -611,6 +617,7 @@ def _extract_audio_span(
     duration_ms: int,
     *,
     ffmpeg_path: str | Path | None,
+    audio_track: int | None = None,
 ) -> None:
     ffmpeg = resolve_ffmpeg_tool("ffmpeg", ffmpeg_path, allow_missing_explicit=bool(ffmpeg_path))
     if ffmpeg is None:
@@ -621,6 +628,7 @@ def _extract_audio_span(
         "-v", "error",
         "-ss", f"{max(start_ms, 0) / 1000:.3f}",
         "-i", str(media_path),
+        *(["-map", f"0:a:{audio_track}"] if audio_track is not None else []),
         "-t", f"{max(duration_ms, 1) / 1000:.3f}",
         "-vn",
         "-acodec", "pcm_s16le",

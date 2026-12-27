@@ -599,7 +599,7 @@ class EditorAiStructureTaskTests(_EditorAiTaskTestBase):
             result = editor_ai.run_timecode_alignment(
                 self.env_path,
                 {"cues": [{"id": "c1", "text": "你好世界", "start": 1000, "end": 3000}],
-                 "lang": "zh", "mediaPath": str(media_path)},
+                 "lang": "zh", "mediaPath": str(media_path), "audioTrack": 1, "ffmpegPath": "fixture-ffmpeg"},
                 lambda stage, percent: reports.append((stage, percent)),
                 lambda: False,
             )
@@ -613,6 +613,8 @@ class EditorAiStructureTaskTests(_EditorAiTaskTestBase):
         self.assertEqual(captured["media_path"], media_path)
         self.assertEqual(captured["output_mode"], "json")
         self.assertEqual(captured["alignment_mode"], "fill")
+        self.assertEqual(captured["ffmpeg_path"], "fixture-ffmpeg")
+        self.assertEqual(captured["input_main"]["media_metadata"]["selected_audio_track"], 1)
         self.assertEqual(captured["model_id"], "qwen3-forced-aligner-0.6b")
         self.assertTrue(hasattr(captured["cancel_event"], "is_set"))
         self.assertFalse(captured["cancel_event"].is_set())
@@ -625,6 +627,34 @@ class EditorAiStructureTaskTests(_EditorAiTaskTestBase):
         self.assertEqual(stages[0], "loading_model")
         self.assertTrue(any(stage.startswith("对齐中") for stage in stages))
         self.assertEqual(stages[-1], "done")
+
+    def test_fill_missing_uses_only_cached_aligners_for_the_selected_language(self) -> None:
+        from maw.alignment_models import FIRERED_ASR2_CTC_MODEL_ID, QWEN_FORCED_ALIGNER_MODEL_ID
+        from maw.local_runtime import LocalRuntimeCancelled
+
+        media = Path(self._tmp.name) / "original.wav"
+        media.touch()
+        payload = {"cues": [{"id": "c1", "text": "你好", "start": 123, "end": 789}],
+                   "mediaPath": str(media), "missingOnly": True, "lang": "zh-CN"}
+        folder = Path(self._tmp.name) / "cached"
+        with mock.patch("maw.alignment_models.find_alignment_model_path") as find, mock.patch(
+            "maw.local_runtime.run_timestamp_alignment_in_runtime", side_effect=LocalRuntimeCancelled("cancel")
+        ) as runtime:
+            find.return_value = None
+            with self.assertRaisesRegex(editor_ai.AiTaskError, "未找到适用的本机对齐模型"):
+                editor_ai.run_timecode_alignment(self.env_path, payload, lambda *a: None, lambda: False)
+            runtime.assert_not_called()
+            find.side_effect = lambda model, **kw: folder if model == FIRERED_ASR2_CTC_MODEL_ID else None
+            with self.assertRaisesRegex(editor_ai.AiTaskError, "未找到适用的本机对齐模型"):
+                editor_ai.run_timecode_alignment(self.env_path, dict(payload, lang="ja"), lambda *a: None, lambda: False)
+            runtime.assert_not_called()
+            for expected in (FIRERED_ASR2_CTC_MODEL_ID, QWEN_FORCED_ALIGNER_MODEL_ID):
+                with self.assertRaisesRegex(editor_ai.AiTaskError, "已取消"):
+                    editor_ai.run_timecode_alignment(self.env_path, payload, lambda *a: None, lambda: False)
+                self.assertEqual(runtime.call_args.kwargs["model_id"], expected)
+                self.assertEqual(runtime.call_args.kwargs["model_path"], folder)
+                find.side_effect = None
+                find.return_value = folder
 
     def test_timecode_alignment_surfaces_runtime_errors_and_cancel(self) -> None:
         """运行环境错误/取消映射为面向编辑器的 AiTaskError 提示。"""
