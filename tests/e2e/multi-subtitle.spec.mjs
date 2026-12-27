@@ -20,6 +20,8 @@ test.beforeAll(async () => {
   server = await startStaticServer(blankPath, await findFreePort());
 });
 
+test.beforeEach(({ page }) => disableOnboarding(page));
+
 test.afterAll(async () => {
   await server?.stop();
   cleanupTempDir(tempDir);
@@ -80,7 +82,6 @@ async function importPair(page, { fixedTail = false } = {}) {
 
 for (const language of ['zh', 'en']) {
   test(`bilingual inline typing preserves caret and project text in ${language}`, async ({ page }) => {
-    await disableOnboarding(page);
     await importPair(page);
     await page.locator('#multi-subtitle-import-extension').click();
     await page.locator('#multi-subtitle-import-result-confirm').click();
@@ -167,7 +168,6 @@ test('explains where to configure automatic timecode splitting', async ({ page }
 });
 
 test('creates an empty secondary track on enable and imports subtitles optionally', async ({ page }) => {
-  await disableOnboarding(page);
   await page.goto(server.url);
   await dropFiles(page, [srtSpec('main.srt', mainSrt)]);
   const displayStates = [];
@@ -259,7 +259,6 @@ test('creates an empty secondary track on enable and imports subtitles optionall
 });
 
 test('keeps the quick-import prompt when enabling an empty secondary track', async ({ page }) => {
-  await disableOnboarding(page);
   await page.goto(server.url);
   await dropFiles(page, [srtSpec('main.srt', mainSrt)]);
   let prompt = '';
@@ -288,7 +287,6 @@ test('keeps the quick-import prompt when enabling an empty secondary track', asy
 });
 
 test('saves an empty secondary track and supports manual creation, edits, undo and reopen', async ({ page }) => {
-  await disableOnboarding(page);
   await page.addInitScript(() => {
     window.showSaveFilePicker = async (options) => ({
       name: options.suggestedName,
@@ -355,7 +353,6 @@ test('saves an empty secondary track and supports manual creation, edits, undo a
 });
 
 test('keeps selected waveform outlines visible through hover and dragging in both themes', async ({ page }) => {
-  await disableOnboarding(page);
   await page.goto(server.url);
   const project = { segments: [{ id: 'main-outline', start: 1000, end: 3000, text: 'main outline' }],
     waveform: generateWaveformPayload(7000), multi_subtitle: { enabled: true,
@@ -1127,7 +1124,6 @@ test('disabling a main cue disables its bound extension cue, while extension dis
 });
 
 test('Ctrl-clicking an extension waveform cue keeps the extension as the active editor target', async ({ page }) => {
-  await prepareAlignmentPage(page);
   const project = {
     segments: [
       { id: 'main-001', start: 0, end: 2000, text: 'main one' },
@@ -1169,7 +1165,6 @@ test('Ctrl-clicking an extension waveform cue keeps the extension as the active 
 });
 
 test('undoing an auto-synced binding restores the extension timing as well as the binding', async ({ page }) => {
-  await prepareAlignmentPage(page);
   const project = {
     segments: [{ id: 'main-bind-001', start: 1000, end: 3000, text: 'main cue' }],
     waveform: generateWaveformPayload(5000),
@@ -1282,7 +1277,6 @@ test('marquee selection includes secondary waveform cues', async ({ page }) => {
 });
 
 test('shows and edits the last clicked main or extension cue in the current subtitle editor', async ({ page }) => {
-  await prepareAlignmentPage(page);
   await importPair(page);
   await page.locator('#multi-subtitle-import-result-confirm').click();
 
@@ -1312,7 +1306,6 @@ test('shows and edits the last clicked main or extension cue in the current subt
 });
 
 test('extension cue editor saves at either edge but opens the split dialog inside the cue', async ({ page }) => {
-  await disableOnboarding(page);
   await importPair(page);
   await page.locator('#multi-subtitle-import-result-confirm').click();
   const extension = page.locator('.multi-dual-cue .multi-cue-column.extension .text').first();
@@ -1342,7 +1335,6 @@ test('extension cue editor saves at either edge but opens the split dialog insid
 });
 
 test('applies text processing to selected extension subtitles', async ({ page }) => {
-  await prepareAlignmentPage(page);
   const project = {
     segments: [{ id: 'main-text-process-001', start: 0, end: 2000, text: 'main cue' }],
     waveform: generateWaveformPayload(3000),
@@ -1392,7 +1384,7 @@ test('selects bound subtitle pairs without changing the current editor target', 
   await expect(pairToggle).toBeChecked();
   await closeSettingsPanels(page);
   const panelTarget = page.locator('#cue-panel-target');
-  const panelText = page.locator('#cue-panel-text');
+  const quickEditText = page.locator('.waveform-cue-quick-edit textarea');
   const firstRow = page.locator('.multi-dual-cue').first();
   const mainText = firstRow.locator('.multi-cue-column.main .text');
   const extensionText = firstRow.locator('.multi-cue-column.extension .text');
@@ -1403,14 +1395,18 @@ test('selects bound subtitle pairs without changing the current editor target', 
   await page.locator('#media-controls').hover();
   await page.keyboard.press('Enter');
   await expect(panelTarget).toHaveText('副字幕');
-  await expect(panelText).toBeFocused();
+  await expect(quickEditText).toBeFocused();
+  await expect(quickEditText).toHaveValue('你好，世界。');
+  await page.keyboard.press('Escape');
   await mainText.click();
   await expect(page.locator('#sel-count')).toHaveText('2');
   await expect(panelTarget).toHaveText('主字幕');
   await page.locator('#media-controls').hover();
   await page.keyboard.press('Enter');
   await expect(panelTarget).toHaveText('主字幕');
-  await expect(panelText).toBeFocused();
+  await expect(quickEditText).toBeFocused();
+  await expect(quickEditText).toHaveValue('Hello world.');
+  await page.keyboard.press('Escape');
 
   await mainText.click();
   await expect(page.locator('#sel-count')).toHaveText('2');
@@ -1487,7 +1483,6 @@ test('keeps inline edits after switching to another dual-column subtitle', async
 });
 
 test('imports an extension SRT with 300ms preview, dual columns, split dialog, and secondary-only Delete', async ({ page }) => {
-  await prepareAlignmentPage(page);
   await importPair(page);
   await expect(page.locator('#multi-subtitle-import-description')).toHaveText('请选择你要执行的行为：');
   await expect(page.locator('#multi-subtitle-import-preview')).toContainText('自动绑定 2 条');
@@ -2024,7 +2019,6 @@ test('uses the maximum waveform row height while multiple subtitles are enabled 
 });
 
 test('auto-binds the earliest unbound main cue when an extension overlaps several cues', async ({ page }) => {
-  await prepareAlignmentPage(page);
   const projectPath = join(tempDir, 'binding-overlap-project.json');
   const project = {
     media: '', language: 'English', model: '',
@@ -2371,7 +2365,6 @@ test('keeps the subtitle-list caret position as the linked main split point', as
 });
 
 test('binds an unbound extension cue directly from its context menu', async ({ page }) => {
-  await prepareAlignmentPage(page);
   // Keep the project length fixed. Moving an 8–9 s cue to 0–2 s otherwise shortens
   // the entire timeline, which correctly requires painting the resized waveform.
   await importPair(page, { fixedTail: true });
@@ -2412,7 +2405,6 @@ test('binds an unbound extension cue directly from its context menu', async ({ p
 });
 
 test('uses G to bind a single extension cue and labels extension context shortcuts', async ({ page }) => {
-  await prepareAlignmentPage(page);
   await importPair(page);
   await page.locator('#multi-subtitle-import-extension').click();
   await page.locator('#multi-subtitle-import-result-confirm').click();
@@ -2490,7 +2482,6 @@ test('normal extension clicks replace stale main selection with the clicked bind
 });
 
 test('waits for a main cue when binding starts without a selected main cue', async ({ page }) => {
-  await prepareAlignmentPage(page);
   await importPair(page);
   await page.locator('#multi-subtitle-import-extension').click();
   await page.locator('#multi-subtitle-import-result-confirm').click();
@@ -2528,7 +2519,6 @@ test('disables rebinding until the existing extension binding is removed', async
 });
 
 test('merges selected extension cues from the context menu and C, with undo', async ({ page }) => {
-  await prepareAlignmentPage(page);
   await importPair(page);
   await page.locator('#multi-subtitle-import-extension').click();
   await page.locator('#multi-subtitle-import-result-confirm').click();
@@ -2629,7 +2619,6 @@ async function extensionColorRefState(page) {
 }
 
 test('merging bound main cues keeps extension color refs and the left cue position', async ({ page }) => {
-  await disableOnboarding(page);
   await importColoredPair(page);
   const position = { pos: { x: 320, y: 140 } };
   await page.evaluate(value => {
@@ -2660,7 +2649,6 @@ test('merging bound main cues keeps extension color refs and the left cue positi
 });
 
 test('merging and deleting extension cues directly keeps color group refs valid', async ({ page }) => {
-  await disableOnboarding(page);
   await importColoredPair(page);
 
   await page.locator('.multi-cue-column.extension').filter({ hasText: '第二句。' }).click();
@@ -2682,7 +2670,6 @@ test('merging and deleting extension cues directly keeps color group refs valid'
 });
 
 test('right-click deletes only secondary cues regardless of the main selection', async ({ page }) => {
-  await disableOnboarding(page);
   await importColoredPair(page);
   const snapshot = () => page.evaluate(() => ({
     main: MaweBoot.DATA.segments.map(segment => segment.id),
@@ -2724,7 +2711,6 @@ test('right-click deletes only secondary cues regardless of the main selection',
 });
 
 test('group clicks and waveform main range selection update each selected column', async ({ page }) => {
-  await disableOnboarding(page);
   await importColoredPair(page);
   await page.evaluate(() => {
     MaweSettings.updateEditorSettings({ selectGroupMembers: true, selectBoundSubtitlePair: true });
@@ -2745,7 +2731,6 @@ test('group clicks and waveform main range selection update each selected column
 });
 
 test('Delete removes the full mixed selection but no unselected cue', async ({ page }) => {
-  await disableOnboarding(page);
   await importColoredPair(page);
   const snapshot = () => page.evaluate(() => ({
     main: MaweBoot.DATA.segments.map(segment => segment.id),
@@ -2797,7 +2782,6 @@ test('Delete removes the full mixed selection but no unselected cue', async ({ p
 });
 
 test('hides the extension preview while the playhead is in its timing gap', async ({ page }) => {
-  await prepareAlignmentPage(page);
   await importPair(page);
   await page.locator('#multi-subtitle-import-extension').click();
   await page.locator('#multi-subtitle-import-result-confirm').click();
@@ -2821,7 +2805,6 @@ test('hides the extension preview while the playhead is in its timing gap', asyn
 });
 
 test('keeps extension selection, timing, disabled, and hide shortcuts in parity with main cues', async ({ page }) => {
-  await prepareAlignmentPage(page);
   await importPair(page);
   await page.locator('#multi-subtitle-import-extension').click();
   await page.locator('#multi-subtitle-import-result-confirm').click();
@@ -3031,7 +3014,6 @@ test('拼合主字幕时同步延展绑定副字幕并支持撤销', async ({ pa
 });
 
 test('bilingual switch refreshes a paused preview and undo redo', async ({ page }) => {
-  await prepareAlignmentPage(page);
   await importPair(page);
   await page.locator('#multi-subtitle-import-extension').click();
   await page.locator('#multi-subtitle-import-result-confirm').click();
@@ -3165,11 +3147,6 @@ test('localizes approved scanned font labels in both selectors', async ({ page }
 
 
 
-async function prepareAlignmentPage(page) {
-  await disableOnboarding(page);
-  await page.addInitScript(() => sessionStorage.setItem('maw.new-features.editor.session.v1', 'done'));
-}
-
 test.describe('binding sync conflict', () => {
   const row = (page, kind, text) => page.locator('.multi-cue-column.' + kind).filter({ hasText: text });
   const state = page => page.evaluate(() => ({
@@ -3186,7 +3163,6 @@ test.describe('binding sync conflict', () => {
   });
 
   async function setup(page, { sync = true, conflict = true, bound = true, idleLink = false } = {}) {
-    await prepareAlignmentPage(page);
     await page.goto(server.url);
     const main = [
       { id: 'primary0', start: 1000, end: 2500, text: 'primary0' },
@@ -3420,7 +3396,6 @@ test.describe('alignment scope', () => {
     .map(s => [s.text, s.start, s.end]));
 
   async function loadAlignmentProject(page, mainRanges, secondaryRanges) {
-    await prepareAlignmentPage(page);
     await page.goto(server.url);
     const cues = (prefix, rows) => rows.map(([start, end], i) => ({
       id: prefix + i, text: prefix + i, start, end, items: [],
@@ -3662,7 +3637,6 @@ test.describe('alignment scope', () => {
 });
 
 test('aligns a bound extension cue to the main subtitle range from its context menu', async ({ page }) => {
-  await prepareAlignmentPage(page);
   await importPair(page);
   await page.locator('#multi-subtitle-import-extension').click();
   await page.locator('#multi-subtitle-import-result-confirm').click();
@@ -3679,7 +3653,6 @@ test('aligns a bound extension cue to the main subtitle range from its context m
 });
 
 test('aligns multiple selected extension cues with H and undoes the batch once', async ({ page }) => {
-  await prepareAlignmentPage(page);
   await importPair(page);
   await page.locator('#multi-subtitle-import-result-confirm').click();
 
@@ -3700,7 +3673,6 @@ test('aligns multiple selected extension cues with H and undoes the batch once',
 });
 
 test('keeps the main range fixed and removes a fully covered extension cue on H alignment', async ({ page }) => {
-  await prepareAlignmentPage(page);
   page.once('dialog', async dialog => { await dialog.accept(); });
   const project = {
     segments: [
@@ -3749,7 +3721,6 @@ test('keeps the main range fixed and removes a fully covered extension cue on H 
 });
 
 test('keeps the longer remaining side and restores extension time order after H alignment', async ({ page }) => {
-  await prepareAlignmentPage(page);
   page.once('dialog', async dialog => { await dialog.accept(); });
   const project = {
     segments: [{ id: 'main-001', start: 2000, end: 3000, text: '主字幕', items: [] }],
@@ -5128,8 +5099,6 @@ test('labels a linked split time inferred from main word timestamps', async ({ p
 });
 
 test('Z/X align a bound pair and keep extension edits independent', async ({ page }, testInfo) => {
-  await disableOnboarding(page);
-  await page.addInitScript(() => sessionStorage.setItem('maw.new-features.editor.session.v1', 'done'));
   const project = {
     segments: [
       { id: 'main-pointer-001', start: 1000, end: 4000, text: 'main one' },
@@ -5184,13 +5153,16 @@ test('Z/X align a bound pair and keep extension edits independent', async ({ pag
     extension: [[2000, 3500]],
   });
 
-  // 副字幕当前面板激活时，即使主副同时处于选中状态，也只改变副字幕。
   await page.keyboard.press('ControlOrMeta+z');
   await expect.poll(readRanges).toEqual({main: [[2000, 4000], [5000, 7000]], extension: [[2000, 3800]]});
   await page.keyboard.press('ControlOrMeta+Shift+z');
   await expect.poll(readRanges).toEqual({main: [[2000, 3500], [5000, 7000]], extension: [[2000, 3500]]});
+  // Clear the previous explicit main selection. Selecting the secondary now
+  // highlights its bound main cue passively and only edits the secondary.
+  await page.keyboard.press('ControlOrMeta+d');
   await extensionBlock.click();
   await moveWaveformPointerToTime(page, extensionBlock, 2500);
+  expect(await page.evaluate(() => MaweState.selection.isPassiveMain(0))).toBe(true);
   await expect(mainBlock).toHaveCSS('outline-width', '1px');
   await expect(extensionBlock).toHaveCSS('outline-width', '2px');
   await page.locator('#waveform-pane').screenshot({path: testInfo.outputPath('extension-active.png')});
@@ -5207,6 +5179,7 @@ test('Z/X align a bound pair and keep extension edits independent', async ({ pag
   });
 
   await mainBlock.click();
+  expect(await page.evaluate(() => MaweSelection.activeMainIndices())).toEqual([0]);
   await expect(mainBlock).toHaveCSS('outline-width', '2px');
   await page.locator('#waveform-pane').screenshot({path: testInfo.outputPath('main-active.png')});
   await moveWaveformPointerToTime(page, mainBlock, 2000);
@@ -5589,8 +5562,6 @@ test('ASS export gates extension cues on the multi-subtitle toggle and keeps gap
 });
 
 test('Z/X distinguish passive main selection across overlay clicks from explicit extension selection', async ({ page }, testInfo) => {
-  await disableOnboarding(page);
-  await page.addInitScript(() => sessionStorage.setItem('maw.new-features.editor.session.v1', 'done'));
   const project = {
     segments: [
       { id: 'main-pointer-001', start: 1000, end: 4000, text: 'main one' },
@@ -5708,9 +5679,7 @@ test('Z/X distinguish passive main selection across overlay clicks from explicit
 
 test.describe('selected subtitle roles', () => {
   test.beforeEach(async ({ page }) => {
-    await disableOnboarding(page);
     await page.addInitScript(() => {
-      sessionStorage.setItem('maw.new-features.editor.session.v1', 'done');
       window.showSaveFilePicker = async (options) => ({
         name: options.suggestedName,
         async createWritable() { return { async write(blob) { window.__roleSave = await blob.text(); }, async close() {} }; },
