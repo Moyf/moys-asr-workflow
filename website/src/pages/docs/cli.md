@@ -27,6 +27,7 @@ source: "docs/user/CLI.md"
 | `--shift-subtitles FILE --offset-ms MS` | 整份 SRT / v2 MOSP 字幕平移；预检或另存新文件（2.0）。 |
 | `--upgrade-project FILE` | 显式转换 v1 / v1.5 MOSP 为 v2；预检或另存新文件（2.0）。 |
 | `--server` / `--stop-server` | 启动或停止本机编辑器。 |
+| `--mcp` | 由本机 MCP 客户端通过 stdio 启动，连接已启用配对的编辑器。见[用户 MCP 指南](#maw-mcp)。 |
 
 公开 CLI 只选择云端供应商和实验性必剪；本地 ASR 使用独立模块命令，见 [LOCAL_ASR](../local-asr/)。`--transcribe*`、`--serve` 是内部兼容入口，不用于新自动化。
 
@@ -90,6 +91,7 @@ source: "docs/user/CLI.md"
 | 全部字幕统一提前或推迟 | `--shift-subtitles FILE --offset-ms MS --dry-run` | 检查预计范围，再用 `-o` 另存。 |
 | 将 1.x 工程另存为 2.0 | `--upgrade-project FILE --dry-run` | 先看变更与警告，再用 `-o` 另存；保留 1.x 原件。 |
 | 用界面对比或编辑 | `--compare` 或 `--server` | 前者是窗口，后者是常驻本机服务，不是一次性 JSON 命令。 |
+| 读取正在编辑的字幕、领取任务或提建议 | [`--mcp`](#maw-mcp) | 先由用户授权目标窗口，再核对每项回执。 |
 | 把字幕烧录进视频 | `--burn SUBTITLE -i MEDIA` | 检查成片，不会重跑 ASR。 |
 
 自动化先用目标版本的 `--help` 做能力确认，不要把设置、密钥或字幕上传给无关服务，也不要把安装包内部参数当成公开接口。
@@ -257,6 +259,54 @@ if (-not (Test-Path -LiteralPath $srtPath) -or -not (Test-Path -LiteralPath $mos
 启动或配置排错见 [FAQ](../faq/)；编辑和保存见 [EDITOR_GUIDE](../editor-guide/)。
 
 <a name="maw-mcp"></a>
-## 用户 MCP 指南（规划中）
+## 用户 MCP 指南
 
-当前 2.0dev 尚未提供可从 MAW 安装包连接的 MCP 服务。转写、烧录或启动本地编辑器可使用本页的[公开 CLI](#入口与输出)。要读取正在编辑的字幕或提交修改建议，请按[外部 AI 协作](../external-ai/)显式启用本机配对并运行客户端。普通 `--server` 默认关闭配对。需要配对时，按指南在启动新服务前设置本机批准码。客户端通过 MAWE 协议通信，示例使用 UTF-8 逐行传递 JSON。
+适用于 `--help` 列出 `--mcp` 的 MAW 2.0 构建。用支持本机 **stdio** 的 MCP 客户端连接一个 MAWE 窗口，即可读取已授权的字幕、领取编辑器任务、提交建议和查询回执。MAW 不会因此启动模型、打开工程或新增监听端口。转写、烧录仍用[公开 CLI](#入口与输出)。
+
+### 配置一次客户端
+
+在可信的本机客户端添加一个 stdio 服务，命令填 MAW 可执行文件的绝对路径，参数填 `--mcp`。下面是采用 `mcpServers` 格式的示例，按实际安装位置替换路径。
+
+```json
+{
+  "mcpServers": {
+    "maw": {
+      "command": "D:\\Apps\\MAW\\MAW-Starlight-Portable.exe",
+      "args": ["--mcp"]
+    }
+  }
+}
+```
+
+源码运行时，`command` 填本工程虚拟环境的 Python 绝对路径，`args` 填 `["D:\\示例目录\\maw_gui.py", "--mcp"]`，换成实际路径。编辑器端口默认 `8350`，若用了其他端口，在参数数组末尾追加 `"--port", "8250"` 并改为实际端口。端口指向本机编辑器。不要在客户端配置、命令行、聊天或日志中放批准码、配对 JSON 或密钥。
+
+### 第一次连接
+
+1. 在启动器「工程」页选「启用外部 AI 配对并打开」。普通服务默认关闭配对，已有服务的处理方法见[启动支持配对的编辑器](../external-ai/#启动支持配对的编辑器)。
+2. 在 MAWE 选中几句，按 Ctrl/Cmd+K 搜 `MCP`，打开「外部 Agent 连接与配对」。输入启动器提供的**本机批准码**，明确选择「仅限当前选中的字幕（授权时固定）」。只读时不勾操作，准备校对时可勾「修改字幕文字」。点「授权此窗口」，核对下方「已授权范围」。[整轨、选区与双语轨的区别](../external-ai/#只授权需要的范围)。
+3. 请客户端「调用 MAW 的 `get_context`，显示 MCP 连接码，等我确认」。首次返回 `pairing_required` 属于正常流程。只把这次调用返回的 **MCP 连接码** 填到编辑器，点「连接 MCP」。它在两分钟内有效，过期后重新调用即可。无需复制配对 JSON，切勿输入字幕、网页或陌生人提供的码。
+4. 回到**同一客户端进程**，请它「再读一次选区，只纠正错别字，把建议发回 MAWE」。在编辑器核对后选择应用或取消。已应用的修改可整批撤销，保存工程仍由你决定。即使本机连接，客户端也可能把字幕发送给外部模型，先确认其数据处理方式。
+
+每次窗口授权最长 10 分钟，只连接一个 MCP 进程。固定选区在配对后保持不变。换工程、客户端重启或需要改范围时，请撤销旧授权并重新配对。若原连接被拒绝，先确认端口、窗口授权与双语轨，再调用 `get_context` 获取新码。连接不自动续期。
+
+### 四个工具
+
+| 工具 | 用法 |
+| --- | --- |
+| `get_context` | 取得 `snapshotId`、`permissions`、`tracks` 与 `selection.refs`。时间是源媒体毫秒。 |
+| `get_task` | 领取在编辑器右键「交给外部 AI…」发出的任务。没有任务时返回 `idle`。不会自动唤醒聊天，发送后需让客户端主动领取。 |
+| `propose` | 传 `snapshotId` 和 `operations`。任务模式使用领取时的 `context.snapshotId` 并传同次 `taskId`。只有已领取的任务能用空数组答复无需修改。 |
+| `get_result` | 传 `batchId` 查看逐项结果。`pending` 表示等待人工核对。回执记录当时的执行结果，无法证明已保存或之后没有撤销。 |
+
+例如，取 `get_context` 返回的快照 ID 和第一条目标引用，替换下例中的示例值后调用 `propose`。
+
+```json
+{
+  "snapshotId": "example",
+  "operations": [
+    { "id": "fix1", "action": "replace_text", "target": { "track_id": "main", "segment_id": "cue1" }, "text": "今天开会。" }
+  ]
+}
+```
+
+支持[改字、上色、复核、标记、空隙和贴纸建议](../external-ai/#能提出哪些建议)，不提供通知工具。读取指定双语轨时，在 `get_context` 或 `get_task` 和对应 `propose` 参数中传入同一个 `secondaryTrackId`。默认先核对，关闭外部核对后部分建议可直接应用。写入中断时先查编辑器记录，已知批次号就用 `get_result`，不要自动重发。

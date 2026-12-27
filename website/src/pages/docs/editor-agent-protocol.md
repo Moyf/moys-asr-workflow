@@ -13,6 +13,14 @@ source: "docs/engineering/EDITOR_AGENT_PROTOCOL.md"
 
 客户端主动调用 `editor.context`，或通过 `editor.nextTask` 领取编辑器发出的任务。两条入口共用同一套快照和批次处理逻辑，各自使用本次取得的快照。客户端通过 `editor.propose` 提交建议，由编辑器逐项检查授权和目标、按需核对、实际应用并返回逐项回执。
 
+## MCP 适配
+
+[`--mcp`](../cli/#maw-mcp) 使用 UTF-8 stdio，支持 `2026-07-28` 的 `server/discover` 和按请求传递的版本与能力，也支持 `2025-11-25`、`2025-06-18`、`2025-03-26`、`2024-11-05` 的 `initialize` 握手。工具发现无需配对。`get_context`、`get_task`、`propose`、`get_result` 分别映射到 `editor.context`、`editor.nextTask`、`editor.propose`、`editor.result`。适配器生成请求 ID，只返回经校验的业务结果。工具参数与下文 payload 同名，前三项还可附 `secondaryTrackId`。通知和兼容探测不对 MCP 开放。
+
+stdio 进程生成私有随机票据。首次读取通过同一回环服务的 `POST /api/agent-bridge/agent/connect-mcp` 请求连接码，沿用客户端的 HTTP 限制，正文为 `{}`。待连接记录仅保留票据摘要、连接码与期限，最多 16 份，有效期 120 秒。重取未过期的码不会续期。连接码只标识请求，无法作为凭据读取窗口。
+
+已授权的页面用窗口身份和页面令牌调用 `editor/link-mcp`，将连接码对应的票据绑定到当前窗口。每份授权限一个 MCP 进程。下次读取时，仅持有该票据的进程能取回窗口 ID。后续命令仍发往 `agent/request`，沿用原窗口的范围、权限、租约、核对、撤销与交付检查。票据、窗口 ID 和传输元数据不随工具结果发给模型。取消 MCP 调用会停止回传，已经送达编辑器的操作仍需在 MAWE 中核对。
+
 ## 编辑器内部调用
 
 两种外部入口都归入[共用任务接口](../llm-postprocess/#宿主-ai-任务与回执)的 `editor / direct / external`。领取后使用原 `taskId`，主动模式仅在本地用 `snapshotId` 关联任务。v1 请求和回执不增加字段。可写集合来自授权后实际采样的快照，操作自报的目标不能授予权限。`add_review.reason` 是复核说明，不作为跳过码。

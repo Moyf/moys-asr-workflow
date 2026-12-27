@@ -34,9 +34,9 @@ source: "docs/INDEX.md"
 [本机配对、发送任务与核对建议](../external-ai/)
 
 <a name="user-mcp"></a>
-### 用户 MCP 指南（规划中）
+### 用户 MCP 指南
 
-[查看接入状态](../cli/#maw-mcp)
+[配置本机客户端、连接窗口和核对结果](../cli/#maw-mcp)
 
 <a name="user-editor"></a>
 ### MAWE 编辑器指南
