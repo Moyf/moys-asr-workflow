@@ -526,7 +526,7 @@ def run_ai_smart_merge(
     if not polished.strip():
         raise LlmClientError("模型没有返回合并结果，请重试。")
     if not _merge_polish_preserves_text(merged_text, polished, parts):
-        raise LlmClientError("AI 合并结果无法确认仅修改了合并缝，已保留普通合并结果。")
+        raise LlmClientError("AI 合并结果无法确认仅修改了合并缝，已保留原字幕。")
     report("done", 100)
     return {"texts": {merged_id: polished}}
 

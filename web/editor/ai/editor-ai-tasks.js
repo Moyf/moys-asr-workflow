@@ -477,11 +477,11 @@ export function initMaweAiTasks() {
     const timecodeReady = Boolean(MaweBoot.SERVER_CONFIG?.sourceMediaId && !MaweProjectMediaInputs?.currentMediaBlobUrl);
     addEntry('AI 拆分建议…', () => structure?.runSuggestSplit(targets), {
       disabled: !hasTargets,
-      hint: 'AI 建议一个断句位置并直接拆分（可撤销）',
+      hint: '先预览 AI 建议的断句位置，确认后拆分（可撤销）',
     });
     addEntry('AI 智能合并…', () => structure?.runSmartMerge(targets), {
       disabled: targets.length < 2,
-      hint: '先合并选中的连续字幕，再由 AI 修顺合并缝（可撤销）',
+      hint: '预览连续字幕合并及润色结果，确认后一次应用（可撤销）',
     });
     addEntry('时间码→字词…', () => structure?.runTimecodeItems(targets), {
       disabled: !hasTargets || !timecodeReady,

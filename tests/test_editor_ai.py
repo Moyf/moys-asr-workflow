@@ -495,7 +495,7 @@ class EditorAiStructureTaskTests(_EditorAiTaskTestBase):
             self.assertTrue(manager.wait_until_idle())
             final = manager.snapshot(snapshot["id"])
         self.assertEqual(final["status"], "error")
-        self.assertIn("已保留普通合并结果", final["error"])
+        self.assertIn("已保留原字幕", final["error"])
 
     def test_smart_merge_only_polishes_proven_seams(self) -> None:
         cases = [
@@ -528,7 +528,7 @@ class EditorAiStructureTaskTests(_EditorAiTaskTestBase):
                 "maw.postprocess_llm.complete_subtitle_groups",
                 return_value={"groups": [{"source_ids": ["m1"], "text": polished}]},
             ):
-                with self.assertRaisesRegex(LlmClientError, "已保留普通合并结果"):
+                with self.assertRaisesRegex(LlmClientError, "已保留原字幕"):
                     editor_ai.run_ai_smart_merge(
                         self.env_path,
                         {"mergedId": "m1", "mergedText": original, "parts": parts, "lang": "en"},

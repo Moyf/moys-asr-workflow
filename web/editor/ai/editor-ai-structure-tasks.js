@@ -153,7 +153,9 @@ export function initMaweAiStructureTasks() {
       else if (!isTiming && !isSplit && row.before === row.after) reason = '没有变化';
       const conflict = Boolean(reason);
       if (!conflict && isSplit && splitBindingState(cue) === 'linked') reason = '需逐条联动拆分';
-      return { ...row, reason, conflict };
+      const offset = isSplit && !conflict ? parseSplitMarker(cue.text, row.after) : null;
+      const structure = offset ? [cue.text.slice(0, offset).trimEnd(), cue.text.slice(offset).trimStart()].join('\n') : '';
+      return { ...row, reason, conflict, structure };
     });
     const apply = async (selectedRows) => {
       if (!await MaweAiTextTasks.waitForTaskApply(context)) return [];
@@ -170,15 +172,15 @@ export function initMaweAiStructureTasks() {
           return Boolean(row && cue && locateCue(cue)?.index === index && !refresh([row])[0].conflict);
         });
       }
-      return applyMergedPolish(chosen[0], { texts: { [chosen[0].id]: valid[0].after } });
+      return [];
     };
-    const label = kind === 'ai-smart-merge' ? '已合并字幕 · AI 润色建议' : STRUCT_TASK_LABELS[kind];
+    const label = STRUCT_TASK_LABELS[kind];
     if (!MaweAiPreview?.present({ label, rows, refresh, apply })) throw new Error('无法保存 AI 建议，请先处理已有结果');
   }
 
 
 
-  // === 智能合并：先同步合并（既有命令），再用 LLM 修顺合并缝 ===
+  // === 智能合并：复用编辑器合并计划，确认时才写入结构和润色文本 ===
 
   function runSmartMerge(targets = []) {
     if (!MaweAiSettings.serverAvailable()) {
@@ -194,65 +196,45 @@ export function initMaweAiStructureTasks() {
       MaweHint.flashHint('请至少选择两条字幕进行合并', 'invalid');
       return;
     }
-    const parts = collectCues(indexes).map((cue) => cue.text);
-    if (parts.length < 2) {
+    const plan = MaweSegmentOps.previewMerge(indexes, true);
+    if (!plan) return;
+    const cues = collectCues(indexes, { withTime: true });
+    if (cues.length !== indexes.length) {
       MaweHint.flashHint('选中的字幕缺少可合并的文本', 'invalid');
       return;
     }
-    const segments = AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments;
-    const segmentsBefore = segments.length;
-    // 同步合并命令：不连续时内部已提示并直接返回。
-    MaweSegmentOps.mergeSegments(indexes);
-    const mergedSegment = segments[indexes[0]];
-    const shrank = segments.length === segmentsBefore - (indexes.length - 1);
-    if (!shrank || !mergedSegment?.id) {
-      // 合并未发生（选择不连续等）；mergeSegments 已给出提示。
-      return;
-    }
-    const snapshot = { id: mergedSegment.id, segmentId: mergedSegment.id, index: indexes[0], text: String(mergedSegment.text ?? ''),
-      start: Number(mergedSegment.start), end: Number(mergedSegment.end), itemsSnapshot: JSON.stringify(mergedSegment.items ?? null) };
-    const lang = MaweAiTextTasks.detectTaskLang([{ text: snapshot.text }]);
+    const parts = cues.map(cue => cue.text);
+    const { id, text, start, end } = plan.merged;
     beginStructureTask('ai-smart-merge', {
-      mergedId: snapshot.id,
-      mergedText: snapshot.text,
-      parts,
-      lang,
-    }, (result, context) => presentStructure('ai-smart-merge', [snapshot], result, context))
-      .catch((error) => MaweHint.flashHint(error.message || 'AI 任务失败', 'invalid'));
-  }
-
-
-
-  function applyMergedPolish(snapshot, result) {
-    const polished = typeof result?.texts?.[snapshot.id] === 'string'
-      ? result.texts[snapshot.id] : '';
-    const segment = locateCue(snapshot)?.segment;
-    if (!polished.trim() || !segment || segment.id !== snapshot.id || segment.text !== snapshot.text) {
-      const reason = !polished.trim() ? '模型未返回结果' : '字幕已被修改';
-      MaweHint.flashHint(`合并已完成；AI 润色未应用（${reason}，可撤销合并）`, 'warning');
-      return [];
-    }
-    if (segment.text === polished) {
-      MaweHint.flashHint('合并完成，文本已符合目标', 'success');
-      return [];
-    }
-    MaweCommands.run('AI 智能合并', (command) => {
-      const previousText = segment.text;
-      segment.text = polished;
-      segment._dirty = true;
-      const timing = AsrEditorUtils.planWordTimingTextSync(segment, previousText);
-      if (timing?.items) segment.items = timing.items;
-      command.commit({ cueList: true, waveform: 'overlay', preview: 'update' });
-      MaweHistory.updateUndoRedoButtons();
-      MaweHint.flashHint('已应用 AI 合并润色', 'success');
-      if (timing?.warn) {
-        MaweHint.flashHint('合并字幕的字词时间码文字未随文本更新，请按需检查', 'warning');
+      mergedId: id, mergedText: text, parts,
+      lang: MaweAiTextTasks.detectTaskLang([{ text }]),
+    }, (result, context) => {
+      const after = String(result?.texts?.[id] || '');
+      const secondary = plan.mergedExtension;
+      const tr = message => MAWE_I18N?.translateText?.(message) || message;
+      const rows = [{
+        id, index: indexes[0], start, end, before: parts.join('\n'), after,
+        structure: secondary ? tr('副字幕') + ' ' + plan.secondaryCount + ' → 1\n' + secondary.text
+          + (plan.sync ? '\n' + tr('副字幕时长将随主字幕调整。') : '') : '',
+        structuralChange: true, checked: true,
+      }];
+      const refresh = drafts => drafts.map(row => {
+        let reason = '';
+        if (!MaweAiTextTasks.taskContextCurrent(context)) reason = '工程或媒体已切换';
+        else if (!after.trim()) reason = '模型未返回有效结果';
+        else if (MaweSegmentOps.previewMerge(indexes)?.snapshot !== plan.snapshot) reason = '字幕、说话人或绑定已修改';
+        return { ...row, reason, conflict: Boolean(reason) };
+      });
+      const apply = async selected => {
+        if (!await MaweAiTextTasks.waitForTaskApply(context)) return [];
+        if (!refresh(selected).some(row => !row.conflict)) return [];
+        return MaweSegmentOps.mergeSegments(indexes, null, null, { text: after, snapshot: plan.snapshot }) ? [id] : [];
+      };
+      if (!MaweAiPreview.present({ label: 'AI 智能合并 · ' + parts.length + ' → 1', rows, refresh, apply })) {
+        throw new Error('无法保存 AI 建议，请先处理已有结果');
       }
-    });
-    return [snapshot.id];
+    }).catch(error => MaweHint.flashHint(error.message || 'AI 任务失败', 'invalid'));
   }
-
-
 
   // === 拆分建议：LLM 只给「⎪」断点，结构操作走 split 核心 API ===
 

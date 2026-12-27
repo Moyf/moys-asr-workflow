@@ -291,13 +291,24 @@ test('字词对齐提交主轨语言，未设置时保留空语言回退', () =>
 test('智能合并保留首条 ID 时仍提交 AI 润色', async () => {
   const { win, state } = createContext();
   win.MaweBoot.DATA = makeProject([makeSegment('a', 'Hello', 0, 1000), makeSegment('b', 'world', 1000, 2000)]);
-  win.MaweSegmentOps = { mergeSegments() { win.AsrEditorUtils.getMainTrack(win.MaweBoot.DATA).segments.splice(0, 2, makeSegment('a', 'Helloworld', 0, 2000)); } };
+  win.MaweSegmentOps = {
+    previewMerge() { return { merged: makeSegment('a', 'Helloworld', 0, 2000), snapshot: 'initial' }; },
+    mergeSegments(_idxs, _onMerged, _sourceIndex, review) {
+      assert.equal(review.snapshot, 'initial');
+      win.AsrEditorUtils.getMainTrack(win.MaweBoot.DATA).segments.splice(0, 2, makeSegment('a', review.text, 0, 2000));
+      return true;
+    },
+  };
+  win.MaweAiPreview.present = preview => { state.preview = preview; return true; };
   win.MaweViewUpdates = { invalidate() {} };
   win.AsrEditorUtils.planWordTimingTextSync = () => ({});
   win.MaweAiTasks = { begin: async (...args) => { state.beginCalls.push(args); return { texts: { a: 'Hello world' } }; } };
   win.MaweAiStructureTasks.runSmartMerge([0, 1]);
   await flush();
   assert.equal(state.beginCalls.length, 1);
+  assert.equal(win.AsrEditorUtils.getMainTrack(win.MaweBoot.DATA).segments.length, 2);
+  assert.equal(state.preview.rows[0].before, 'Hello\nworld');
+  await state.preview.apply(state.preview.rows);
   assert.equal(win.AsrEditorUtils.getMainTrack(win.MaweBoot.DATA).segments[0].text, 'Hello world');
 });
 

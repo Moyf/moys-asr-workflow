@@ -103,12 +103,9 @@ function firstGroupSpeakerMergeConflict(groups) {
 
   // 把主轨连续下标 sorted 合并为一条，并维护 group 引用与组时间范围。
   // 入口先检查说话人；这里再次守卫，避免内部调用静默清除身份。
-function mergeContiguousIndicesWithJunction(sorted, syncImpact) {
-  const sources = collectMainMergeSources(sorted);
-  const conflict = speakerMergeConflict(sources);
-  if (conflict) { showSpeakerMergeConflict(conflict); return null; }
-  const { segs, multi, extensionTrack, oldMainIds, extensionMergeIndices, extensionMergeSegments,
-    extensionColorGroup, oldExtensionIds, otherBoundExtensionIds } = sources;
+// Everything before the splice is also used by the read-only AI preview.
+function planMerge(sorted, sources, syncImpact) {
+  const { segs, extensionTrack, extensionMergeSegments, extensionColorGroup } = sources;
   const stickerGroup = AsrEditorUtils.resolveMergedGroupInheritance(
     AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments, sorted, 'sticker', 'sticker_ref',
   );
@@ -174,6 +171,37 @@ function mergeContiguousIndicesWithJunction(sorted, syncImpact) {
     }
   }
 
+  return { merged, mergedExtension, stickerGroup, colorGroup, mainJoin };
+}
+
+function previewMerge(sorted, notify = false) {
+  if (sorted.length < 2 || sorted.some((index, i) => index !== sorted[0] + i
+      || !AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments[index])) {
+    if (notify) MaweHint.flashHint('选中的字幕必须连续', 'invalid');
+    return null;
+  }
+  const sources = collectMainMergeSources(sorted);
+  const conflict = speakerMergeConflict(sources);
+  if (conflict) {
+    if (notify) showSpeakerMergeConflict(conflict);
+    return null;
+  }
+  const { merged, mergedExtension } = planMerge(sorted, sources, null);
+  const { segs, extensionMergeSegments, oldMainIds, oldExtensionIds, multi } = sources;
+  const bindings = (multi.bindings || []).filter(b => oldMainIds.includes(b.source?.segment_id) || oldExtensionIds.includes(b.target?.segment_id));
+  const sync = MaweSettings.EDITOR_SETTINGS.multiSubtitleAutoSyncDuration === true;
+  const snapshot = JSON.stringify([segs, extensionMergeSegments, bindings, merged, mergedExtension, sync,
+    sync && mergedExtension ? sources.extensionTrack.segments : null]);
+  return { merged, mergedExtension, snapshot, sync, secondaryCount: extensionMergeSegments.length };
+}
+
+function mergeContiguousIndicesWithJunction(sorted, syncImpact) {
+  const sources = collectMainMergeSources(sorted);
+  const conflict = speakerMergeConflict(sources);
+  if (conflict) { showSpeakerMergeConflict(conflict); return null; }
+  const { multi, extensionTrack, oldMainIds, extensionMergeIndices,
+    extensionColorGroup, oldExtensionIds, otherBoundExtensionIds } = sources;
+  const { merged, mergedExtension, stickerGroup, colorGroup, mainJoin } = planMerge(sorted, sources, syncImpact);
   MaweMultiSubtitleCore.removeBindingsForSegmentIds(oldMainIds, oldExtensionIds);
 
   // 表情包仅同组继承；颜色跨组同色仍保色，但不沿用原组引用。
@@ -236,7 +264,7 @@ export function mergeContiguousIndices(sorted, syncImpact = null) {
   return mergeContiguousIndicesWithJunction(sorted, syncImpact)?.merged ?? null;
 }
 
-export function mergeSegments(idxs, onMerged = null, sourceIndex = null) {
+export function mergeSegments(idxs, onMerged = null, sourceIndex = null, review = null) {
   if (idxs.length < 2) { MaweHint.flashHint('请选择至少两个同轨道字幕块！', 'invalid'); return; }
   const sorted = [...new Set(idxs)].sort((a, b) => a - b);
   if (sorted.length < 2) { MaweHint.flashHint('请选择至少两个同轨道字幕块！', 'invalid'); return; }
@@ -253,11 +281,19 @@ export function mergeSegments(idxs, onMerged = null, sourceIndex = null) {
   const sourceEl = MaweCoreState.container.querySelector(`.cue[data-idx="${sorted[0]}"]`);
   const cueListAnchor = captureVisibleCueListVisualAnchor(sourceEl);
   commitCuePanelEdit();
-  return MaweCommands.run('合并字幕', (command) => {
+  if (review && previewMerge(sorted)?.snapshot !== review.snapshot) return false;
+  return MaweCommands.run(review ? 'AI 智能合并' : '合并字幕', (command) => {
     clearSelection({ silent: true });
     const syncImpact = {};
     const result = mergeContiguousIndicesWithJunction(sorted, syncImpact);
     if (!result) { command.cancel(); return false; }
+    if (review && review.text !== result.merged.text) {
+      const previous = result.merged.text;
+      result.merged.text = review.text;
+      const timing = AsrEditorUtils.planWordTimingTextSync(result.merged, previous);
+      if (timing?.items) result.merged.items = timing.items;
+      if (timing?.warn) MaweHint.flashHint('合并字幕的字词时间码文字未随文本更新，请按需检查', 'warning');
+    }
     const committed = command.commit({ cueList: true, cueListAnchor });
     // 合并完成后选中合并结果，方便继续对这句新字幕操作
     selectOnly(sorted[0]);
@@ -268,6 +304,7 @@ export function mergeSegments(idxs, onMerged = null, sourceIndex = null) {
     MaweHint.flashHint(MAWE_I18N?.translateText?.(message) || message, impactText ? 'warning' : 'success');
     if (committed) showForgeSeam(forgeSeam);
     if (committed) onMerged?.(sorted[0], result.merged, result.firstJunctionOffset);
+    return Boolean(committed);
   }, { captureView: true });
 }
 
@@ -817,6 +854,7 @@ export function deleteExtensionSegments(indices, track = MaweMultiSubtitleCore.g
 
 export const MaweSegmentOps = Object.freeze({
   mergeContiguousIndices,
+  previewMerge,
   mergeSegments,
   mergeExtensionSegments,
   parseSubtitleExtendMs,

@@ -97,16 +97,14 @@ test('智能合并经过真实合并命令、AI 回写并可撤销', async ({ pa
   await page.evaluate(() => MaweContextMenus.showContextMenu(100, 100, 0));
   await page.locator('.ctxmenu-submenu.ai-actions').hover();
   await page.locator('.ctxmenu-submenu.ai-actions').getByRole('button', { name: 'AI 智能合并…' }).click();
-  expect(await page.evaluate(() => AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments.length)).toBe(1);
+  expect(await page.evaluate(() => AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments.length)).toBe(2);
   await expect.poll(() => submitted?.kind).toBe('ai-smart-merge');
   await openSuggestions(page);
   await page.locator('#ai-preview-dialog').screenshot({ path: test.info().outputPath('ai-suggestion.png') });
-  expect(await page.evaluate(() => AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments[0].text)).toBe(submitted.payload.mergedText);
+  expect(await page.evaluate(() => AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments.map(c => c.text))).toEqual(['can', 'not']);
   await page.locator('#ai-preview-apply').click();
   await expect.poll(() => page.evaluate(() => AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments[0].text)).toBe('cannot');
   expect(await page.evaluate(() => AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments.length)).toBe(1);
-  await page.evaluate(() => MaweHistory.performUndo());
-  expect(await page.evaluate(() => AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments[0].text)).toBe(submitted.payload.mergedText);
   await page.evaluate(() => MaweHistory.performUndo());
   expect(await page.evaluate(() => AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments.map(segment => segment.text))).toEqual(['can', 'not']);
 });
