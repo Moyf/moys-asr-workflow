@@ -742,15 +742,19 @@ assStyleList?.addEventListener('contextmenu', (event) => showAssListContextMenu(
 assProfileList?.addEventListener('contextmenu', (event) => showAssListContextMenu(event, 'profile'));
 assStyleForm?.addEventListener('input', (event) => {
   const field = event.target.closest('[data-ass-style-field]');
-  if (!field) return;
+  if (!field || field.dataset.assStyleField === 'fontName') return;
   if (field.type === 'radio' && !field.checked) return;
   updateAssStyleField(field.dataset.assStyleField, assStyleFormValue(field));
 });
 assStyleForm?.addEventListener('change', (event) => {
   const field = event.target.closest('[data-ass-style-field]');
-  if (field && (field.type !== 'radio' || field.checked)) {
+  if (field && field.dataset.assStyleField !== 'fontName' && (field.type !== 'radio' || field.checked)) {
     updateAssStyleField(field.dataset.assStyleField, assStyleFormValue(field));
   }
+});
+assStyleForm?.addEventListener('mawe-font-commit', (event) => {
+  const field = event.target;
+  if (field?.id === 'ass-style-font-name') updateAssStyleField('fontName', field.value);
 });
 assProfileForm?.addEventListener('input', (event) => {
   const field = event.target.closest('[data-ass-profile-field], [data-ass-animation]');

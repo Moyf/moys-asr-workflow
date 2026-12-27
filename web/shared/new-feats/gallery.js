@@ -1,10 +1,11 @@
-import { features, latestFeatures, listFeatures, recommendFeature, sameReleaseSeries } from './registry.js';
+import { features, featureReleaseSeries, latestFeatures, listFeatures, recommendFeature, releaseSeries, sameReleaseSeries } from './registry.js';
 import { newFeatureStrings } from './copy.js';
 import { renderFeatureDemo } from './demos.js';
 import { dismissCoachMark, showCoachMark } from './coach-mark.js';
 
 const ARCHIVE_PAGE_SIZE = 6;
 const DETAIL_DOT_LIMIT = 6;
+const SERIES_FILTER = 'series:';
 
 export function featureBrowserStorage(surface) {
   const key = `maw.new-features.${surface}.v1`;
@@ -147,6 +148,10 @@ export function mountGallery({ surface, version, runtimeVersion, entry, shortcut
 
   function archiveCards(cards = list()) {
     if (archiveFilter === 'current') return cards.filter(card => sameReleaseSeries(card.sinceVersion, runtimeVersion));
+    if (archiveFilter.startsWith(SERIES_FILTER)) {
+      const series = archiveFilter.slice(SERIES_FILTER.length);
+      return cards.filter(card => releaseSeries(card.sinceVersion) === series);
+    }
     if (archiveFilter === 'read' || archiveFilter === 'unread') {
       return cards.filter(card => isUnread(card.id) === (archiveFilter === 'unread'));
     }
@@ -433,6 +438,11 @@ export function mountGallery({ surface, version, runtimeVersion, entry, shortcut
     } else {
       dialog.removeAttribute('aria-describedby');
       const availableCards = list();
+      const series = featureReleaseSeries(availableCards);
+      if (archiveFilter.startsWith(SERIES_FILTER) && !series.includes(archiveFilter.slice(SERIES_FILTER.length))) {
+        archiveFilter = 'all';
+        archivePage = 0;
+      }
       const cards = archiveCards(availableCards);
       pagedArchive = availableCards.length > ARCHIVE_PAGE_SIZE;
       const pageCount = Math.ceil(cards.length / pageSize);
@@ -440,13 +450,20 @@ export function mountGallery({ surface, version, runtimeVersion, entry, shortcut
       const start = archivePage * pageSize;
       const filter = el('select', '');
       filter.dataset.featureControl = 'filter';
-      for (const [value, label] of [['all', labels.archiveAll], ['unread', labels.archiveUnread],
-        ['read', labels.archiveRead], ['current', labels.archiveCurrent]]) {
-        const option = el('option', '', label);
-        option.value = value;
-        option.disabled = !preferences && (value === 'read' || value === 'unread');
-        filter.append(option);
+      const option = (value, label) => {
+        const item = el('option', '', label);
+        item.value = value;
+        item.disabled = !preferences && (value === 'read' || value === 'unread');
+        return item;
+      };
+      filter.append(option('all', labels.archiveAll));
+      if (series.length) {
+        const group = el('optgroup', '', ...series.map(value => option(SERIES_FILTER + value, value)));
+        group.label = labels.archiveSeries;
+        filter.append(group);
       }
+      filter.append(option('unread', labels.archiveUnread), option('read', labels.archiveRead),
+        option('current', labels.archiveCurrent));
       filter.value = archiveFilter;
       filter.addEventListener('change', () => {
         archiveFilter = filter.value;
