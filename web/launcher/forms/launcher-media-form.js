@@ -181,6 +181,15 @@ function fail(field, message) {
 }
 function toggle(id) { $(id).classList.toggle("collapsed"); renderChevron(id); }
 function setupScrollbarFlash() {
+  const settings = document.querySelector(".settings-scroll");
+  const syncSettingsFade = () => {
+    settings.classList.toggle("can-scroll", settings.scrollHeight > settings.clientHeight);
+    settings.classList.toggle("at-top", settings.scrollTop <= 0);
+  };
+  const observer = new ResizeObserver(syncSettingsFade);
+  observer.observe(settings);
+  settings.querySelectorAll("[data-settings-panel]").forEach(panel => observer.observe(panel));
+  settings.addEventListener("scroll", syncSettingsFade, { passive: true });
   const VISIBLE_MS = 900;
   const bind = (target, host) => { let timer = 0; target.addEventListener("scroll", () => { host.classList.add("scrolling"); clearTimeout(timer); timer = setTimeout(() => host.classList.remove("scrolling"), VISIBLE_MS); }, { passive: true }); };
   const shellScroll = document.querySelector(".shell-scroll");

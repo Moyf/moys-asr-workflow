@@ -31,8 +31,7 @@ function renderServerButton() {
   if (!button) return;
   button.querySelector("span").textContent = state.serverStarting
     ? SERVER_STARTING_TEXT[state.lang]
-    : (state.config?.webviewEditor ? t("open_webview_editor")
-      : ((state.serverRunning || state.detectedServerUrl) ? t("open_editor") : t("start_server_editor")));
+    : t("open_editor");
   button.disabled = state.serverStarting;
   const sampleButton = $("openSampleProject");
   if (sampleButton) sampleButton.disabled = state.serverStarting || state.serverStopping;

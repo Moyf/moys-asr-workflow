@@ -798,6 +798,25 @@ for (const scenario of ['worker failure in settings', 'start refusal moved to la
   });
 }
 
+test('settings fades follow the active panel after scrolling a longer tab', async ({ page }, info) => {
+  await page.setViewportSize({width: 1100, height: 1080});
+  await gotoLauncher(page);
+  await page.locator('#settingsButton').click();
+  const scroll = page.locator('.settings-scroll');
+  const topFade = () => scroll.evaluate(el => parseFloat(getComputedStyle(el).getPropertyValue('--settings-top-fade')));
+  await scroll.evaluate(el => { el.scrollTop = 320; });
+  await expect.poll(topFade).toBeGreaterThan(0);
+  await page.locator('#settingsProcessingTab').click();
+  await expect.poll(() => scroll.evaluate(el => el.scrollHeight - el.clientHeight)).toBe(0);
+  await expect(scroll).toHaveCSS('mask-image', 'none');
+  await expect.poll(topFade).toBe(0);
+  await scroll.screenshot({path: info.outputPath('settings-short.png')});
+  await page.locator('#settingsGeneralTab').click();
+  await expect.poll(topFade).toBe(0);
+  await scroll.evaluate(el => { el.scrollTop = 180; });
+  await expect.poll(topFade).toBeGreaterThan(0);
+});
+
 test('runtime upgrade and alignment model states distinguish files, validation, and dependencies', async ({ page }, testInfo) => {
   await page.addInitScript(() => localStorage.setItem('maw.new-features.launcher.v1',
     JSON.stringify({ enabled: false, seen: [], recent: '' })));
@@ -856,6 +875,15 @@ test('runtime upgrade and alignment model states distinguish files, validation, 
   await page.evaluate(() => window.MAWLauncher.openSettings('alignmentModelSettingsSection'));
   const aligner = page.locator('#localAlignmentModelList [data-model-id="qwen3-forced-aligner-0.6b"]');
   await expect(aligner).toContainText('未下载 · 缺少依赖');
+  const modelLayout = await aligner.evaluate(el => {
+    const box = selector => el.querySelector(selector).getBoundingClientRect();
+    const title = box('.local-model-list-title'), status = box('.local-model-list-status');
+    const note = box('.local-model-list-note');
+    return { gap: status.left - title.right, noteRight: note.right, statusRight: status.right, statusHeight: status.height };
+  });
+  expect(modelLayout.gap).toBeGreaterThanOrEqual(8);
+  expect(modelLayout.noteRight).toBeGreaterThanOrEqual(modelLayout.statusRight - 1);
+  expect(modelLayout.statusHeight).toBeLessThan(24);
   await expect(page.locator('#localAlignmentModelStatus')).toContainText('未下载 · 缺少依赖');
   const recognitionModel = await page.evaluate(() => window.MAWLauncher.config.providers
     .find((item) => item.id === 'local').models.find((model) => !model.supportsWordTimestamps).id);

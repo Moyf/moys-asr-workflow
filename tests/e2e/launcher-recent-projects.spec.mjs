@@ -168,7 +168,19 @@ test('opt-in opens the selected project in desktop mode instead of starting the 
   await page.waitForFunction(before => window.__recentReads > before, beforeRefresh);
   await expect(page.locator('#recentProjectList')).toContainText('current.mosp');
   await page.locator('#navTranscribe').click();
-  await expect(page.locator('#openMawe')).toHaveText('打开 WebView 编辑器');
+  const editor = page.locator('#openMawe');
+  await expect(editor).toHaveText('打开编辑器');
+  await page.locator('#interfaceZoom').selectOption('150', {force: true});
+  await expect(editor).toHaveText('打开编辑器');
+  const gap = await editor.evaluate(button => {
+    const box = button.getBoundingClientRect();
+    return Math.min(...[...button.children].map(child => {
+      const rect = child.getBoundingClientRect();
+      return Math.min(rect.left - box.left, box.right - rect.right);
+    }));
+  });
+  expect(gap).toBeGreaterThanOrEqual(8);
+  await page.locator('footer.actions').screenshot({path:testInfo.outputPath('editor-button.png')});
   await expect(page.locator('#status')).toContainText('已请求打开独立 WebView 编辑器');
 });
 

@@ -3334,6 +3334,9 @@ textarea::placeholder {
   scrollbar-gutter: stable;
   overscroll-behavior: contain;
   padding-inline-end: 2px;
+}
+.settings-scroll.at-top { --settings-top-fade: 0px !important; }
+.settings-scroll.can-scroll {
   --settings-top-fade: 0px;
   --settings-bottom-fade: 18px;
   mask-image: linear-gradient(
@@ -4006,6 +4009,22 @@ summary.component-row:is(:hover,:focus-visible) .component-action { background: 
 #settingsLlmPanel .local-model-list-status { flex: 0 1 auto; text-align: end; }
 #settingsLlmPanel .local-model-list-title .local-model-list-label { flex: 0 1 auto; }
 #settingsLlmPanel .local-status-row { flex-wrap: wrap; }
+#localAlignmentModelList .local-model-list-note { text-wrap: pretty; }
+@container (width > 440px) {
+  #localAlignmentModelList .local-model-list-item {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) fit-content(40%);
+    gap: 8px 12px;
+  }
+  #localAlignmentModelList .local-model-list-main { display: contents; }
+  #localAlignmentModelList .local-model-list-status {
+    grid-area: 1 / 2;
+    justify-self: end;
+    max-width: none;
+    text-wrap: balance;
+  }
+  #localAlignmentModelList :is(.local-model-list-meta, .local-model-list-note) { grid-column: 1 / -1; }
+}
 @container (max-width: 440px) {
   #settingsProcessingPanel .punctuation-settings-fields,
   #settingsProcessingPanel .segmentation-row { grid-template-columns: minmax(0, 1fr); }
