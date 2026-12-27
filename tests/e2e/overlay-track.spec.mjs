@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { join } from 'node:path';
 import {
+  dismissStartupForSession,
   cleanupTempDir,
   buildPortableBlankEditor,
   findFreePort,
@@ -10,6 +11,8 @@ import {
   closeSettingsPanels,
   openSettingsPage,
 } from './helpers.mjs';
+
+test.beforeEach(({ page }) => dismissStartupForSession(page, 'editor'));
 
 let tempDir;
 let server;
@@ -821,7 +824,6 @@ for (const track of ['main', 'overlay']) for (const indices of [[1], [0, 2]]) {
       ...(i === 0 ? { sticker: { name, filename: `${name}.png`, start: 0, end: 3000 } }
         : { sticker_ref: { name, headIdx: 0 } }),
     }));
-    await page.addInitScript(() => sessionStorage.setItem('maw.new-features.editor.session.v1', 'done'));
     await page.goto(server.url);
     await dropProject(page, { segments: group('main'), overlay_track: { enabled: true, segments: group('overlay') }, waveform: generateWaveformPayload(4000) });
     await expect(page.locator('.cue[data-idx="2"]')).toHaveCount(1);

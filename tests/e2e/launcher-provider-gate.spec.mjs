@@ -1,6 +1,9 @@
 import { test, expect } from '@playwright/test';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { dismissStartupForSession } from './helpers.mjs';
+
+test.beforeEach(({ page }) => dismissStartupForSession(page, 'launcher'));
 
 const launcherPath = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../web/launcher/index.html');
 

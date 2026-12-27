@@ -2,7 +2,7 @@
 // Deterministic synthetic WAV + project JSON generated at runtime; no committed media.
 // Event/process/port-based lifecycle — no arbitrary sleeps for correctness.
 import { execFileSync } from 'node:child_process';
-import { writeFileSync, readFileSync, existsSync, rmSync, mkdirSync } from 'node:fs';
+import { writeFileSync, readFileSync, existsSync, rmSync, mkdirSync, realpathSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { createServer } from 'node:net';
@@ -51,8 +51,10 @@ function makeRng(seed) {
 const TEMP_BASE = join(tmpdir(), 'opencode', 'maw-e2e');
 
 export function makeTempDir(label) {
-  const dir = join(TEMP_BASE, `${label}-${randomBytes(6).toString('hex')}`);
-  mkdirSync(dir, { recursive: true });
+  // The server reports canonical paths even if Windows TEMP uses an 8.3 alias.
+  mkdirSync(TEMP_BASE, { recursive: true });
+  const dir = join(realpathSync.native(TEMP_BASE), `${label}-${randomBytes(6).toString('hex')}`);
+  mkdirSync(dir);
   return dir;
 }
 
@@ -221,14 +223,26 @@ export async function makeFirstCueWordSplittable(page) {
 // Generic editor E2E tests should start with a neutral selection.  The real
 // first-open onboarding intentionally selects the first cue, which changes
 // arrow-key behavior and leaves no Shift-selection anchor for tests that are
-// exercising the editor itself.  Onboarding has its own dedicated spec, so
-// only callers that opt into this helper skip it.
+// exercising the editor itself. The tour and the startup card are independent:
+// tests that need the real card skip only the tour via disableEditorTour.
 export async function disableOnboarding(page, { skipNewFeatures = false } = {}) {
+  await disableEditorTour(page);
+  await dismissStartupForSession(page, 'editor');
   if (skipNewFeatures) {
     await page.route('**/api/new-features', route => route.request().method() === 'GET'
       ? route.fulfill({ json: { enabled: false, seen: [], recent: '' } })
       : route.fallback());
   }
+}
+
+// Opt in before navigation. Leave preferences, unread cards and manual access intact.
+export async function dismissStartupForSession(page, surface) {
+  await page.addInitScript(name => {
+    sessionStorage.setItem('maw.new-features.' + name + '.session.v1', 'done');
+  }, surface);
+}
+
+export async function disableEditorTour(page) {
   await page.addInitScript(() => {
     localStorage.setItem('moy.asr.editor.onboarding.v1', 'completed');
 

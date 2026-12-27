@@ -2,6 +2,7 @@ import { expect, test } from '@playwright/test';
 import { realpathSync } from 'node:fs';
 import { join } from 'node:path';
 import {
+  dismissStartupForSession,
   cleanupTempDir,
   addBwfTimeReference,
   DURATION_MS,
@@ -33,6 +34,7 @@ test.afterAll(async () => {
 });
 
 test.beforeEach(async ({ page }) => {
+  await dismissStartupForSession(page, 'editor');
   await page.addInitScript(() => {
     localStorage.setItem('moy.asr.editor.settings.v1', JSON.stringify({ autoSaveProject: false }));
   });

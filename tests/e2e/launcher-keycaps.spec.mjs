@@ -2,6 +2,9 @@ import { completeStaticLauncherDiscovery } from './launcher-ready.mjs';
 import { test, expect } from '@playwright/test';
 import fs from 'node:fs';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { dismissStartupForSession } from './helpers.mjs';
+
+test.beforeEach(({ page }) => dismissStartupForSession(page, 'launcher'));
 
 const launcherUrl = pathToFileURL(fileURLToPath(new URL('../../web/launcher/index.html', import.meta.url))).href;
 const headings = ['mediaTitle', 'settingsTitle', 'autoPostprocessTitle', 'logTitle', 'serverTitle'];

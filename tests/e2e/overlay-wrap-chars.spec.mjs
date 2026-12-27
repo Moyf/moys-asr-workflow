@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
-  disableOnboarding,
+  disableOnboarding, disableEditorTour,
   findFreePort,
   generateWaveformPayload,
   makeTempDir,
@@ -128,7 +128,7 @@ test('automatic feature card blocks project undo until it is closed', async ({ p
   let server;
   try {
     server = await startServer(path, null, await findFreePort());
-    await disableOnboarding(page);
+    await disableEditorTour(page);
     await page.goto(server.url);
     const row = page.locator('.overlay-track-cue[data-overlay-idx="0"]');
     const feature = page.locator('.maw-feature-dialog[open]');
