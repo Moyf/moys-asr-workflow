@@ -1,6 +1,123 @@
 {
   "schema_version": 1,
-  "updated_at": "2026-12-03",
+  "updated_at": "2026-12-28",
   "currency": "CNY",
-  "supporters": []
+  "supporters": [
+    {
+      "id": "supporter-33312922f38648b8",
+      "name": "池昭***a"
+    },
+    {
+      "id": "supporter-a5f66b00e88948ff",
+      "name": "海**奔"
+    },
+    {
+      "id": "supporter-cdf73be22a154291",
+      "name": "猎户***r"
+    },
+    {
+      "id": "supporter-f8ca059f4015446d",
+      "name": "Ze***d"
+    },
+    {
+      "id": "supporter-cbd5287c90264afe",
+      "name": "小**攻"
+    },
+    {
+      "id": "supporter-b5ec82fb4ded4f76",
+      "name": "欧皇**酱"
+    },
+    {
+      "id": "supporter-376d1086e53a42ba",
+      "name": "MO***i"
+    },
+    {
+      "id": "supporter-bac38372764f4a17",
+      "name": "浅**林"
+    },
+    {
+      "id": "supporter-21f03230cfe140e7",
+      "name": "斯塔***科"
+    },
+    {
+      "id": "supporter-0e08369c9213426e",
+      "name": "白鹅***e"
+    },
+    {
+      "id": "supporter-44a273f69b1d4078",
+      "name": "我拿***度"
+    },
+    {
+      "id": "supporter-f5298f74ca824e0c",
+      "name": "浪子***姐"
+    },
+    {
+      "id": "supporter-d0f2ff8b10fd4315",
+      "name": "蓝**雁"
+    },
+    {
+      "id": "supporter-685853f621a34bb5",
+      "name": "尘*-"
+    },
+    {
+      "id": "supporter-ef5c222255004542",
+      "name": "穆谢**长"
+    },
+    {
+      "id": "supporter-0d37158f00464d3a",
+      "name": "菱*"
+    },
+    {
+      "id": "supporter-53c64476950344fb",
+      "name": "古*子"
+    },
+    {
+      "id": "supporter-ea179f1402ef43e8",
+      "name": "竖笛**王"
+    },
+    {
+      "id": "supporter-00e1ec48fa594da9",
+      "name": "Re***s"
+    },
+    {
+      "id": "supporter-d50021a71fa745d6",
+      "name": "就是**啊"
+    },
+    {
+      "id": "supporter-349dc16f0b814be0",
+      "name": "由岐***n"
+    },
+    {
+      "id": "supporter-a4416183abc54e9f",
+      "name": "--文*戈--"
+    },
+    {
+      "id": "supporter-ef4e5010b4da4075",
+      "name": "Ri***牛"
+    },
+    {
+      "id": "supporter-97c1833afa6f4d3d",
+      "name": "鯨*"
+    },
+    {
+      "id": "supporter-117954360ba54260",
+      "name": "西门**猫"
+    },
+    {
+      "id": "supporter-b5b8a759ee404925",
+      "name": "恶曈***n"
+    },
+    {
+      "id": "supporter-01dbdfb72c9e4d22",
+      "name": "明空**木"
+    },
+    {
+      "id": "supporter-a257ea5ce5ae453e",
+      "name": "坐等火锅"
+    },
+    {
+      "id": "supporter-b04a4e666c444c20",
+      "name": "Baku"
+    }
+  ]
 }
