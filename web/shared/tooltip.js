@@ -196,7 +196,8 @@ export function initMaweTooltip(global = window) {
 
   function show(element) {
     pendingTarget = null;
-    if (!element.isConnected) return;
+    if (!element.isConnected || element.closest('[data-maw-coach-target]')
+      || element.querySelector('[data-maw-coach-target]')) return;
     const text = currentTitleText(element);
     target = null;
     if (!text) return;

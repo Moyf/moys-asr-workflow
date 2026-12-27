@@ -18,6 +18,7 @@ import { parseArgs } from 'node:util';
 import path from 'node:path';
 import { mkdir, readFile, readdir, rename, writeFile } from 'node:fs/promises';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { createPrMedia } from './pr-media.mjs';
 
 const execFileAsync = promisify(execFile);
 
@@ -95,7 +96,7 @@ export function groupChecklistsByPr(checklists) {
  */
 export function summarizeChecks(rollup) {
   if (!Array.isArray(rollup) || rollup.length === 0) return 'none';
-  const GOOD = new Set(['SUCCESS', 'NEUTRAL', 'SKIPPED', 'EXPECTED']);
+  const GOOD = new Set(['SUCCESS', 'NEUTRAL', 'SKIPPED']);
   const BAD = new Set(['FAILURE', 'TIMED_OUT', 'CANCELLED', 'ACTION_REQUIRED', 'STARTUP_FAILURE', 'ERROR', 'STALE']);
   let bad = false;
   let running = false;
@@ -202,7 +203,7 @@ export async function fetchOpenPullRequests({ repo, run = execFileAsync } = {}) 
       '--repo', repo,
       '--state', 'open',
       '--limit', '100',
-      '--json', 'number,title,body,url,author,headRefName,baseRefName,isDraft,milestone,updatedAt,statusCheckRollup,labels',
+      '--json', 'number,title,body,url,author,headRefName,baseRefName,isDraft,milestone,updatedAt,statusCheckRollup,mergeable,mergeStateStatus,labels',
     ],
     { timeout: 30_000, maxBuffer: 16 * 1024 * 1024 },
   );
@@ -338,15 +339,26 @@ export async function handleRequest(req, res, options = {}) {
     if (!isAllowedHost(String(req.headers.host ?? ''), port)) {
       return sendError(res, 403, 'Host 不在允许列表');
     }
-    let pathname;
+    let pathname, search;
     try {
-      pathname = decodeURIComponent(new URL(req.url, `http://127.0.0.1:${port}`).pathname);
+      const url = new URL(req.url, `http://127.0.0.1:${port}`);
+      pathname = decodeURIComponent(url.pathname);
+      search = url.search;
     } catch {
       return sendError(res, 400, '非法路径');
     }
 
     if (req.method === 'GET') {
-      if (pathname === '/api/prs') return sendJson(res, await fetchOpenPullRequests());
+      if (pathname === '/api/prs') {
+        const refresh = options.prMedia?.beginRefresh();
+        const prs = await (options.fetchOpenPullRequests ?? fetchOpenPullRequests)();
+        return sendJson(res, options.prMedia ? options.prMedia.register(prs, refresh) : prs);
+      }
+      const media = /^\/api\/pr-media\/([\da-f]{64})(\/kind)?$/.exec(pathname);
+      if (media && options.prMedia) {
+        if (search) return sendError(res, 400, '媒体预览不接受查询参数');
+        return options.prMedia.serve(req, res, media[1], Boolean(media[2]));
+      }
       if (pathname === '/api/checklists') return sendJson(res, await listChecklists());
       if (pathname === '/api/status') return sendJson(res, await readStatusMap(statusFile));
       if (pathname === '/api/ignored') return sendJson(res, await readStatusMap(ignoredFile));
@@ -432,8 +444,9 @@ export async function handleRequest(req, res, options = {}) {
 }
 
 export function startServer({ port = DEFAULT_PORT } = {}) {
+  const prMedia = createPrMedia();
   const server = createServer((req, res) => {
-    handleRequest(req, res, { port }).catch((err) => {
+    handleRequest(req, res, { port: server.address()?.port ?? port, prMedia }).catch((err) => {
       sendError(res, 500, `服务器内部错误：${err?.message ?? err}`);
     });
   });
