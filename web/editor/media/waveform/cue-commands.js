@@ -181,6 +181,7 @@ export function createWaveformModule(dependencies) {
     adjustActiveCueDragBy(deltaMs, altKey = false) {
       const drag = this.drag;
       if (!drag) return false;
+      drag.overlapHintBlocked = false;
       const segments = this.options.getSegments(drag.track || 'main');
       const timing = drag.timing || this.cueTiming();
       const durationMs = Number(this.durationMs) > 0 ? timing.fromMs(this.durationMs) : Infinity;

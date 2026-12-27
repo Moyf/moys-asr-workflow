@@ -78,11 +78,9 @@ export function initMaweCuePanel() {
   rows.sort((a, b) => a.start - b.start || a.order - b.order);
   rows.forEach((row) => cueFragment.appendChild(row.el));
   MaweCoreState.container.appendChild(cueFragment);
-  MaweDisplaySettings.applyCueListDisplaySettings({ preserveCueListScroll: false });
+  MaweDisplaySettings.applyCueListDisplaySettings({ preserveCueListScroll: false, renderingCues: true });
   refreshColorFilterUi();
-  MaweDom.totalCountEl.textContent = multiVisible && displayMode === 'extension'
-    ? (MaweMultiSubtitleCore.getActiveExtensionTrack()?.segments.length || 0) + overlaySegments.length
-    : MaweBoot.DATA.segments.length + overlaySegments.length;
+  MaweDom.totalCountEl.textContent = rows.length;
   // buildCueEl/buildMultiCueColumn 已经按当前搜索词生成了文本；这里仅
   // 计算隐藏状态和数量，避免长工程 renderAll() 再逐行重建一遍文本节点。
   applySearch(MaweDom.searchEl.value, { refreshText: false, preserveCueListScroll: false });
@@ -466,6 +464,18 @@ export function initMaweCuePanel() {
     }, { cueList: true, waveform: 'overlay', preview: 'update' }, assCueScope());
   });
 
+  function updateCuePanelMetrics(target) {
+    const seg = target.segment;
+    const splitMode = target.kind === 'extension'
+      ? MaweMultiSubtitleCore.getExtensionSubtitleSplitMode(target.track, seg)
+      : MaweMultiSubtitleCore.getMainSubtitleSplitMode(seg);
+    const metrics = window.AsrEditorUtils.cueMetrics(
+      seg.text || '', seg.start, seg.end, splitMode,
+    );
+    MaweDom.cuePanelTotalLength.textContent = String(metrics.totalLength);
+    MaweDom.cuePanelCharsPerSecond.textContent = metrics.charsPerSecond.toFixed(2);
+  }
+
   function renderCurrentCuePanel() {
   if (!MaweDom.cuePanel) return;
   const target = getCurrentCuePanelTarget();
@@ -510,14 +520,7 @@ export function initMaweCuePanel() {
       MaweSettings.EDITOR_SETTINGS.timelineTimecodeSeparator,
     )
     : ((seg.end - seg.start) / 1000).toFixed(3);
-  const splitMode = target.kind === 'extension'
-    ? MaweMultiSubtitleCore.getExtensionSubtitleSplitMode(target.track, seg)
-    : MaweMultiSubtitleCore.getMainSubtitleSplitMode(seg);
-  const metrics = window.AsrEditorUtils.cueMetrics(
-    seg.text || '', seg.start, seg.end, splitMode,
-  );
-  MaweDom.cuePanelTotalLength.textContent = String(metrics.totalLength);
-  MaweDom.cuePanelCharsPerSecond.textContent = metrics.charsPerSecond.toFixed(2);
+  updateCuePanelMetrics(target);
   MaweDom.cuePanelSticker.replaceChildren();
   if (seg.sticker) {
     const image = document.createElement('img');
@@ -833,6 +836,7 @@ export function initMaweCuePanel() {
     ensureCuePanelUndo,
     commitCuePanelEdit,
     renderCurrentCuePanel,
+    updateCuePanelMetrics,
     focusCuePanelText,
     dirtyFlagSnapshot,
     restoreDirtyFlag,
@@ -858,6 +862,7 @@ export function setCurrentCuePanelIndex(...args) { return window.MaweCuePanel.se
 export function setCurrentCuePanelExtensionIndex(...args) { return window.MaweCuePanel.setCurrentCuePanelExtensionIndex(...args); }
 export function ensureCuePanelUndo(...args) { return window.MaweCuePanel.ensureCuePanelUndo(...args); }
 export function commitCuePanelEdit(...args) { return window.MaweCuePanel.commitCuePanelEdit(...args); }
+export function updateCuePanelMetrics(target) { return window.MaweCuePanel.updateCuePanelMetrics(target); }
 export function renderCurrentCuePanel(...args) { return window.MaweCuePanel.renderCurrentCuePanel(...args); }
 export function focusCuePanelText(...args) { return window.MaweCuePanel.focusCuePanelText(...args); }
 export function dirtyFlagSnapshot(...args) { return window.MaweCuePanel.dirtyFlagSnapshot(...args); }
