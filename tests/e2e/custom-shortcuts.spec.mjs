@@ -439,12 +439,20 @@ test('Ctrl/Cmd+S retains edit-only save after remap and does not steal browser s
     }, true);
   });
 
-  const waitForSave = () => page.waitForResponse(response => response.url() === saveUrl && response.request().method() === 'POST');
+  const pressAndWaitForSave = async key => {
+    const [response] = await Promise.all([
+      page.waitForResponse(r => r.url() === saveUrl && r.request().method() === 'POST'),
+      page.keyboard.press(key),
+    ]);
+    expect(response.ok()).toBe(true);
+    expect(await response.json()).toMatchObject({ ok: true });
+    // Headers can arrive before the editor has accepted the saved binding.
+    // A second shortcut while the first save is in flight is deliberately ignored.
+    await page.waitForFunction(() => MaweServerSave.projectSaveInFlight === false);
+  };
   const settleKey = () => page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
   for (const key of ['Control+s', 'Meta+s']) {
-    const request = waitForSave();
-    await page.keyboard.press(key);
-    await request;
+    await pressAndWaitForSave(key);
   }
   await settleKey();
   expect(await page.evaluate(() => window.__saveShortcutAudit.slice(0, 2).map(item => item.prevented))).toEqual([true, true]);
@@ -454,9 +462,7 @@ test('Ctrl/Cmd+S retains edit-only save after remap and does not steal browser s
     MaweInlineEdit.startEdit(cue, 0);
     MaweInlineEdit.editingState.textEl.innerText = 'Pending text before save remap';
   });
-  const beforeRemapSave = waitForSave();
-  await page.keyboard.press('Control+s');
-  await beforeRemapSave;
+  await pressAndWaitForSave('Control+s');
   await expect.poll(() => page.evaluate(() => AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments[0].text)).toBe('Pending text before save remap');
   expect(await page.evaluate(() => Boolean(MaweInlineEdit.editingState))).toBe(true);
   await page.evaluate(() => MaweInlineEdit.finishEdit(true));
@@ -475,9 +481,7 @@ test('Ctrl/Cmd+S retains edit-only save after remap and does not steal browser s
   expect(saveRequests).toBe(requestCountAfterRemap);
   expect(await page.evaluate(index => window.__saveShortcutAudit.slice(index).map(item => item.prevented), staleStart)).toEqual([false, false]);
 
-  const f2Save = waitForSave();
-  await page.keyboard.press('F2');
-  await f2Save;
+  await pressAndWaitForSave('F2');
 
   await page.evaluate(() => {
     const cue = document.querySelector('.cue[data-idx="0"]');
@@ -490,9 +494,7 @@ test('Ctrl/Cmd+S retains edit-only save after remap and does not steal browser s
   expect(saveRequests).toBe(editRequestsBeforeF2);
   const editingAuditStart = await page.evaluate(() => window.__saveShortcutAudit.length);
   for (const key of ['Control+s', 'Meta+s']) {
-    const request = waitForSave();
-    await page.keyboard.press(key);
-    await request;
+    await pressAndWaitForSave(key);
   }
   await expect.poll(() => page.evaluate(() => AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments[0].text)).toBe('Pending text after save remap');
   expect(await page.evaluate(() => Boolean(MaweInlineEdit.editingState))).toBe(true);
