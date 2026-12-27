@@ -1,6 +1,9 @@
 from concurrent.futures import ThreadPoolExecutor
 import errno
 import hashlib
+from http.client import HTTPMessage
+import threading
+from types import SimpleNamespace
 from pathlib import Path
 import tempfile
 import unittest
@@ -10,6 +13,40 @@ from tests.test_local_editor_server import server_editor
 
 
 class SampleMediaPersistenceTests(unittest.TestCase):
+    def test_export_requires_one_loopback_origin_and_current_sample_binding(self):
+        project = Path("sample.mosp").resolve()
+        request = dict(bindingGeneration=1, sourceMediaId="sample")
+        handler = server_editor.EditorRequestHandler.__new__(server_editor.EditorRequestHandler)
+        server = handler.server = SimpleNamespace(
+            server_address=("127.0.0.1", 80), request_token="test-only",
+            project=SimpleNamespace(json_path=project), sample_path=project,
+            sample_export_media="sample.mp4", settings_lock=threading.Lock(),
+            binding_generation=1, source_media_id="sample",
+        )
+        server._check_project_binding_locked = lambda data: server_editor.EditorServer._check_project_binding_locked(server, data)
+        handler.send_json = mock.Mock()
+        for host, origin, token, body, extra_header, expected in (
+            ("localhost", "http://localhost", "test-only", request, None, True),
+            ("localhost:80", "http://localhost:80", "test-only", request, "Host", False),
+            ("localhost:80", "http://localhost:80", "test-only", request, "Origin", False),
+            ("localhost:80", "http://localhost:80", "test-only", request, "X-MAW-Request-Token", False),
+            ("invalid.test", "http://invalid.test", "test-only", request, None, False),
+            ("localhost:80", "http://invalid.test", "test-only", request, None, False),
+            ("localhost:80", "http://localhost:80", "stale", request, None, False),
+            ("localhost:80", "http://localhost:80", "test-only", dict(request, bindingGeneration=0), None, False),
+            ("localhost:80", "http://localhost:80", "test-only", dict(request, path="other.mp4"), None, False),
+        ):
+            with self.subTest(host=host, extra=extra_header, body=body):
+                headers = handler.headers = HTTPMessage()
+                headers["Host"], headers["Origin"], headers["X-MAW-Request-Token"] = host, origin, token
+                if extra_header:
+                    headers[extra_header] = headers[extra_header]
+                handler.read_json_request = mock.Mock(return_value=body)
+                with mock.patch.object(server_editor, "persist_sample_media", return_value="library.mp4") as persist:
+                    handler.prepare_sample_media()
+                self.assertEqual(handler.send_json.call_args.args[1]["ok"], expected)
+                self.assertEqual(persist.call_count, int(expected))
+
     def test_no_hardlinks_collision_is_not_overwritten(self):
         with tempfile.TemporaryDirectory() as root:
             root = Path(root)
