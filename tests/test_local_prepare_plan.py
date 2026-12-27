@@ -52,6 +52,35 @@ class PreparePlanTests(unittest.TestCase):
             (dir / name).write_text('{"model_type":"qwen3_asr"}' if name.endswith(".json") else ("model: SenseVoiceSmall" if name == "config.yaml" else "test"))
         return str(dir)
 
+    def test_open_resource_resolves_trusted_plan_not_caller_path(self):
+        api = LauncherApi(paths=LauncherPaths(self.root, self.root / "test.env", self.root / "index.html"))
+        api._trusted_launcher_source = lambda: True
+        model_id = "firered-asr2-ctc-local"
+        directories = [self.root / name for name in ("runtime", "weights", "punctuation")]
+        for directory in directories:
+            directory.mkdir()
+        rows = [dict(kind=kind, label=kind, ready=True, path=str(path))
+                for kind, path in zip(("runtime", "weights", "punctuation"), directories)]
+        with patch("maw.gui_web._local_model_paths_config", return_value={}), \
+             patch("maw.gui_web.model_prepare_plan", return_value={"rows": rows}) as plan, \
+             patch("maw.gui_web._open_existing_path", return_value={"ok": True}) as opened:
+            for index, row in enumerate(rows):
+                result = api.open_local_prepare_resource({"modelId": model_id, "resourceIndex": index,
+                    "kind": row["kind"], "label": row["label"], "path": str(self.root)})
+                self.assertTrue(result["ok"])
+                opened.assert_called_with(directories[index].resolve())
+            self.assertFalse(api.open_local_prepare_resource({"modelId": model_id, "resourceIndex": 999})["ok"])
+            self.assertFalse(api.open_local_prepare_resource({"modelId": model_id, "resourceIndex": 1,
+                "kind": "weights", "label": "weights", "modelPath": str(self.root)})["ok"])
+            rows[1]["path"] = str(self.root / "absent")
+            self.assertFalse(api.open_local_prepare_resource({"modelId": model_id, "resourceIndex": 1,
+                "kind": "weights", "label": "weights"})["ok"])
+            rows[1]["path"] = str(directories[1])
+            opened.return_value = {"ok": False, "error": "open failed"}
+            self.assertFalse(api.open_local_prepare_resource({"modelId": model_id, "resourceIndex": 1,
+                "kind": "weights", "label": "weights"})["ok"])
+            self.assertEqual(plan.call_args.args[1]["modelPath"], "")
+
     def test_firered_selected_punctuation_changes_one_click_plan(self):
         custom = self.material(self.root / "ctc", FIRERED_ASR2_CTC_TOKENS_FILE, FIRERED_ASR2_CTC_MODEL_FILE)
         key = "firered-asr2-ctc-local"
