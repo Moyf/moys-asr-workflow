@@ -28,3 +28,21 @@
 - `tool`：工具箱当前工具，例如 `translate`、`burn`
 - `prov`：识别服务商，例如 `soniox`、`openai`、`local`、`tencent`
 - `collapsed=1`：窄导航；`help=1`：展开帮助菜单
+
+## Launcher 交互对照设计稿（WIP）
+
+源码位于 [comparison/](comparison/)，可在三个版本之间切换。
+
+安装仓库现有的 Node 和 Python 开发依赖后，在仓库根目录运行以下命令。最后一个参数指定项目的 Python 解释器，macOS 和 Linux 可改用 `.venv/bin/python`。
+
+```sh
+node docs/plans/launcher-redesign/comparison/build.mjs .venv/Scripts/python.exe
+```
+
+用浏览器打开 `.artifacts/launcher-comparison/launcher-review.html`。同目录下的 `launcher-welcome.html` 和 `launcher-ocr.html` 分别直达新手引导与 OCR 去重。预览使用模拟后端和虚构数据，只使用演示密钥。生成页可离线打开，修改源码后重新构建。
+
+- **当前版**和**整合后**共用构建时的 Launcher 表单和模拟状态。切换后可以比较相同任务。布局和工具分组主要在 `changes.css`、`controls.js`、`workspace.js` 中调整。引导的演示逻辑和样式在 `guide.js`、`guide.css` 中。
+- **之前的设计稿**使用独立的 `previous.html.in` 模板。`previous.mjs` 嵌入转写页面，`ai-cases.py` 生成演示数据。切换时尽量跟随当前任务，各自保留编辑状态。
+- **改动说明**可重放首次打开流程和模拟验证失败。顶栏、切换及说明在 `review.html`，两侧导航映射在 `live-bridge.js` 和 `previous-bridge.js`。
+
+这些文件仅供设计评审。构建器会在内存中修改 Launcher 源码，输出写入独立的临时目录。若 Launcher 的表单 ID 或初始化逻辑有调整，需同步核对构建脚本中的替换位置。

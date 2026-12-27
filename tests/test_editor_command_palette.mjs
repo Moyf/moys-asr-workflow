@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { bindFileInputAction } from '../web/editor/io/editor-file-input-action.js';
 import { createCommandRegistry } from '../web/editor/ui/editor-command-palette.js';
@@ -67,12 +68,47 @@ test('recents persist bounded command ids without affecting nonempty search rank
   assert.deepEqual(ids(palette.list('open')), ['file.open', 'file.test-8']);
 });
 
-test('registers 41 unique built-ins including Developer settings', () => {
-  const ids = [];
-  registerBuiltinCommands({ register(command) { ids.push(command.id); } });
-  assert.equal(ids.length, 41);
-  assert.equal(new Set(ids).size, ids.length);
-  assert.ok(ids.includes('settings.developer'));
+test('unique built-ins cover settings, help and common editing actions', () => {
+  const commands = [];
+  const targets = new Set();
+  registerBuiltinCommands({ register(command) { commands.push(command); } }, {
+    MaweSettingsPanels: { openEditorSettingsAtTab: id => targets.add(id) },
+    MaweHelpPanel: { openHelpAtTab: id => targets.add('help-tab-' + id) },
+  });
+  const ids = new Set(commands.map(c => c.id));
+  assert.equal(ids.size, commands.length);
+  for (const action of ['edit.undo', 'edit.select-all', 'edit.offset', 'view.zoom-in', 'workspace.cinema',
+    'export.srt', 'export.ass', 'export.txt', 'settings.developer']) assert.ok(ids.has(action), action);
+  for (const command of commands) {
+    if (/^(settings|help)\./.test(command.id) && !command.when) command.run();
+  }
+  const template = readFileSync(new URL('../web/editor-template.html', import.meta.url), 'utf8');
+  for (const [, id] of template.matchAll(/id="((?:editor-settings-tab-|help-tab-(?!panel-))[\w-]+)"/g)) {
+    assert.ok(targets.has(id), id);
+  }
+});
+
+test('shortcut searches accept Ctrl and Cmd for every active binding and follow unbinding', () => {
+  let binding = 'Cmd+Shift+Z / Cmd+Y';
+  const registry = createCommandRegistry({ shortcutFor: () => binding });
+  registry.register({ id: 'edit.redo', title: '重做', category: '编辑', shortcutId: 'redo', run() {} });
+  for (const search of ['Ctrl+Y', 'Cmd+Y', 'Ctrl+Shift+Z']) {
+    assert.equal(registry.list(search)[0].shortcut, binding);
+  }
+  binding = '';
+  assert.deepEqual(registry.list('Ctrl+Y'), []);
+});
+
+test('color and speaker queries prioritize the project tab over the global palette', () => {
+  const palette = createCommandRegistry();
+  registerBuiltinCommands(palette, {
+    MaweCoreState: {}, MaweState: {}, MaweServerSave: { projectSaveTargetEnabled: () => false },
+    MaweMediaPlayback: { transportDuration: () => 0 },
+  }, { getElementById: () => null, querySelector: () => null });
+  for (const query of ['颜色', '说话', '说话人映射', '字幕颜色', 'speaker mapping']) {
+    assert.equal(ids(palette.list(query))[0], 'settings.project-color', query);
+  }
+  assert.equal(ids(palette.list('自定义颜色'))[0], 'settings.subtitle-color');
 });
 
 test('explicit retries replace only waiting palette choices after a silent legacy click', async () => {

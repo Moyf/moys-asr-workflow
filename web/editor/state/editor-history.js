@@ -1,4 +1,7 @@
 import { MaweBoot } from '../boot/editor-boot.js';
+import { MaweProjectLoad } from '../io/editor-project-load.js';
+import { MaweServerSave } from '../io/editor-server-save.js';
+import { createScopedUndoNotice } from './editor-scoped-undo.js';
 import { MaweCueListAnchor } from '../cues/editor-cue-list-anchor.js';
 import { renderCurrentCuePanel, renderAll } from '../cues/editor-cue-panel.js';
 import { MaweInlineEdit } from '../cues/editor-inline-edit.js';
@@ -25,6 +28,7 @@ import { MaweViewUpdates } from './editor-view-updates.js';
 import { getMaweDomPanels } from '../ui/editor-dom-panels.js';
 export let MaweHistory;
 import { getOverlayTrack } from '../cues/overlay-track.js';
+import { isNewExtensionDraft, markNewExtensionDraft } from '../cues/editor-search.js';
 import { afterExternalMarkersChange } from '../markers/editor-marker-editing.js';
 import { AsrEditorUtils } from '../../shared/editor-utils.js';
 
@@ -77,6 +81,10 @@ export function initMaweHistory() {
       { clone: false },
     );
     record.projectChanges = { projectImportDirty: MaweState.changes.projectImportDirty };
+    // 草稿身份只属于这份历史记录，不能进入工程快照或保存指纹。
+    record.extensionDrafts = AsrEditorUtils.getTracksByRole(MaweBoot.DATA, 'secondary')
+      .map(track => ({ trackId: track.id, ids: track.segments.filter(isNewExtensionDraft).map(segment => segment.id) }))
+      .filter(entry => entry.ids.length);
     return record;
   }
 
@@ -246,6 +254,13 @@ export function initMaweHistory() {
   MaweState.restoreSessionHighlights();
   if (record.projectChanges) Object.assign(MaweState.changes, record.projectChanges);
   MaweMultiSubtitleCore.normalizeMultiSubtitleState();
+  for (const { trackId, ids } of record.extensionDrafts || []) {
+    const drafts = new Set(ids);
+    const track = MaweMultiSubtitleCore.getExtensionTrack(trackId);
+    for (const segment of track?.segments || []) {
+      if (drafts.has(segment.id)) markNewExtensionDraft(segment);
+    }
+  }
   MaweState.restoreSessionHighlights();
   MaweState.reconcileSegmentsDirty();
   // 历史恢复会改变下标身份；丢弃旧面板绑定，避免 clearSelection() 把旧面板
@@ -285,6 +300,66 @@ export function initMaweHistory() {
     return waveform?.cancelCueDrag?.() === true;
   }
 
+
+  function toastUndoBlocked() {
+    const waveform = MaweCoreState.waveformEditor;
+    return historyGuarded() || MaweServerSave.projectSaveInFlight || MaweServerSave.projectCheckpointInFlight
+      || MaweAssCuePosition?.dragging || Boolean(waveform?.drag || waveform?.wordDrag || waveform?.markerDrag
+        || waveform?.createCueDrag || waveform?.markerCreateDrag || waveform?.cueQuickEdit)
+      || Boolean(MaweInlineEdit.editingState || MaweInlineEdit.extensionEditingState
+        || MaweCuePanelState.cuePanelUndoRecord || MaweCuePanelState.cuePanelUndoPushed);
+  }
+
+  function applyToastUndo(record) {
+    const current = snapshotCurrentForKind(record.kind, record.label, record);
+    const version = editorHistory.version();
+    try {
+      if (!applyHistoryRecord(record) || editorHistory.version() !== version) {
+        throw new Error('Undo snapshot did not restore against its original history');
+      }
+    } catch (error) {
+      if (editorHistory.version() === version) {
+        try { applyHistoryRecord(current); } catch (rollbackError) { console.error('Undo rollback failed', rollbackError); }
+      }
+      updateUndoRedoButtons();
+      MaweHint.flashHint('撤销失败', 'warning', { error });
+      return false;
+    }
+    editorHistory.popUndo(current);
+    MaweState.markProjectDirty();
+    MaweViewUpdates.invalidate({ save: true });
+    MaweHint.flashHint(`已撤销：${record.label}（剩 ${editorHistory.undoLength()} 步）`, 'success', { passive: true });
+    updateUndoRedoButtons();
+    return true;
+  }
+
+  const undoNotice = createScopedUndoNotice({
+    top: editorHistory.peekUndo,
+    revision: editorHistory.version,
+    scope: () => MaweState.projectLoadPending ? null : [
+      MaweState.projectEpoch, MaweState.projectLoadGeneration, MaweProjectLoad.projectBindingEpoch,
+      MaweBoot.SERVER_CONFIG?.bindingGeneration, MaweBoot.SERVER_CONFIG?.sourceMediaId,
+      MaweServerSave.projectFileHandle,
+    ],
+    fingerprint: MaweState.projectFingerprint,
+    blocked: toastUndoBlocked,
+    apply: applyToastUndo,
+  });
+  let noticeRefreshQueued = false;
+  MaweState.onProjectDirtyChange(() => {
+    if (noticeRefreshQueued) return;
+    noticeRefreshQueued = true;
+    queueMicrotask(() => {
+      noticeRefreshQueued = false;
+      undoNotice.refresh(true);
+    });
+  });
+  MaweState.observeProjectLoad(() => undoNotice.refresh());
+
+  function notifyDeleted(record, count, message) {
+    const undoAction = count > 1 && record?.kind === 'segments' ? undoNotice.issue(record) : null;
+    MaweHint.flashHint(message, 'success', undoAction ? { undoAction } : {});
+  }
 
   function performUndo() {
     if (cancelActiveTimelineGesture()) { updateUndoRedoButtons(); return; }
@@ -349,6 +424,7 @@ export function initMaweHistory() {
 
 
   function updateUndoRedoButtons() {
+    undoNotice.refresh();
     if (undoBtn) undoBtn.disabled = !editorHistory.canUndo();
     if (redoBtn) redoBtn.disabled = !editorHistory.canRedo();
   }
@@ -373,6 +449,7 @@ export function initMaweHistory() {
     applyHistoryRecord,
     performUndo,
     performRedo,
+    notifyDeleted,
     historyGuarded,
     undoBtn,
     redoBtn,

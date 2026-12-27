@@ -101,8 +101,13 @@ test('complete comparison opens from the current preview without starting a writ
   console.log(`Preview → full comparison button spacing: ${spacing}px`);
   await open.click();
   await expect.poll(() => page.evaluate(() => window.reviewCalls.length)).toBe(1);
-  await page.locator('#postprocessMatchMode').selectOption('text');
+  await page.locator('#matchOptions summary').click();
+  await page.locator('[data-match-mode=text]').click();
   await page.locator('#postprocessCleanMarkdownSymbols').check();
+  await expect(page.locator('#matchSummary')).toHaveText('只更正文本 · 清理 Markdown');
+  await page.locator('#matchOptions summary').click();
+  await expect(page.locator('#matchSummary')).toBeVisible();
+  await expect(page.locator('#postprocessCleanMarkdownSymbols')).toBeHidden();
   await expect(page.locator('#postprocessSplitPreviewLabel')).toContainText('更正预览');
   await open.click();
   await expect.poll(() => page.evaluate(() => window.reviewCalls.length)).toBe(2);
@@ -143,7 +148,8 @@ test('match preview shows a pending hint until the current result is ready', asy
   if (screenshots) await mkdir(screenshots, { recursive: true });
   await page.locator('.match-previews').screenshot({ path: screenshots ? path.join(screenshots, 'launcher-match-pending.png') : testInfo.outputPath('launcher-match-pending.png') });
 
-  await page.locator('#postprocessMatchMode').selectOption('text');
+  await page.locator('#matchOptions summary').click();
+  await page.locator('[data-match-mode=text]').click();
   await page.waitForFunction(() => Boolean(window.matchPreviewResolvers.text));
   await page.evaluate(() => window.matchPreviewResolvers.script({ ok: true, preview: '旧预览' }));
   await expect(hint).toBeVisible();
@@ -153,7 +159,7 @@ test('match preview shows a pending hint until the current result is ready', asy
   await expect(page.locator('#postprocessSplitPreviewText')).toHaveText('最新预览');
   await expect(open).toBeEnabled();
 
-  await page.locator('#postprocessMatchMode').selectOption('script');
+  await page.locator('[data-match-mode=script]').click();
   await expect(hint).toBeVisible();
   await page.evaluate(() => window.matchPreviewResolvers.script({ ok: false, errorCode: 'preview_failed' }));
   await expect(hint).toBeHidden();
@@ -190,7 +196,7 @@ test('script match completion points to the comparison tools and keeps diagnosti
   await page.locator('#runScriptMatch').click();
   const summary = page.locator('#toolboxResultText');
   await expect(summary).toContainText('2 个禁用字幕与匹配结果重叠');
-  await expect(summary).toHaveText(/文稿来源：D:\\Demo\\script\.txt\s+使用上方的「转写对比」工具查看详情。/);
+  await expect(summary).toHaveText(/文稿来源：D:\\Demo\\script\.txt\s+使用工具箱里的「转写对比」查看详情。/);
   await expect(summary).not.toContainText('字词时间码');
   expect(await page.evaluate(() => window.matchDiagnostics)).toContain('6 个字幕段缺少字词时间码。');
   const tools = page.locator('.toolbox-compare-row');

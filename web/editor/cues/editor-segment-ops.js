@@ -1,6 +1,7 @@
 import { MaweBoot } from '../boot/editor-boot.js';
 import { MawePlaybackLoop } from '../media/editor-playback-loop.js';
 import { MaweCommands } from '../state/editor-commands.js';
+import { MaweHistory } from '../state/editor-history.js';
 import { MaweCoreState } from '../state/editor-core-state.js';
 import { MaweCuePanelState } from '../state/editor-cue-panel-state.js';
 import { MaweMultiSubtitleCore } from '../state/editor-multi-subtitle-core.js';
@@ -754,7 +755,7 @@ export function deleteSegments(idxs, extensionSelection = null) {
       });
     }
   }
-  const count = sorted.length + (extensionSelection === null ? 0 : extensionIndices.size);
+  const count = sorted.length + extensionIndices.size;
   return MaweCommands.run(`删除 ${count} 条字幕`, (command) => {
     // 关闭多字幕时仍清理已失效的主轨绑定，但不删除隐藏的副字幕。
     MaweMultiSubtitleCore.removeBindingsForSegmentIds(
@@ -783,8 +784,7 @@ export function deleteSegments(idxs, extensionSelection = null) {
     else MaweMultiSubtitleCore.markMultiSubtitleStateDirty();
     clearSelection({ silent: true });
     MawePlaybackLoop.lastActive = -1;
-    command.commit({ cueList: true });
-    MaweHint.flashHint(`已删除 ${count} 条`, 'success');
+    if (command.commit({ cueList: true })) MaweHistory.notifyDeleted(command.record, count, `已删除 ${count} 条字幕`);
   });
 }
 
@@ -808,9 +808,10 @@ export function deleteExtensionSegments(indices, track = MaweMultiSubtitleCore.g
     [...sorted].reverse().forEach((index) => track.segments.splice(index, 1));
     MaweMultiSubtitleCore.markMultiSubtitleDirty();
     clearSelection({ silent: true });
-    command.commit({ cueList: true });
+    if (!command.commit({ cueList: true })) return;
     const message = `已删除 ${sorted.length} 条副字幕`;
-    MaweHint.flashHint(unboundCount ? `${message}，已解除 ${unboundCount} 组绑定，主字幕已保留` : message, 'success');
+    MaweHistory.notifyDeleted(command.record, sorted.length,
+      unboundCount ? `${message}，已解除 ${unboundCount} 组绑定，主字幕已保留` : message);
   });
 }
 

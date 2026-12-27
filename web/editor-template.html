@@ -32,7 +32,8 @@ __NEW_FEATURES_STARTUP_JS__
   } catch (e) { /* 忽略：保持默认暗色 */ }
 })();
 </script>
-<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%230f172a'/%3E%3Cpath d='M13 16h38v25H31l-11 9v-9h-7z' fill='%2314b8a6'/%3E%3Cpath d='M22 24h20M22 30h15M22 36h11' fill='none' stroke='white' stroke-linecap='round' stroke-width='4'/%3E%3C/svg%3E"><style>
+<link rel="icon" type="image/webp" href="data:image/webp;base64,__MAW_ICON_BASE64__">
+<style>
 __EDITOR_CSS__
 __WAVEFORM_CSS__
 </style>
@@ -1886,7 +1887,8 @@ __WAVEFORM_CSS__
 <label class="editor-settings-item" for="ai-model-input">模型</label><input type="text" id="ai-model-input" class="editor-settings-item" list="ai-model-datalist" placeholder="模型 ID" autocomplete="off" spellcheck="false"><datalist id="ai-model-datalist"></datalist>
 <label class="editor-settings-item" for="ai-api-key-input">API Key</label><input type="password" id="ai-api-key-input" class="editor-settings-item" placeholder="留空保持当前密钥不变" autocomplete="new-password" aria-describedby="ai-api-key-status">
 <small class="editor-settings-hint" id="ai-api-key-status" role="status" aria-live="polite"></small>
-<label class="editor-settings-item" for="ai-reasoning-select">思考强度</label><select id="ai-reasoning-select" class="editor-settings-item"><option value="off">关闭思考</option><option value="auto">自动</option><option value="low">低</option><option value="medium">中</option><option value="high">高</option></select>
+<label class="editor-settings-item" for="ai-reasoning-select">思考强度</label><select id="ai-reasoning-select" class="editor-settings-item" aria-describedby="ai-reasoning-note"><option value="off">关闭思考</option><option value="auto">自动</option><option value="on">开启思考</option><option value="none">关闭 (none)</option><option value="minimal">极低 (minimal)</option><option value="low">低</option><option value="medium">中</option><option value="high">高</option><option value="xhigh">超高 (xhigh)</option><option value="max">最高 (max)</option></select>
+<small id="ai-reasoning-note" class="editor-settings-hint" hidden>未确认可用档位。建议选自动，手动指定可能被拒绝。</small>
 <div class="ai-settings-actions"><button type="button" id="ai-settings-save">保存设置</button><button type="button" id="ai-settings-test">测试连接</button><button type="button" id="ai-models-refresh" title="从供应商拉取可用模型列表">拉取模型</button></div>
 <p class="editor-settings-hint" id="ai-settings-status" role="status" aria-live="polite"></p></div></div>
 </div>

@@ -69,3 +69,49 @@ for (const language of ['zh', 'en']) {
     await expect(message).not.toContainText(language === 'zh' ? '转写已完成' : 'Transcription completed');
   });
 }
+
+for (const width of [1100, 380]) {
+  test(`failure notice groups context and actions without overflow at ${width}px`, async ({ page }, testInfo) => {
+    await page.setViewportSize({ width, height: 880 });
+    await page.goto(launcherFixtureUrl());
+    await completeStaticLauncherDiscovery(page);
+    await page.waitForFunction(() => window.MAWLauncher?.config?.postprocessProviders?.length > 0);
+    await page.evaluate(() => window.MAWLauncher.openSettings());
+    await page.locator('#langEn').click();
+    await page.locator('#navTranscribe').click();
+    await page.evaluate(() => window.MAWLauncher.onBackendEvent({
+      type: 'error', code: 'intermediate_file_failed', canRetry: true,
+      detail: '[Errno 28] No space left on device',
+      errorContext: { version: '2.0.0-beta.1', occurredAt: '2026-12-18T00:00:00.000Z' },
+    }));
+    const notice = page.locator('#errorNotice');
+    await expect(notice).toBeVisible();
+    await expect(page.locator('#errorNoticeContext')).toContainText('Version: 2.0.0-beta.1');
+    await notice.screenshot({ path: testInfo.outputPath(`notice-footer-${width}.png`) });
+    const geometry = await notice.evaluate(element => {
+      const rect = child => {
+        const { left, right, top, bottom } = child.getBoundingClientRect();
+        return { left, right, top, bottom };
+      };
+      const context = element.querySelector('#errorNoticeContext');
+      const actions = element.querySelector('#errorNoticeActions');
+      const buttons = [...actions.querySelectorAll('button')].filter(button => button.getClientRects().length);
+      return {
+        notice: rect(element), context: rect(context), actions: rect(actions),
+        buttons: buttons.map(rect), touchesViewport: element.scrollWidth > element.clientWidth,
+      };
+    });
+    expect(geometry.touchesViewport).toBe(false);
+    expect(geometry.buttons.length).toBeGreaterThanOrEqual(2);
+    for (const button of geometry.buttons) {
+      expect(button.left).toBeGreaterThanOrEqual(geometry.notice.left);
+      expect(button.right).toBeLessThanOrEqual(geometry.notice.right);
+    }
+    if (width === 1100) {
+      expect(geometry.context.right + 8).toBeLessThanOrEqual(geometry.actions.left);
+      expect(geometry.context.bottom).toBeGreaterThan(geometry.actions.top);
+    } else {
+      expect(geometry.context.bottom + 8).toBeLessThanOrEqual(geometry.actions.top);
+    }
+  });
+}
