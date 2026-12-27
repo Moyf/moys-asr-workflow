@@ -1,3 +1,4 @@
+import { commitCuePanelEdit } from '../cues/editor-cue-panel.js';
 // 多重字幕导入：导入选择弹窗、预览渲染与主副轨交换。
 import { MaweProjectValidation } from '../../shared/utils/project-validation.js';
 import { MaweBoot } from '../boot/editor-boot.js';
@@ -293,6 +294,8 @@ export function initMaweMultiImport() {
     MaweHint.flashHint('主字幕和副字幕都不能为空', 'invalid');
     return false;
   }
+  // 面板按轨道和索引定位。先向原字幕提交，再交换，避免旧面板写到新轨。
+  commitCuePanelEdit();
   return MaweCommands.run('交换主副字幕', (command) => {
     const result = AsrEditorUtils.swapMainAndExtensionSubtitle(MaweBoot.DATA, track.id);
     if (!result.swapped) {
@@ -303,7 +306,7 @@ export function initMaweMultiImport() {
     }
     MaweMultiSubtitleCore.markMainSegmentsDirty(AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments);
     MaweMultiSubtitleCore.markMultiSubtitleDirty();
-    MaweSelection.clearSelection();
+    MaweSelection.clearSelection({ commitCuePanel: false });
     command.commit({ cueList: true, waveform: 'full', preview: 'update' });
 
     MaweHint.flashHint(`已交换主副字幕：主轨 ${result.mainCount} 条，副轨 ${result.extensionCount} 条`, 'success');

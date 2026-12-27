@@ -14,7 +14,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from maw.gui_config import provider_by_id  # noqa: E402
-from maw.local_models import LocalModelStatus, _prepare_progress_payload, inspect_local_model, local_model_payload, prepare_local_model  # noqa: E402
+from maw.local_models import LocalModelStatus, _prepare_progress_payload, inspect_local_model, local_model_payload, model_worker_progress, prepare_local_model  # noqa: E402
 
 
 def local_model(model_id: str):
@@ -682,26 +682,18 @@ class ExplicitDirectoryStructureTests(unittest.TestCase):
         self.assertEqual(prepare.call_args.kwargs["vad_model"], "")
         self.assertFalse(prepare.call_args.kwargs["trust_remote_code"])
 
-    def test_prepare_progress_includes_a_broad_cache_estimate(self) -> None:
-        model = local_model("qwen3-asr-local")
+    def test_cached_bytes_do_not_masquerade_as_download_progress(self) -> None:
+        payload = _prepare_progress_payload("05:01", 22, 3 * 1024**3)
+        self.assertEqual(payload["kind"], "cache")
+        self.assertEqual(payload["cacheBytes"], 3 * 1024**3)
+        self.assertNotIn("percent", payload)
+        self.assertNotIn("currentBytes", payload)
 
-        payload = _prepare_progress_payload(model, "05:01", 22, int(2.92 * 1024**3))
-
-        self.assertEqual(payload["fileCount"], 22)
-        self.assertEqual(payload["currentBytes"], int(2.92 * 1024**3))
-        self.assertEqual(payload["estimatedMinBytes"], int(2.5 * 1024**3))
-        self.assertEqual(payload["estimatedMaxBytes"], int(4.5 * 1024**3))
-        self.assertGreater(payload["percentMax"], payload["percentMin"])
-        self.assertIn("预计总量约", payload["message"])
-
-    def test_prepare_progress_includes_a_whisper_cache_estimate(self) -> None:
-        model = local_model("whisper-large-v3-local")
-
-        payload = _prepare_progress_payload(model, "05:01", 6, int(3.0 * 1024**3))
-
-        self.assertEqual(payload["estimatedMinBytes"], int(2.5 * 1024**3))
-        self.assertEqual(payload["estimatedMaxBytes"], int(4.0 * 1024**3))
-        self.assertIn("预计总量约", payload["message"])
+    def test_worker_progress_cannot_override_gui_event_type(self) -> None:
+        self.assertIsNone(model_worker_progress("[local] ready"))
+        self.assertIsNone(model_worker_progress("[maw-download] not JSON"))
+        self.assertEqual(model_worker_progress('[maw-download] {"type":"error","message":"ok","currentBytes":8}'),
+                         {"message": "ok", "currentBytes": 8})
 
     def test_managed_prepare_forwards_cancel_event_to_runtime_process(self) -> None:
         model = local_model("qwen3-asr-local")
