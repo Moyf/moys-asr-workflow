@@ -21,7 +21,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from hmac import compare_digest
 from http import HTTPStatus
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler
 from pathlib import Path
 from typing import NamedTuple
 from urllib.parse import urlsplit
@@ -32,6 +32,7 @@ if str(ROOT) not in os.sys.path:
     os.sys.path.insert(0, str(ROOT))
 
 from maw import quapeaks  # noqa: E402
+from maw.local_http import LocalHTTPServer  # noqa: E402
 from maw.postprocess_io import read_project  # noqa: E402
 from maw.project import normalize_project  # noqa: E402
 from maw.project_io import (  # noqa: E402
@@ -97,7 +98,7 @@ class AlignmentState:
         }
 
 
-class AlignmentServer(ThreadingHTTPServer):
+class AlignmentServer(LocalHTTPServer):
     allow_reuse_address = True
 
     def server_close(self) -> None:

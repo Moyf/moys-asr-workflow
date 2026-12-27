@@ -14,7 +14,9 @@ test('Z/X dispatches to current cue track and empty selection uses main', () => 
   const modal = { classList: { contains: () => false } };
   const context = {
     window: {}, document: { activeElement: null, getElementById: () => null },
+    MaweBoot: { DATA: { tracks: [main, secondary, overlay] } },
     MaweState: { selection: {
+      isPassiveMain: () => false,
       getSelectedCueRefs: () => refs,
       getCurrentCueRef: () => current,
       getCurrentTrack: () => [main, secondary, overlay].find(t => t.id === current?.track_id) || main,
@@ -39,14 +41,18 @@ test('Z/X dispatches to current cue track and empty selection uses main', () => 
   const api = context.window.MaweNavPreview;
   const press = (key, edge) => { const event = { key, preventDefault() {}, stopPropagation() {} }; api.handlePointerBoundaryShortcut(event, edge); };
   press('z', 'start');
-  assert.deepEqual(calls.pop(), [1800, 'start', 'main', 0]);
+  assert.deepEqual(calls.pop(), [1800, 'start', 'main', 0, undefined]);
   refs = [{ track_id: 'm', segment_id: 'same' }, { track_id: 's', segment_id: 'same' }];
+  const both = [{ kind: 'main', index: 0 }, { kind: 'extension', index: 0 }];
   current = refs[1]; press('x', 'end');
-  assert.deepEqual(calls.pop(), [1800, 'end', 'extension', 0]);
+  assert.deepEqual(structuredClone(calls.pop()), [1800, 'end', 'extension', 0, both]);
   current = refs[0]; press('z', 'start');
-  assert.deepEqual(calls.pop(), [1800, 'start', 'main', 0]);
+  assert.deepEqual(structuredClone(calls.pop()), [1800, 'start', 'main', 0, both]);
+  context.MaweState.selection.isPassiveMain = () => true;
+  current = refs[1]; press('x', 'end');
+  assert.deepEqual(calls.pop(), [1800, 'end', 'extension', 0, undefined]);
   refs = [{ track_id: 'o', segment_id: 'same' }]; current = refs[0]; press('x', 'end');
-  assert.deepEqual(calls.pop(), [1800, 'end', 'overlay', 0]);
+  assert.deepEqual(calls.pop(), [1800, 'end', 'overlay', 0, undefined]);
   assert.equal(calls.length, 0);
 });
 

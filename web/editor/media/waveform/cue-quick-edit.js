@@ -376,6 +376,7 @@ export function createWaveformModule(dependencies) {
           + ` · ${formatCompact(timing.toMs(entry.start))} → ${formatCompact(timing.toMs(entry.end))}`,
         value: String(entry.text ?? ''),
         rows: 1,
+        formatCueText: true,
         ariaLabel: localizedWaveformMessage('字词文本', 'Word text'),
         anchorElement,
         event,
@@ -411,7 +412,7 @@ export function createWaveformModule(dependencies) {
     // 重试期间若打开了其他气泡或字幕已被撤销删除则静默放弃，彻底找不到
     // 时调用 onGiveUp（调用方回退到旧版聚焦字幕面板文本框）。
     /** @this {import('./waveform-types.js').WaveformInstance} */
-    openCueQuickEditAtIndex(track, index, onGiveUp = null, caretOffset = null) {
+    openCueQuickEditAtIndex(track, index, onGiveUp = null, caretOffset = null, seam = null) {
       const projectSession = this.options.getProjectSession?.();
       const generation = this._cueQuickEditRequestGeneration = (this._cueQuickEditRequestGeneration || 0) + 1;
       const original = this.options.getSegments(track)?.[index];
@@ -433,7 +434,7 @@ export function createWaveformModule(dependencies) {
         // Undo can restore a cue with the same ID; a newer input can take focus
         // while waiting for the waveform row. Neither should receive this caret.
         if (caretOffset != null && (current[targetIndex] !== original || document.activeElement !== focusAtRequest)) return;
-        let anchor = this.firstVisibleCueBlock(track, targetIndex);
+        let anchor = this.firstVisibleCueBlock(track, targetIndex, seam);
         let horizontalRatio = 0.5;
         // A list merge can keep the first cue disabled. Anchor to the visible
         // waveform row when the display setting intentionally hides its block.
@@ -449,8 +450,10 @@ export function createWaveformModule(dependencies) {
         }
         if (anchor) {
           const rect = anchor.getBoundingClientRect();
+          const point = seam && anchor.matches('.waveform-cue-block')
+            ? this.getSplitPointAtTime(seam.time, track, seam.edge) : null;
           this.openCueQuickEdit(track, targetIndex, anchor, {
-            clientX: rect.left + rect.width * horizontalRatio,
+            clientX: point?.clientX ?? rect.left + rect.width * horizontalRatio,
             clientY: rect.top + rect.height / 2,
           }, { caretAtEnd: true, caretOffset });
           return;
@@ -521,13 +524,18 @@ export function createWaveformModule(dependencies) {
 
 
     /** @this {import('./waveform-types.js').WaveformInstance} */
-    firstVisibleCueBlock(track, index) {
+    firstVisibleCueBlock(track, index, seam = null) {
       const selector = track === 'extension'
         ? `.waveform-cue-block[data-track="extension"][data-ext-idx="${index}"]`
         : track === 'overlay'
           ? `.waveform-cue-block[data-track="overlay"][data-overlay-idx="${index}"]`
           : `.waveform-cue-block[data-track="main"][data-idx="${index}"]`;
-      return this.firstVisibleBlock(selector);
+      return this.firstVisibleBlock(selector, seam && (block => {
+        const row = block.closest('.waveform-row');
+        const start = Number(row?.dataset.startMs);
+        const end = Number(row?.dataset.endMs);
+        return seam.edge === 'start' ? seam.time >= start && seam.time < end : seam.time > start && seam.time <= end;
+      }));
     }
 
 

@@ -33,6 +33,7 @@ globalThis.MaweCuePanelState = {
 globalThis.MaweCoreState = { container: { querySelector: () => null }, waveformEditor: null };
 globalThis.MaweCueListAnchor = { captureVisibleCueListVisualAnchor: () => null };
 globalThis.MaweViewUpdates = { invalidate: noop };
+globalThis.MaweHistory = { createMergeSeparatorUndo: () => null };
 globalThis.MaweHint = { flashHint: noop };
 globalThis.MaweSettings = {
   EDITOR_SETTINGS: {

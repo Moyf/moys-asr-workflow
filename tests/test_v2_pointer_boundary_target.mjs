@@ -8,7 +8,10 @@ function fixture(role = 'main') {
   let refs = [], current = null;
   const binding = { source: { track_id: 'main', segment_id: 'main-cue' }, target: { track_id: 'en', segment_id: 'secondary-cue' } };
   const context = {
-    MaweState: { selection: { getSelectedCueRefs: () => refs, getCurrentTrack: () => track, getCurrentCueRef: () => current } },
+    MaweBoot: { DATA: { tracks: [track, { id: 'en', role: 'secondary', segments: [
+      { id: 'secondary-cue' }, { id: 'other' },
+    ] }] } },
+    MaweState: { selection: { isPassiveMain: () => false, getSelectedCueRefs: () => refs, getCurrentTrack: () => track, getCurrentCueRef: () => current } },
     MaweMultiSubtitleCore: { bindingForMainIndex: () => binding, bindingForExtensionIndex: () => binding },
     MaweContextMenus: { findWaveformCueAtTime: () => 0 },
   };
@@ -25,6 +28,7 @@ test('main and bound secondary form one logical selected cue', () => {
   const result = f.context.MaweNavPreview.getPointerBoundaryEditTarget({ timeMs: 500 });
   assert.equal(result.kind, 'main');
   assert.equal(result.segment.id, 'main-cue');
+  assert.deepEqual(structuredClone(result.targets), [{ kind: 'main', index: 0 }, { kind: 'extension', index: 0 }]);
 });
 
 test('unrelated cross-track selection cannot accidentally edit the current cue', () => {

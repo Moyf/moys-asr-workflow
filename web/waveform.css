@@ -219,6 +219,40 @@
   gap: 0;
   overflow: hidden;
 }
+.layout-visible-control { position: relative; }
+/* The list toolbar is sticky at 30 and grid dividers paint at 50. */
+.layout-visible-control[open] { z-index: var(--mawe-owner-promoted-z, 60); }
+.layout-visible-control summary {
+  cursor: pointer;
+  min-height: var(--control-h);
+  padding: 4px 9px;
+  box-sizing: border-box;
+  background: var(--bg-input);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  white-space: nowrap;
+}
+.layout-visible-control summary:hover,
+.layout-visible-control[open] summary { background: var(--accent-tint); }
+.layout-visible-control fieldset {
+  display: grid;
+  row-gap: 8px;
+  position: absolute;
+  inset-inline-start: 0;
+  z-index: 30;
+  width: max-content;
+  min-width: 11em;
+  padding: 8px 12px;
+  border-radius: 6px;
+  inset-block-start: calc(100% + 4px);
+  margin: 0;
+  color: var(--text-primary);
+  background: var(--bg-panel);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-3);
+}
+.layout-visible-control label { display: flex; align-items: center; gap: 6px; }
+.layout-visible-control input { margin: 0; }
 .free-layout-root,
 .layout-split,
 .layout-child,
@@ -1362,6 +1396,27 @@
   clip-path: polygon(0 0, 100% 0, 100% 75%, 50% 100%, 0 75%);
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--marker-color, #3e63dd) 70%, black);
 }
+.waveform-cue-block[data-track="main"].selected.passive-main {
+  outline: 1px solid color-mix(in srgb, var(--selection-yellow) 58%, transparent);
+  box-shadow: none;
+}
+
+.waveform-marker-item.marker-add-preview {
+  width: 8px;
+  opacity: .72;
+  pointer-events: none;
+}
+.marker-add-preview > span:last-child {
+  position: absolute;
+  left: 16px;
+  padding-inline: 5px;
+  border-radius: 4px;
+  white-space: nowrap;
+  color: var(--text-primary);
+  background: var(--bg-overlay);
+  font: 12px/16px var(--font-sans);
+}
+.marker-add-preview > span.before-point { left: auto; right: 16px; }
 .waveform-marker-item.region {
   height: 12px;
   top: 2px;
