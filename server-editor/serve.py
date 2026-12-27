@@ -3944,7 +3944,12 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
                         project_path = server.project.json_path
                     if project_path is None:
                         raise ValueError("未绑定工程")
-                    output = project_mp3_m4a(source, project_path.parent, ffmpeg_path=editor_ffmpeg_binary())
+                    directory = project_path.parent
+                    if server.sample_path is not None and project_path.resolve() == server.sample_path:
+                        # The sample directory disappears when the session ends.
+                        # A converted recording can outlive it in a saved copy.
+                        directory = default_app_data_root() / "sample-media"
+                    output = project_mp3_m4a(source, directory, ffmpeg_path=editor_ffmpeg_binary())
                     proof = _mp3_import_proof(output)
                     with server.settings_lock:
                         server._check_project_binding_locked(binding)

@@ -397,6 +397,39 @@ test('cancelling a manually restarted download retires its obsolete retry card',
   expect(await page.evaluate(() => window.__installCalls.length)).toBe(2);
 });
 
+test('alignment model shortcut keeps the active download cancellable when another model is selected', async ({ page }) => {
+  await mockLocalRuntimeBackend(page);
+  const [downloading, other] = await page.evaluate(() => {
+    const models = window.MAWLauncher.config.alignmentModels;
+    models.forEach((model, i) => Object.assign(model, {
+      runtimeAvailable: true, installed: i !== 0, status: i ? 'installed' : 'missing',
+    }));
+    return models.map(model => model.id);
+  });
+  const shortcut = page.locator('#openAlignmentModelSettings');
+  const action = page.locator('#prepareAlignmentModel');
+  const selected = page.locator('#localAlignmentModelList [aria-pressed=true]');
+  await page.locator('#navToolbox').click();
+  await page.locator('#toolboxTimestampsTab').click();
+  await page.locator('#toolboxTimestampModel').selectOption(downloading);
+  await shortcut.click();
+  await action.click();
+  await expect(action).toHaveText('取消下载');
+  await page.locator('#navToolbox').click();
+  await page.locator('#toolboxTimestampModel').selectOption(other);
+  await shortcut.click();
+  await expect(selected).toHaveAttribute('data-model-id', downloading);
+  await expect(action).toBeVisible();
+  await action.click();
+  await expect(action).toHaveText('正在取消……');
+  await expect(action).toBeDisabled();
+  await page.evaluate(() => window.MAWLauncher.onBackendEvent({ type: 'alignmentPrepareCancelled' }));
+  await page.locator('#navToolbox').click();
+  await expect(page.locator('#toolboxTimestampModel')).toHaveValue(other);
+  await shortcut.click();
+  await expect(selected).toHaveAttribute('data-model-id', other);
+});
+
 test('alignment download and OCR install both expose Cancel in place until their own acknowledgement', async ({ page }) => {
   await mockLocalRuntimeBackend(page);
   await openRuntimeSettings(page);
