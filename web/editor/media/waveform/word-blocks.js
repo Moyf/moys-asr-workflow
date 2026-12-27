@@ -251,6 +251,12 @@ export function createWordBlocks(dependencies) {
       this.cancelWordDrag();
       this.cancelHoverSeekPreview();
       this.focusWaveform();
+      // 连续打轴时，字词块与中缝也属于已占用的主轨，不能调整原有时间码。
+      const textTiming = this.options.getTextTimingEntry?.();
+      if (textTiming && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey) {
+        this._wordQuickEditClick = null;
+        return this.beginBlockedCueCreateDrag(event, index, 'main', row, textTiming);
+      }
       // 双击字词块 → 字词快速编辑气泡。字词条带在选中刷新时会重建替换
       // 元素（原生 dblclick 的两次 click 目标不一致，不会触发），因此按
       // pointerdown 序列自行识别双击（500ms 内两次按下同一字词，与系统

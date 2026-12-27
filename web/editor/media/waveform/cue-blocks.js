@@ -374,6 +374,7 @@ export function createWaveformModule(dependencies) {
           // Track a completed stationary press across DOM replacements;
           // native dblclick cannot be dispatched to two different elements.
           if (this.options.wordTiming?.enabled && event.button === 0 && this.tool !== 'razor'
+              && !this.options.getTextTimingEntry?.()
               && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey
               && !(/** @type {Element} */ (event.target)).closest('.waveform-cue-handle')) {
             const prior = this._lastWordModeCuePress;
