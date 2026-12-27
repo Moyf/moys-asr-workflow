@@ -26,6 +26,7 @@ from maw.gui_workflow import (
 
 
 DEFAULT_SERVER_PORT = DEFAULT_EDITOR_PORT
+_WINDOWS_STD_INPUT = -10
 _WINDOWS_STD_OUTPUT = -11
 _WINDOWS_STD_ERROR = -12
 _INVALID_HANDLE_VALUE = -1
@@ -55,6 +56,7 @@ def build_parser(prog: str | None = None) -> argparse.ArgumentParser:
             "  %(prog)s --shift-subtitles \"clip.srt\" --offset-ms -250 -o \"shifted.srt\"\n"
             "  %(prog)s --upgrade-project \"old.mosp\" -o \"converted.mosp\"\n"
             "  %(prog)s --server 8350\n"
+            "  %(prog)s --mcp --port 8350\n"
             "  %(prog)s --stop-server 8350\n"
             "\n"
             "API Key 仍从环境变量或 MAW 本机 .env 读取，不要把密钥写进命令行。"
@@ -63,6 +65,10 @@ def build_parser(prog: str | None = None) -> argparse.ArgumentParser:
     )
 
     server_group = parser.add_mutually_exclusive_group()
+    server_group.add_argument(
+        "--mcp", action="store_true",
+        help="通过标准输入输出提供 MCP 工具，连接已启用外部 AI 配对的本机编辑器",
+    )
     server_group.add_argument(
         "--server",
         nargs="?",
@@ -98,7 +104,7 @@ def build_parser(prog: str | None = None) -> argparse.ArgumentParser:
         choices=("auto", "cpu", "nvenc", "amf", "qsv"),
         help="烧录视频编码器（仅 --burn；默认 auto，硬件失败自动回退 CPU）",
     )
-    parser.add_argument("--port", type=_port_value, help="用 --server/--stop-server 指定端口的另一种写法")
+    parser.add_argument("--port", type=_port_value, help="--server、--stop-server 或 --mcp 使用的编辑器端口（默认 8350）")
     parser.add_argument("server_project", nargs="?", metavar="PROJECT", help="Server 启动时打开的 .mosp/.json 工程")
     parser.add_argument("--media", dest="server_media", help="Server 工程的媒体路径覆盖")
     parser.add_argument("-s", "--stickers", help="表情包目录（Server 或工程 HTML 使用）")
@@ -181,6 +187,22 @@ def main(argv: Sequence[str] | None = None) -> int:
     prepare_cli_stdio()
     parser = build_parser()
     args = parser.parse_args(argv)
+    if args.mcp:
+        raw = list(sys.argv[1:] if argv is None else argv)
+        options = [arg for arg in raw if arg != "--mcp"]
+        port_only = ((len(options) == 2 and options[0] == "--port")
+                     or (len(options) == 1 and options[0].startswith("--port=")))
+        if raw.count("--mcp") != 1 or (options and not port_only):
+            parser.error("--mcp 只能与 --port 一起使用")
+        from maw.mcp_stdio import serve
+
+        stdin = sys.stdin
+        if stdin is None and os.name == "nt":
+            stdin = _windows_stream(_WINDOWS_STD_INPUT)
+        reader, writer = getattr(stdin, "buffer", None), getattr(sys.stdout, "buffer", None)
+        if reader is None or writer is None:
+            return 1
+        return serve(args.port or DEFAULT_SERVER_PORT, reader, writer)
     if args.html and not standalone_editor_supported():
         parser.error(RETIREMENT_MESSAGE)
     if args.html:
@@ -397,8 +419,9 @@ def _windows_stream(handle_number: int) -> io.TextIOBase | None:
         handle = ctypes.windll.kernel32.GetStdHandle(handle_number)
         if handle in (0, _INVALID_HANDLE_VALUE):
             return None
-        fd = msvcrt.open_osfhandle(handle, os.O_WRONLY | os.O_BINARY)
-        return os.fdopen(fd, "w", encoding="utf-8", errors="replace", buffering=1, closefd=False)
+        reading = handle_number == _WINDOWS_STD_INPUT
+        fd = msvcrt.open_osfhandle(handle, (os.O_RDONLY if reading else os.O_WRONLY) | os.O_BINARY)
+        return os.fdopen(fd, "r" if reading else "w", encoding="utf-8", errors="replace", buffering=1, closefd=False)
     except (AttributeError, OSError, ValueError):
         return None
 
@@ -423,7 +446,7 @@ def _run_transcription(parser: argparse.ArgumentParser, args: argparse.Namespace
     if args.encoder:
         parser.error("--encoder 仅适用于 --burn")
     if args.port is not None or args.server_project or args.server_media or args.no_open or args.no_waveform or args.waveform_peaks_per_second is not None:
-        parser.error("--port、Server 工程和 Server 专用参数只能与 --server/--stop-server 一起使用")
+        parser.error("转写不支持 --port、Server 工程和 Server 专用参数")
     if args.outputs and len(args.outputs) > 2:
         parser.error("-o/--output 最多接受两个路径：SRT 和 MOSP")
     if args.outputs and args.mosp_output:

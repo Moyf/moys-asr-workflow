@@ -49,6 +49,10 @@ export function initEditorAgentBridge(MaweCommandPalette) {
   const includeSecondary = /** @type {HTMLInputElement} */ (document.getElementById('agent-bridge-secondary'));
   const pairing = /** @type {HTMLTextAreaElement} */ (document.getElementById('agent-bridge-pairing'));
   const grant = document.getElementById('agent-bridge-grant');
+  const mcpForm = document.getElementById('agent-bridge-mcp');
+  const mcpCode = /** @type {HTMLInputElement} */ (document.getElementById('agent-bridge-mcp-code'));
+  const mcpLink = /** @type {HTMLButtonElement} */ (document.getElementById('agent-bridge-mcp-link'));
+  const mcpStatus = document.getElementById('agent-bridge-mcp-status');
   const status = document.getElementById('agent-bridge-status');
   const retry = /** @type {HTMLButtonElement} */ (document.getElementById('agent-bridge-retry'));
   const submit = /** @type {HTMLButtonElement} */ (form.querySelector('button[type="submit"]'));
@@ -103,6 +107,7 @@ export function initEditorAgentBridge(MaweCommandPalette) {
   notice.addEventListener('focusin', () => window.clearTimeout(noticeTimer));
   notice.addEventListener('focusout', () => window.setTimeout(scheduleNotice, 0));
   function resetForm() {
+    mcpCode.value = '';
     form.querySelectorAll('.agent-bridge-permissions input').forEach(node => { /** @type {HTMLInputElement} */ (node).checked = false; });
     scope.value = 'tracks'; scopeExplicit = false; approval.value = ''; includeSecondary.checked = false;
   }
@@ -132,6 +137,7 @@ export function initEditorAgentBridge(MaweCommandPalette) {
   function markInvalid(target) {
     if (!target || target !== connection || target.invalid) return;
     target.invalid = true;
+    renderMcp();
     pairing.value = '';
     /** @type {HTMLButtonElement} */ (document.getElementById('agent-bridge-copy')).disabled = true;
     showStatus('原授权字幕已失效，请重新配对。');
@@ -207,11 +213,48 @@ export function initEditorAgentBridge(MaweCommandPalette) {
 
   function clearGrant() {
     window.clearTimeout(expiryTimer);
+    mcpCode.value = '';
+    renderMcp();
     pairing.value = '';
     /** @type {HTMLButtonElement} */ (document.getElementById('agent-bridge-copy')).disabled = true;
     grant.hidden = true;
     grantDetails = null; renderGrant();
   }
+
+  const mcpMessages = {
+    linked: 'MCP 已连接。回到同一客户端，重新调用刚才的工具。',
+    linking: '正在连接 MCP…',
+    invalid: '连接码无效、已使用或已过期。请在客户端重新获取。',
+    unknown: '未能确认连接状态。请撤销此窗口授权后重新配对。',
+  };
+  function renderMcp() {
+    const state = connection?.mcp;
+    mcpCode.disabled = mcpLink.disabled = !connection || connection.invalid || (!!state && state !== 'invalid');
+    if (mcpCode.disabled) mcpCode.value = '';
+    mcpForm.classList.toggle('is-linked', state === 'linked');
+    mcpStatus.textContent = state && !connection.invalid ? MAWE_I18N.translateText(mcpMessages[state]) : '';
+  }
+  mcpForm.addEventListener('submit', async event => {
+    event.preventDefault();
+    const target = connection;
+    if (!target?.session || mcpLink.disabled || !ready()) return;
+    const authorized = target.session.checkAuthorization();
+    if (authorized === false) markInvalid(target);
+    if (authorized !== true) return;
+    const code = mcpCode.value.replace(/[ -]/g, '').toUpperCase();
+    if (!/^[0-9A-F]{10}$/.test(code)) {
+      target.mcp = 'invalid'; renderMcp(); mcpCode.focus(); return;
+    }
+    target.mcp = 'linking'; renderMcp();
+    try {
+      const response = await post('link-mcp', { ...target.keys, code }, { signal: target.controller.signal });
+      if (response.status === 403) target.mcp = 'invalid';
+      else target.mcp = response.ok && (await response.json()).ok === true ? 'linked' : 'unknown';
+    } catch {
+      target.mcp = 'unknown';
+    }
+    if (target === connection) renderMcp();
+  });
 
   /** @param {string} action @param {object} body @param {{signal?: AbortSignal, keepalive?: boolean}} [options] */
   function post(action, body, { signal, keepalive = false } = {}) {
@@ -313,7 +356,7 @@ export function initEditorAgentBridge(MaweCommandPalette) {
   MaweState.observeProjectLoad(() => { pause(); clearAiRecords(); records.replaceChildren(); });
   window.addEventListener('pagehide', () => { active = false; pause(); });
   window.addEventListener('pageshow', () => { active = true; });
-  document.addEventListener('mawe:languagechange', () => { translateAgentUi(); showStatus(); renderTask(); renderGrant(); });
+  document.addEventListener('mawe:languagechange', () => { translateAgentUi(); showStatus(); renderTask(); renderGrant(); renderMcp(); });
   dialog.addEventListener('close', resetForm);
   document.getElementById('agent-bridge-close').addEventListener('click', () => dialog.close());
   document.getElementById('agent-bridge-revoke').addEventListener('click', pause);
@@ -374,9 +417,11 @@ export function initEditorAgentBridge(MaweCommandPalette) {
       pairing.value = JSON.stringify({ server: window.location.origin, windowId: keys.windowId, credential });
       /** @type {HTMLButtonElement} */ (document.getElementById('agent-bridge-copy')).disabled = false;
       grant.hidden = false;
+      renderMcp();
       grantDetails = { permissions, scope: selectedScope, includeSecondary: secondaryAllowed }; renderGrant();
-      showStatus(permissions.length ? '已连接。' : secondaryAllowed ? '已授权只读访问；每次指定的双语轨也可读取。' : '已授权只读访问。');
+      showStatus(permissions.length ? '已授权此窗口。' : secondaryAllowed ? '已授权只读访问；每次指定的双语轨也可读取。' : '已授权只读访问。');
       renderTask();
+      if (dialog.open) mcpForm.scrollIntoView({ block: 'nearest' });
       expiryTimer = window.setTimeout(() => { showStatus('连接已过期或失去租约。'); void retire(true); renderTask(); }, Math.max(0, target.deadline - Date.now()));
       void poll(target);
     } catch {
@@ -391,7 +436,7 @@ export function initEditorAgentBridge(MaweCommandPalette) {
   });
 
   MaweCommandPalette?.register({
-    id: 'agent.read-only', title: '外部 Agent 连接与配对', category: '工程', keywords: ['Orca', 'pair', 'bridge'],
+    id: 'agent.read-only', title: '外部 Agent 连接与配对', category: '工程', keywords: ['Orca', 'pair', 'bridge', 'MCP'],
     run: openManager,
   });
   MaweCommandPalette?.register({

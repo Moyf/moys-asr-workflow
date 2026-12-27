@@ -5293,8 +5293,14 @@
   #agent-bridge-dialog :is(h3, p) { margin: 0; }
   #agent-bridge-dialog label { margin: 0; }
   #agent-bridge-dialog label:has(> #agent-bridge-approval), #agent-bridge-dialog label:has(> #agent-bridge-scope) { display: grid; gap: 8px; }
-  #agent-bridge-approval { box-sizing: border-box; width: 100%; min-width: 0; background: var(--bg-input); color: var(--text-primary); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 6px 8px; font-size: 14px; transition: border-color var(--t-fast), box-shadow var(--t-fast); }
-  #agent-bridge-approval:focus { outline: none; border-color: var(--accent); box-shadow: var(--focus-ring); }
+  #agent-bridge-approval, #agent-bridge-mcp-code { box-sizing: border-box; width: 100%; min-width: 0; background: var(--bg-input); color: var(--text-primary); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 6px 8px; font-size: 14px; transition: border-color var(--t-fast), box-shadow var(--t-fast); }
+  #agent-bridge-approval:focus, #agent-bridge-mcp-code:focus { outline: none; border-color: var(--accent); box-shadow: var(--focus-ring); }
+  #agent-bridge-mcp { padding-block: 12px; border-block: 1px solid var(--border); }
+  #agent-bridge-mcp.is-linked > :not(#agent-bridge-mcp-status) { display: none; }
+  #agent-bridge-mcp .actions { display: grid; grid-template-columns: minmax(0, 1fr) auto; margin: 0; }
+  #agent-bridge-mcp-code { font-family: monospace; }
+  #agent-bridge-mcp-hint { color: var(--text-secondary); font-size: 12px; }
+  #agent-bridge-mcp-status:empty { display: none; }
   #agent-bridge-dialog details[open] summary { margin-bottom: 8px; }
   #agent-bridge-dialog .actions { margin-top: 0; gap: 8px; }
   #agent-bridge-status:not(:empty) { margin-block: 12px; }

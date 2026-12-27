@@ -4012,7 +4012,7 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
                 raise denied()
             authorization = self.headers.get_all("Authorization", [])
             origins = self.headers.get_all("Origin", [])
-            agent = route == "agent/request"
+            agent = route in ("agent/request", "agent/connect-mcp")
             channel, _, action = route.partition("/")
             if agent:
                 if (origins or any(name.lower().startswith("sec-fetch-") for name in self.headers)
@@ -4033,7 +4033,11 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
                     or len(self.headers.get_all("Content-Length", [])) != 1):
                 raise invalid()
             self.connection.settimeout(3)
-            body = self.read_json_request(max_bytes=MAX_REPLY_BYTES if action == "reply" or agent else 4096)
+            body = self.read_json_request(max_bytes=MAX_REPLY_BYTES if action in ("reply", "request") else 4096)
+            if route == "agent/connect-mcp":
+                result = bridge.connect_mcp(authorization[0].removeprefix("Bearer "), body)
+                self.send_json(HTTPStatus.OK, result)
+                return
             if agent:
                 def send_result(receipt):
                     try:

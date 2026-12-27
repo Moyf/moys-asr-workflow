@@ -60,7 +60,7 @@ async function approve(dialog, includeSecondary = false) {
   await expect(scope).not.toBeChecked();
   if (includeSecondary) await scope.check();
   await dialog.locator('#agent-bridge-approval').fill(approval);
-  await dialog.locator('button[type="submit"]').click();
+  await dialog.locator('#agent-bridge-form button[type="submit"]').click();
 }
 
 async function pair(page, { keepOpen = false, includeSecondary = false } = {}) {

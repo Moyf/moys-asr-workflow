@@ -10,7 +10,8 @@ import unittest
 from unittest.mock import Mock
 
 from maw.editor_agent_bridge import (
-    MAX_WINDOWS, PAIRING_SECONDS, WINDOW_SECONDS, BridgeError, EditorAgentBridge, validate_reply,
+    MAX_WINDOWS, MCP_BEARER, MCP_LINK_SECONDS, PAIRING_SECONDS, WINDOW_SECONDS,
+    BridgeError, EditorAgentBridge, validate_reply,
 )
 from tests.test_local_editor_server import server_editor
 
@@ -20,6 +21,36 @@ def probe(count, *, track_id="main", role="main"):
 
 
 class EditorAgentBridgeHeaderTests(unittest.TestCase):
+    def test_mcp_only_uses_an_enabled_loopback_agent_channel(self):
+        ticket = MCP_BEARER + "T" * 43
+        for enabled, headers, expected in (
+            (True, {}, 200), (False, {}, 403),
+            (True, {"Origin": "http://127.0.0.1:8123"}, 403),
+            (True, {"Sec-Fetch-Site": "same-origin"}, 403),
+            (True, {"Host": "localhost:8123"}, 403),
+            (True, {"Authorization": "Bearer maw-agent-" + "X" * 43}, 403),
+            (True, {"Transfer-Encoding": "chunked"}, 400),
+        ):
+            with self.subTest(headers=list(headers), enabled=enabled):
+                handler = object.__new__(server_editor.EditorRequestHandler)
+                handler.server = SimpleNamespace(server_address=("127.0.0.1", 8123),
+                    agent_bridge=EditorAgentBridge("A" * 43 if enabled else ""))
+                handler.path = "/api/agent-bridge/agent/connect-mcp"
+                handler.client_address = ("127.0.0.1", 12345)
+                handler.connection = Mock()
+                handler.send_json = Mock()
+                handler.rfile = BytesIO(b"{}")
+                handler.headers = HTTPMessage()
+                for key, value in {"Host": "127.0.0.1:8123", "Authorization": "Bearer " + ticket,
+                                   "Content-Type": "application/json", "Content-Length": "2", **headers}.items():
+                    handler.headers[key] = value
+                handler.do_POST()
+                status, body = handler.send_json.call_args.args
+                self.assertEqual(status, expected)
+                self.assertNotIn(ticket, str(body))
+                if expected == 200:
+                    self.assertEqual(set(body), {"status", "code", "expiresIn"})
+
     def test_register_keeps_host_and_origin_exact_except_for_the_default_http_port(self):
         for port, host, origin, expected in (
             (80, "127.0.0.1", "http://127.0.0.1", 200),
@@ -98,6 +129,52 @@ class EditorAgentBridgeTests(unittest.TestCase):
         self.assert_status(HTTPStatus.FORBIDDEN, self.bridge.register, {"approval": self.target["windowSecret"]})
         self.assert_status(HTTPStatus.FORBIDDEN, self.bridge.editor, "poll", other)
         self.assert_status(HTTPStatus.FORBIDDEN, self.editor, "poll", windowSecret=self.grant)
+
+    def test_mcp_link_is_single_use_bound_to_the_approved_window_and_four_commands(self):
+        ticket, other = (MCP_BEARER + c * 43 for c in "XY")
+        link = self.bridge.connect_mcp(ticket, {})
+        self.assertEqual(self.bridge.connect_mcp(ticket, {})["code"], link["code"])
+        self.assert_status(403, self.request, ticket, command="editor.context", payload={})
+        self.assert_status(403, self.editor, "link-mcp", windowSecret=self.grant, code=link["code"])
+        self.assert_status(400, self.editor, "link-mcp", code=link["code"], permissions=["replace_text"])
+        self.editor("link-mcp", code=link["code"])
+        self.assertEqual(self.bridge.connect_mcp(ticket, {}),
+                         {"status": "connected", "windowId": self.target["windowId"]})
+        other_code = self.bridge.connect_mcp(other, {})["code"]
+        self.assert_status(403, self.editor, "link-mcp", code=other_code)
+        self.assert_status(403, self.request, other, command="editor.context", payload={})
+        self.assert_status(403, self.request, link["code"], command="editor.context", payload={})
+        other_window = self.register_window()
+        self.bridge.editor("pair", other_window)
+        self.assert_status(403, self.bridge.editor, "link-mcp", {**other_window, "code": link["code"]})
+        self.assert_status(403, self.request, ticket, command="editor.context", payload={}, windowId=other_window["windowId"])
+        self.assert_status(403, self.request, ticket, command="editor.context", payload={}, secondaryTrackId="fr")
+        self.assert_status(403, self.request, ticket, command="editor.snapshot")
+        self.assert_status(403, self.request, ticket, command="editor.notify", payload={"text": "hi"})
+        self.editor("close")
+        self.assert_status(403, self.request, ticket, command="editor.context", payload={})
+        self.assertEqual(self.bridge.connect_mcp(ticket, {})["status"], "pairing_required")
+
+    def test_mcp_link_timeout_capacity_and_revocation_cannot_enable_access(self):
+        def client(i):
+            return MCP_BEARER + str(i).zfill(43)
+
+        pending = [self.bridge.connect_mcp(client(i), {}) for i in range(MAX_WINDOWS)]
+        self.assert_status(503, self.bridge.connect_mcp, client(MAX_WINDOWS), {})
+        self.offset += MCP_LINK_SECONDS
+        self.target = self.register_window()
+        self.assert_status(403, self.editor, "link-mcp", code=pending[0]["code"])
+        self.editor("pair")
+        self.assert_status(403, self.editor, "link-mcp", code=pending[0]["code"])
+        link = self.bridge.connect_mcp(client(0), {})
+        self.editor("link-mcp", code=link["code"])
+        self.offset += WINDOW_SECONDS
+        self.assert_status(403, self.request, client(0), command="editor.context", payload={})
+        pending = self.bridge.connect_mcp(client(1), {})
+        self.bridge.revoke_all()
+        self.target = self.register_window()
+        self.editor("pair")
+        self.assert_status(403, self.editor, "link-mcp", code=pending["code"])
 
     def test_repair_requires_a_new_window_and_late_reply_cannot_satisfy_it(self):
         with ThreadPoolExecutor(max_workers=1) as executor:

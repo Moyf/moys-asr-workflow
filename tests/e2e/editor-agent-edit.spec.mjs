@@ -1,12 +1,15 @@
 import { expect, test } from '@playwright/test';
+import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
+import { once } from 'node:events';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { request as httpRequest } from 'node:http';
 import { join } from 'node:path';
+import { createInterface } from 'node:readline';
 import { createUtilsModule as createProjectTracks } from '../../web/shared/utils/project-tracks.js';
 import {
   cleanupTempDir, closeSettingsPanels, disableOnboarding, findFreePort, generateWav,
-  generateWaveformPayload, getMainTrack, makeTempDir, openSettingsPage, startServer,
+  generateWaveformPayload, getMainTrack, makeTempDir, openSettingsPage, PYTHON_RUNNER, startServer,
 } from './helpers.mjs';
 
 // The real pairing UI and network both carry ephemeral secrets. Never record them,
@@ -253,6 +256,87 @@ async function sendProofreadingTask(page, index) {
   await dialog.locator('button[type="submit"]').click();
   return dialog;
 }
+
+test('MCP stdio links one authorized selection, reviews a claimed task and respects revocation', async ({ page }) => {
+  await openEditor(page);
+  const client = spawn(PYTHON_RUNNER.command,
+    [...PYTHON_RUNNER.prefixArgs, 'maw_gui.py', '--mcp', '--port', new URL(server.url).port],
+    { windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'] });
+  const closed = once(client, 'close');
+  const lines = createInterface({ input: client.stdout })[Symbol.asyncIterator]();
+  let sequence = 0;
+  const send = message => client.stdin.write(JSON.stringify({ jsonrpc: '2.0', ...message }) + '\n');
+  async function request(method, params) {
+    const id = ++sequence;
+    send({ id, method, params });
+    const { value } = await lines.next();
+    expect(typeof value).toBe('string');
+    expect(value.includes(approval) || /maw-agent-|"(?:windowId|credential|windowSecret)"/.test(value)).toBe(false);
+    const reply = JSON.parse(value);
+    expect(reply.id).toBe(id);
+    expect(reply.error).toBeUndefined();
+    return reply.result;
+  }
+  async function call(name, args = {}, isError = false) {
+    const reply = await request('tools/call', { name, arguments: args });
+    expect(reply.isError).toBe(isError);
+    expect(JSON.parse(reply.content[0].text)).toEqual(reply.structuredContent);
+    return reply.structuredContent;
+  }
+  try {
+    await request('initialize', { protocolVersion: '2025-11-25', capabilities: {}, clientInfo: { name: 'test', version: '1' } });
+    send({ method: 'notifications/initialized' });
+    expect((await request('tools/list', {})).tools.map(tool => tool.name))
+      .toEqual(['get_context', 'get_task', 'propose', 'get_result']);
+    const link = await call('get_context', {}, true);
+    expect(link.reason).toBe('pairing_required');
+    await cue(page, 0).click();
+    await pair(page, ['replace_text'], { scope: 'selection' });
+    await manager(page);
+    const field = page.locator('#agent-bridge-mcp-code');
+    const status = page.locator('#agent-bridge-mcp-status');
+    await expect(page.locator('#agent-bridge-status')).toHaveText('已授权此窗口。');
+    await expect(status).toBeEmpty();
+    await field.fill('expired');
+    await page.locator('#agent-bridge-mcp-link').click();
+    await expect(status).toContainText('连接码无效');
+    expect((await call('get_task', {}, true)).code === link.code).toBe(true);
+    await field.fill(link.code.toLowerCase());
+    await field.press('Enter');
+    await expect(status).toContainText('MCP 已连接');
+    await expect(field).toBeDisabled();
+    await expect(field).toBeHidden();
+    await page.locator('#agent-bridge-close').click();
+    await cue(page, 1).click();
+    const context = await call('get_context');
+    expect(context.selection.refs).toEqual([ref('first')]);
+    expect(context.tracks[0].segments).toEqual([expect.objectContaining(segments[0])]);
+    expect(await call('get_task')).toEqual({ status: 'idle' });
+    await sendProofreadingTask(page, 0);
+    const task = await call('get_task');
+    expect(task).toMatchObject({ status: 'task', prompt: '校对' });
+    const batch = await call('propose', { taskId: task.taskId, snapshotId: task.context.snapshotId,
+      operations: [replace('first', '通过 MCP 核对')] });
+    expect(batch.status).toBe('pending');
+    const batchRef = { batchId: batch.batchId };
+    expect((await call('get_result', batchRef)).status).toBe('pending');
+    await expect(cue(page, 0)).toHaveText('第一句');
+    await apply(page);
+    await expect(cue(page, 0)).toHaveText('通过 MCP 核对');
+    expect(await call('get_result', batchRef)).toMatchObject({ status: 'applied', results: [{ id: 'first', status: 'applied' }] });
+    await page.keyboard.press('Control+z');
+    await expect(cue(page, 0)).toHaveText('第一句');
+    await manager(page);
+    await page.locator('#agent-bridge-revoke').click();
+    await expect(page.locator('#agent-bridge-status')).toContainText('确认撤销');
+    expect((await call('get_context', {}, true)).reason).toBe('forbidden');
+    expect((await call('get_result', batchRef, true)).reason).toBe('not_connected');
+    expect((await call('get_context', {}, true)).reason).toBe('pairing_required');
+  } finally {
+    client.stdin.end();
+    expect((await closed)[0]).toBe(0);
+  }
+});
 
 test('an unselected oversized overlay ID does not block the fixed main cue or its task', async ({ page }) => {
   const overlayId = '😀'.repeat(81);

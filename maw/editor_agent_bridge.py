@@ -4,6 +4,7 @@ from dataclasses import dataclass, field
 from hashlib import sha256
 from http import HTTPStatus
 import json
+from math import ceil
 import re
 import secrets
 from threading import Condition
@@ -11,12 +12,17 @@ from time import monotonic
 
 PREFIX = "/api/agent-bridge/"
 AGENT_BEARER = "maw-agent-"
+MCP_BEARER = AGENT_BEARER + "mcp-"
+MCP_LINK_SECONDS = 120
+MCP_TOOLS = {"get_context": "editor.context", "get_task": "editor.nextTask",
+             "propose": "editor.propose", "get_result": "editor.result"}
 LEGACY_COMMANDS = frozenset({"editor.snapshot", "editor.probe"})
 NEW_COMMANDS = frozenset({"editor.context", "editor.nextTask", "editor.propose", "editor.result", "editor.notify"})
 COMMANDS = LEGACY_COMMANDS | NEW_COMMANDS
 ACTIONS = frozenset({"replace_text", "set_color", "add_review", "add_marker", "add_gap", "bind_sticker", "notify"})
 EDITOR_ACTION_FIELDS = {
     "poll": (), "pair": (), "close": (), "reply": ("deliveryId", "result"), "commit": ("deliveryId",),
+    "link-mcp": ("code",),
 }
 PAIRING_SECONDS = 600
 WINDOW_SECONDS = 12
@@ -55,6 +61,12 @@ def matches(provided, expected):
             and bool(expected) and secrets.compare_digest(provided, expected))
 
 
+def _mcp_digest(bearer):
+    if not isinstance(bearer, str) or not re.fullmatch(MCP_BEARER + r"[A-Za-z0-9_-]{43}", bearer):
+        raise denied()
+    return sha256(bearer.encode("ascii")).hexdigest()
+
+
 def fields(value, *names):
     if not isinstance(value, dict) or value.keys() != set(names):
         raise invalid()
@@ -82,6 +94,7 @@ class EditorWindow:
     secret: str
     deadline: float
     grant: str = ""
+    mcp_digest: str = ""
     grant_deadline: float = 0
     include_secondary: bool = False
     pending: Delivery | None = None
@@ -105,6 +118,8 @@ class EditorAgentBridge:
         self._clock = clock
         self._changed = Condition()
         self._windows: dict[str, EditorWindow] = {}
+        # The display code identifies a pending client, but never authorizes a request.
+        self._mcp_links: dict[str, tuple[str, float]] = {}
         self._revoking = False
 
     @property
@@ -130,7 +145,34 @@ class EditorAgentBridge:
             self._changed.notify_all()
             self._changed.wait_for(lambda: not any(w.transmitting for w in self._windows.values()))
             self._windows.clear()
+            self._mcp_links.clear()
             self._revoking = False
+
+    def connect_mcp(self, bearer, body):
+        """Only the stdio process has the private ticket. Never return a window grant."""
+        fields(body)
+        if not self.enabled:
+            raise denied()
+        digest = _mcp_digest(bearer)
+        with self._changed:
+            if self._revoking:
+                raise denied()
+            now = self._clock()
+            self._prune_windows(now)
+            for window_id, window in self._windows.items():
+                if window.authorized(now) and matches(digest, window.mcp_digest):
+                    return {"status": "connected", "windowId": window_id}
+            self._mcp_links = {code: entry for code, entry in self._mcp_links.items() if entry[1] > now}
+            for code, (key, deadline) in self._mcp_links.items():
+                if matches(digest, key):
+                    return {"status": "pairing_required", "code": code, "expiresIn": ceil(deadline - now)}
+            if len(self._mcp_links) >= MAX_WINDOWS:
+                raise BridgeError(HTTPStatus.SERVICE_UNAVAILABLE, "link_limit")
+            code = secrets.token_hex(5).upper()
+            while code in self._mcp_links:
+                code = secrets.token_hex(5).upper()
+            self._mcp_links[code] = (digest, now + MCP_LINK_SECONDS)
+            return {"status": "pairing_required", "code": code, "expiresIn": MCP_LINK_SECONDS}
 
     def register(self, body):
         fields(body, "approval")
@@ -194,6 +236,13 @@ class EditorAgentBridge:
                 return {"credential": window.grant, "expiresIn": PAIRING_SECONDS}
             elif not window.authorized(now):
                 raise denied()
+            elif action == "link-mcp":
+                code = opaque(body["code"])
+                link = self._mcp_links.get(code)
+                if window.mcp_digest or not link or link[1] <= now:
+                    raise denied()
+                window.mcp_digest = link[0]
+                del self._mcp_links[code]
             elif action == "poll":
                 window.deadline = now + WINDOW_SECONDS
                 delivery = window.pending
@@ -229,11 +278,14 @@ class EditorAgentBridge:
             now = self._clock()
             self._prune_windows(now)
             window = self._windows.get(window_id)
-            if not window or not window.authorized(now) or not matches(bearer, window.grant):
+            if not window or not window.authorized(now):
                 raise denied()
             command = body["command"]
             if not isinstance(command, str) or command not in COMMANDS:
                 raise denied()
+            if not matches(bearer, window.grant):
+                if command not in MCP_TOOLS.values() or not matches(_mcp_digest(bearer), window.mcp_digest):
+                    raise denied()
             if command in NEW_COMMANDS:
                 if "payload" not in body:
                     raise invalid()
