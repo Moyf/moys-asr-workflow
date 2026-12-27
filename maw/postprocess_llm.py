@@ -1376,16 +1376,16 @@ def _is_loopback_host(host: str | None) -> bool:
 
 def _response_content(body: JsonValue) -> str:
     if not isinstance(body, dict):
-        raise LlmClientError("LLM response must be a JSON object")
+        raise LlmClientError("LLM response must be a JSON object", category="protocol")
     choices = body.get("choices")
     if not isinstance(choices, list) or not choices or not isinstance(choices[0], dict):
-        raise LlmClientError("LLM response is missing choices[0]")
+        raise LlmClientError("LLM response is missing choices[0]", category="protocol")
     message = choices[0].get("message")
     if not isinstance(message, dict):
-        raise LlmClientError("LLM response is missing message content")
+        raise LlmClientError("LLM response is missing message content", category="protocol")
     content = message.get("content")
     if not isinstance(content, str):
-        raise LlmClientError("LLM response is missing message content")
+        raise LlmClientError("LLM response is missing message content", category="protocol")
     return content
 
 
@@ -1436,6 +1436,15 @@ def _close_truncated_json(value: str) -> str | None:
     return repaired + "".join(closer_for[opener] for opener in reversed(stack))
 
 
+def _unique_fields(pairs: list[tuple[str, JsonValue]]) -> dict[str, JsonValue]:
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise json.JSONDecodeError("Duplicate JSON field", "", 0)
+        result[key] = value
+    return result
+
+
 def _loads_with_trailing_repair(content: str) -> JsonValue:
     """json.loads with one best-effort repair for truncated JSON suffixes.
 
@@ -1445,12 +1454,12 @@ def _loads_with_trailing_repair(content: str) -> JsonValue:
     protocol retry still happens.
     """
     try:
-        return json.loads(content)
+        return json.loads(content, object_pairs_hook=_unique_fields)
     except json.JSONDecodeError as error:
         repaired = _close_truncated_json(content)
         if repaired is not None:
             try:
-                return json.loads(repaired)
+                return json.loads(repaired, object_pairs_hook=_unique_fields)
             except json.JSONDecodeError:
                 pass
         raise error from None

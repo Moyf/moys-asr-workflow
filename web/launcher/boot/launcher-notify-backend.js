@@ -18,16 +18,17 @@ function rememberBatchNotificationEvent(event) {
   const notification = state.batchNotification;
   if (!notification) return;
   const nested = event.item && typeof event.item === "object" ? event.item : {};
-  const status = event.status || nested.status || "";
-  if (!["done", "failed", "cancelled", "skipped"].includes(status)) return;
+  const fileStatus = event.status || nested.status || "";
+  if (!["done", "failed", "cancelled", "skipped"].includes(fileStatus)) return;
+  const status = fileStatus === "done" && (event.postprocessStatus || nested.postprocessStatus) === "partial" ? "partial" : fileStatus;
   const key = String(event.itemId ?? event.id ?? nested.itemId ?? nested.id ?? (event.index ?? nested.index ?? ""));
   if (!key) return;
   const previous = notification.statuses.get(key);
   if (previous === status) return;
-  if (previous === "done") notification.done -= 1;
+  if (previous === "done" || previous === "partial") notification.done -= 1;
   if (previous === "failed") notification.failed -= 1;
   notification.statuses.set(key, status);
-  if (status === "done") notification.done += 1;
+  if (status === "done" || status === "partial") notification.done += 1;
   if (status === "failed") notification.failed += 1;
 }
 function notifyBatchComplete(event) {
@@ -39,17 +40,21 @@ function notifyBatchComplete(event) {
   }
   const outcomes = Array.isArray(event.outcomes) ? event.outcomes : [];
   let done = 0;
+  let partial = 0;
   let failed = 0;
   outcomes.forEach((outcome) => {
     if (!outcome || typeof outcome !== "object") return;
-    if (outcome.status === "done") done += 1;
-    else if (outcome.status === "failed") failed += 1;
+    if (outcome.status === "done") {
+      done += 1;
+      if ((outcome.postprocessStatus || outcome.postprocess_status) === "partial") partial += 1;
+    } else if (outcome.status === "failed") failed += 1;
   });
   if (!outcomes.length) {
     // worker 异常可能没有产出 outcomes；沿用已收到的逐条事件，并把
     // 尚未落到终态的当前批次条目按失败计入，不能误报为「全部完成」。
     const total = Number(event.total) || Number(state.batchNotification?.total) || 0;
     done = Number(state.batchNotification?.done) || 0;
+    partial = [...state.batchNotification.statuses.values()].filter(status => status === "partial").length;
     failed = Number(state.batchNotification?.failed) || 0;
     if (event.status === "failed") {
       failed += Math.max(0, total - done - failed);
@@ -63,7 +68,9 @@ function notifyBatchComplete(event) {
     failed += Math.max(0, total - done - failed);
     if (!failed && !done) failed = 1;
   }
-  const body = failed > 0
+  const body = partial > 0
+    ? t("batch_progress_partial").replace("{done}", String(done - partial)).replace("{partial}", String(partial)).replace("{failed}", String(failed))
+    : failed > 0
     ? t("notify_batch_body").replace("{done}", String(done)).replace("{failed}", String(failed))
     : t("notify_batch_body_all").replace("{done}", String(done));
   sendSystemNotification(failed > 0 || event.status === "failed" ? t("notify_batch_failed_title") : t("notify_batch_title"), body);

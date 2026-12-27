@@ -38,7 +38,7 @@ from maw.postprocess import (
 )
 from maw.postprocess_translation import attach_translation_project
 from maw.postprocess_ai_cleanup import AiCleanupRequest, llm_complete, run_ai_cleanup
-from maw.postprocess_resegment import complete_boundaries, normalize_max_chars
+from maw.postprocess_resegment import complete_boundaries, fallback_limit, limit_mode, normalize_max_chars
 from maw.postprocess_io import _available_output, SubtitleArtifact, read_project, write_artifacts
 from maw.postprocess_llm import (
     DEFAULT_REASONING_MODE,
@@ -106,7 +106,7 @@ def default_postprocess_plan() -> dict[str, object]:
             {"id": "cleanup", "enabled": False, "scriptPath": "", "providerId": "deepseek", "customPrompt": "", "generateComparison": False, "cleanMarkdownSymbols": True, "reviewEnabled": False},
             {"id": "replace", "enabled": False, "replacements": [], "replacementSeparator": "arrow", "replacementTrim": True, "replacementCustomSeparator": "", "conversion": TextConversion.OFF.value},
             {"id": "proofread", "enabled": False, "providerId": "deepseek", "customPrompt": "", "generateComparison": False},
-            {"id": "resegment", "enabled": False, "providerId": "deepseek", "customPrompt": "", "generateComparison": False, "maxChars": 0},
+            {"id": "resegment", "enabled": False, "providerId": "deepseek", "customPrompt": "", "generateComparison": False, "limitMode": "inherit", "maxChars": 0, "asrMaxLen": 18, "asrMaxWords": 13},
             {"id": "ocr", "enabled": False, "videoPath": "", "videoPathMode": "", "regionMode": "full", "regionX1": 0, "regionY1": 0, "regionX2": 100, "regionY2": 100, "threshold": 0.5, "report": False},
             {"id": "translate", "enabled": False, "providerId": "deepseek", "target": "zh", "mergeBilingual": False, "embedTranslations": False, "bilingualLineOrder": "", "customPrompt": "", "generateComparison": False, "skipTargetLanguage": True},
             {"id": "burn", "enabled": False, "videoEncoder": "auto"},
@@ -160,13 +160,16 @@ def normalize_plan(raw: object) -> dict[str, object]:
                 step[key] = bool(value)
             elif key == "conversion":
                 step[key] = normalize_text_conversion_mode(value).value
+            elif key in ("asrMaxLen", "asrMaxWords"):
+                step[key] = fallback_limit(value, int(default_step[key]))
             elif key == "maxChars":
                 try:
                     step[key] = normalize_max_chars(value)
                 except ValueError:
                     step[key] = str(value)
             elif key == "target":
-                step[key] = str(value or "zh") if str(value or "zh") in TRANSLATION_TARGETS else "zh"
+                # Keep unsupported explicit targets visible to validate_plan.
+                step[key] = str(value or "zh")
             elif key == "mergeBilingual":
                 step[key] = bool(value)
             elif key == "embedTranslations":
@@ -200,6 +203,8 @@ def normalize_plan(raw: object) -> dict[str, object]:
                 step[key] = [str(item).strip() for item in value if str(item).strip()] if isinstance(value, Sequence) and not isinstance(value, (str, bytes)) else []
             else:
                 step[key] = str(value or "").strip()
+        if step_id == "resegment" and not source.get("limitMode"):
+            step["limitMode"] = "custom" if step["maxChars"] else "inherit"
         if step_id == "match":
             extra = step.get("extraSplitPunctuation")
             preserve = step.get("preservePunctuation")
@@ -423,7 +428,7 @@ def validate_plan(
                 errors.append(provider_error)
             if step_id == "resegment":
                 try:
-                    normalize_max_chars(step.get("maxChars"))
+                    limit_mode(step.get("limitMode"), normalize_max_chars(step.get("maxChars")))
                 except ValueError as error:
                     errors.append({"step": step_id, "field": "postprocessResegmentMaxChars", "message": str(error)})
             if step_id == "cleanup" and str(step.get("scriptPath") or "").strip():
@@ -480,6 +485,7 @@ class PipelineResult:
     translated_srt_path: Path | None = None
     media_path: Path | None = None
     skipped_steps: tuple[str, ...] = ()
+    fallback_batches: int = 0
 
 
 class PostprocessCancelled(RuntimeError):
@@ -767,6 +773,7 @@ def run_postprocess_pipeline(
             step_id = str(step["id"])
             manifest_steps = manifest["steps"]
             assert isinstance(manifest_steps, list)
+            manifest_steps[index - 1].pop("boundaryStats", None)
             manifest_steps[index - 1]["status"] = "running"
             _write_manifest(run_directory, manifest)
             _emit(on_event, {"stage": "step_start", "index": index, "total": len(steps), "step": step_id})
@@ -935,6 +942,8 @@ def run_postprocess_pipeline(
                 warnings.append(f"处理前后对比：{destination}")
                 manifest_steps[index - 1]["comparisonPath"] = str(destination)
             warnings.extend(artifact.warnings)
+            if step_id == "resegment" and getattr(artifact, "stats", None):
+                manifest_steps[index - 1]["boundaryStats"] = dict(artifact.stats)
             step_elapsed = time.perf_counter() - step_t0
             manifest_steps[index - 1]["status"] = "done"
             manifest_steps[index - 1]["elapsedSeconds"] = round(step_elapsed, 3)
@@ -953,6 +962,7 @@ def run_postprocess_pipeline(
             print(f"处理步骤 {step_id} 耗时 {format_elapsed(step_elapsed)}")
             _emit(on_event, {
                 "stage": "step_done",
+                "boundaryStats": manifest_steps[index - 1].get("boundaryStats", {}),
                 "index": index,
                 "total": len(steps),
                 "step": step_id,
@@ -975,6 +985,8 @@ def run_postprocess_pipeline(
             ui_language=language,
         )
         manifest["status"] = "done"
+        fallback_batches = sum(s.get("boundaryStats", {}).get("fallbackBatches", 0) for s in manifest_steps)
+        manifest["fallbackBatches"] = fallback_batches
         manifest["skippedSteps"] = skipped
         manifest["warnings"] = warnings
         manifest["finalProjectPath"] = str(final_project)
@@ -990,6 +1002,7 @@ def run_postprocess_pipeline(
         _emit(on_event, {
             "stage": "done",
             "skippedSteps": skipped,
+            "fallbackBatches": fallback_batches,
             "warnings": warnings,
             "total": len(steps),
             "elapsedSeconds": round(pipeline_elapsed, 3),
@@ -1013,8 +1026,9 @@ def run_postprocess_pipeline(
             final_translated_srt,
             current_media if current_media != media_path else None,
             tuple(skipped),
+            fallback_batches,
         )
-        if not bool(normalized.get("retainIntermediate")) and not skipped:
+        if not bool(normalized.get("retainIntermediate")) and not skipped and not fallback_batches:
             shutil.rmtree(run_directory, ignore_errors=True)
             # 中间产物清掉后，只为这次运行而建的「后处理」根目录如果是空的也一并移除；
             # 仍有其他运行的目录或用户文件时不动（rmdir 只在空目录时成功）。
@@ -1185,9 +1199,12 @@ def _run_step(
             srt_path=None,
             media_path=result.media_path,
         )
-    operation = "translate_zh" if step_id == "translate" and str(step.get("target") or "zh") == "zh" else (
-        "translate_en" if step_id == "translate" else step_id
-    )
+    operation = step_id
+    if step_id == "translate":
+        target = str(step.get("target") or "zh")
+        if target not in TRANSLATION_TARGETS:
+            raise ValueError("翻译目标必须是中文或英文。")
+        operation = f"translate_{target}"
     provider_id = str(step.get("providerId") or "deepseek")
     values = dict(llm_settings.get(provider_id)) if llm_settings and provider_id in llm_settings else _llm_values(env_path, provider_id)
     settings = LlmSettings(
@@ -1200,13 +1217,15 @@ def _run_step(
     def complete(prompt: str, cues: list[dict[str, JsonValue]]) -> Mapping[str, JsonValue]:
         _check_cancel(cancel_event)
         completion = complete_boundaries if step_id == "resegment" else complete_subtitle_groups
+        if step_id == "resegment":
+            return completion(settings, prompt, cues, is_cancelled=cancel_event.is_set)
         return completion(settings, prompt, cues)
 
     def on_status(key: str, details: Mapping[str, int]) -> None:
         _check_cancel(cancel_event)
         _emit(on_event, {"stage": "detail", "step": step_id, "key": key, **dict(details)})
 
-    return run_llm_postprocess(LlmPostprocessRequest(
+    request = LlmPostprocessRequest(
         project_path=project_path,
         srt_path=srt_path,
         output_mode=output_mode,
@@ -1217,8 +1236,17 @@ def _run_step(
         bilingual_line_order=str(step.get("bilingualLineOrder") or ""),
         skip_target_language=step.get("skipTargetLanguage") is not False,
         max_chars=normalize_max_chars(step.get("maxChars")) if step_id == "resegment" else 0,
+        limit_mode=str(step.get("limitMode") or ""),
+        asr_max_len=fallback_limit(step.get("asrMaxLen"), 18),
+        asr_max_words=fallback_limit(step.get("asrMaxWords"), 13),
+        boundary_profile=(settings.provider_id, settings.model, settings.base_url, settings.reasoning_mode)
+        if step_id == "resegment" else (),
+        pack_boundaries=step_id == "resegment",
         generate_comparison=bool(step.get("generateComparison")),
-    ), complete=complete, on_status=on_status)
+    )
+    if step_id == "resegment":
+        return run_llm_postprocess(request, complete=complete, on_status=on_status, is_cancelled=cancel_event.is_set)
+    return run_llm_postprocess(request, complete=complete, on_status=on_status)
 
 
 def _run_ai_cleanup_step(

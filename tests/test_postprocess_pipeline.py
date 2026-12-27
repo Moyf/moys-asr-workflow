@@ -257,6 +257,22 @@ class PostprocessPipelineTests(CompactContainerAssertions, unittest.TestCase):
         _, errors = validate_plan(plan, env_path=self.env_path, media_path=self.media, llm_settings=settings)
         self.assertEqual(errors[0]["field"], "postprocessResegmentMaxChars")
 
+    def test_resegment_plan_remembers_limit_mode_and_migrates_existing_count(self) -> None:
+        from maw.postprocess_pipeline import normalize_plan, enabled_steps
+        for values, expected in [
+            ({}, "inherit"), ({"maxChars": 0}, "inherit"), ({"maxChars": "24"}, "custom"),
+            ({"limitMode": "unlimited"}, "unlimited"), ({"limitMode": "inherit", "maxChars": 20}, "inherit"),
+        ]:
+            with self.subTest(values=values):
+                plan = self.plan({"id": "resegment", "enabled": True, **values})
+                step, = enabled_steps(normalize_plan(normalize_plan(plan)))
+                self.assertEqual(step["limitMode"], expected)
+        settings = {"deepseek": {"apiKey": "test-key", "baseUrl": "https://example.test/v1", "model": "test", "verified": "1"}}
+        for values in [{"limitMode": "custom", "maxChars": ""}, {"limitMode": "invalid"}]:
+            _, errors = validate_plan(self.plan({"id": "resegment", "enabled": True, **values}),
+                                      env_path=self.env_path, media_path=self.media, llm_settings=settings)
+            self.assertEqual(errors[0]["field"], "postprocessResegmentMaxChars")
+
     def test_translation_prefilter_default_and_false_survive_plan_and_request(self) -> None:
         settings = {"deepseek": {"apiKey": "test-key", "baseUrl": "https://example.test/v1", "model": "test", "verified": "1"}}
         for option, expected in (({}, True), ({"skipTargetLanguage": True}, True), ({"skipTargetLanguage": False}, False)):

@@ -2070,6 +2070,8 @@ class LocalAsrFlowTests(unittest.TestCase):
                 transcription=result,
                 segments=segments,
                 write_json=True,
+                max_len=24,
+                max_words=11,
                 generate_html=False,
                 with_waveform=False,
                 audio_track=2,
@@ -2077,6 +2079,7 @@ class LocalAsrFlowTests(unittest.TestCase):
 
             self.assertEqual(paths.json, root / "sample.funasr-local.mosp")
             project = json.loads(paths.json.read_text(encoding="utf-8"))
+            self.assertEqual(project["asr_limits"], {"max_len": 24, "max_words": 11})
             self.assertEqual(main_track(project)['model'], "paraformer-zh")
             self.assertEqual(project["media_metadata"]["selected_audio_track"], 2)
             self.assertEqual(

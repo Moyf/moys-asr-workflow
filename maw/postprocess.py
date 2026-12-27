@@ -70,6 +70,12 @@ class LlmPostprocessRequest:
     generate_comparison: bool = False
     max_chars: int = 0
     skip_target_language: bool = True
+    # Non-secret transport identity. Legacy callbacks use the original cue protocol.
+    boundary_profile: tuple[str, ...] = ()
+    pack_boundaries: bool = False
+    limit_mode: str = ""
+    asr_max_len: int = 18
+    asr_max_words: int = 13
 
 
 class PostprocessStepError(RuntimeError):
@@ -1029,6 +1035,9 @@ def _sanitize_llm_response(
             raw_id = raw_group.get("id")
             raw_source_ids = raw_group.get("source_ids")
             if isinstance(raw_id, str) and raw_id:
+                if "source_ids" in raw_group and raw_source_ids != [raw_id]:
+                    reject(group_index, "翻译 id 与 source_ids 不一致", [raw_id])
+                    continue
                 raw_ids: object = [raw_id]
             elif isinstance(raw_source_ids, list):
                 # Qwen models commonly use the generic source_ids schema even
