@@ -1,5 +1,6 @@
 import { getMaweDomPanels } from '../ui/editor-dom-panels.js';
 import { getOverlayTrack } from '../cues/overlay-track.js';
+import { isNewExtensionDraft, markNewExtensionDraft } from '../cues/editor-search.js';
 import { createScopedUndoNotice } from './editor-scoped-undo.js';
 
 export function initMaweHistory() {
@@ -55,6 +56,10 @@ export function initMaweHistory() {
       .map(index => MaweBoot.DATA.segments[index]?.id)
       .filter(Boolean),
     extensionTrackId: extensionTrack?.id || null,
+    passiveExtensionIds: extensionTrack
+      ? [...MaweSelection.selectedExtensionIdxs].filter(index => MaweState.selection.isPassiveExtension(index))
+        .map(index => extensionTrack.segments[index]?.id).filter(Boolean)
+      : [],
     extensionIds: extensionTrack
       ? [...MaweSelection.selectedExtensionIdxs].map((index) => extensionTrack.segments[index]?.id).filter(Boolean)
       : [],
@@ -83,6 +88,10 @@ export function initMaweHistory() {
       { clone: false },
     );
     record.projectChanges = { projectImportDirty: MaweState.changes.projectImportDirty };
+    // 草稿身份只属于这份历史记录，不能进入工程快照或保存指纹。
+    record.extensionDrafts = MaweMultiSubtitleCore.getMultiSubtitleState().tracks
+      .map(track => ({ trackId: track.id, ids: track.segments.filter(isNewExtensionDraft).map(segment => segment.id) }))
+      .filter(entry => entry.ids.length);
     if (textTiming) record.textTiming = textTiming;
     return record;
   }
@@ -197,8 +206,9 @@ export function initMaweHistory() {
   const extensionTrack = MaweMultiSubtitleCore.getExtensionTrack(snapshot.extensionTrackId) || MaweMultiSubtitleCore.getActiveExtensionTrack();
   const extensionIds = new Set(snapshot.extensionIds || []);
   if (extensionTrack) {
+    const passiveExtensionIds = new Set(snapshot.passiveExtensionIds || []);
     extensionTrack.segments.forEach((segment, index) => {
-      if (extensionIds.has(segment?.id)) MaweState.selection.add('extension', index);
+      if (extensionIds.has(segment?.id)) MaweState.selection.add('extension', index, passiveExtensionIds.has(segment.id));
     });
   }
   const overlayIds = new Set(snapshot.overlayIds || []);
@@ -237,6 +247,8 @@ export function initMaweHistory() {
     MaweCuePanelState.currentCuePanelKind = 'main';
     MaweCuePanelState.currentCuePanelTrackId = null;
   }
+  // 隐藏禁用项是视图设置，不随项目内容撤销，不能带回已隐藏的目标。
+  MaweSelection.pruneHiddenSelections();
   MaweDom.selCountEl.textContent = String(
     MaweSelection.selectedIdxs.size + MaweSelection.selectedExtensionIdxs.size + MaweState.selection.indices('overlay').size,
   );
@@ -299,6 +311,13 @@ export function initMaweHistory() {
   MaweBoot.DATA.overlay_track = window.AsrEditorUtils.normalizeOverlayTrack(snapshot.overlay_track);
   if (record.projectChanges) Object.assign(MaweState.changes, record.projectChanges);
   MaweMultiSubtitleCore.normalizeMultiSubtitleState();
+  for (const { trackId, ids } of record.extensionDrafts || []) {
+    const drafts = new Set(ids);
+    const track = MaweMultiSubtitleCore.getExtensionTrack(trackId);
+    for (const segment of track?.segments || []) {
+      if (drafts.has(segment.id)) markNewExtensionDraft(segment);
+    }
+  }
   MaweState.reconcileSegmentsDirty();
   // 样式库跟随：已跟随过的句子被历史恢复成旧快照后，重新对齐到库的当前版本
   //（打开工程时就是旧版本的句子不在跟随记录里，不会被动到）。必须在 renderAll 之前。

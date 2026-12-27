@@ -14,7 +14,7 @@ function fixture() {
     if (!controls.has(id)) {
       controls.set(id, {
         value: '', checked: false, disabled: false, innerHTML: '',
-        add() {}, remove() {},
+        add() {}, remove() {}, setAttribute() {},
         classList: {toggle() {}, add() {}, remove() {}},
         addEventListener() {},
       });

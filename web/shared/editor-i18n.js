@@ -571,6 +571,25 @@
     '工程备份需要本地 Server 绑定工程；浏览器另存为的文件不支持目录备份。': 'Project backups require a project bound to the local server. Files selected with browser Save As do not support directory backups.',
     '撤销': 'Undo', '重做': 'Redo', '撤销失败': 'Could not undo',
     '已添加中间空格': 'Inserted a space at the join', '已添加中间字符': 'Inserted a separator at the join',
+    '显示分区': 'Show panels', '至少保留一个分区': 'Keep at least one panel visible',
+    '字幕编辑区': 'Subtitle editor', '波形区': 'Waveform panel', '视频预览区': 'Video preview',
+    '合并相同字幕时只保留一次': 'Keep one copy when merging identical subtitles',
+    '拆分后合并': 'Split and merge',
+    '左半句合并至上一条': 'Merge left half into previous cue',
+    '右半句合并至下一条': 'Merge right half into next cue',
+    '拆分后将左半句并入上一条': 'Split and merge left half into previous cue',
+    '拆分后将右半句并入下一条': 'Split and merge right half into next cue',
+    '拆分后合并（Enter / B）': 'Split and merge (Enter / B)',
+    '同轨没有可合并的相邻字幕': 'There is no adjacent cue to merge on this track',
+    '相邻字幕时间重叠，无法安全合并': 'The operation would overlap cues on this track',
+    '请先解除相邻字幕的主副绑定': 'Unlink the adjacent cues before splitting and merging',
+    '相邻字幕关联了局部剪除范围，无法安全合并': 'An adjacent cue has a word-level cut that would be invalidated',
+    '相邻字幕样式或标记不同，无法安全合并': 'The adjacent cues have different formatting or labels',
+    '字幕已变更，请重新选择拆分点': 'The cues have changed. Choose the split point again.',
+    '此断点会丢失字词时间码，无法安全合并': 'This split point would lose word timing',
+    '已将左半句合并至上一条': 'Merged the left half into the previous cue',
+    '已将右半句合并至下一条': 'Merged the right half into the next cue',
+    '调整分区显示': 'Change panel visibility',
     '移除合并分隔': 'Remove merge separator',
     '新建工程': 'New project', '创建并保存一个空白工程': 'Create and save a blank project',
     '当前有未保存的改动，是否确定新建工程？将丢失未保存内容。': 'There are unsaved changes. Create a new project and discard them?',
@@ -1083,7 +1102,7 @@
     '双语字幕的副字幕在 ASS 导出与「ASS 字幕模式」预览中共用此样式。': 'Bilingual-subtitle extension cues share this style in ASS export and "ASS subtitle mode" preview.',
     'ASS 字幕模式下主字幕使用的样式；即当前 ASS 输出方案关联的样式，与样式库中的选择同步': 'The style used by the main subtitle in ASS subtitle mode; it is the style linked to the current ASS export profile and stays in sync with the style library',
     'ASS 字幕模式下副字幕使用的样式；双语字幕的副字幕共用一个样式，与样式库「副字幕样式」槽位同步': 'The style used by extension subtitles in ASS subtitle mode; bilingual-subtitle extension cues share one style, in sync with the "Extension-subtitle style" slot in the style library',
-    '展开字体列表': 'Toggle the font list', '可选字体': 'Available fonts', '无匹配字体': 'No matching fonts',
+    '展开字体列表': 'Toggle the font list', '可选字体': 'Available fonts', '无匹配字体': 'No matching fonts', '使用此字体名称': 'Use this font name',
     '选择播放器画面内字幕预览使用的字体族；输入可筛选可用字体': 'Choose the font family used by the subtitle preview in the player; type to filter available fonts',
     '开启后，播放器预览尽量按当前 ASS 默认方案渲染，只保留字幕文本中的显式换行；关闭时保持原有预览效果': 'When enabled, the player approximates the current ASS default profile and keeps only explicit subtitle line breaks; when disabled, the original preview is kept',
     '关闭时保持原有 CSS 预览；开启后使用 ASS 的字体、颜色、粗体、斜体、下划线、描边、阴影、对齐和动画预览，并只保留字幕文本中的显式换行，不自动折行。': 'When disabled, the original CSS preview is kept; when enabled, the player previews ASS font, color, bold, italic, underline, outline, shadow, alignment, and animations while keeping only explicit subtitle line breaks.',
@@ -1358,6 +1377,7 @@
     '工作区配置 ▾': 'Workspace configuration ▾', '导出工作区配置': 'Export workspace configuration', '导入工作区配置': 'Import workspace configuration',
     '开启后，拖动或微调同轨相邻字幕时默认保持联动；按住 {alt} 临时解除。关闭后默认独立调整；按住 {alt} 临时联动': 'When enabled, dragging or fine-tuning adjacent cues on the same track links them by default; hold {alt} to temporarily separate them. When disabled, they adjust independently by default; hold {alt} to temporarily link them.',
     '允许拖动字幕覆盖': 'Allow subtitle drag overlap',
+    '已停在相邻字幕边界。按住 {alt} 拖动可覆盖。': 'Stopped at the adjacent subtitle boundary. Hold {alt} while dragging to overwrite.',
     '开启后，直接拖动字幕块可越过同轨相邻字幕的边界，并缩短被覆盖的部分；不改变手柄或 Shift 换轨。': 'When enabled, drag subtitle blocks directly past neighboring cues on the same track and shorten the covered portions. Handles and Shift track switching are unchanged.',
     '关闭后默认独立调整相邻字幕；按住 {alt} 临时反转为联动。开启后默认吸附联动；按住 {alt} 临时解除。': 'When disabled, adjacent cues adjust independently by default; hold {alt} to temporarily link them. When enabled, linking is the default; hold {alt} to temporarily separate them.',
     '当前为相邻字幕自动吸附模式，按住 {alt} 可以临时解除吸附。': 'Auto-snap between adjacent subtitles is on. Hold {alt} to temporarily disable it.',
@@ -1820,6 +1840,16 @@
     '移出颜色组': 'Remove from color group', '已移出颜色组': 'Removed from color group',
     '切换主字幕语言': 'Change main subtitle language',
     '启用此条': 'Enable this subtitle', '禁用此条': 'Disable this subtitle',
+    '启用选中的副字幕': 'Enable selected secondary subtitles', '禁用选中的副字幕': 'Disable selected secondary subtitles',
+    '启用选中的叠加字幕': 'Enable selected overlay subtitles', '禁用选中的叠加字幕': 'Disable selected overlay subtitles',
+    '删除选中的叠加字幕': 'Delete selected overlay subtitles', '编辑此条文本': 'Edit this subtitle',
+    '仅将此条转为主字幕': 'Convert only this subtitle to primary',
+    '仅为此条分配表情包…': 'Assign a sticker to this subtitle only…', '更换此组表情包…': 'Replace group sticker…',
+    '仅移除此条表情包': 'Remove sticker from this subtitle only',
+    '请直接选中主字幕或叠加字幕，再分配表情包': 'Select a primary or overlay subtitle directly to assign a sticker',
+    '字幕或选区已变更，请重新打开菜单': 'Subtitles or selection changed. Reopen the menu.',
+    '请选择至少两个副字幕块': 'Select at least two secondary subtitles',
+    '选中的副字幕必须连续': 'Select consecutive secondary subtitles',
     '删除字幕': 'Delete subtitle', '延长表情包': 'Extend sticker duration',
     '替换选中字幕…': 'Replace selected subtitles…',
     '启用选中': 'Enable selection', '禁用选中': 'Disable selection',
@@ -2420,6 +2450,10 @@
     }
     match = /^合并\s+(\d+)\s+条字幕$/.exec(text);
     if (match) return `Merge ${match[1]} subtitles`;
+    match = /^已(禁用|启用) (\d+) 条$/.exec(text);
+    if (match) return `${match[1] === '禁用' ? 'Disabled' : 'Enabled'} ${match[2]} subtitle${match[2] === '1' ? '' : 's'}`;
+    match = /^已删除 (\d+) 条叠加字幕$/.exec(text);
+    if (match) return `Deleted ${match[1]} overlay subtitle${match[1] === '1' ? '' : 's'}`;
     match = /^已合并\s+(\d+)\s+条副字幕(，原绑定已解除)?$/.exec(text);
     if (match) return `Merged ${match[1]} secondary subtitle${match[1] === '1' ? '' : 's'}${match[2] ? '; previous bindings were removed' : ''}`;
     match = /^(已)?删除\s+(\d+)\s+条副字幕$/.exec(text);

@@ -55,6 +55,7 @@ function fixture() {
     MaweProjectLoad: { projectBindingEpoch: 0 },
     MaweServerSave: {
       serverProjectSavingEnabled: () => true,
+      acceptSavedBinding: noop,
       scheduleAutoSaveFlush: () => { scheduledFlushes += 1; },
       showProjectSaveError: error => { throw error; },
     },
