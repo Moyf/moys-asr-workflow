@@ -3,6 +3,34 @@ export function createWaveformModule(dependencies) {
   'use strict';
   const { BUILTIN_WORKSPACES, DEFAULT_RIGHT_LAYOUT_TREE, DEFAULT_SETTINGS, MODULE_LABELS, ROW_HEIGHT_PRESETS, WORKSPACE_SCHEMA, clamp, cloneLayoutTree, directionLabel, insertLayoutModuleAtEdge, insertLayoutModuleAtRootEdge, isCompleteLayoutTree, layoutDropIntent, layoutDropPreviewRect, layoutRootDropIntent, normalizeLayoutData, normalizeLayoutRows, saveSettings, swapLayoutTreeModules } = dependencies;
 
+  // Grid dividers update percentages, not the inactive tree. Project them once
+  // when entering the tree renderer, before any modules are hidden.
+  /** @param {import('./waveform-types.js').WaveformSettings} settings */
+  function projectGridLayout(settings) {
+    if (settings.layout === 'custom') return;
+    if (settings.layout === 'wave-right') {
+      const tree = cloneLayoutTree(DEFAULT_RIGHT_LAYOUT_TREE);
+      const [top, middle, bottom] = normalizeLayoutRows(settings.layoutRows);
+      tree.ratio = settings.layoutColumnPercent;
+      tree.children[0].ratio = top;
+      tree.children[0].children[1].ratio = 100 * middle / (middle + bottom);
+      settings.layoutTree = tree;
+    } else if (settings.layout === 'classic' && settings.mode === 'multi') {
+      const tree = normalizeLayoutData({ preset: 'classic' }).tree;
+      const split = tree.children[1].children[1];
+      if (settings.side === 'right') split.children.reverse();
+      split.ratio = settings.side === 'right' ? 100 - settings.splitPercent : settings.splitPercent;
+      settings.layoutTree = tree;
+    }
+  }
+
+  // Hiding a section only borrows the tree renderer. Keep the original
+  // preset in settings, history and saved projects until the tree is edited.
+  /** @param {import('./waveform-types.js').WaveformSettings} settings */
+  function renderedLayout(settings) {
+    return settings.hiddenModules.length ? 'custom' : settings.layout;
+  }
+
   class WaveformMethods {
 
 
@@ -12,7 +40,7 @@ export function createWaveformModule(dependencies) {
         if (!divider) return;
         let dividerDrag = null;
         divider.addEventListener('pointerdown', (event) => {
-          if (!this.isMultiMode() || this.settings.layout !== 'classic') return;
+          if (!this.isMultiMode() || renderedLayout(this.settings) !== 'classic') return;
           event.preventDefault();
           dividerDrag = { pointerId: event.pointerId, snapshot: this.getLayoutHistorySnapshot(), changed: false };
           divider.classList.add('dragging');
@@ -139,13 +167,15 @@ export function createWaveformModule(dependencies) {
         'waveform-right', 'layout-editing',
       );
       this.workspace.classList.add(`waveform-${this.settings.mode}`);
-      this.workspace.classList.add(`layout-${this.settings.layout}`);
-      if (this.settings.layout === 'classic' && this.settings.side === 'right') {
+      const layout = renderedLayout(this.settings);
+      this.workspace.classList.add(`layout-${layout}`);
+      if (layout === 'classic' && this.settings.side === 'right') {
         this.workspace.classList.add('waveform-right');
       }
       if (this.settings.layoutEditing) this.workspace.classList.add('layout-editing');
       this.applyLayoutVariables();
       this.applyCustomLayoutTree();
+      this.syncLayoutVisibilityControls();
       (/** @type {NodeListOf<HTMLElement>} */ (document.querySelectorAll('[data-waveform-mode]'))).forEach((button) => {
         button.classList.toggle('active', button.dataset.waveformMode === this.settings.mode);
       });
@@ -236,6 +266,7 @@ export function createWaveformModule(dependencies) {
       this.settings.layoutColumnPercent = normalized.columnPercent;
       this.settings.layoutRows = normalized.rows;
       this.settings.layoutTree = normalized.tree;
+      this.settings.hiddenModules = normalized.hiddenModules;
       this.settings.layoutEditing = false;
       saveSettings(this.settings);
       this.applyLayout();
@@ -246,6 +277,7 @@ export function createWaveformModule(dependencies) {
     /** @this {import('./waveform-types.js').WaveformInstance} */
     toggleLayoutEditMode() {
       if (this.settings.layout !== 'custom') {
+        if (!this.settings.hiddenModules.length) projectGridLayout(this.settings);
         this.settings.layout = 'custom';
         this.settings.layoutEditing = true;
       } else {
@@ -322,7 +354,7 @@ export function createWaveformModule(dependencies) {
 
     /** @this {import('./waveform-types.js').WaveformInstance} */
     isPresetResizableLayout() {
-      return this.settings.layout === 'wave-right';
+      return renderedLayout(this.settings) === 'wave-right';
     }
 
 
@@ -388,8 +420,42 @@ export function createWaveformModule(dependencies) {
         });
       });
       this.bindWorkspaceDockTarget();
+      const controls = document.getElementById('layout-visible-control');
+      controls?.addEventListener('change', (event) => {
+        const box = /** @type {HTMLInputElement} */ (event.target);
+        const id = box?.dataset.layoutVisible;
+        if (!id || !Object.hasOwn(MODULE_LABELS, id)) return;
+        const hidden = this.settings.hiddenModules.filter(value => value !== id);
+        if (!box.checked) hidden.push(id);
+        if (hidden.length === Object.keys(MODULE_LABELS).length) {
+          this.syncLayoutVisibilityControls();
+          return;
+        }
+        this.recordLayoutUndo('调整分区显示');
+        if (!this.settings.hiddenModules.length) projectGridLayout(this.settings);
+        this.settings.hiddenModules = hidden;
+        this.applyLayout();
+        this.render();
+        saveSettings(this.settings);
+      });
+      controls?.addEventListener('keydown', (event) => {
+        if (event.key !== 'Escape') return;
+        controls.removeAttribute('open');
+        /** @type {HTMLElement|null} */ (controls.querySelector('summary'))?.focus();
+      });
     }
 
+
+    /** @this {import('./waveform-types.js').WaveformInstance} */
+    syncLayoutVisibilityControls() {
+      const hidden = this.settings.hiddenModules;
+      for (const box of /** @type {NodeListOf<HTMLInputElement>} */ (
+        document.querySelectorAll('[data-layout-visible]')
+      )) {
+        box.checked = !hidden.includes(box.dataset.layoutVisible);
+        box.disabled = box.checked && hidden.length === Object.keys(MODULE_LABELS).length - 1;
+      }
+    }
 
     /** @this {import('./waveform-types.js').WaveformInstance} */
     bindWorkspaceDockTarget() {
@@ -504,11 +570,12 @@ export function createWaveformModule(dependencies) {
 
     /** @this {import('./waveform-types.js').WaveformInstance} */
     restoreDirectLayoutModules() {
+      // Classic single-row mode relies on the original flex order.
       const elements = {
         player: this.playerWrap,
         panel: this.panel,
-        cues: this.cues,
         wave: this.pane,
+        cues: this.cues,
       };
       if (!this.customLayoutRoot?.isConnected) return;
       Object.values(elements).forEach((element) => {
@@ -525,6 +592,7 @@ export function createWaveformModule(dependencies) {
 
     /** @this {import('./waveform-types.js').WaveformInstance} */
     createCustomLayoutNode(node) {
+      if (!node) return null;
       const elements = {
         player: this.playerWrap,
         panel: this.panel,
@@ -532,12 +600,16 @@ export function createWaveformModule(dependencies) {
         wave: this.pane,
       };
       if (node.type === 'module') {
+        if (this.settings.hiddenModules.includes(node.id)) return null;
         const slot = document.createElement('div');
         slot.className = 'layout-child layout-module-slot';
         slot.dataset.layoutModule = node.id;
         if (elements[node.id]) slot.appendChild(elements[node.id]);
         return slot;
       }
+      const childA = this.createCustomLayoutNode(node.children[0]);
+      const childB = this.createCustomLayoutNode(node.children[1]);
+      if (!childA || !childB) return childA || childB;
       const split = document.createElement('div');
       split.className = `layout-split layout-split-${node.direction}`;
       split.dataset.layoutDirection = node.direction;
@@ -548,8 +620,8 @@ export function createWaveformModule(dependencies) {
       const divider = document.createElement('div');
       divider.className = `layout-split-divider layout-split-divider-${node.direction}`;
       divider.title = node.direction === 'row' ? '拖动调整左右区域比例' : '拖动调整上下区域比例';
-      first.appendChild(this.createCustomLayoutNode(node.children[0]));
-      second.appendChild(this.createCustomLayoutNode(node.children[1]));
+      first.appendChild(childA);
+      second.appendChild(childB);
       split.append(first, divider, second);
       this.applyCustomSplitRatio(first, node.ratio);
       this.bindCustomLayoutDivider(divider, split, first, node);
@@ -559,7 +631,7 @@ export function createWaveformModule(dependencies) {
 
     /** @this {import('./waveform-types.js').WaveformInstance} */
     applyCustomSplitRatio(first, ratio) {
-      first.style.flex = `0 0 calc(${clamp(Number(ratio) || 50, 20, 80)}% - 3.5px)`;
+      first.style.flex = `0 0 calc(${ratio}% - 3.5px)`;
     }
 
 
@@ -567,9 +639,10 @@ export function createWaveformModule(dependencies) {
     bindCustomLayoutDivider(divider, split, first, node) {
       let drag = null;
       divider.addEventListener('pointerdown', (event) => {
-        if (this.settings.layout !== 'custom') return;
+        if (renderedLayout(this.settings) !== 'custom') return;
         event.preventDefault();
-        drag = { pointerId: event.pointerId, snapshot: this.getLayoutHistorySnapshot(), changed: false };
+        drag = { pointerId: event.pointerId, snapshot: this.getLayoutHistorySnapshot(), changed: false,
+          initialRatio: node.ratio };
         divider.classList.add('dragging');
         divider.setPointerCapture?.(event.pointerId);
       });
@@ -579,10 +652,12 @@ export function createWaveformModule(dependencies) {
         const position = node.direction === 'row'
           ? ((event.clientX - rect.left) / Math.max(1, rect.width)) * 100
           : ((event.clientY - rect.top) / Math.max(1, rect.height)) * 100;
-        const nextRatio = clamp(position, 20, 80);
+        // A compact grid row may already be outside the normal drag range.
+        const nextRatio = clamp(position, Math.min(20, drag.initialRatio), Math.max(80, drag.initialRatio));
         if (nextRatio === node.ratio) return;
         if (!drag.changed) {
           this.recordLayoutUndo('调整自定义布局尺寸', drag.snapshot);
+          this.settings.layout = 'custom';
           drag.changed = true;
         }
         node.ratio = nextRatio;
@@ -602,7 +677,7 @@ export function createWaveformModule(dependencies) {
 
     /** @this {import('./waveform-types.js').WaveformInstance} */
     applyCustomLayoutTree() {
-      if (this.settings.layout !== 'custom') {
+      if (renderedLayout(this.settings) !== 'custom') {
         this.restoreDirectLayoutModules();
         return;
       }
@@ -611,9 +686,20 @@ export function createWaveformModule(dependencies) {
         ? this.settings.layoutTree
         : cloneLayoutTree(DEFAULT_RIGHT_LAYOUT_TREE);
       this.settings.layoutTree = tree;
-      if (this.renderedCustomLayoutTree === tree && root.childElementCount) return;
-      root.replaceChildren();
-      root.appendChild(this.createCustomLayoutNode(tree));
+      const visibilityKey = this.settings.hiddenModules.slice().sort().join(',');
+      if (this.renderedCustomLayoutTree === tree && root.dataset.visibility === visibilityKey
+          && root.childElementCount) return;
+      // Park hidden modules in the document (and out of the tab order) so
+      // media/list state and listeners survive restoring the panel later.
+      const parking = document.createElement('div');
+      parking.hidden = true;
+      const modules = { player: this.playerWrap, panel: this.panel, cues: this.cues, wave: this.pane };
+      for (const id of this.settings.hiddenModules) {
+        if (modules[id]) parking.appendChild(modules[id]);
+      }
+      const visible = this.createCustomLayoutNode(tree);
+      root.replaceChildren(...(visible ? [visible, parking] : [parking]));
+      root.dataset.visibility = visibilityKey;
       this.renderedCustomLayoutTree = tree;
     }
 
@@ -639,6 +725,7 @@ export function createWaveformModule(dependencies) {
         columnPercent: this.settings.layoutColumnPercent,
         rows: [...this.settings.layoutRows],
         tree: cloneLayoutTree(this.settings.layoutTree),
+        hiddenModules: [...this.settings.hiddenModules],
       };
     }
 
@@ -671,6 +758,7 @@ export function createWaveformModule(dependencies) {
       this.settings.layoutColumnPercent = layout.columnPercent;
       this.settings.layoutRows = layout.rows;
       this.settings.layoutTree = layout.tree;
+      this.settings.hiddenModules = layout.hiddenModules;
       this.settings.layoutEditing = layout.preset === 'custom' && !!snapshot.layoutEditing;
       saveSettings(this.settings);
       this.applyLayout();
@@ -699,6 +787,7 @@ export function createWaveformModule(dependencies) {
       this.settings.layoutColumnPercent = layout.columnPercent;
       this.settings.layoutRows = layout.rows;
       this.settings.layoutTree = layout.tree;
+      this.settings.hiddenModules = layout.hiddenModules;
       this.settings.layoutEditing = false;
       saveSettings(this.settings);
       this.applyLayout();

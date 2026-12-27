@@ -6,13 +6,14 @@ import { invokedInitModuleSource } from './helpers/init-module-source.mjs';
 test('ASS positioning init shows secondary and overlay controls without exposing the main controls', () => {
   const elements = new Map();
   const element = () => ({ hidden: false, value: '', disabled: false, attributes: {},
-    addEventListener() {}, setAttribute(name, value) { this.attributes[name] = value; } });
+    addEventListener() {}, setCustomValidity() {}, setAttribute(name, value) { this.attributes[name] = value; } });
   const document = { activeElement: null, addEventListener() {}, getElementById(id) {
     if (!elements.has(id)) elements.set(id, element());
     return elements.get(id);
   } };
   let current = { kind: 'extension', segment: { id: 'e', assOverride: { pos: { x: 100, y: 200 }, scale: 1.25 } } };
   const context = {
+    assCueScope: () => ({ segments: [current.segment], batch: false }),
     document, addEventListener() {}, MaweCuePanel: { getCurrentCuePanelTarget: () => current },
     MaweSettings: { EDITOR_SETTINGS: { assMode: true } },
     MaweAssCanvas: { lastRender: null }, MaweCommands: { onBeforeBegin() {} },

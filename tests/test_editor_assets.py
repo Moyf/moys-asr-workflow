@@ -331,8 +331,18 @@ class EditorAssetContractTests(CompactContainerAssertions, unittest.TestCase):
         self.assertIn("path: root, activate", sticker_root)
         self.assertIn(".sticker-root-controls", styles)
         self.assertNotIn('id="sticker-root-modal"', template)
+        # Only the MP3 writer may request a project directory via the host.
+        # Sticker paths still go through server validation on every platform.
+        host = edit.read_web_asset("shared/host/files.js")
+        mp3 = edit.read_web_asset("editor/media/mp3-m4a.js")
+        self.assertIn(host, script)
+        self.assertIn(mp3, script)
+        outside_host = template + script.replace(host, "")
+        self.assertNotIn("showDirectoryPicker", outside_host)
+        for picker in ("hasDirectoryPicker", "pickDirectory"):
+            self.assertIn(f"MaweHost.files.{picker}(", mp3)
+            self.assertNotIn(picker, outside_host.replace(mp3, ""))
         for removed in (
-            "showDirectoryPicker",
             "webkitdirectory",
             "sticker-root-folder-input",
             "applyStickerFiles",
