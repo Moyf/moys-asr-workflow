@@ -15,16 +15,11 @@ test.beforeAll(async () => {
   server = await startBlankServer(await findFreePort(), join(directory, 'settings'));
 });
 test.afterAll(async () => { await server?.stop(); cleanupTempDir(directory); });
-test.beforeEach(async ({ page }) => {
-  // Palette tests exercise commands and picker lifecycles rather than tips.
-  await page.route('**/api/new-features', route => route.request().method() === 'GET'
-    ? route.fulfill({ json: { enabled: false, seen: [], recent: '' } }) : route.fallback());
-});
+test.beforeEach(async ({ page }) => disableOnboarding(page));
 
 test('command palette searches and executes, persists recents, and isolates editor shortcuts', async ({ page }, info) => {
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
-  await disableOnboarding(page);
   await page.goto(server.url);
   const entry = page.locator('#command-palette-open');
   const palette = page.locator('#command-palette');
@@ -140,7 +135,6 @@ function commandRecent(page, id) {
 }
 
 test('color and speaker searches open the matching settings tab in either language', async ({ page }) => {
-  await disableOnboarding(page);
   await page.goto(server.url);
   const search = page.locator('#command-palette').getByRole('combobox');
   const first = page.locator('#command-palette').getByRole('option').first();
@@ -178,7 +172,6 @@ async function runCommand(page, query, label) {
 }
 
 test('palette expansion opens settings, workspaces, help and search', async ({ page }, info) => {
-  await disableOnboarding(page);
   await page.goto(server.url);
   for (const [query, label, id] of [
     ['fps', '时间与语言', 'editor-settings-page-timebase'],
@@ -204,7 +197,6 @@ test('palette expansion opens settings, workspaces, help and search', async ({ p
 });
 
 test('palette expansion uses custom key bindings and opens regional settings by mouse', async ({ page }) => {
-  await disableOnboarding(page);
   await page.addInitScript(() => localStorage.setItem('moy.asr.editor.shortcuts.v1',
     JSON.stringify({ 'save-as': ['Mod+Shift+u'] })));
   await page.goto(server.url);
@@ -220,7 +212,6 @@ test('palette expansion uses custom key bindings and opens regional settings by 
 });
 
 test('palette expansion respects selection, undo, redo and export cancellation', async ({ page }) => {
-  await disableOnboarding(page);
   await page.addInitScript(() => { window.showSaveFilePicker = undefined; });
   await page.goto(server.url);
   const chooser = await chooseFromPalette(page, '导入字幕');
@@ -278,7 +269,6 @@ test('palette expansion respects selection, undo, redo and export cancellation',
 });
 
 test('File picker commands are not recent while waiting or after cancellation', async ({ page }) => {
-  await disableOnboarding(page);
   await page.goto(server.url);
   for (const [id, title] of [
     ['file.open', '打开工程'],
@@ -300,7 +290,6 @@ test('File picker commands are not recent while waiting or after cancellation', 
 });
 
 test('New Project is recent only after creating a project, not after cancelling', async ({ page }) => {
-  await disableOnboarding(page);
   await page.goto(server.url);
   await page.evaluate(() => {
     window.newProjectPickerCalls = 0;
@@ -331,7 +320,6 @@ test('New Project is recent only after creating a project, not after cancelling'
 });
 
 test('Failed Open Project and subsequent toolbar open do not record a command recent', async ({ page }) => {
-  await disableOnboarding(page);
   await page.goto(server.url);
   const chooser = await chooseFromPalette(page, '打开工程');
   await chooser.setFiles({ ...projectFile, buffer: Buffer.from('invalid JSON') });
@@ -345,7 +333,6 @@ test('Failed Open Project and subsequent toolbar open do not record a command re
 });
 
 test('A refused showPicker lets Open Project retry from the toolbar and palette', async ({ page }) => {
-  await disableOnboarding(page);
   await page.goto(server.url);
   await page.evaluate(() => {
     const input = document.getElementById('open-project-file');
@@ -381,7 +368,6 @@ test('A refused showPicker lets Open Project retry from the toolbar and palette'
 });
 
 test('Open Project can retry directly from the palette after a silent legacy click', async ({ page }) => {
-  await disableOnboarding(page);
   await page.goto(server.url);
   await page.evaluate(() => {
     const input = document.getElementById('open-project-file');
@@ -404,7 +390,6 @@ test('Open Project can retry directly from the palette after a silent legacy cli
 });
 
 test('Selecting associated media does not complete a stale palette import', async ({ page }) => {
-  await disableOnboarding(page);
   await page.goto(server.url);
   await page.evaluate(() => {
     const input = document.getElementById('load-media-file');
@@ -447,7 +432,6 @@ test('Selecting associated media does not complete a stale palette import', asyn
 });
 
 test('Palette checks transient activation after confirming project replacement', async ({ page }) => {
-  await disableOnboarding(page);
   await page.goto(server.url);
   await page.evaluate(() => {
     window.confirmedReplacement = false;
@@ -469,7 +453,6 @@ test('Palette checks transient activation after confirming project replacement',
 });
 
 test('Media and lyrics can be imported from the palette after cancelling their pickers', async ({ page }) => {
-  await disableOnboarding(page);
   await page.addInitScript(() => { window.showSaveFilePicker = undefined; });
   await page.goto(server.url);
   const audio = join(directory, 'palette-audio.wav');
@@ -502,7 +485,6 @@ for (const [id, title, rejectedName, validName, text] of [
   ['file.import-lyrics', '导入歌词', 'palette.SSA', 'palette.lrc', '[00:00.10]Palette cue\n'],
 ]) {
   test(`Unsupported format does not add a palette recent for ${id}`, async ({ page }) => {
-    await disableOnboarding(page);
     await page.addInitScript(() => { window.showSaveFilePicker = undefined; });
     await page.goto(server.url);
     const rejected = await chooseFromPalette(page, title);
@@ -519,7 +501,6 @@ for (const [id, title, rejectedName, validName, text] of [
 }
 
 test('Subtitle import becomes recent after applying the selected file', async ({ page }) => {
-  await disableOnboarding(page);
   await page.addInitScript(() => { window.showSaveFilePicker = undefined; });
   await page.goto(server.url);
   await page.evaluate(() => {
@@ -543,7 +524,6 @@ test('Subtitle import becomes recent after applying the selected file', async ({
 });
 
 test('Save As is recent only after a successful write, not after cancelling', async ({ page }) => {
-  await disableOnboarding(page);
   await page.goto(server.url);
   await page.evaluate(() => {
     window.savePickerCalls = 0;
@@ -588,7 +568,6 @@ test('Save As is recent only after a successful write, not after cancelling', as
 });
 
 test('Save As is recent after a fallback download without a save picker', async ({ page }) => {
-  await disableOnboarding(page);
   await page.addInitScript(() => { window.showSaveFilePicker = undefined; });
   await page.goto(server.url);
 
@@ -606,7 +585,6 @@ test('Save As is recent after a fallback download without a save picker', async 
 });
 
 test('Export project records recent only after a download, and button shares export behavior', async ({ page }) => {
-  await disableOnboarding(page);
   await page.goto(server.url);
   await page.evaluate(() => {
     window.exportPickerCalls = 0;
@@ -659,7 +637,6 @@ test('Export project records recent only after a download, and button shares exp
 
 
 test('Export project records recent after a fallback download', async ({ page }) => {
-  await disableOnboarding(page);
   await page.addInitScript(() => { window.showSaveFilePicker = undefined; });
   await page.goto(server.url);
 
