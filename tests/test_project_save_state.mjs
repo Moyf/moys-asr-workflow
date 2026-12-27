@@ -19,7 +19,7 @@ function fixture() {
     MaweCoreState: {}, MaweHint: { flashHint() {} },
     MaweProjectLoad: { projectBindingEpoch: 0 },
     MaweSettings: { EDITOR_SETTINGS: { projectBackupEnabled: true } },
-    MaweServerSave: { serverProjectSavingEnabled: () => true, showProjectSaveError() {}, configureServerSaveControls() {}, scheduleAutoSave() {} },
+    MaweServerSave: { acceptSavedBinding() {}, serverProjectSavingEnabled: () => true, showProjectSaveError() {}, configureServerSaveControls() {}, scheduleAutoSave() {} },
     MaweHost: { server: {}, files: { hasSavePicker: () => true } },
   };
   context.window = context;

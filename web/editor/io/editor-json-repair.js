@@ -45,7 +45,8 @@ function buildJson({ forFileExport = false } = {}) {
   showTimingRepairs(repairCurrentProjectTimings(timingReport), timingReport);
   MaweTimeline.syncProjectTimebaseAndBindingOffsets(MaweBoot.DATA, { preferFrames: false });
   const out = projectSnapshot();
-  if (forFileExport && !MaweProjectMediaInputs.currentMediaBlobUrl
+  if (forFileExport && (!MaweProjectMediaInputs.currentMediaBlobUrl
+      || MaweProjectMediaInputs.currentMediaBlobUrl === MaweBoot.SERVER_CONFIG?.importedMediaUrl)
       && MaweBoot.SERVER_CONFIG?.autoLoadedMediaPath) {
     out.media = MaweBoot.SERVER_CONFIG.autoLoadedMediaPath;
   }

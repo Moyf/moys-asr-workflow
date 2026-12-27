@@ -186,22 +186,37 @@ export function getPointerBoundaryEditTarget(context) {
   if (!current || current.track_id !== track.id || current.segment_id !== selected[0].segment_id) return null;
   const index = track.segments.findIndex((segment) => segment.id === current.segment_id);
   if (index < 0) return null;
-  // 主副轨绑定会联动选中；只有同一绑定组才算一条逻辑字幕。
-  const otherRefs = refs.filter((ref) => ref.track_id !== track.id);
-  if (otherRefs.length) {
-    const binding = kind === 'main'
-      ? MaweMultiSubtitleCore.bindingForMainIndex(index)
-      : kind === 'extension' ? MaweMultiSubtitleCore.bindingForExtensionIndex(index, track) : null;
-    const partner = kind === 'main' ? binding?.target : binding?.source;
-    if (otherRefs.length !== 1 || otherRefs[0].track_id !== partner?.track_id
-        || otherRefs[0].segment_id !== partner?.segment_id) return null;
+  const target = { kind, index, trackId: track.id, track, segment: track.segments[index] };
+  if (refs.length === 1) return target;
+  // Only a linked main/secondary pair can act as one logical cue. An
+  // explicitly selected overlay can share that boundary as well.
+  const targets = [];
+  const kinds = new Set();
+  for (const ref of refs) {
+    const owner = ref.track_id === track.id ? track : MaweBoot.DATA.tracks.find(item => item.id === ref.track_id);
+    if (!owner || kinds.has(owner.role)) return null;
+    kinds.add(owner.role);
+    const i = owner.segments.findIndex(segment => segment.id === ref.segment_id);
+    if (i < 0) return null;
+    // Choosing the secondary alone must not move the highlighted primary.
+    if (owner.role === 'main' && selection.isPassiveMain(i)) continue;
+    targets.push({ kind: owner.role === 'secondary' ? 'extension' : owner.role, index: i });
   }
-  return { kind, index, trackId: track.id, track, segment: track.segments[index] };
+  const primary = targets.find(item => item.kind === 'main');
+  if (primary && kinds.has('secondary')) {
+    const partner = MaweMultiSubtitleCore.bindingForMainIndex(primary.index)?.target;
+    if (!partner || !refs.some(ref => ref.track_id === partner.track_id && ref.segment_id === partner.segment_id)) return null;
+  }
+  // A click on an already highlighted secondary changes the active side
+  // without discarding any earlier explicit primary selection.
+  if (kind === 'extension' && primary && MaweSettings.EDITOR_SETTINGS.selectBoundSubtitlePair) {
+    targets.splice(targets.indexOf(primary), 1);
+  }
+  if (!targets.some(item => item.kind === kind && item.index === index)) return null;
+  return targets.length === 1 ? target : { ...target, targets };
 }
 
-
-
-// Z：起点定位；X：终点定位。多选时只接受一组绑定字幕。
+// Z/X 共用各轨合法区间的交集。同轨选中多条时不改动。
 export function handlePointerBoundaryShortcut(event, edge) {
   if (document.getElementById('wrap-chars-modal')?.classList.contains('show')) return;
   if (event.key !== (edge === 'start' ? 'z' : 'x')
@@ -226,7 +241,7 @@ export function handlePointerBoundaryShortcut(event, edge) {
     if (!reference) MaweHint.flashHint('无有效的快捷键时间基准', 'invalid');
     return;
   }
-  if (!MaweCoreState.waveformEditor.setCueBoundaryToTime(context.timeMs, edge, target.kind, target.index)) return;
+  if (!MaweCoreState.waveformEditor.setCueBoundaryToTime(context.timeMs, edge, target.kind, target.index, target.targets)) return;
   event.preventDefault();
   event.stopPropagation();
 }

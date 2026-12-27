@@ -54,6 +54,7 @@ export function buildOverlayCueEl(seg, index) {
   el.addEventListener('dblclick', (event) => {
     event.preventDefault();
     event.stopPropagation();
+    if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
     selectOverlayCueRow(index, { focusEditor: true });
   });
   el.addEventListener('contextmenu', (event) => {

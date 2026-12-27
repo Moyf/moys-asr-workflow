@@ -69,8 +69,8 @@ export function toggleOverlaySelection(index) {
     row?.classList.add('selected');
   }
   MaweState.selection.overlayAnchor = index;
-  // 与副字幕 Ctrl 多选一致：面板跟随被切换的字幕，便于继续编辑。
-  setCuePanelTarget('overlay', index);
+  if (MaweState.selection.indices('overlay').has(index)) setCuePanelTarget('overlay', index);
+  else MaweSelection.retargetAfterDeselect('overlay');
   updateSelectionCountText();
   MaweCoreState.waveformEditor?.updateSelection();
 }
