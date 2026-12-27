@@ -1,9 +1,10 @@
+import { completeStaticLauncherDiscovery } from './launcher-ready.mjs';
 import { expect, test } from '@playwright/test';
 import { writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
-import { cleanupTempDir, disableOnboarding, findFreePort, generateWaveformPayload,
+import { cleanupTempDir, disableOnboarding, dismissStartupForSession, findFreePort, generateWaveformPayload,
   generateWav, makeTempDir, startServer } from './helpers.mjs';
 
 
@@ -12,7 +13,10 @@ const launcherUrl = pathToFileURL(path.join(repoRoot, 'web', 'launcher', 'index.
 
 
 async function openLauncher(page) {
+  await dismissStartupForSession(page, 'launcher');
   await page.goto(launcherUrl);
+  await completeStaticLauncherDiscovery(page);
+  await expect(page.locator('body')).toHaveClass(/\blauncher-ready\b/);
   await page.waitForFunction(() => window.MAWLauncher?.config?.postprocessProviders?.length > 0);
 }
 

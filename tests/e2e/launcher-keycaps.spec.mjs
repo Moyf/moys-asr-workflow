@@ -31,10 +31,11 @@ test('section badges survive language changes and follow light/dark themes with 
         const geometry = await heading.evaluate(element => {
           const badge = element.querySelector('svg.keycap'), text = element.querySelector('span');
           const badgeRect = badge.getBoundingClientRect(), textRect = text.getBoundingClientRect();
-          const headingRect = element.getBoundingClientRect();
-          let next = element.nextElementSibling;
+          const header = element.closest('.server-card-heading') || element;
+          const headingRect = header.getBoundingClientRect();
+          let next = header.nextElementSibling;
           while (next && !next.getClientRects().length) next = next.nextElementSibling;
-          const style = getComputedStyle(element), keycapStyle = getComputedStyle(badge);
+          const style = getComputedStyle(header), keycapStyle = getComputedStyle(badge);
           const symbol = document.querySelector(badge.querySelector('use').getAttribute('href'));
           return {
             width: badgeRect.width, height: badgeRect.height,

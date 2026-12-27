@@ -1,9 +1,10 @@
+import { completeStaticLauncherDiscovery } from './launcher-ready.mjs';
 import { test, expect } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { cleanupTempDir, disableOnboarding, findFreePort, generateWav, makeTempDir,
+import { cleanupTempDir, disableOnboarding, dismissStartupForSession, findFreePort, generateWav, makeTempDir,
   startAlignmentServer, startServer } from './helpers.mjs';
 
 test('existing take review exposes independent ASR confirmation and blocks unconfirmed wording',async({page})=>{
@@ -105,9 +106,15 @@ with mock.patch("maw.local_asr.create_local_engine",side_effect=AssertionError("
   } finally {await server?.stop();cleanupTempDir(dir);}
 });
 
-test('Launcher recording input labels follow the UI language without resetting the mode', async ({ page }) => {
+async function openRecordingLauncher(page) {
+  await dismissStartupForSession(page, 'launcher');
   await page.goto(pathToFileURL(resolve('web/launcher/index.html')).href);
+  await completeStaticLauncherDiscovery(page);
   await page.waitForFunction(() => window.MAWLauncher?.config?.postprocessProviders?.length > 0);
+}
+
+test('Launcher recording input labels follow the UI language without resetting the mode', async ({ page }) => {
+  await openRecordingLauncher(page);
   await page.locator('#toolboxFab').click();
   await page.locator('#toolboxUtilitiesPrimaryTab').click();
   await page.locator('#toolboxAlignmentTab').click();
@@ -130,8 +137,7 @@ test('Launcher recording input labels follow the UI language without resetting t
 for (const scenario of ['same inputs', 'new files', 'new service', 'model changed during polling']) {
 test(`Launcher recording mode: ${scenario}`,async({page})=>{
   const changeInputs=scenario==='new files';
-  await page.goto(pathToFileURL(resolve('web/launcher/index.html')).href);
-  await page.waitForFunction(()=>window.MAWLauncher?.config?.postprocessProviders?.length>0);
+  await openRecordingLauncher(page);
   await expect(page.locator('#mediaPath')).toHaveValue('');
   await page.locator('#toolboxFab').click();await page.locator('#toolboxUtilitiesPrimaryTab').click();await page.locator('#toolboxAlignmentTab').click();
   const run=page.locator('#runToolboxAlignment');
