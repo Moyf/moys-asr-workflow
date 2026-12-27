@@ -325,6 +325,139 @@ test('drag overlap opt-in persists and moves the selected tracks with one undo',
   expect(await slide()).toEqual(clamped);
 });
 
+const overlapHintSeenKey = 'maw.editor.cue-drag-overlap-hint-seen.v1';
+const overlapHint = (page) => page.locator('.hint-card').filter({ hasText: '已停在相邻字幕边界。' });
+const overlapHintSeen = (page) => page.evaluate(key => localStorage.getItem(key), overlapHintSeenKey);
+
+async function dragTowardsNeighbor(page) {
+  const drag = await grab(page, '.waveform-cue-block[data-track="main"]');
+  await page.mouse.move(drag.x + 1000 / drag.msPerPixel, drag.y, { steps: 5 });
+  return drag;
+}
+
+test('adjacent subtitle overlap hint appears on release and stays dismissed across opens', async ({ page }, testInfo) => {
+  await seed(page, { neighbor: true });
+  const before = await ranges(page);
+  await dragTowardsNeighbor(page);
+  expect((await ranges(page))[0][0].start).toBe(1500);
+  expect((await ranges(page))[2][1]).toEqual(before[2][1]);
+  await expect(overlapHint(page)).toHaveCount(0);
+  expect(await overlapHintSeen(page)).toBeNull();
+  await page.screenshot({ path: testInfo.outputPath('before-release.png') });
+  await page.mouse.up();
+
+  const hint = overlapHint(page);
+  await expect(hint).toHaveText('已停在相邻字幕边界。按住 Alt 拖动可覆盖。×');
+  expect(await overlapHintSeen(page)).toBe('1');
+  await hint.waitFor({ state: 'visible' });
+  await page.screenshot({ path: testInfo.outputPath('after-release.png'), animations: 'disabled' });
+  await hint.getByRole('button', { name: '关闭' }).click();
+  await expect(hint).toHaveCount(0);
+
+  await seed(page, { neighbor: true });
+  await dragTowardsNeighbor(page);
+  await page.mouse.up();
+  expect((await ranges(page))[0][0].start).toBe(1500);
+  await expect(hint).toHaveCount(0);
+});
+
+test('reversing or cancelling the clamped drag does not consume the overlap hint', async ({ page }) => {
+  await seed(page, { neighbor: true });
+  const firstDrag = await dragTowardsNeighbor(page);
+  await page.mouse.move(firstDrag.x, firstDrag.y, { steps: 5 });
+  await page.mouse.up();
+  expect((await ranges(page))[0][0].start).toBe(1000);
+  expect(await overlapHintSeen(page)).toBeNull();
+
+  await dragTowardsNeighbor(page);
+  await page.keyboard.press('Escape');
+  await page.mouse.up();
+  expect((await ranges(page))[0][0].start).toBe(1000);
+  expect(await overlapHintSeen(page)).toBeNull();
+  await expect(overlapHint(page)).toHaveCount(0);
+
+  await dragTowardsNeighbor(page);
+  await page.mouse.up();
+  await expect(overlapHint(page)).toBeVisible();
+});
+
+test('media edges and existing overwrite gestures do not consume the overlap hint', async ({ page }) => {
+  await seed(page, { neighbor: true });
+  const edge = await grab(page, '.waveform-cue-block[data-track="main"]');
+  await page.mouse.move(edge.x - 1300 / edge.msPerPixel, edge.y, { steps: 5 });
+  await page.mouse.up();
+  expect((await ranges(page))[0][0].start).toBe(0);
+  expect(await overlapHintSeen(page)).toBeNull();
+  await page.locator('#undo-btn').click();
+
+  await page.keyboard.down('Alt');
+  await dragTowardsNeighbor(page);
+  await page.mouse.up();
+  await page.keyboard.up('Alt');
+  expect((await ranges(page))[2][1].start).toBeGreaterThan(2600);
+  expect(await overlapHintSeen(page)).toBeNull();
+  await page.locator('#undo-btn').click();
+
+  const setting = await openDragSettings(page);
+  await setting.check();
+  await page.locator('#editor-settings-close').click();
+  await dragTowardsNeighbor(page);
+  await page.mouse.up();
+  expect((await ranges(page))[2][1].start).toBeGreaterThan(2600);
+  expect(await overlapHintSeen(page)).toBeNull();
+  await expect(overlapHint(page)).toHaveCount(0);
+});
+
+test('playhead snap does not consume the overlap hint', async ({ page }) => {
+  await seed(page);
+  await page.evaluate(waveform => {
+    MaweProjectLoad.applyCanonicalProject({
+      segments: [{ id: 'left', start: 1000, end: 2000, text: 'left' },
+        { id: 'right', start: 2500, end: 3500, text: 'right' }], waveform,
+    }, 'single.mosp');
+    const wave = MaweCoreState.waveformEditor;
+    wave.currentTimeMs = () => 2500;
+    wave.render();
+  }, generateWaveformPayload(60000));
+  const drag = await grab(page, '.waveform-cue-block[data-track="main"]');
+  await page.mouse.move(drag.x + 530 / drag.msPerPixel, drag.y, { steps: 5 });
+  await page.mouse.up();
+  expect(await page.evaluate(() => MaweBoot.DATA.segments.map(({ start }) => start))).toEqual([1500, 2500]);
+  await expect(overlapHint(page)).toHaveCount(0);
+  expect(await overlapHintSeen(page)).toBeNull();
+  await page.locator('#undo-btn').click();
+  await page.keyboard.down('Alt');
+  const altDrag = await grab(page, '.waveform-cue-block[data-track="main"]');
+  await page.mouse.move(altDrag.x + 530 / altDrag.msPerPixel, altDrag.y, { steps: 5 });
+  await page.mouse.up();
+  await page.keyboard.up('Alt');
+  expect(await page.evaluate(() => MaweBoot.DATA.segments.map(({ start }) => start))).toEqual([1500, 2500]);
+  expect(await overlapHintSeen(page)).toBeNull();
+  await page.locator('#undo-btn').click();
+  await dragTowardsNeighbor(page);
+  await page.mouse.up();
+  await expect(overlapHint(page)).toBeVisible();
+});
+
+test('single-cue waveform drag uses the Option label on a Mac platform', async ({ page }) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, 'platform', { configurable: true, value: 'MacIntel' });
+  });
+  await seed(page);
+  await page.evaluate(waveform => {
+    MaweProjectLoad.applyCanonicalProject({
+      segments: [{ id: 'left', start: 1000, end: 2000, text: 'left' },
+        { id: 'right', start: 2500, end: 3500, text: 'right' }],
+      waveform,
+    }, 'single.mosp');
+    MaweCoreState.waveformEditor.render();
+  }, generateWaveformPayload(60000));
+  await dragTowardsNeighbor(page);
+  await page.mouse.up();
+  await expect(overlapHint(page)).toHaveText('已停在相邻字幕边界。按住 Option 拖动可覆盖。×');
+  expect(await page.evaluate(() => MaweBoot.DATA.segments.map(({ start }) => start))).toEqual([1500, 2500]);
+});
+
 test('cancelling an opt-in overlap restores the neighbors and timing', async ({ page }) => {
   await seed(page, { neighbor: true });
   const setting = await openDragSettings(page);

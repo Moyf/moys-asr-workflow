@@ -984,7 +984,8 @@ async function refreshAlignmentModels() {
     }
   }
   if (typeof result.modelCacheRoot === "string") state.config.modelCacheRoot = result.modelCacheRoot;
-  if (result.runtime && typeof result.runtime === "object") state.config.localRuntime = result.runtime;
+  // Alignment uses the default runtime. Its per-model runtimeAvailable must not
+  // replace the active recognizer's independent runtime (for example, MOSS).
   renderLocalAlignmentModel();
   window.MAWLauncher?.onAlignmentModelsChanged?.();
   return result;

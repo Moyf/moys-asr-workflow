@@ -23,7 +23,7 @@ on:
   workflow_dispatch:
     inputs:
       expected_tag:
-        description: Published stable tag to verify (optional)
+        description: Published release tag to verify (vX.Y.Z or vX.Y.Z-beta.N, optional)
         required: false
         type: string
   workflow_call:
@@ -159,8 +159,8 @@ jobs:
               echo 'Website verification failed. This Pages run does not establish whether installation packages are published.'
             fi
             echo 'The public index, notes or detail page did not verify within the bounded wait; inspect the verification artifact for the last error.'
-            echo 'Retry only the Pages workflow from Actions → Deploy MAW website to GitHub Pages → Run workflow (main), entering the published stable expected_tag.'
-            echo 'CLI alternative (replace vVERSION with the published stable tag):'
+            echo 'Retry only the Pages workflow from Actions → Deploy MAW website to GitHub Pages → Run workflow (main), entering the published expected_tag.'
+            echo 'CLI alternative (replace vVERSION with the published tag):'
             echo '```sh'
             printf 'gh workflow run deploy-editor-pages.yml --ref main -f expected_tag=%q\n' "${EXPECTED_TAG:-vVERSION}"
             echo '```'

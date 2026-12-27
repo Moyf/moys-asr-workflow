@@ -74,6 +74,7 @@ from maw.gui_config import (
     provider_for_model,
     save_env,
 )
+from maw.sample_project import SampleSession
 from maw.gui_platform import apply_dark_title_bar, asset_path, creationflags, popen_process_tree, process_group_kwargs, release_process_tree, restore_host_library_path, startupinfo, terminate_process_tree
 from maw.gui_workflow import TEST_RUN_LENGTH_LIMIT, TranscriptionCancelledError, TranscriptionProcessError, TranscriptionRequest, TranscriptionResult, _child_environment, _ffmpeg_search_path, build_alignment_serve_command, build_output_paths, build_serve_command, default_srt_path, raw_response_path, run_transcription, unique_output_path, with_test_suffix
 from maw.launcher_batch import BatchItem, run_batch
@@ -557,7 +558,8 @@ class LauncherApi:
         self.server_process: subprocess.Popen[str] | None = None
         self._stop_server_lock = Lock()
         self._server_start_lock = Lock()
-        self._sample_session_dir: tempfile.TemporaryDirectory[str] | None = None
+        self._sample_session_dir: SampleSession | None = None
+        self._editor_closing = False
         self.server_log_file: BinaryIO | None = None
         self._native_burn_picker: Callable[[str, Path, str], BurnDestination | None] | None = None
         self._native_project_picker: Callable[[], Path | None] | None = None
@@ -2344,43 +2346,48 @@ class LauncherApi:
         return _open_existing_path(path.resolve().parent)
 
     def start_sample_project(self, payload: Mapping[str, object]) -> dict[str, object]:
+        # The URL lookup may synchronously dispatch to the GUI thread.
+        if not isinstance(payload, Mapping) or not self._is_trusted_launcher_source():
+            return _error_result("", "sample_project_unavailable")
         with self._server_start_lock:
+            if self._editor_closing:
+                return _error_result("port", "server_stop_pending")
             return self._start_sample_project_locked(payload)
 
     def _start_sample_project_locked(self, payload: Mapping[str, object]) -> dict[str, object]:
-        if not isinstance(payload, Mapping) or not self._is_trusted_launcher_source():
-            return _error_result("", "sample_project_unavailable")
         process = self.server_process
         if process is not None and process.poll() is None:
             return _error_result("", "sample_project_editor_active")
 
         template = self.paths.root / "assets" / "sample-project"
-        temporary: tempfile.TemporaryDirectory[str] | None = None
+        temporary: SampleSession | None = None
         try:
-            temporary = tempfile.TemporaryDirectory(prefix="maw-sample-")
-            copy_dir = Path(temporary.name)
+            temporary = SampleSession()
+            copy_dir = temporary.directory
             shutil.copyfile(template / "sample.mosp", copy_dir / "sample.mosp")
             shutil.copyfile(template / "sample.mp4", copy_dir / "sample.mp4")
-        except OSError as error:
-            if temporary is not None:
-                temporary.cleanup()
+            temporary.ready()
+            project_path = copy_dir / "sample.mosp"
+            result = self._start_server(
+                {"jsonPath": str(project_path), "mediaPath": str(copy_dir / "sample.mp4"),
+                 "port": _port(payload), "guiLang": _gui_lang(payload)},
+                replace_running=False,
+                sample_session=True,
+            )
+            if not result.get("ok"):
+                return result
+            self._sample_session_dir = temporary
+            return {**result, "projectPath": str(project_path)}
+        except (OSError, subprocess.SubprocessError) as error:
             return _error_result("", "sample_project_unavailable", str(error))
-
-        project_path = copy_dir / "sample.mosp"
-        result = self._start_server(
-            {"jsonPath": str(project_path), "mediaPath": str(copy_dir / "sample.mp4"),
-             "port": _port(payload), "guiLang": _gui_lang(payload)},
-            replace_running=False,
-            sample_session=True,
-        )
-        if not result.get("ok"):
-            temporary.cleanup()
-            return result
-        self._sample_session_dir = temporary
-        return {**result, "projectPath": str(project_path)}
+        finally:
+            if temporary is not None and self._sample_session_dir is not temporary:
+                temporary.cleanup()
 
     def start_server(self, payload: Mapping[str, object]) -> dict[str, object]:
         with self._server_start_lock:
+            if self._editor_closing:
+                return _error_result("port", "server_stop_pending")
             return self._start_server(payload)
 
     def _start_server(self, payload: Mapping[str, object], *, replace_running: bool = True, sample_session: bool = False) -> dict[str, object]:
@@ -3689,18 +3696,19 @@ class LauncherApi:
         return _open_existing_path(directory.resolve())
 
     def shutdown(self) -> bool | None:
-        native_editor = self._native_burn_host is not None
-        if native_editor and self._stop_owned_server() is None:
-            # pywebview treats False as a veto. Exiting now would close the
-            # Windows Job handle and kill the editor before its save unwinds.
+        # A server launch may itself need the GUI thread. Defer closing instead of waiting here.
+        if not self._server_start_lock.acquire(blocking=False):
             self._emit({"type": "editorShutdownPending"})
             return False
-        if not native_editor and self._sample_session_dir is not None and self.server_process is not None and self.server_process.poll() is None:
-            # A separately running editor can outlive the Launcher. Do not let
-            # TemporaryDirectory's interpreter-exit finalizer remove its media.
-            # The OS temporary directory may retain this session after exit.
-            self._sample_session_dir._finalizer.detach()
-            self._sample_session_dir = None
+        try:
+            native_editor = self._native_burn_host is not None
+            if native_editor and self._stop_owned_server() is None:
+                # An in-flight native save may veto closure until its writer unwinds.
+                self._emit({"type": "editorShutdownPending"})
+                return False
+            self._editor_closing = True
+        finally:
+            self._server_start_lock.release()
         # closing runs on the GUI thread. Stop UI delivery before cancellation
         # wakes workers. Joining a worker here could block the GUI thread.
         self.pump.shutdown()
@@ -4516,15 +4524,19 @@ def _pick_cocoa_burn_path(window: Window, name: str, directory: Path, lang: str)
     return result.result()
 
 
-def _pick_burn_target(window: Window, name: str, source: Path, lang: str) -> BurnDestination | None:
+def _pick_burn_target(window: Window, name: str, source: Path, lang: str, *, api: LauncherApi | None = None) -> BurnDestination | None:
     if not _FILE_DIALOG_LOCK.acquire(blocking=False):
         raise BurnDialogBusy
     try:
+        sample = api._sample_session_dir if api is not None else None
+        directory = source.parent
+        if sample is not None and directory.resolve() == sample.directory.resolve():
+            directory = Path.home()
         window.show()
         if getattr(window.gui, "__name__", "") == "webview.platforms.cocoa":
-            path = _pick_cocoa_burn_path(window, name, source.parent, lang)
+            path = _pick_cocoa_burn_path(window, name, directory, lang)
         else:
-            selected = window.create_file_dialog(SAVE_DIALOG, directory=str(source.parent),
+            selected = window.create_file_dialog(SAVE_DIALOG, directory=str(directory),
                                                  save_filename=name, file_types=("MP4 (*.mp4)",))
             path = selected[0] if selected else None
         if not path:
@@ -4594,7 +4606,7 @@ def run_app(*, debug: bool = False, devtools: bool = False, server_port: int | N
         text_select=True,
     )
     if window is not None:
-        api._native_burn_picker = partial(_pick_burn_target, window)
+        api._native_burn_picker = partial(_pick_burn_target, window, api=api)
         api._native_project_picker = partial(_pick_editor_project, window)
         api._native_media_picker = partial(_pick_editor_media, window)
         api._native_sticker_picker = partial(_pick_editor_path, window, FOLDER_DIALOG)

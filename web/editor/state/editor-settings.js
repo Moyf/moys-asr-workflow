@@ -114,6 +114,7 @@ export function initMaweSettings() {
   mainSplitModeOverride: null,
   // 拆分弹窗中选完所有需要确认的断点后自动提交。
   splitAutoSubmit: true,
+  mergeIdenticalCaptions: true,
   overlayEnabled: true,
   // 多重字幕开启时，副字幕预览默认自动显示。
   extensionOverlayEnabled: true,
