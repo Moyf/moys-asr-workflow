@@ -1,5 +1,11 @@
+import { MaweBoot } from '../boot/editor-boot.js';
+import { MaweSelection } from '../cues/editor-selection.js';
+import { getCurrentCuePanelTarget } from '../cues/editor-cue-panel.js';
+import { MaweSegmentOps } from '../cues/editor-segment-ops.js';
+import { MaweNavPreview } from '../cues/editor-nav-preview.js';
 import { MaweHint } from './editor-hint.js';
 import { MaweCoreState } from '../state/editor-core-state.js';
+import { getSubtitleTimelineDuration } from '../state/editor-multi-subtitle-core.js';
 import { MaweState } from '../state/editor-state.js';
 import { MaweMediaPlayback } from '../media/editor-media-playback.js';
 import { MaweProjectSave } from '../io/editor-project-save.js';
@@ -15,7 +21,7 @@ const RECENTS_KEY = 'mawe-command-palette-recents';
 const RECENTS_LIMIT = 8;
 const SUGGESTIONS = ['file.open', 'file.save', 'settings.global', 'help.shortcuts'];
 
-export function createCommandRegistry({ storage, translate = text => text, reportError = console.error } = {}) {
+export function createCommandRegistry({ storage, translate = text => text, shortcutFor = () => '', reportError = console.error } = {}) {
   const normalize = value => value.normalize('NFKC').toLowerCase().trim();
 
   function score(text, term) {
@@ -87,10 +93,11 @@ export function createCommandRegistry({ storage, translate = text => text, repor
     const results = [];
     for (const command of all.values()) {
       if (!available(command)) continue;
-      const { title, category, shortcut, keywords } = command;
+      const { title, category, keywords } = command;
+      const shortcut = command.shortcutId ? shortcutFor(command.shortcutId) : command.shortcut;
       const titles = [title, translate(title)].map(normalize);
       const aliases = [category, translate(category), command.id, ...keywords,
-        ...(shortcut ? [shortcut, shortcut.replace('Ctrl', 'Cmd')] : [])].map(normalize);
+        ...(shortcut ? [shortcut, shortcut.replaceAll('Ctrl', 'Cmd'), shortcut.replaceAll('Cmd', 'Ctrl')] : [])].map(normalize);
       let rank = 0;
       for (const term of terms) {
         const match = Math.max(...titles.map(text => score(text, term) * 2), ...aliases.map(text => score(text, term)));
@@ -99,7 +106,7 @@ export function createCommandRegistry({ storage, translate = text => text, repor
       }
       const recent = recents.indexOf(command.id);
       const suggestion = SUGGESTIONS.indexOf(command.id);
-      if (!terms.length || rank) results.push({ command, rank, recent, suggestion });
+      if (!terms.length || rank) results.push({ command, shortcut, rank, recent, suggestion });
     }
     const priority = index => index < 0 ? Infinity : index;
     return results.sort((a, b) => terms.length ? b.rank - a.rank :
@@ -127,7 +134,13 @@ export function initMaweCommandPalette(fileActions) {
   const translate = (text, language) => MAWE_I18N?.translateText(text, language) ?? text;
   let storage;
   try { storage = window.localStorage; } catch { /* Storage is optional. */ }
-  const registry = createCommandRegistry({ storage, translate: text => translate(text, 'en') });
+  const registry = createCommandRegistry({
+    storage, translate: text => translate(text, 'en'),
+    shortcutFor: id => {
+      const entry = MaweShortcuts.commands.find(item => item.id === id);
+      return entry ? MaweShortcuts.bindings(entry).map(MaweShortcuts.displayChord).join(' / ') : '';
+    },
+  });
   const mac = /Mac|iPhone|iPad/.test(navigator.platform);
   const modifierLabel = shortcut => mac ? shortcut.replace('Ctrl', 'Cmd') : shortcut;
   let previousFocus, rows = [], active = -1;
@@ -150,7 +163,7 @@ export function initMaweCommandPalette(fileActions) {
     active = -1;
     input.removeAttribute('aria-activedescendant');
     const fragment = document.createDocumentFragment();
-    rows.forEach(({ command, recent }, index) => {
+    rows.forEach(({ command, shortcut, recent }, index) => {
       const option = document.createElement('li');
       option.id = `command-palette-option-${index}`;
       option.dataset.index = index;
@@ -167,9 +180,9 @@ export function initMaweCommandPalette(fileActions) {
         badge.textContent = translate('最近使用');
         option.append(badge);
       }
-      if (command.shortcut) {
+      if (shortcut) {
         const badge = document.createElement('kbd');
-        badge.textContent = modifierLabel(command.shortcut);
+        badge.textContent = modifierLabel(shortcut);
         option.append(badge);
       }
       fragment.append(option);
@@ -284,6 +297,7 @@ export function initMaweCommandPalette(fileActions) {
   window.addEventListener('keyup', event => { if (dialog.open) event.stopImmediatePropagation(); }, true);
 
   registerBuiltinCommands(registry, {
+    MaweBoot, MaweSelection, getCurrentCuePanelTarget, getSubtitleTimelineDuration, MaweSegmentOps, MaweNavPreview,
     MaweCoreState, MaweState, MaweMediaPlayback, MaweProjectSave, MaweServerSave, MaweSettingsPanels, MaweHelpPanel,
   }, document, fileActions);
   MaweCommandPalette = Object.freeze({ ...registry, open, close });
