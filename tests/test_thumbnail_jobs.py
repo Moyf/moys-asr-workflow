@@ -41,6 +41,40 @@ class ThumbnailCoordinatorTests(unittest.TestCase):
             db.execute('UPDATE leases SET expires=?', (time.time()-1,))
         self.assertFalse(self.coordinator.paused('video'))
 
+    def test_launcher_queue_delivers_thumbnail_outcome_to_current_subscriber(self):
+        media = self.root / 'test.mp4'
+        media.write_bytes(b'fixture')
+        entered, release, finished = threading.Event(), threading.Event(), threading.Event()
+        queue = LauncherThumbnailQueue(lambda _message: None, coordinator=self.coordinator)
+        statuses = []
+
+        def build(*args, **kwargs):
+            entered.set()
+            release.wait(5)
+            return {"state": "ready"}
+
+        def current(status):
+            statuses.append(status)
+            if status == "done":
+                finished.set()
+
+        with mock.patch('maw.thumbnail_jobs.cleanup_base_cache'), mock.patch(
+            'maw.thumbnail_jobs.build_base', side_effect=build
+        ) as run:
+            try:
+                self.assertTrue(queue.submit(media, exact=True))
+                self.assertTrue(entered.wait(3))
+                self.assertTrue(queue.submit(media, exact=True, on_state=current))
+                release.set()
+                self.assertTrue(finished.wait(3))
+                self.assertEqual(statuses, ["running", "done"])
+                self.assertEqual(run.call_count, 1)
+            finally:
+                release.set()
+                queue.close()
+                if queue.thread:
+                    queue.thread.join(5)
+
     def test_launcher_queue_marks_job_and_deduplicates_until_close(self):
         media = self.root / 'test.mp4'
         media.write_bytes(b'fixture')

@@ -147,3 +147,22 @@ test('a failed clear does not overwrite a newer edit to the same model', async (
   assert.equal(ui.state.localModelPaths['qwen3-asr-local'], '/models/new-qwen');
   assert.equal(ui.path.value, '/models/new-qwen');
 });
+
+
+test('download cancellation carries the exact task identity for each kind', async () => {
+  const {context} = fixture();
+  const calls = [];
+  context.clearTimeout = () => {};
+  context.taskPayload = kind => ({taskId: `id:${kind}`});
+  context.bridge = async (method, payload) => { calls.push([method, payload.taskId]); return {ok: true, cancelling: true}; };
+  for (const [kind, method] of [['model', 'cancel_local_model'], ['alignment', 'cancel_alignment_model'],
+    ['runtime', 'cancel_local_runtime'], ['ocr', 'cancel_ocr_runtime']]) {
+    context.testKind = kind;
+    context.testMethod = method;
+    await vm.runInContext('stopDownload(testKind, testMethod, () => {})', context);
+  }
+  assert.deepEqual(calls, [
+    ['cancel_local_model', 'id:model'], ['cancel_alignment_model', 'id:alignment-model'],
+    ['cancel_local_runtime', 'id:runtime'], ['cancel_ocr_runtime', 'id:ocr-runtime'],
+  ]);
+});

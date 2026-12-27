@@ -15,6 +15,23 @@ from scripts.test_prerequisites import partition_command, test_requirements
 
 
 class WorkflowCollectionTests(unittest.TestCase):
+    def test_node_media_preparation_only_blocks_actual_ffmpeg_commands(self):
+        speaker = "tests/test_ass_speaker_box.mjs"
+        other = "tests/test_burn_toast.mjs"
+        plan = local_test_impact.select_packs([speaker])
+        self.assertEqual(plan["node_tests"], [speaker])
+        self.assertFalse(plan["e2e_specs"])
+        self.assertTrue(plan["preparation"]["real_media"])
+        self.assertFalse(local_test_impact.select_packs([other])["preparation"]["real_media"])
+
+        command = ["node", "--test", speaker, other]
+        runnable, blocked, _ = partition_command(
+            "node-selected", command, {"ffmpeg"}, workflow.ROOT,
+            lambda path: test_requirements(path, workflow.ROOT),
+        )
+        self.assertEqual(runnable, ["node", "--test", other])
+        self.assertEqual(blocked, {speaker: ["ffmpeg"]})
+
     def test_only_consumed_bundles_are_built_or_blocked(self):
         launcher_paths = [
             "tests/e2e/launcher-interactions.spec.mjs", "tests/e2e/launcher-zoom.spec.mjs",
@@ -56,7 +73,7 @@ class WorkflowCollectionTests(unittest.TestCase):
     def test_browser_media_preparation_matches_the_selected_commands(self):
         paths = [f"tests/e2e/{name}.spec.mjs" for name in (
             "ass-cue-position", "ass-frame-preview", "ass-position-hit-order",
-            "ass-preview-geometry", "sticker-preview-lifecycle",
+            "ass-preview-geometry", "ass-stacking-boundaries", "sticker-preview-lifecycle",
         )]
         tool = "tests/e2e/tool-markdown.spec.mjs"
         for path in paths:
@@ -77,6 +94,19 @@ class WorkflowCollectionTests(unittest.TestCase):
         self.assertEqual(runnable, command)
         self.assertEqual(blocked, {})
 
+    def test_media_method_in_runner_sample_is_not_an_executable_test(self):
+        self.assertNotIn("ffmpeg", test_requirements("tests/test_run_tests_runner.py", workflow.ROOT))
+        self.assertIn("ffmpeg", test_requirements("tests/test_script_timestamp_alignment.py", workflow.ROOT))
+
+    def test_pixel_oracle_consumers_and_standalone_python_test_need_media(self):
+        unit = "tests/test_ass_stacking_pixel_oracle.py"
+        plan = local_test_impact.select_packs(["tests/helpers/ass-stacking-pixel-oracle.py"])
+        self.assertEqual(plan["e2e_specs"], ["tests/e2e/ass-cue-position.spec.mjs",
+                                            "tests/e2e/ass-stacking-boundaries.spec.mjs"])
+        self.assertIn(unit, plan["python_tests"])
+        self.assertTrue(plan["preparation"]["real_media"])
+        self.assertIn("ffmpeg", test_requirements(unit, workflow.ROOT))
+
     def test_ffmpeg_override_used_only_for_diagnostics_needs_no_media_setup(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -87,6 +117,7 @@ class WorkflowCollectionTests(unittest.TestCase):
                 "const configured = process.env.FFMPEG_PATH || 'ffmpeg';\n"
                 "const example = \"execFileSync(process.env.FFMPEG_PATH || 'ffmpeg', [])\";\n"
                 "console.log(configured);\n"
+                "execFileSync('node', [resolve('tests/helpers/ass-stacking-pixel-oracle.py')]);\n"
                 "execFileSync('node', ['--version']);\n",
                 encoding="utf-8",
             )

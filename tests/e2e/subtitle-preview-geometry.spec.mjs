@@ -8,6 +8,7 @@ import { join } from 'node:path';
 import { readFileSync } from 'node:fs';
 import { getMainTrack,
   cleanupTempDir,
+  disableOnboarding,
   DURATION_MS,
   findFreePort,
   buildBrowserEditorFixture,
@@ -24,6 +25,8 @@ let projectPath;
 let server;
 
 const EXPECTED_SEGMENTS = testSegments();
+
+test.beforeEach(async ({ page }) => disableOnboarding(page));
 
 test.beforeAll(async () => {
   tempDir = makeTempDir('preview-geometry');

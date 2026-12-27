@@ -55,6 +55,51 @@ class TaskAcceptance(CompactContainerAssertions, unittest.TestCase):
         self.addCleanup(task.close)
         return task
 
+    def test_repeated_model_prepare_returns_existing_task_id_for_cancellation(self):
+        api = self._launcher()
+        task = self.claim("model")
+        api.local_prepare_worker = mock.Mock()
+        api.local_prepare_worker.is_alive.return_value = True
+        api.local_prepare_cancel_event = task.cancel
+        api._model_start_key = ("local", "example")
+        result = api._model_prepare_inflight(api._model_start_key, "model", "local_prepare_running")
+        self.assertTrue(result["alreadyPreparing"])
+        self.assertEqual(result["taskId"], task.id)
+
+    def test_model_prepare_releases_cache_lease_when_task_already_cancelled(self):
+        api = self._launcher()
+        task = self.claim("model")
+        task.cancel.set()
+        lease = mock.Mock()
+        target = mock.Mock()
+        model = mock.Mock(id="example")
+        with (mock.patch("maw.gui_web.try_prepare_lease", return_value=lease),
+              mock.patch("maw.gui_web.attempt_marker"),
+              mock.patch("maw.gui_web.mark_pending"),
+              mock.patch.object(api, "_claim_background", return_value=task)):
+            result = api._launch_model_prepare(("local", "example"), model, str(self.root), "", "model", target)
+            api.local_prepare_worker.join(10)
+        self.assertFalse(api.local_prepare_worker.is_alive())
+        self.assertEqual(result["taskId"], task.id)
+        target.assert_not_called()
+        lease.close.assert_called_once_with()
+        self.assertEqual(self.ledger.snapshot(task.id)["state"], "cancelled")
+
+    def test_model_prepare_releases_cache_lease_when_thread_start_fails(self):
+        api = self._launcher()
+        task = self.claim("model")
+        lease = mock.Mock()
+        model = mock.Mock(id="example")
+        with (mock.patch("maw.gui_web.try_prepare_lease", return_value=lease),
+              mock.patch("maw.gui_web.attempt_marker"),
+              mock.patch("maw.gui_web.mark_pending"),
+              mock.patch.object(api, "_claim_background", return_value=task),
+              mock.patch("maw.gui_web.threading.Thread.start", side_effect=RuntimeError("start failed"))):
+            with self.assertRaisesRegex(RuntimeError, "start failed"):
+                api._launch_model_prepare(("local", "example"), model, str(self.root), "", "model", mock.Mock())
+        lease.close.assert_called_once_with()
+        self.assertEqual(self.ledger.snapshot(task.id)["state"], "failed")
+
     def test_concurrent_launchers_allow_one_worker_and_cancel_only_exact_id(self):
         paths = LauncherPaths(self.root, self.root / "fixture-prefs.txt", self.root / "launcher.html")
         with mock.patch("maw.gui_web._sync_local_runtime_root"):

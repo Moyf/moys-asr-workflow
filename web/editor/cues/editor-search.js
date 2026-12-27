@@ -10,6 +10,17 @@ import { colorFilterSuspended, effectiveCueColorKey, speakerMatches } from './ed
 import { getOverlayTrack } from './overlay-track.js';
 import { AsrEditorUtils } from '../../shared/editor-utils.js';
 
+// 新建副字幕在首次输入前仍可编辑。草稿只跟随当前字幕对象，不写入工程。
+const newExtensionDrafts = new WeakSet();
+
+export function markNewExtensionDraft(segment) {
+  if (!segment.text) newExtensionDrafts.add(segment);
+}
+
+export function isNewExtensionDraft(segment) {
+  return !segment.text && newExtensionDrafts.has(segment);
+}
+
 // 搜索：过滤应用与防抖。
   // === 搜索 ===
 export function applySearch(query, { refreshText = true, preserveCueListScroll = true } = {}) {
@@ -34,33 +45,11 @@ export function applySearch(query, { refreshText = true, preserveCueListScroll =
         ? extensionTrack.segments[extIdx] : null;
       const overlaySeg = Number.isInteger(overlayIdx) && overlayIdx >= 0
         ? getOverlayTrack()?.segments?.[overlayIdx] : null;
-      const searchableText = [mainSeg?.text, extensionSeg?.text, overlaySeg?.text]
+      const shownMain = mainSeg && (!MaweDom.hideDisabled || !mainSeg.disabled) ? mainSeg : null;
+      const shownExtension = extensionSeg && (!MaweDom.hideDisabled || !extensionSeg.disabled) ? extensionSeg : null;
+      const shownOverlay = overlaySeg && (!MaweDom.hideDisabled || !overlaySeg.disabled) ? overlaySeg : null;
+      const searchableText = [shownMain?.text, shownExtension?.text, shownOverlay?.text]
         .filter(Boolean).join('\n');
-      if (!searchableText) {
-        el.classList.add('hidden');
-        return;
-      }
-      let matched = !re || re.test(searchableText);
-      if (re) re.lastIndex = 0;
-      if (matched && MaweColorFilter.colorFilterSelection && !colorFilterSuspended()) {
-        matched = MaweColorFilter.colorFilterSelection.has(effectiveCueColorKey(mainSeg || extensionSeg || overlaySeg));
-      }
-      if (matched && MaweColorFilter.speakerFilterSelection) {
-        matched = [mainSeg, extensionSeg, overlaySeg].some(segment => speakerMatches(segment));
-      }
-      const keepTemporaryVisible = filterOver
-        && MaweSettings.EDITOR_SETTINGS.cueListKeepSplitVisible
-        && cueElementHasTemporarySplitVisibility(el);
-      if (matched && filterOver && !keepTemporaryVisible) {
-        const count = (mainSeg ? calcCharWidth(mainSeg.text, MaweMultiSubtitleCore.getMainSubtitleSplitMode(mainSeg)) : 0)
-          + (extensionSeg
-            ? calcCharWidth(extensionSeg.text, MaweMultiSubtitleCore.getExtensionSubtitleSplitMode(extensionTrack, extensionSeg))
-            : 0)
-          + (overlaySeg ? calcCharWidth(overlaySeg.text, MaweMultiSubtitleCore.getMainSubtitleSplitMode(overlaySeg)) : 0);
-        matched = count > threshold;
-      }
-      el.classList.toggle('hidden', !matched);
-      if (matched) visible++;
       if (refreshText && !el.classList.contains('editing')) {
         const mainTextEl = el.querySelector('.multi-cue-column.main .text');
         const extensionTextEl = el.querySelector('.multi-cue-column.extension .text');
@@ -68,9 +57,38 @@ export function applySearch(query, { refreshText = true, preserveCueListScroll =
         if (extensionTextEl && extensionSeg) setTextHtml(extensionTextEl, extensionSeg.text, trimmed);
         if (!mainTextEl && !extensionTextEl) {
           const textEl = el.querySelector('.text');
-          if (textEl) setTextHtml(textEl, searchableText, trimmed);
+          if (textEl) setTextHtml(textEl, [mainSeg?.text, extensionSeg?.text, overlaySeg?.text].filter(Boolean).join('\n'), trimmed);
         }
       }
+      if (extensionSeg?.text) newExtensionDrafts.delete(extensionSeg);
+      // 独显副轨时，已清空的字幕仍保留行节点，但不占用可见行。
+      const emptySecondaryRow = shownExtension && !shownExtension.text
+        && el.classList.contains('multi-extension-cue') && !isNewExtensionDraft(shownExtension);
+      if (emptySecondaryRow || (!shownMain && !shownExtension && !shownOverlay)) {
+        el.classList.add('hidden');
+        return;
+      }
+      let matched = !re || re.test(searchableText);
+      if (re) re.lastIndex = 0;
+      if (matched && MaweColorFilter.colorFilterSelection && !colorFilterSuspended()) {
+        matched = MaweColorFilter.colorFilterSelection.has(effectiveCueColorKey(shownMain || shownExtension || shownOverlay));
+      }
+      if (matched && MaweColorFilter.speakerFilterSelection) {
+        matched = [shownMain, shownExtension, shownOverlay].some(segment => speakerMatches(segment));
+      }
+      const keepTemporaryVisible = filterOver
+        && MaweSettings.EDITOR_SETTINGS.cueListKeepSplitVisible
+        && cueElementHasTemporarySplitVisibility(el);
+      if (matched && filterOver && !keepTemporaryVisible) {
+        const count = (shownMain ? calcCharWidth(shownMain.text, MaweMultiSubtitleCore.getMainSubtitleSplitMode(shownMain)) : 0)
+          + (shownExtension
+            ? calcCharWidth(shownExtension.text, MaweMultiSubtitleCore.getExtensionSubtitleSplitMode(extensionTrack, shownExtension))
+            : 0)
+          + (shownOverlay ? calcCharWidth(shownOverlay.text, MaweMultiSubtitleCore.getMainSubtitleSplitMode(shownOverlay)) : 0);
+        matched = count > threshold;
+      }
+      el.classList.toggle('hidden', !matched);
+      if (matched) visible++;
     });
     MaweDom.visibleCountEl.textContent = visible;
   } finally {

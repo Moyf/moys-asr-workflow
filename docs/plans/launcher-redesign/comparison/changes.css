@@ -1,0 +1,146 @@
+.off-workspace{display:none!important}
+.workspace-title{display:contents}
+.revised .workspace-title{display:flex;gap:12px;align-items:center;justify-content:space-between;margin-bottom:14px}
+.revised .workspace-title #toolHeading{margin:0}
+.workspace-title .toolbox-pin-footer{display:flex;flex-direction:row-reverse;align-items:center;gap:9px;flex:none;border:0;padding:5px 9px;margin:0;background:var(--bg-raised);border-radius:8px;cursor:pointer}
+.revised #toolboxToolNav .step-dot{display:none}
+.revised #toolboxToolNav .step-dot.on,.workspace-title .toolbox-pin-footer::after{content:"";display:block;clip-path:polygon(0 0,100% 0,100% 100%,50% 77%,0 100%);background:var(--accent);width:9px;height:12px;border:0;border-radius:1px}
+.workspace-title .toolbox-pin-footer:not(:has(:checked))::after{background:var(--text-muted);clip-path:polygon(0 0,100% 0,100% 100%,50% 78%,0 100%,0 0,14% 10%,14% 82%,50% 65%,86% 82%,86% 10%,14% 10%)}
+.revised #pageToolbox .choices{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);background:var(--bg-base,#1e1e22)}
+.revised #pageToolbox .choices button{white-space:normal;overflow-wrap:anywhere;box-shadow:none;font-weight:400}
+.revised #pageToolbox .segmented.choices{padding:3px;border:0;gap:2px;width:max-content}
+.revised #pageToolbox .segmented.choices button{height:24px;padding:3px 10px;line-height:18px;white-space:nowrap;border-radius:5px}
+.revised #pageToolbox .choices button[aria-pressed=false]:enabled:hover{background:var(--btn-bg-hover);color:var(--text-primary)}
+
+
+/* The review rail is outside the app. These rules affect only the integrated view. */
+.revised .topbar :is(.demo-badge,.topbar-link,.topbar-icon){white-space:nowrap;flex-shrink:0}
+.revised .topbar .topbar-spacer{min-width:0}
+@media(max-width:790px){
+ .revised .topbar{padding-inline:13px;gap:6px}
+ .revised .topbar .topbar-link{padding-inline:5px}
+ .revised .topbar .wordmark{font-size:16px}
+}
+@media(max-width:670px){.revised #appVersion{display:none}}
+@media(max-width:555px){
+ .revised .topbar .wordmark{min-width:0;overflow:hidden;text-overflow:ellipsis}
+ .revised .topbar .demo-badge{font-size:11px;padding:2px 5px}
+ .revised .topbar .topbar-link{font-size:12px}
+}
+.revised .toolbox-page{width:min(930px,100% - 44px);grid-template-columns:186px minmax(0,1fr);column-gap:22px}
+.revised .toolbox-directory{padding:5px 10px 14px 0;scrollbar-width:thin}
+.revised .workspace-heading{margin:0 0 16px 10px;font-size:20px;line-height:1.45;letter-spacing:0}
+.revised .toolbox-directory :is(.toolbox-tool-nav h3,.toolbox-chain-heading){margin:12px 10px 5px;font-size:14px;font-weight:600;color:var(--text-muted);line-height:21px}
+.revised .toolbox-directory .toolbox-tool-nav h3:first-child{margin-top:0}
+.revised .ai-directory #toolboxToolNav h3{display:none}
+.revised .toolbox-directory .toolbox-compare-row{display:flex;flex-direction:column;gap:2px;margin:2px 0 0;align-items:stretch}
+.revised .toolbox-directory :is(.toolbox-tab,.toolbox-compare-row .ghost){
+ display:flex;flex:none;align-items:center;justify-content:flex-start;gap:10px;width:100%;min-height:34px;height:auto;padding:6px 11px;
+ background:transparent;border:0;color:var(--text-secondary);font-size:14px;line-height:1.45;font-weight:400;border-radius:9px;white-space:normal;text-align:left;box-shadow:none
+}
+.revised .toolbox-directory :is(.toolbox-tab,.toolbox-compare-row .ghost) svg.i{width:17px;height:17px;flex:none;color:var(--text-muted)}
+.revised .toolbox-directory :is(.toolbox-tab,.toolbox-compare-row .ghost):enabled:not(.active):hover{background:var(--bg-raised);color:var(--text-primary)}
+.revised .toolbox-directory .toolbox-tab.active,.revised :is(#navAI,#navToolbox).active:hover{background:var(--accent-tint);color:var(--accent);font-weight:600}
+.revised .toolbox-directory .toolbox-tab.active svg.i{color:inherit}
+.revised .toolbox-panel .adv-group{border:none;background:transparent;padding:0}
+.revised .toolbox-page>:is(.toolbox-sticky,.toolbox-content,.toolbox-footer){padding-inline:24px;border-inline:1px solid var(--border-subtle)}
+.revised .toolbox-page>.toolbox-sticky{padding-top:20px;border-top:1px solid var(--border-subtle)}
+.revised .toolbox-page>.toolbox-footer{background:color-mix(in srgb,var(--bg-panel) 65%,var(--bg-raised));border-bottom:1px solid var(--border-subtle);border-radius:0 0 14px 14px;gap:10px}
+.revised .toolbox-page>.toolbox-content{scrollbar-gutter:stable;overscroll-behavior:contain;padding-bottom:24px}
+.revised .toolbox-page .workspace-title{min-height:34px;margin-bottom:17px}
+.revised .toolbox-page #toolHeading{font-weight:650;line-height:1.45}
+.revised .toolbox-page .toolbox-input{margin-top:0;margin-bottom:17px}
+.revised .toolbox-page .toolbox-input-heading{align-items:center}
+.revised #pageToolbox .toolbox-page .toolbox-input>.hint,.revised .toolbox-page .toolbox-input>.choices,.revised .toolbox-page .toolbox-input>.input-source:has(textarea){margin-top:9px}
+.revised .toolbox-page #toolboxAlignmentInputs{gap:0}
+.revised .toolbox-page .toolbox-panel .adv-group .toolbox-input{margin-bottom:0}
+.revised .toolbox-page #toolboxAlignmentGapSettings{margin-top:0}
+.revised .toolbox-page .toolbox-input-heading label,.revised .toolbox-page .field>label:not(.check-field,.flip),.revised .toolbox-page .model-heading{font-size:14px;font-weight:600;color:var(--text-primary);line-height:1.5}
+.revised .toolbox-page .toolbox-input-name.empty{color:var(--text-muted);font:inherit;font-size:12px}
+.revised .toolbox-page .toolbox-panel-hint{margin:0 0 16px;color:var(--text-secondary);line-height:1.6}
+.revised .toolbox-page .hint{font-size:13px;line-height:1.55}
+.revised .toolbox-page .workspace-file{
+ display:flex;align-items:center;gap:10px;min-height:48px;margin:9px 0 0;padding:7px 10px 7px 14px;border:1px solid var(--border);
+ border-radius:10px;background:var(--bg-input);min-width:0
+}
+.revised .toolbox-page .workspace-file:focus-within{border-color:var(--accent)}
+.revised .toolbox-page .workspace-file .workspace-symbol{width:18px;height:18px;flex:none;color:var(--accent)}
+.revised .toolbox-page .workspace-file input[type=text]{flex:1;min-width:0;height:32px;font-size:14px;margin:0;padding:0;border:0;background:transparent;box-shadow:none}
+.revised .toolbox-page .workspace-file input[type=text]:focus-visible{outline:0}
+.revised .toolbox-page .workspace-file button[id^=pick],.revised .toolbox-page #openLlmSettings{
+ display:inline-flex;align-items:center;justify-content:center;flex:none;gap:6px;padding:5px 9px;height:31px;min-width:36px;margin:0;background:transparent;
+ border:1px solid var(--border);color:var(--text-secondary);border-radius:8px;font-size:13px;text-decoration:none
+}
+.revised .toolbox-page :is(.workspace-file button[id^=pick],#openLlmSettings):enabled:hover{background:var(--btn-bg-hover);border-color:var(--border-strong);color:var(--text-primary)}
+.revised .workspace-file button .i,.revised #openLlmSettings .i{width:17px;height:17px}
+.revised #toolboxPanelSlot .toolbox-panel{margin-top:0}
+.revised #toolboxLlmPanel .model-heading{margin:0 0 9px}
+.revised #toolboxLlmPanel .llm-title-row{display:flex;align-items:center;flex-wrap:nowrap;gap:10px;min-height:48px;border:1px solid var(--border);border-radius:10px;padding:7px 10px 7px 14px;background:var(--bg-input);margin:0 0 18px}
+.revised #toolboxLlmPanel .llm-title-row>svg{width:18px;height:18px;color:var(--accent);flex:none}
+.revised #toolboxLlmPanel #postprocessProviderStatus{color:var(--text-primary);font-size:14px;flex:1;overflow-wrap:anywhere;min-width:0;margin:0}
+.revised #toolboxLlmPanel .adv-group:has(#postprocessProvider){margin:0;gap:0}
+.revised #toolboxLlmPanel .adv-group:has(#postprocessProvider)>div:not(:has(*)){display:none}
+.revised #toolboxLlmPanel :is(#postprocessTranslationOptions,#postprocessResegmentOptions,#postprocessCleanupOptions){margin-top:0!important}
+.revised #toolboxLlmPanel .adv-group:has(#postprocessPrompt){margin-top:18px}
+.revised #toolboxLlmPanel .field:has(>#postprocessPrompt){margin:0}
+.revised #toolboxLlmPanel #postprocessPrompt{min-height:102px;padding:10px 12px;background:var(--bg-base);border-radius:10px;line-height:1.55;font-size:14px;margin-top:8px;resize:vertical}
+.revised #toolboxLlmPanel #postprocessPrompt+.hint{margin-top:8px}
+.revised #toolboxLlmPanel details.builtin-prompt{margin:18px 0 0;background:var(--bg-raised)}
+.revised #toolboxLlmPanel .builtin-prompt summary{font-weight:600;padding:12px 14px;min-height:46px;color:var(--text-primary);font-size:14px}
+.revised #toolboxLlmPanel .builtin-prompt summary .i{height:17px;width:17px}
+.revised #toolboxLlmPanel .builtin-prompt summary:hover{background:var(--btn-bg-hover)}
+.revised #toolboxLlmPanel .builtin-prompt summary:focus-visible{outline:2px solid var(--accent);outline-offset:-3px}
+.revised #toolboxLlmPanel .preset-collapsible{background:transparent;margin:0 15px;padding:13px 0;border:none;border-top:1px solid var(--border);border-radius:0}
+.revised #toolboxLlmPanel #postprocessTaskPrompt{background:transparent;border:0;margin:0;padding:0;font-size:14px;line-height:1.7;white-space:pre-wrap;max-height:220px;overflow-y:auto;color:var(--text-primary);user-select:text}
+.revised #toolboxLlmPanel .preset-collapsible .hint{color:var(--text-muted);margin-top:9px}
+.revised #toolboxLlmPanel .llm-common-footer{margin-top:19px}
+.revised #toolboxLlmPanel .llm-common-footer>.toolbox-settings-hint{display:none}
+.revised #pageToolbox .toolbox-panel .check-field:has(input[role=switch]){
+ display:flex;justify-content:space-between;align-items:center;gap:12px;flex-direction:row-reverse;width:100%;min-height:26px;height:auto;
+ margin-inline:0;padding:0;border:0;background:transparent;font-size:14px;font-weight:400;line-height:1.5;color:var(--text-primary);white-space:normal;cursor:pointer
+}
+.revised #pageToolbox .toolbox-panel .check-field input[role=switch]{
+ appearance:none;display:block;position:relative;flex:none;margin:0;box-sizing:border-box;width:34px;min-width:34px;height:20px;min-height:20px;
+ background:var(--bg-raised);border-radius:20px;border:1px solid var(--border-strong);padding:2px;cursor:pointer
+}
+.revised #pageToolbox .toolbox-panel .check-field input[role=switch]::before{display:block;content:"";width:14px;height:14px;border-radius:50%;background:var(--text-muted);transition:transform .14s}
+.revised #pageToolbox .toolbox-panel .check-field input[role=switch]:checked{border-color:var(--accent);background:var(--accent)}
+.revised #pageToolbox .toolbox-panel .check-field input[role=switch]:checked::before{background:var(--accent-text);transform:translateX(14px)}
+.revised #pageToolbox .toolbox-panel .check-field input[role=switch]:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+.revised #pageToolbox .toolbox-panel .check-field:has(input:disabled){opacity:.58;cursor:default}
+.revised #pageToolbox .toolbox-panel .check-field+.hint{margin-top:8px!important}
+.revised #pageToolbox .toolbox-merge-row,.revised #pageToolbox .toolbox-green-screen-checks{display:grid;grid-template-columns:1fr;gap:12px;width:100%}
+.revised #pageToolbox .toolbox-merge-row select{width:100%;margin:0}
+.revised #pageToolbox .toolbox-grid{gap:16px}
+.revised #pageToolbox .toolbox-translation-options{gap:13px}
+.revised #pageToolbox .toolbox-translation-options .hint{margin:0!important}
+.revised #pageToolbox #postprocessTranslationOptions>.check-field+.hint{margin-top:0!important}
+.revised #pageToolbox .translation-skip-target{gap:8px}
+.revised #pageToolbox .translation-skip-target .check-field+.hint{margin-top:0!important}
+.revised #pageToolbox .toolbox-content{scrollbar-width:thin}
+.revised #pageToolbox .toolbox-panel label.flip{gap:12px}
+@media(max-width:920px){
+ .revised .toolbox-page{grid-template-columns:152px minmax(0,1fr);width:calc(100% - 26px);column-gap:12px}
+ .revised .toolbox-page>:is(.toolbox-sticky,.toolbox-content,.toolbox-footer){padding-inline:16px}
+ .revised .toolbox-directory :is(.toolbox-tab,.toolbox-compare-row .ghost){gap:8px;padding:6px 8px}
+ .revised .toolbox-page .workspace-title{margin-bottom:13px}
+ .revised .toolbox-page .toolbox-sticky{padding-top:16px}
+}
+@media(max-width:660px){
+ .revised .toolbox-page{display:block;width:calc(100% - 22px);overflow:auto}
+ .revised .toolbox-directory{display:flex;max-height:none;overflow-x:auto;padding:0 0 8px;border:0;gap:2px;margin:0}
+ .revised .toolbox-directory :is(.workspace-heading,h3,.toolbox-chain-heading){display:none}
+ .revised .toolbox-directory :is(#toolboxToolNav,.toolbox-compare-row){display:flex;flex-direction:row;flex:none;overflow:visible;max-height:none;margin:0;gap:2px}
+ .revised .toolbox-directory :is(.toolbox-tab,.toolbox-compare-row .ghost){width:auto;white-space:nowrap}
+ .revised .toolbox-page>.toolbox-sticky{max-height:none;overflow:visible}
+ .revised .toolbox-page .tune summary small{display:block}
+ .revised .toolbox-page .toolbox-footer{flex-flow:row wrap;align-items:center}
+ .revised .toolbox-page .toolbox-output-field{width:auto;flex-direction:row;align-items:center}
+ .revised .toolbox-page :is(.toolbox-output-action,.toolbox-action-slot,.toolbox-action-slot .primary){width:auto}
+ .revised .toolbox-page .toolbox-output-action{min-width:min-content}
+ .revised .toolbox-page .toolbox-action-slot{flex-wrap:wrap}
+ .revised .toolbox-page>.toolbox-content{overflow:visible}
+}
+.revised #toolboxLlmPanel .adv-group:has(#postprocessProvider):not(:has(:is(#postprocessCleanupOptions,#postprocessResegmentOptions,#postprocessTranslationOptions):not(.hidden))){display:none}
+.revised #toolboxLlmPanel .field:has(>#postprocessPrompt),.revised #toolboxLlmPanel .adv-group:has(#postprocessPrompt),.revised .toolbox-page .field.toolbox-input{gap:0}
+.revised .toolbox-page>:is(.toolbox-sticky,.toolbox-content){scrollbar-gutter:stable;scrollbar-width:thin}
