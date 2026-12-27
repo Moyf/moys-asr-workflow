@@ -16,6 +16,8 @@ import {
 let tempDir;
 let server;
 
+test.beforeEach(async ({ page }) => disableOnboarding(page));
+
 test.beforeAll(async () => {
   tempDir = makeTempDir('multi-subtitle');
   const blankPath = buildBrowserEditorFixture(join(tempDir, 'blank-editor.html'));
@@ -81,7 +83,6 @@ async function importPair(page) {
 
 for (const language of ['zh', 'en']) {
   test(`bilingual inline typing preserves caret and project text in ${language}`, async ({ page }) => {
-    await disableOnboarding(page);
     await importPair(page);
     await page.locator('#multi-subtitle-import-extension').click();
     await page.locator('#multi-subtitle-import-result-confirm').click();
@@ -168,7 +169,6 @@ test('explains where to configure automatic timecode splitting', async ({ page }
 });
 
 test('creates an empty secondary track on enable and imports subtitles optionally', async ({ page }) => {
-  await disableOnboarding(page);
   await page.goto(server.url);
   await dropFiles(page, [srtSpec('main.srt', mainSrt)]);
   const displayStates = [];
@@ -260,7 +260,6 @@ test('creates an empty secondary track on enable and imports subtitles optionall
 });
 
 test('keeps the quick-import prompt when enabling an empty secondary track', async ({ page }) => {
-  await disableOnboarding(page);
   await page.goto(server.url);
   await dropFiles(page, [srtSpec('main.srt', mainSrt)]);
   let prompt = '';
@@ -288,7 +287,6 @@ test('keeps the quick-import prompt when enabling an empty secondary track', asy
 });
 
 test('saves an empty secondary track and supports manual creation, edits, undo and reopen', async ({ page }) => {
-  await disableOnboarding(page);
   await page.addInitScript(() => {
     window.showSaveFilePicker = async (options) => ({
       name: options.suggestedName,
@@ -355,7 +353,6 @@ test('saves an empty secondary track and supports manual creation, edits, undo a
 });
 
 test('keeps selected waveform outlines visible through hover and dragging in both themes', async ({ page }) => {
-  await disableOnboarding(page);
   await page.goto(server.url);
   const project = { segments: [{ id: 'main-outline', start: 1000, end: 3000, text: 'main outline' }],
     waveform: generateWaveformPayload(7000), multi_subtitle: { enabled: true,
@@ -1273,7 +1270,6 @@ test('shows and edits the last clicked main or extension cue in the current subt
 });
 
 test('extension cue editor saves at either edge but opens the split dialog inside the cue', async ({ page }) => {
-  await disableOnboarding(page);
   await importPair(page);
   await page.locator('#multi-subtitle-import-result-confirm').click();
   const extension = page.locator('.multi-dual-cue .multi-cue-column.extension .text').first();
@@ -1503,6 +1499,57 @@ test('cross-track Shift in the list borrows the main binding and falls back safe
   expect(await selectedIds()).toEqual(['M4', 'S1']);
 });
 
+test('cross-track list Shift respects filtered main rows', async ({ page }) => {
+  await openBoundRangeProject(page);
+  const cue = id => page.locator('#cues-container').getByText(id, { exact: true }).first();
+  await cue('S0').click();
+  await page.evaluate(() => {
+    MaweDom.searchEl.value = 'M3';
+    MaweSearch.applySearch('M3');
+  });
+  await expect(cue('M3')).toBeVisible();
+  await expect(cue('M2')).toBeHidden();
+  await cue('M3').click({ modifiers: ['Shift'] });
+  expect(await page.evaluate(() => MaweState.selection.getSelectedCueRefs()
+    .map(({ segment_id }) => segment_id).sort())).toEqual(['M3', 'S0', 'S3']);
+});
+
+test('filtered secondary Shift deletes only visible additions and undo restores exact IDs', async ({ page }) => {
+  await openBoundRangeProject(page, { selectBoundSubtitlePair: true });
+  await page.evaluate(() => {
+    const track = MaweMultiSubtitleCore.getActiveExtensionTrack();
+    for (const segment of track.segments) {
+      if (segment.id === 'S1' || segment.id === 'S3') segment.text = `keep ${segment.id}`;
+    }
+    MaweCuePanel.renderAll({ waveform: 'none' });
+  });
+  const secondary = index => page.locator(`.multi-dual-cue[data-ext-idx="${index}"] .multi-cue-column.extension .text`).first();
+  const selected = () => page.evaluate(() => MaweState.selection.getSelectedCueRefs().map(ref => ref.segment_id).sort());
+  const remaining = () => page.evaluate(() => MaweBoot.DATA.tracks.flatMap(track => track.segments.map(segment => segment.id)).sort());
+  const before = await remaining();
+  await secondary(0).click();
+  await secondary(1).click({ modifiers: ['ControlOrMeta'] }); // S0 is an explicit unbound selection.
+  await page.evaluate(() => { MaweDom.searchEl.value = 'keep'; MaweSearch.applySearch('keep'); });
+  await expect(secondary(0)).toBeVisible();
+  await expect(secondary(2)).toBeHidden();
+  await secondary(3).click({ modifiers: ['Shift'] });
+  expect(await selected()).toEqual(['M1', 'M3', 'S0', 'S1', 'S3']);
+  expect(await page.evaluate(() => MaweState.selection.getCurrentCueRef()?.segment_id)).toBe('S3');
+  await secondary(0).click({ modifiers: ['Shift'] });
+  expect(await page.evaluate(() => MaweState.selection.getCurrentCueRef()?.segment_id)).toBe('S1');
+  await secondary(3).click({ modifiers: ['Shift'] });
+  expect(await selected()).toEqual(['M1', 'M3', 'S0', 'S1', 'S3']);
+  await page.keyboard.press('Delete');
+  expect(await remaining()).toEqual(['M2', 'M4', 'O1', 'S2', 'S4']);
+  await page.keyboard.press('ControlOrMeta+z');
+  expect(await remaining()).toEqual(before);
+
+  // Waveform ranges are not filtered by the list search.
+  const wave = index => page.locator(`.waveform-cue-block[data-track="extension"][data-ext-idx="${index}"]`).first();
+  await wave(0).click();
+  await wave(3).click({ modifiers: ['Shift'] });
+  expect(await selected()).toEqual(['M1', 'M2', 'M3', 'S0', 'S1', 'S2', 'S3']);
+});
 async function openOffsetRangeProject(page, { includeSingleGap = false } = {}) {
   const clip = (id, start, end, disabled = false) => ({ id, text: id, start, end, disabled });
   const main = [
@@ -3066,7 +3113,6 @@ async function extensionColorRefState(page) {
 }
 
 test('merging bound main cues keeps extension color group refs valid', async ({ page }) => {
-  await disableOnboarding(page);
   await importColoredPair(page);
 
   await page.locator('.multi-cue-column.main').filter({ hasText: 'First main.' }).click();
@@ -3090,7 +3136,6 @@ test('merging bound main cues keeps extension color group refs valid', async ({ 
 });
 
 test('merging and deleting extension cues directly keeps color group refs valid', async ({ page }) => {
-  await disableOnboarding(page);
   await importColoredPair(page);
 
   await page.locator('.multi-cue-column.extension').filter({ hasText: '第二句。' }).click();

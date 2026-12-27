@@ -1,5 +1,5 @@
 import { launcherFixtureUrl } from '../helpers/launcher-browser-fixture.mjs';
-import { completeStaticLauncherDiscovery } from './launcher-ready.mjs';
+import { completeStaticLauncherDiscovery, disableLauncherStartupCard } from './launcher-ready.mjs';
 import { test, expect } from '@playwright/test';
 import fs from 'node:fs';
 
@@ -12,6 +12,7 @@ const labels = {
 };
 
 test('section badges survive language changes and follow light/dark themes with measured spacing', async ({ page }, testInfo) => {
+  await disableLauncherStartupCard(page);
   await page.goto(launcherUrl);
   await completeStaticLauncherDiscovery(page);
   await page.waitForFunction(() => window.MAWLauncher?.config?.postprocessProviders?.length > 0);

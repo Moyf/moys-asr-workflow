@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import vm from "node:vm";
+import { reasoningChoices, syncReasoningSelect } from "../web/shared/llm-reasoning.js";
 
 const launcherDir = new URL("../web/launcher/", import.meta.url);
 const html = readFileSync(new URL("index.html", launcherDir), "utf8");
@@ -144,6 +145,16 @@ function aiLifecycleHarness() {
   };
 }
 
+test("toolbox requests use the saved provider effort, never another open settings form", async () => {
+  const ui = aiLifecycleHarness();
+  ui.element("llmReasoningMode").value = "max";
+  const running = ui.run("llm");
+  const { payload, resolve } = ui.runs[0];
+  assert.equal(Object.hasOwn(payload, "reasoningMode"), false);
+  resolve({ ok: true });
+  await running;
+});
+
 for (const entry of ["cleanup", "llm"]) {
   test(`${entry} accumulates stream output while another tool is visible`, async () => {
     const ui = aiLifecycleHarness();
@@ -284,7 +295,7 @@ function providerOwnershipHarness({ remembered = {} } = {}) {
       const options = [];
       const classes = new Set();
       elements.set(id, {
-        id, options, textContent: "", placeholder: "", checked: false,
+        id, options, dataset: {}, textContent: "", placeholder: "", checked: false,
         get value() { return value; },
         set value(next) { value = !selects.has(id) || options.some(option => option.value === next) ? next : ""; },
         set innerHTML(_next) { options.length = 0; value = ""; },
@@ -316,6 +327,7 @@ function providerOwnershipHarness({ remembered = {} } = {}) {
     LLM_PROVIDER_TASK_GROUPS: { proofread: "proofread", ai_cleanup: "cleanup" },
     LLM_PROVIDER_BY_TASK_KEY: "maw.launcher.llm.provider_by_task",
     bridge(method, payload) { return new Promise(resolve => requests.push({ method, payload, resolve })); },
+    reasoningChoices, syncReasoningSelect,
     renderModelChoices: noop, clearSettingsErrors: noop, setSettingsSaveStatus: noop,
     AUTO_STEP_ORDER: ["match", "cleanup"], AUTO_STEP_CHECKBOXES: { match: "autoStepMatch", cleanup: "autoStepCleanup" },
     llmPrompts: {}, activeLlmOperation: "", ocrVideoManual: false, redesignUI: null,
@@ -334,13 +346,37 @@ function providerOwnershipHarness({ remembered = {} } = {}) {
     "provider", "isCustomSlot", "customSlotLabelKey", "customSlotVisibleInToolbox",
     "fillProviderSelects", "syncProviderOptionLabels", "providerLabel", "providerKeyStatusText",
     "renderProviderKeyStatus", "loadPostprocessApiKey",
-    "updateCustomDisplayName", "renderProvider", "knownProviderId", "llmTaskGroup",
+    "updateCustomDisplayName", "syncReasoning", "renderProvider", "knownProviderId", "llmTaskGroup",
     "loadLlmProviderByTask", "saveLlmProviderByTask", "providerIdForTask", "rememberProviderForTask", "stepProviderId", "manuscriptInput", "setManuscriptMode", "applyAutoPostprocessPlan", "initializeAutoPostprocess", "autoPlanFromControls",
   ];
   vm.runInContext(functions.map(launcherFunction).join("\n"), context);
   context.fillProviderSelects("deepseek");
   return { context, element, providers, requests, storage };
 }
+
+test("Chat Completions reasoning profiles prefer explicit levels and isolate lookalike hosts", () => {
+  const levels = (host, model, data) => reasoningChoices("custom", "https://" + host + "/v1", model, data);
+  assert.deepEqual(levels("api.openai.com", "gpt-6.3-astra").modes, ["auto", "low", "medium", "high", "xhigh"]);
+  assert.equal(levels("api.openai.com.example", "gpt-6.3-astra").source, "manual");
+  assert.deepEqual(levels("api.openai.com", "gpt-5.4").modes, ["auto", "none", "low", "medium", "high", "xhigh"]);
+  assert.deepEqual(levels("api.openai.com", "gpt-5").modes, ["auto", "minimal", "low", "medium", "high"]);
+  assert.deepEqual(levels("api.deepseek.com", "deepseek-v4-pro").modes, ["auto", "off", "low", "high", "max"]);
+  assert.deepEqual(levels("dashscope.aliyuncs.com", "qwen3.8-max").modes, ["auto", "off", "low", "medium", "xhigh"]);
+  assert.deepEqual(levels("api.openai.com", "gpt-5", { "gpt-5": ["high", "junk", "high"] }),
+    { source: "api", modes: ["auto", "high"] });
+  assert.deepEqual(levels("openrouter.ai", "a", { a: [] }), { source: "api", modes: ["auto"] });
+  assert.equal(levels("openrouter.ai", "a", { a: ["junk"] }).source, "manual");
+  const select = { value: "medium", dataset: {}, options: [] };
+  syncReasoningSelect(select, levels("api.deepseek.com", "deepseek-flash"));
+  assert.equal(select.value, "auto");
+  syncReasoningSelect(select, levels("dashscope.aliyuncs.com", "qwen3.8-max"), "high");
+  assert.equal(select.value, "xhigh");
+  const manual = levels("gateway.example", "gpt-6.3-astra");
+  syncReasoningSelect(select, manual, undefined, true);
+  assert.equal(select.value, "auto");
+  syncReasoningSelect(select, manual, "xhigh");
+  assert.equal(select.value, "xhigh");
+});
 
 test("editing an unconfigured settings slot preserves the toolbox provider and loads its own key", async () => {
   const ui = providerOwnershipHarness();
@@ -533,6 +569,7 @@ function providerGateHarness({ providers, storedTaskMemory = {}, backendProvider
   };
   const openedSettings = [];
   const context = vm.createContext({
+    activeToolId: "", activeLlmOperation: "",
     console,
     activePage: "settings",
     settingsReturnPage: "transcribe",
@@ -849,7 +886,7 @@ test("out-of-order refreshes from different steps share the newest provider stat
   assert.equal(gate.ready(), true);
 });
 
-test("mock providers preserve saved readiness and independently named custom slots after refresh", async () => {
+test("demo test and save does not change settings; ordinary save retains custom names", async () => {
   const mockSource = readFileSync(new URL("boot/launcher-mock-api.js", launcherDir), "utf8");
   const context = vm.createContext({
     URL, navigator: { platform: "Win32" }, localStorage: { getItem: () => null },
@@ -860,25 +897,35 @@ test("mock providers preserve saved readiness and independently named custom slo
   vm.runInContext(mockSource, context);
   const api = context.mockApi();
   const local = { providerId: "custom", baseUrl: "http://127.0.0.1:1234/v1", model: "local-model", apiKey: "", displayName: "Local", save: true };
-  await api.test_postprocess_connection(local);
-  await api.test_postprocess_connection({ providerId: "deepseek", apiKey: "demo-key", baseUrl: "https://api.deepseek.com", model: "deepseek-chat", save: true });
+  const before = JSON.stringify((await api.get_config()).postprocessProviders);
+  const result = await api.test_postprocess_connection(local);
+  assert.equal(result.ok, false);
+  assert.equal(result.connectionHint, "demo");
+  assert.equal(JSON.stringify((await api.get_config()).postprocessProviders), before);
+  await api.save_postprocess_settings(local);
   await api.save_postprocess_settings({ providerId: "custom2", displayName: "Second", baseUrl: "https://example.test/v1", model: "second-model", apiKey: "second-key" });
-  const config = await api.get_config();
-  const providers = config.postprocessProviders;
+  const providers = (await api.get_config()).postprocessProviders;
   const first = providers.find((item) => item.id === "custom");
   assert.equal(first.label, "Local");
   assert.equal(first.baseUrl, local.baseUrl);
   assert.equal(first.model, local.model);
-  assert.equal(first.verified, true);
-  assert.equal(first.apiKeyRequired, false);
-  assert.equal(first.hasApiKey, false);
-  assert.equal(first.hasBaseUrl && first.hasModel, true);
+  assert.equal(first.verified, false);
   assert.equal(providers.find((item) => item.id === "custom2").label, "Second");
-  assert.equal(providers.find((item) => item.id === "deepseek").hasApiKey, true);
-  const gate = providerGateHarness({ providers, storedTaskMemory: { cleanup: "custom" }, backendProviders: providers });
+});
+
+test("native bridge verified provider refreshes readiness and invalidates changed settings", async () => {
+  const verified = providerStub({ id: "custom", label: "Local", baseUrl: "http://127.0.0.1:1234/v1",
+    model: "local-model", verified: true, apiKeyRequired: false, hasBaseUrl: true, hasModel: true });
+  const backend = [verified];
+  const gate = providerGateHarness({ providers: [providerStub({ ...verified, verified: false })],
+    storedTaskMemory: { cleanup: "custom" }, backendProviders: backend });
   await gate.context.confirmAutoStepCheck("proofread", { checked: true });
-  assert.equal(gate.ready(), true, "refreshing another step must preserve the verified local provider");
-  assert.equal((await api.save_postprocess_settings(local)).verified, true);
-  assert.equal((await api.save_postprocess_settings({ ...local, displayName: "Renamed", reasoningMode: "on" })).verified, true);
-  assert.equal((await api.save_postprocess_settings({ ...local, model: "changed" })).verified, false);
+  assert.equal(gate.ready(), true);
+  gate.fields.llmProvider.value = "custom";
+  gate.fields.llmBaseUrl.value = verified.baseUrl;
+  gate.fields.llmModel.value = "changed";
+  gate.fields.llmApiKey.value = "";
+  gate.context.bridge = async () => ({ ok: true, verified: false, baseUrl: verified.baseUrl, model: "changed", apiKeyRequired: false });
+  await gate.context.saveSettings();
+  assert.equal(gate.ready(), false);
 });

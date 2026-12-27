@@ -10,9 +10,11 @@ import { MaweContextMenus } from '../ui/editor-context-menus.js';
 import { MaweDom } from '../ui/editor-dom.js';
 import { MaweNavPreview } from './editor-nav-preview.js';
 import { MaweSelection } from './editor-selection.js';
+import { MaweExportSrt } from '../io/editor-export-srt.js';
+import { applySearch } from './editor-search.js';
 import { applyCharCount, setTextHtml } from './editor-cue-elements.js';
 import { scrollCueToCenter } from './editor-cue-list-anchor.js';
-import { getCurrentCuePanelTarget, setCurrentCuePanelExtensionIndex } from './editor-cue-panel.js';
+import { getCurrentCuePanelTarget, setCurrentCuePanelExtensionIndex, updateCuePanelMetrics } from './editor-cue-panel.js';
 import { hideCueSplitPreview, scheduleCueSplitPreview } from './editor-nav-preview.js';
 import { extendCueSelection, selectOnlyExtension, toggleExtensionSelection } from './editor-selection.js';
 import { toggleDisabled } from './editor-sticker-picker.js';
@@ -96,6 +98,7 @@ export function syncCuePanelAfterInlineEdit(kind, index, trackId = null) {
   if (kind === 'extension' && target.trackId !== trackId) return;
   if (MaweDom.cuePanelText && document.activeElement !== MaweDom.cuePanelText) {
     MaweDom.cuePanelText.value = target.segment?.text || '';
+    if (kind === 'extension') updateCuePanelMetrics(target);
   }
 }
 
@@ -117,6 +120,8 @@ export function finishExtensionEdit(save) {
         MaweMultiSubtitleCore.markMultiSubtitleDirty();
 
       });
+      applySearch(MaweDom.searchEl.value, { refreshText: false });
+      MaweExportSrt.updateSubtitleExportUi();
     }
   }
   if (segment) {
@@ -150,7 +155,7 @@ export function bindExtensionCueEvents(el, index, track = MaweMultiSubtitleCore.
     pointerDown = { x: event.clientX, y: event.clientY };
     const toggle = event.ctrlKey || event.metaKey;
     if (event.shiftKey && (!toggle || MaweSelection.lastClickedExtensionIdx >= 0)) {
-      extendCueSelection('extension', index);
+      extendCueSelection('extension', index, { onlyVisibleListRows: true });
     } else if (toggle) toggleExtensionSelection(index);
     else selectOnlyExtension(index);
     MaweSelection.lastClickedExtensionIdx = index;

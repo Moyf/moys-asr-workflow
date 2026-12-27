@@ -1,10 +1,12 @@
 import { launcherFixtureUrl } from '../helpers/launcher-browser-fixture.mjs';
-import { completeStaticLauncherDiscovery } from './launcher-ready.mjs';
+import { completeStaticLauncherDiscovery, disableLauncherStartupCard } from './launcher-ready.mjs';
 import { test, expect } from '@playwright/test';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const errorContext = { version: '1.8.0-beta.1', occurredAt: '2026-10-03T23:59:59+08:00' };
+
+test.beforeEach(async ({ page }) => disableLauncherStartupCard(page));
 
 for (const [language, width] of [['zh', 900], ['en', 760]]) {
   test(`error context survives delayed copy (${language}, ${width})`, async ({ page }, testInfo) => {

@@ -41,7 +41,7 @@ export function bindCueEvents(el, idx) {
     // Shift / Ctrl 多选
     if (event.shiftKey) {
       event.preventDefault();
-      extendCueSelection('main', idx);
+      extendCueSelection('main', idx, { onlyVisibleListRows: true });
       return 'shift';
     }
     if (event.ctrlKey || event.metaKey) {

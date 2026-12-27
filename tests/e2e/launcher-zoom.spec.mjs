@@ -1,13 +1,13 @@
 import { launcherFixtureUrl } from '../helpers/launcher-browser-fixture.mjs';
-import { completeStaticLauncherDiscovery } from './launcher-ready.mjs';
+import { completeStaticLauncherDiscovery, disableLauncherStartupCard, openLauncherStorageFixture } from './launcher-ready.mjs';
 import { test, expect } from '@playwright/test';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+test.beforeEach(async ({ page }) => disableLauncherStartupCard(page));
 
 test('Launcher theme choice remains selected after reload', async ({ page }) => {
-  await page.goto(launcherFixtureUrl());
-  await completeStaticLauncherDiscovery(page);
+  await openLauncherStorageFixture(page, launcherFixtureUrl());
   await page.waitForFunction(() => window.MAWLauncher?.config?.postprocessProviders?.length > 0);
 
   await page.locator('#settingsButton').click();
@@ -16,6 +16,7 @@ test('Launcher theme choice remains selected after reload', async ({ page }) => 
   await expect.poll(() => page.evaluate(() => localStorage.getItem('MAW_GUI_THEME'))).toBe('dark');
 
   await page.reload();
+  expect(await page.evaluate(() => localStorage.getItem('MAW_GUI_THEME'))).toBe('dark');
   await completeStaticLauncherDiscovery(page);
   await page.waitForFunction(() => window.MAWLauncher?.config?.postprocessProviders?.length > 0);
   await page.locator('#settingsButton').click();
@@ -23,8 +24,7 @@ test('Launcher theme choice remains selected after reload', async ({ page }) => 
 });
 
 test('Launcher Ctrl+wheel zoom is bounded, persisted, and leaves ordinary wheel alone', async ({ page }) => {
-  await page.goto(launcherFixtureUrl());
-  await completeStaticLauncherDiscovery(page);
+  await openLauncherStorageFixture(page, launcherFixtureUrl());
   await page.waitForFunction(() => window.MAWLauncher?.config?.zoomPercent === 100);
 
   const zoom = async (deltaY) => page.evaluate((delta) => {
@@ -54,7 +54,7 @@ test('Launcher Ctrl+wheel zoom is bounded, persisted, and leaves ordinary wheel 
   });
   expect(toolboxWheel).toEqual({ prevented: false, zoom: '150%' });
 
-  await page.waitForTimeout(400);
+  await expect.poll(() => page.evaluate(() => localStorage.getItem('MAW_GUI_ZOOM_PERCENT'))).toBe('150');
   await page.reload();
   await completeStaticLauncherDiscovery(page);
   await page.waitForFunction(() => window.MAWLauncher?.config?.zoomPercent === 150);

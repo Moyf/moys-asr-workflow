@@ -1,0 +1,112 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import test from 'node:test';
+import vm from 'node:vm';
+
+const source = readFileSync(new URL('../web/launcher/launcher-release-data.js', import.meta.url), 'utf8');
+const repo = 'Moyf/moys-asr-workflow';
+const pages = 'https://moyf.github.io/moys-asr-workflow/releases/';
+const github = `https://github.com/${repo}/releases/`;
+const api = `https://api.github.com/repos/${repo}/releases?per_page=100&page=`;
+const version = '1.13.0';
+const published = '2026-11-25T12:56:01Z';
+const options = { currentVersion: 'v1.12.1', platform: 'windows', arch: 'x64', variant: 'lite' };
+const assetUrl = (tag, label) => github + `download/v${tag}/${label}-v${tag}.zip`;
+function stableIndex(v = version) {
+  return { schema_version: 1, latest_stable: v, releases: [{ version: v,
+    date: published.slice(0, 10), published_at: published, notes_url: pages + v + '/',
+    notes_json_url: pages + v + '/notes.json', github_url: github + 'tag/v' + v,
+    downloads: ['full', 'lite'].map(variant => ({ variant, platform: 'windows', arch: 'x64', size_bytes: 12345,
+      url: assetUrl(v, variant === 'full' ? 'MAW-Windows-x64' : 'MAW-lite-Windows-x64') })) }] };
+}
+function preview(v, patch = {}) {
+  return { tag_name: 'v' + v, published_at: published, prerelease: true, draft: false, body: '## Beta',
+    assets: ['MAW-Windows-x64', 'MAW-lite-Windows-x64'].map(label => ({
+      name: `${label}-v${v}.zip`, state: 'uploaded', size: 12345, browser_download_url: assetUrl(v, label),
+    })), ...patch };
+}
+
+function setup(routes) {
+  const calls = [];
+  const context = { window: {}, setTimeout, clearTimeout, AbortController, fetch: async (url, opts) => {
+    assert.equal(opts.credentials, 'omit');
+    assert.equal(opts.redirect, 'error');
+    calls.push(url);
+    assert.ok(routes[url], 'unexpected URL: ' + url);
+    const { data, next = false, status = 200 } = routes[url];
+    return { ok: status === 200, status, json: async () => data, headers: { get: () => next ? '<ignored>; rel="next"' : null } };
+  } };
+  vm.runInNewContext(source, context);
+  return { ...context.window.MAWReleaseData, calls };
+}
+
+test('stable-only uses Pages, recommends the same package, and defers Markdown to the preview', async () => {
+  const index = pages + 'index.json', notes = pages + version + '/notes.json';
+  const feed = setup({ [index]: { data: stableIndex() }, [notes]: { data: { schema_version: 1, version, body_markdown: '### 新增' } } });
+  const result = await feed.check(options);
+  assert.deepEqual(feed.calls, [index]);
+  assert.equal(result.version, version);
+  assert.equal(result.prerelease, false);
+  assert.equal(result.publishedAt, published);
+  assert.equal(result.downloadUrl, assetUrl(version, 'MAW-lite-Windows-x64'));
+  assert.equal(result.githubUrl, github + 'tag/v' + version);
+  assert.equal(result.pageUrl, pages + version + '/');
+  assert.equal(result.notesUrl, notes);
+  assert.equal(await feed.loadNotes(result), '### 新增');
+  assert.deepEqual(feed.calls, [index, notes]);
+  assert.equal(await feed.check({ ...options, currentVersion: '1.14.0-beta.1' }), null, 'stable channel never downgrades');
+});
+
+test('known legacy asset naming is matched; unknown edition, CPU or foreign release URLs go to the version page', async () => {
+  const data = stableIndex();
+  const item = data.releases[0];
+  item.downloads[0].url = assetUrl(version, 'MAWxFF-Windows-x64');
+  item.downloads[1].url = assetUrl(version, 'MAW-Windows-x64');
+  const feed = setup({ [pages + 'index.json']: { data } });
+  assert.equal((await feed.check(options)).downloadUrl, item.downloads[1].url);
+  for (const overrides of [{ variant: '' }, { arch: 'arm64' }, { platform: 'linux' }]) {
+    assert.equal((await feed.check({ ...options, ...overrides })).downloadUrl, item.notes_url);
+  }
+  item.downloads[1].url = 'https://example.com/file.zip';
+  item.notes_url = item.github_url = item.notes_json_url = 'https://example.com/';
+  const release = await feed.check(options);
+  assert.equal(release.downloadUrl, pages + version + '/');
+  assert.equal(release.notesUrl, pages + version + '/notes.json');
+  assert.equal(release.githubUrl, github + 'tag/v' + version);
+});
+
+test('only opted-in beta tags compete by numeric version; drafts, alpha and unversioned builds do not', async () => {
+  const selected = '1.14.0-beta.10';
+  const feed = setup({ [pages + 'index.json']: { data: stableIndex() },
+    [api + '1']: { data: [preview('1.14.0-beta.2'), preview('2.0.0-beta.1', { draft: true }), preview('2.0.0-rc.2'),
+      preview('2.0.0-beta.2', { prerelease: false }), preview('2.0.0-beta.3', { published_at: null }), preview('2.0dev')], next: true },
+    [api + '2']: { data: [preview(selected, { body: '## 下载哪个版本？\r\n…\r\n## [' + selected + ']\r\n### 新增' })] } });
+  const release = await feed.check({ ...options, includeBeta: true, currentVersion: '1.14.0-beta.9' });
+  assert.equal(release.version, selected);
+  assert.equal(release.prerelease, true);
+  assert.equal(release.downloadUrl, assetUrl(selected, 'MAW-lite-Windows-x64'));
+  assert.equal(await feed.loadNotes(release), '## [' + selected + ']\r\n### 新增');
+  assert.deepEqual(feed.calls.sort(), [pages + 'index.json', api + '1', api + '2'].sort());
+  assert.equal(await feed.check({ ...options, includeBeta: true, currentVersion: '1.14.0' }), null);
+});
+
+test('same-number final release supersedes installed or available beta', async () => {
+  const feed = setup({ [pages + 'index.json']: { data: stableIndex('1.14.0') },
+    [api + '1']: { data: [preview('1.14.0-beta.12')] } });
+  const release = await feed.check({ ...options, currentVersion: '1.14.0-beta.12', includeBeta: true });
+  assert.equal(release.version, '1.14.0');
+  assert.equal(release.prerelease, false);
+});
+
+test('incomplete checks and mismatched notes are failures, not “up to date”; native transport can cancel', async () => {
+  const feed = setup({ [pages + 'index.json']: { data: stableIndex() }, [api + '1']: { status: 403 },
+    [pages + version + '/notes.json']: { data: { schema_version: 1, version: '0.0.1', body_markdown: 'wrong' } } });
+  await assert.rejects(feed.check({ ...options, includeBeta: true }), /HTTP 403/);
+  await assert.rejects(feed.loadNotes(await feed.check(options)), /Invalid release notes/);
+  const native = { getJson: async () => ({ data: stableIndex(), next: false }) };
+  assert.equal((await feed.check({ ...options, ...native })).version, version);
+  const controller = new AbortController();
+  const blocked = feed.check({ ...options, signal: controller.signal, getJson: () => new Promise(() => {}) });
+  controller.abort();
+  await assert.rejects(blocked, /cancelled/);
+});
