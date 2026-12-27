@@ -874,17 +874,18 @@ test('Editor opened in the background does not auto-show the startup card', asyn
       Object.defineProperty(document, 'hasFocus', { configurable: true, value: () => false });
       Object.defineProperty(document, 'hidden', { configurable: true, get: () => true });
     });
+    await page.clock.install();
     await page.goto(`${server.url}?lang=zh`);
     await expect(page.locator('.maw-feature-dialog')).toBeAttached();
     await expect(page.locator('#editor-new-features-toolbar')).toBeVisible();
-    await page.waitForTimeout(3400); // The focus grace passes while still away.
+    await page.clock.runFor(3400); // The focus grace passes while still away.
     await page.evaluate(() => {
       delete document.hidden;
       Object.defineProperty(document, 'hasFocus', { configurable: true, value: () => true });
       window.dispatchEvent(new Event('focus'));
       document.dispatchEvent(new Event('visibilitychange'));
     });
-    await page.waitForTimeout(2200);
+    await page.clock.runFor(2200);
     await expect(dialog(page)).toBeHidden();
     const prefsUrl = new URL('/api/new-features', server.url).href;
     const stored = await page.request.get(prefsUrl);
@@ -967,12 +968,13 @@ test('Editor never replays a preference read that finishes after the startup dea
       if (route.request().method() === 'GET') await held;
       await route.continue();
     });
+    await page.clock.install();
     await page.goto(`${server.url}?lang=zh`);
     await expect(page.locator('.maw-feature-dialog')).toBeAttached();
-    await page.waitForTimeout(3400);
+    await page.clock.runFor(3400);
     release();
     await expect(page.locator('#editor-new-features-toolbar')).toBeVisible();
-    await page.waitForTimeout(500);
+    await page.clock.runFor(500);
     await expect(dialog(page)).toBeHidden();
     expect((await (await page.request.get(new URL('/api/new-features', server.url).href)).json()).seen).toEqual([]);
     await page.reload();
@@ -1059,12 +1061,14 @@ test('Launcher never opens after a long host readiness block', async ({ page }) 
       },
     });
   });
+  await page.clock.install();
   await page.goto(url);
   await completeStaticLauncherDiscovery(page);
   await expect(page.locator('.maw-feature-dialog')).toBeAttached();
-  await page.waitForTimeout(3400);
+  await expect(page.locator('#launcher-new-features')).toBeVisible();
+  await page.clock.runFor(3400);
   await page.evaluate(() => { window.__hostReady = true; });
-  await page.waitForTimeout(600);
+  await page.clock.runFor(600);
   await expect(dialog(page)).toBeHidden();
   expect(await page.evaluate(() => localStorage.getItem('maw.new-features.launcher.v1'))).toBe(null);
 });
@@ -1881,17 +1885,18 @@ test('Launcher opened in the background does not auto-show the startup card', as
     Object.defineProperty(document, 'hasFocus', { configurable: true, value: () => false });
     Object.defineProperty(document, 'hidden', { configurable: true, get: () => true });
   });
+  await page.clock.install();
   await page.goto(url);
   await completeStaticLauncherDiscovery(page);
   await expect(page.locator('#launcher-new-features')).toBeVisible();
-  await page.waitForTimeout(3400); // The focus grace passes while still away.
+  await page.clock.runFor(3400); // The focus grace passes while still away.
   await page.evaluate(() => {
     delete document.hidden;
     Object.defineProperty(document, 'hasFocus', { configurable: true, value: () => true });
     window.dispatchEvent(new Event('focus'));
     document.dispatchEvent(new Event('visibilitychange'));
   });
-  await page.waitForTimeout(2200);
+  await page.clock.runFor(2200);
   await expect(dialog(page)).toBeHidden();
   expect(await page.evaluate(() => localStorage.getItem('maw.new-features.launcher.v1'))).toBe(null);
   await page.locator('#launcher-new-features').click();
