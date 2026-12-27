@@ -21,6 +21,8 @@ def create_versioned_source(output: Path, *, synchronize: bool = True) -> Path:
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(source, target)
     shutil.copytree(ROOT / "web", output / "web", ignore=shutil.ignore_patterns(".env*", "__pycache__"))
+    (output / "assets").mkdir(exist_ok=True)
+    shutil.copy2(ROOT / "assets" / "show.webp", output / "assets" / "show.webp")
     spec = Path("scripts/packaging/MAW.spec")
     (output / spec).parent.mkdir(parents=True, exist_ok=True)
     shutil.copy2(ROOT / spec, output / spec)

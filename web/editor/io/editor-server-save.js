@@ -3,6 +3,7 @@ import { MaweBoot } from '../boot/editor-boot.js';
 import { MaweHost } from '../boot/editor-host.js';
 import { MaweCueElements } from '../cues/editor-cue-elements.js';
 import { MaweCueListAnchor } from '../cues/editor-cue-list-anchor.js';
+import { MaweColorFilter } from '../cues/editor-color-filter.js';
 import { MaweSearch } from '../cues/editor-search.js';
 import { MaweSelection } from '../cues/editor-selection.js';
 import { seekFromWaveform } from '../cues/editor-text-cleanup.js';
@@ -172,6 +173,7 @@ export function initMaweServerSave() {
       MaweDom.hideDisabled = false;
       MaweDom.hideDisabledToggle.checked = false;
       MaweCoreState.container.classList.remove('hide-disabled');
+      MaweSearch.applySearch(MaweDom.searchEl.value, { refreshText: false });
     }
     const cueSelector = target.kind === 'extension'
       ? `.cue[data-ext-idx="${segmentIndex}"]`
@@ -183,6 +185,11 @@ export function initMaweServerSave() {
       const filterOver = document.getElementById('filter-over');
       if (filterOver?.classList.contains('active')) filterOver.classList.remove('active');
       MaweSearch.applySearch('');
+      // 双列模式不启用颜色筛选。清除文本和超长筛选后，只有说话人筛选仍可能挡住目标行。
+      if (cueBeforeFilter.classList.contains('multi-dual-cue') && cueBeforeFilter.classList.contains('hidden')
+        && MaweColorFilter.speakerFilterSelection) {
+        MaweColorFilter.setSpeakerFilterSelection(null);
+      }
     }
 
     if (target.kind === 'extension') {

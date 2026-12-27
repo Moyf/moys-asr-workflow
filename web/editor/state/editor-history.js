@@ -28,6 +28,7 @@ import { MaweViewUpdates } from './editor-view-updates.js';
 import { getMaweDomPanels } from '../ui/editor-dom-panels.js';
 export let MaweHistory;
 import { getOverlayTrack } from '../cues/overlay-track.js';
+import { isNewExtensionDraft, markNewExtensionDraft } from '../cues/editor-search.js';
 import { afterExternalMarkersChange } from '../markers/editor-marker-editing.js';
 import { AsrEditorUtils } from '../../shared/editor-utils.js';
 
@@ -80,6 +81,10 @@ export function initMaweHistory() {
       { clone: false },
     );
     record.projectChanges = { projectImportDirty: MaweState.changes.projectImportDirty };
+    // 草稿身份只属于这份历史记录，不能进入工程快照或保存指纹。
+    record.extensionDrafts = AsrEditorUtils.getTracksByRole(MaweBoot.DATA, 'secondary')
+      .map(track => ({ trackId: track.id, ids: track.segments.filter(isNewExtensionDraft).map(segment => segment.id) }))
+      .filter(entry => entry.ids.length);
     return record;
   }
 
@@ -249,6 +254,13 @@ export function initMaweHistory() {
   MaweState.restoreSessionHighlights();
   if (record.projectChanges) Object.assign(MaweState.changes, record.projectChanges);
   MaweMultiSubtitleCore.normalizeMultiSubtitleState();
+  for (const { trackId, ids } of record.extensionDrafts || []) {
+    const drafts = new Set(ids);
+    const track = MaweMultiSubtitleCore.getExtensionTrack(trackId);
+    for (const segment of track?.segments || []) {
+      if (drafts.has(segment.id)) markNewExtensionDraft(segment);
+    }
+  }
   MaweState.restoreSessionHighlights();
   MaweState.reconcileSegmentsDirty();
   // 历史恢复会改变下标身份；丢弃旧面板绑定，避免 clearSelection() 把旧面板

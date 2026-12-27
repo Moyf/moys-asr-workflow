@@ -6,7 +6,7 @@ import { execFileSync } from 'node:child_process';
 import { cleanupTempDir, findFreePort, makeTempDir, startServer } from './helpers.mjs';
 
 import { launcherFixtureUrl } from '../helpers/launcher-browser-fixture.mjs';
-import { completeStaticLauncherDiscovery } from './launcher-ready.mjs';
+import { completeStaticLauncherDiscovery, disableLauncherStartupCard } from './launcher-ready.mjs';
 
 function makeSampleMedia(path) {
   execFileSync('ffmpeg', ['-nostdin', '-v', 'error', '-f', 'lavfi', '-i', 'color=s=640x360:r=24:d=7',
@@ -16,6 +16,7 @@ function makeSampleMedia(path) {
 
 test('opens a temporary sample without replacing the chosen project', async ({ page }, testInfo) => {
   await page.emulateMedia({ colorScheme: 'dark' });
+  await disableLauncherStartupCard(page);
   await page.goto(launcherFixtureUrl());
   await completeStaticLauncherDiscovery(page);
   await page.waitForFunction(() => window.MAWLauncher?.config?.providers?.length);
@@ -41,7 +42,9 @@ test('opens a temporary sample without replacing the chosen project', async ({ p
   await page.locator('#navProjects').click();
   const button = page.getByRole('button', { name: '打开示例工程' });
   const field = page.locator('#jsonPath');
+  await page.locator('#projectChoose').click();
   await field.fill('D:/Demo/my-existing-project.mosp');
+  await page.keyboard.press('Escape');
   await button.click();
   await expect(page.locator('#errorNoticeMessage')).toContainText('请先保存工作');
   const notice = page.locator('#errorNotice');
@@ -61,12 +64,12 @@ test('opens a temporary sample without replacing the chosen project', async ({ p
   await expect.poll(() => page.evaluate(() => window.sampleCalls.at(-1))).toEqual([
     'open_url', { url: 'http://127.0.0.1:8250/?lang=zh', editor: true },
   ]);
-  const gap = await page.locator('#serverCard').evaluate(card => {
-    const header = card.querySelector('.server-card-heading');
-    return card.querySelector('#serverBody').getBoundingClientRect().top - header.getBoundingClientRect().bottom;
+  const gap = await page.locator('#pageProjects').evaluate(card => {
+    const header = card.querySelector('.project-toolbar');
+    return card.querySelector('.recent-projects-card').getBoundingClientRect().top - header.getBoundingClientRect().bottom;
   });
   expect(gap).toBeGreaterThanOrEqual(8);
-  await page.locator('#serverCard').screenshot({ path: testInfo.outputPath('sample-project-launcher.png') });
+  await page.locator('#pageProjects').screenshot({ path: testInfo.outputPath('sample-project-launcher.png') });
   await page.evaluate(() => document.getElementById('langEn').click());
   await expect(page.getByRole('button', { name: 'Open sample project' })).toBeVisible();
   await page.locator('#navTranscribe').click();

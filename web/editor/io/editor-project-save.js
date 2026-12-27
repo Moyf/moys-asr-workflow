@@ -241,7 +241,7 @@ function batchDirtyIndicatorUpdates(edit, editedMainCueIndex) {
       return false;
     }
 if (MaweServerSave.projectSaveInFlight || MaweServerSave.projectCheckpointInFlight) return false;
-if (!prepareWaveformDragForSave(silent, backupOnly)) return false;
+if (!prepareGesturesForSave(silent, backupOnly)) return false;
 flushInlineEditsForSave();
 const projectJson = buildProjectJsonForSave();
 if (projectJson === null) return false;
@@ -278,10 +278,7 @@ const saveUrl = MaweBoot.SERVER_CONFIG.saveUrl;
       // completed edits, while making clear that the bound JSON was not overwritten.
       if (!silent && error instanceof TypeError
           && editorDialogs.confirm('无法连接本地编辑器服务器。是否改为导出工程文件，以免丢失改动？')) {
-        prepareWaveformDragForSave(false);
-        const saved = await MaweExportTimeline.downloadFile(MaweJsonRepair.buildJson({ forFileExport: true }), `${MaweBoot.FILENAME_BASE}.mosp`, 'application/json', {
-          desc: 'MOSE 工程文件', types: { 'application/json': ['.mosp', '.json'] }
-        });
+        const saved = await exportProjectToFile();
         if (saved && current()) MaweHint.flashHint('服务器未连接；工程已导出为 .mosp，请重新打开该文件后继续', 'success');
       }
       return false;
@@ -301,7 +298,7 @@ const saveUrl = MaweBoot.SERVER_CONFIG.saveUrl;
     if (MaweState.projectLoadPending) return false;
     if (!MaweServerSave.projectFileHandle) return false;
 if (MaweServerSave.projectSaveInFlight || MaweServerSave.projectCheckpointInFlight) return false;
-if (!prepareWaveformDragForSave(silent)) return false;
+if (!prepareGesturesForSave(silent)) return false;
 flushInlineEditsForSave();
 const projectJson = buildProjectJsonForSave({ forFileExport: true });
 if (projectJson === null) return false;
@@ -326,17 +323,19 @@ return markProjectSaved(handle.name, null, { silent, contentFingerprint, epoch: 
 
 
 
-  // The cue panel can still contain the pre-drag time while the waveform
-  // previews new values. Never flush it or serialize that unfinished gesture.
-  function prepareWaveformDragForSave(silent, backupOnly = false) {
+  // Both preview gestures mutate the live segment before creating their undo entry.
+  // Background writers must leave them cancellable; explicit writes finish them
+  // before flushing panel text or capturing the project fingerprint.
+  function prepareGesturesForSave(silent, backupOnly = false) {
     const waveform = MaweCoreState.waveformEditor;
     const drag = waveform?.drag;
-    if (!drag) return true;
+    if (!drag && !MaweAssCuePosition?.dragging) return true;
     if (silent || backupOnly) {
-      if (!backupOnly) MaweServerSave.scheduleAutoSaveFlush();
+      if (drag && !backupOnly) MaweServerSave.scheduleAutoSaveFlush();
       return false;
     }
-    waveform.endCueDrag({ type: drag.changed ? 'pointerup' : 'pointercancel', pointerId: drag.pointerId, ...drag.lastPointerPosition });
+    if (MaweAssCuePosition?.dragging) MaweAssCuePosition.commitDrag();
+    if (drag) waveform.endCueDrag({ type: drag.changed ? 'pointerup' : 'pointercancel', pointerId: drag.pointerId, ...drag.lastPointerPosition });
     return true;
   }
 
@@ -347,15 +346,6 @@ return markProjectSaved(handle.name, null, { silent, contentFingerprint, epoch: 
     if (MaweServerSave.requiresMigrationSaveAs) {
       if (silent) return false;
       return saveProjectAsToFile({ requireConfirmedWrite });
-    }
-    if (!MaweServerSave.projectFileHandle && !MaweServerSave.serverProjectSavingEnabled()) {
-      return saveProjectToServer({ silent });
-    }
-    // ASS positioning has its own preview and history transaction. The selected
-    // writer handles any held waveform gesture before flushing inline edits.
-    if (MaweAssCuePosition?.dragging) {
-      if (silent) return false;
-      MaweAssCuePosition.commitDrag();
     }
     if (MaweServerSave.projectFileHandle) return saveProjectToHandle({ silent });
     return saveProjectToServer({ silent });
@@ -395,7 +385,10 @@ return markProjectSaved(handle.name, null, { silent, contentFingerprint, epoch: 
   }
 
   async function exportProjectToFile() {
+    if (MaweState.projectLoadPending) return false;
+    prepareGesturesForSave(false);
     if (MaweInlineEdit.editingState) MaweInlineEdit.finishEdit(true);
+    flushInlineEditsForSave();
     if (MaweBoot.SERVER_CONFIG?.sampleSession) {
       const epoch = MaweProjectLoad.projectBindingEpoch;
       const generation = MaweState.projectLoadGeneration;
@@ -416,15 +409,18 @@ return markProjectSaved(handle.name, null, { silent, contentFingerprint, epoch: 
         }
         if (!current()) return false;
         await prepareSampleMedia(current);
-        const json = buildProjectJsonForSave({ forFileExport: true });
-        if (json === null) return false;
         if (handle) {
           await MaweHost.files.writeBlob(handle, () => {
             if (!current()) throw new DOMException('工程已切换', 'AbortError');
-            return new Blob([json], { type: 'application/json;charset=utf-8' });
+            prepareGesturesForSave(false);
+            flushInlineEditsForSave();
+            return new Blob([MaweJsonRepair.buildJson({ forFileExport: true })], { type: 'application/json;charset=utf-8' });
           });
           return current();
         }
+        flushInlineEditsForSave();
+        const json = buildProjectJsonForSave({ forFileExport: true });
+        if (json === null) return false;
         return await MaweExportTimeline.downloadFile(json, `${MaweBoot.FILENAME_BASE}.mosp`, 'application/json', {
           desc: 'MOSE 工程文件', types: { 'application/json': ['.mosp', '.json'] }
         }, { usePicker: false });
@@ -449,7 +445,7 @@ return markProjectSaved(handle.name, null, { silent, contentFingerprint, epoch: 
     const current = () => bindingEpoch === MaweProjectLoad.projectBindingEpoch
       && contentEpoch === MaweState.projectEpoch && generation === MaweState.projectLoadGeneration;
     if (MaweState.projectLoadPending) return false;
-    prepareWaveformDragForSave(false);
+    prepareGesturesForSave(false);
     if (MaweInlineEdit.editingState) MaweInlineEdit.finishEdit(true);
     if (MaweInlineEdit.extensionEditingState) MaweInlineEdit.finishExtensionEdit(true);
     commitCuePanelEdit();
@@ -487,7 +483,7 @@ return markProjectSaved(handle.name, null, { silent, contentFingerprint, epoch: 
       await MaweHost.files.writeBlob(handle, () => {
         if (!current()) throw new DOMException('工程已切换', 'AbortError');
         // A new gesture can start while the picker or writable stream is pending.
-        prepareWaveformDragForSave(false);
+        prepareGesturesForSave(false);
         flushInlineEditsForSave();
         const projectJson = MaweJsonRepair.buildJson({ forFileExport: true });
         contentFingerprint = MaweState.projectFingerprint();

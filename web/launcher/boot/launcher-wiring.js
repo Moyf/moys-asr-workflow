@@ -29,10 +29,6 @@ $("start").addEventListener("click", async () => {
   hideErrorNotice();
   $("retryPostprocess").classList.add("hidden");
   $("log").textContent = "";
-  state.lastLogMessage = "";
-  const latest = $("logLatest");
-  latest.textContent = "";
-  latest.classList.add("hidden");
   const payload = formPayload();
   setRunning(true, payload.mediaPath);
   const result = await bridge("start_transcription", payload);
@@ -54,7 +50,7 @@ $("mediaCard").addEventListener("dragenter", onDragEnter); $("mediaCard").addEve
 bindDropField("mediaPath", "media");
 bindDropField("qwenAudioHotwordsTextField", "text", "qwenAudioHotwords");
 bindDropField("qwenAudioHotwordsFileField", "file", "qwenAudioHotwordsFile");
-bindDropField("jsonPath", "json");
+bindDropField("projectDropZone", "json", "jsonPath");
 bindDropField("serverMediaPath", "serverMedia");
 bindDropField("localModelCachePath", "localModelCache");
 bindDropField("localModelPath", "localModel");

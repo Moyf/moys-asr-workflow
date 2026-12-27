@@ -1,0 +1,180 @@
+import { test, expect } from '@playwright/test';
+import { completeStaticLauncherDiscovery, disableLauncherStartupCard } from './launcher-ready.mjs';
+import { launcherFixtureUrl } from '../helpers/launcher-browser-fixture.mjs';
+
+async function desktop(page, overrides = {}) {
+  const url = launcherFixtureUrl();
+  await disableLauncherStartupCard(page);
+  await page.goto(url);
+  await completeStaticLauncherDiscovery(page);
+  await page.waitForFunction(() => window.MAWLauncher?.config?.providers?.length);
+  const config = await page.evaluate(() => window.MAWLauncher.config);
+  await page.addInitScript(({ config, overrides }) => {
+    window.calls = [];
+    window.prefs = [];
+    window.pywebview = { api: new Proxy({}, { get(_, method) {
+      if (method === 'then') return;
+      if (method === 'get_config') return async () => ({ ...config, firstLauncherRun: true, guiLang: '', ...overrides });
+      if (method === 'new_feature_preferences') return async () => ({ ok: true, preferences: { enabled: true, seen: [], recent: '' } });
+      if (method === 'save_prefs') return async payload => { window.prefs.push(payload); return { ok: true }; };
+      if (method === 'test_and_save_asr_settings') return async payload => {
+        window.calls.push(payload);
+        if (payload.providerId === 'doubao' && !payload.allowSampleRequest) return { ok: false, errorCode: 'probe_consent' };
+        if (payload.apiKey === 'fake-rejected') return { ok: false, errorCode: 'probe_auth', detail: 'unsafe service response' };
+        return { ok: true, maskedApiKey: '…test' };
+      };
+      if (method === 'open_url') return async p => { window.opened = p.url; return { ok: true }; };
+      if (method === 'choose_file') return async () => ({ ok: true, path: 'interview.mp4' });
+      if (method === 'default_output') return async () => ({ ok: true, path: 'interview.srt' });
+      if (method === 'get_audio_tracks') return async () => ({
+        ok: true, tracks: [{ audioIndex: 0, streamIndex: 1, channels: 2, sampleRate: 48000, default: true }],
+      });
+      if (method === 'get_recent_projects') return async () => ({ ok: true, entries: [], enabled: true });
+      return async () => ({ ok: true });
+    } }) };
+  }, { config, overrides });
+  await page.reload();
+  await completeStaticLauncherDiscovery(page);
+  await page.locator('body.launcher-ready').waitFor();
+}
+
+const go = (page, action) => page.locator('#pageOnboarding [data-go="' + action + '"]').click();
+
+test('first launch guides a new user without the release popup and can be skipped and reopened', async ({ page }, info) => {
+  await page.setViewportSize({ width: 1080, height: 820 });
+  await desktop(page);
+  await expect(page.locator('#pageOnboarding')).toBeVisible({ timeout: 1900 });
+  await expect(page.locator('dialog[open]')).toHaveCount(0);
+  const cards = await page.locator('.guide-hero').evaluateAll(els => els.map(el => el.getBoundingClientRect().toJSON()));
+  expect(cards[1].left - cards[0].right).toBeGreaterThanOrEqual(8);
+  await page.screenshot({ path: info.outputPath('home.png') });
+  await go(page, 'skip');
+  await expect(page.locator('#pageTranscribe')).toBeVisible();
+  await page.locator('#helpButton').click();
+  await page.screenshot({ path: info.outputPath('help.png') });
+  await page.locator('#helpOnboarding').click();
+  await go(page, 'edit');
+  await page.screenshot({ path: info.outputPath('editor.png') });
+  await go(page, 'project');
+  await expect(page.locator('#projectDialog')).toBeVisible();
+  expect(await page.evaluate(() => window.calls)).toEqual([]);
+});
+
+test('ASR setup validates locally, retries failed probes and applies verified preferences', async ({ page }, info) => {
+  await page.setViewportSize({ width: 760, height: 692 });
+  await desktop(page);
+  await go(page, 'asr');
+  await page.locator('#guideModel').selectOption('fun-asr');
+  await page.locator('#guideLanguage').selectOption('zh');
+  const next = await page.locator('.guide-actions .primary').boundingBox();
+  await page.screenshot({ path: info.outputPath('setup.png') });
+  await go(page, 'key');
+  const probe = page.locator('[data-go="probe"]');
+  expect(await probe.boundingBox()).toEqual(next);
+  await go(page, 'obtain');
+  await page.mouse.click(4, 4);
+  await expect(page.locator('.guide-dialog')).toBeHidden();
+  await go(page, 'obtain');
+  await go(page, 'console');
+  expect(await page.evaluate(() => window.opened)).toContain('qianwenai.com');
+  await page.keyboard.press('Escape');
+  await page.locator('#guideRegion').selectOption('singapore');
+  await probe.click();
+  await expect(page.locator('#guideWorkspace')).toBeFocused();
+  await page.locator('#guideWorkspace').fill('ws-test');
+  const key = page.locator('#guideKey');
+  await key.fill('invalid key');
+  await probe.click();
+  await expect(key).toBeFocused();
+  expect(await page.evaluate(() => window.calls)).toEqual([]);
+  await key.fill('fake-rejected');
+  await probe.click();
+  await expect(page.locator('#guideStatus.bad')).toBeVisible();
+  await expect(key).toBeFocused();
+  await expect(page.locator('#guideStatus')).not.toContainText('unsafe service response');
+  expect(await probe.boundingBox()).toEqual(next);
+  await expect(page.locator('#apiKey')).toHaveValue('');
+  await page.screenshot({ path: info.outputPath('key.png') });
+  await key.fill('fake-verified');
+  await probe.click();
+  await expect(page.locator('.guide-success')).toBeVisible();
+  await expect(key).toHaveCount(0);
+  await expect(page.locator('#pageOnboarding')).not.toContainText('fake-verified');
+  await page.screenshot({ path: info.outputPath('ready.png') });
+  await go(page, 'finish');
+  await expect(page.locator('#pageTranscribe')).toBeVisible();
+  await expect(page.locator('#recognitionSummary')).toContainText('密钥已配置');
+  await expect(page.locator('#language')).toHaveValue('zh');
+  await expect(page.locator('#model')).toHaveValue('fun-asr');
+  await expect(page.locator('#region')).toHaveValue('singapore');
+  await expect(page.locator('#workspaceId')).toHaveValue('ws-test');
+  expect(await page.evaluate(() => window.calls.at(-1))).toMatchObject({
+    providerId: 'qwen', modelId: 'fun-asr', region: 'singapore', workspaceId: 'ws-test', apiKey: 'fake-verified',
+  });
+  const prefs = await page.evaluate(() => window.prefs);
+  expect(prefs).toContainEqual(expect.objectContaining({ modelId: 'fun-asr', language: 'zh' }));
+  expect(JSON.stringify(prefs)).not.toContain('fake-');
+  await page.locator('#dropZone').click();
+  await expect(page.locator('#mediaPath')).toHaveValue('interview.mp4');
+  await expect(page.locator('#srtPath')).toHaveValue('interview.srt');
+  await expect(page.locator('#start')).toBeEnabled();
+});
+
+test('revisiting settings from the guide does not trap navigation or retain an unsaved key', async ({ page }) => {
+  await desktop(page, { firstLauncherRun: false });
+  await page.locator('#settingsButton').click();
+  await page.locator('#helpButton').click();
+  await page.locator('#helpOnboarding').click();
+  await go(page, 'asr');
+  await go(page, 'key');
+  await page.locator('#guideKey').fill('unsaved-example');
+  await page.locator('#settingsButton').click();
+  await expect(page.locator('#guideKey')).toHaveValue('');
+  await page.locator('#settingsButton').click();
+  await go(page, 'skip');
+  await expect(page.locator('#pageSettings')).toBeVisible();
+  await page.locator('#settingsButton').click();
+  await expect(page.locator('#pageTranscribe')).toBeVisible({ timeout: 1500 });
+  expect(await page.evaluate(() => window.calls)).toEqual([]);
+});
+
+test('quick tasks route to their matching tools and custom endpoints stay in full settings', async ({ page }, info) => {
+  await page.setViewportSize({ width: 1080, height: 820 });
+  await desktop(page, { theme: 'dark', openaiBaseUrl: 'https://relay.example/v1' });
+  await expect(page.locator('.guide-hero').first()).toBeVisible();
+  await page.screenshot({ path: info.outputPath('dark.png') });
+  for (const [action, panel] of [['align', 'ScriptAlignment'], ['burn', 'BurnSubtitle'], ['translate', 'Llm']]) {
+    await go(page, action);
+    await expect(page.locator('#toolbox' + panel + 'Panel')).toBeVisible();
+    await page.locator('#helpButton').click();
+    await page.locator('#helpOnboarding').click();
+  }
+  await go(page, 'asr');
+  await expect(page.locator('#guideProvider option[value="openai"]')).toHaveCount(0);
+  await go(page, 'advanced');
+  await expect(page.locator('#provider')).toBeVisible();
+  expect(await page.evaluate(() => window.calls)).toEqual([]);
+});
+
+test('returning users choose the guide manually and can decline a billable test', async ({ page }) => {
+  await desktop(page, { firstLauncherRun: false, guiLang: 'en' });
+  await expect(page.locator('#pageTranscribe')).toBeVisible();
+  await page.locator('#helpButton').click();
+  await page.locator('#helpOnboarding').click();
+  await expect(page.locator('#guideTitle')).toHaveText('What would you like to do?');
+  await go(page, 'asr');
+  await go(page, 'batch');
+  await page.locator('#guideProvider').selectOption('doubao');
+  await go(page, 'key');
+  await page.locator('#guideKey').fill('fake-verified');
+  await go(page, 'probe');
+  await page.locator('#batchConfirmNo').click();
+  await expect(page.locator('#provider')).toHaveValue('qwen');
+  expect(await page.evaluate(() => window.calls.length)).toBe(1);
+  await go(page, 'probe');
+  await page.locator('#batchConfirmYes').click();
+  await go(page, 'finish');
+  await expect(page.locator('#pageBatch')).toBeVisible();
+  await expect(page.locator('#provider')).toHaveValue('doubao');
+  expect(await page.evaluate(() => window.calls.at(-1).allowSampleRequest)).toBe(true);
+});

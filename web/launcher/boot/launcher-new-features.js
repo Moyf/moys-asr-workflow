@@ -13,22 +13,11 @@ window.addEventListener('mawlauncherready', () => {
   function showComparisonEntry() {
     const en = state.lang === 'en';
     const compare = $('openTranscriptCompare');
-    const tab = $('toolboxPostprocessPrimaryTab');
-    const toolbox = $('navToolbox');
-    const drawerOpen = launcherRuntime.getActivePage() === 'toolbox';
-    let target = toolbox;
-    let message = en
-      ? 'Open Toolbox. After you process subtitles, find Transcript compare and Timestamp compare below Results in the Subtitles tab.'
-      : '点这里打开工具箱。在「字幕处理」里处理字幕后，就能在「处理结果」下找到「转写对比」和「时间码对比」。';
-    if (drawerOpen && gallery.visible(compare)) {
-      target = compare;
-      message = en ? 'Click here to compare subtitle text. Use Timestamp compare beside it to compare cue times.'
-        : '点这里对比字幕文字；要对比字幕起止时间，点旁边的「时间码对比」。';
-    } else if (drawerOpen && gallery.visible(tab)) {
-      target = tab;
-      message = en ? 'After you process subtitles in this tab, look below Results for Transcript compare and Timestamp compare.'
-        : '在这个标签页里处理字幕后，就能在「处理结果」下找到「转写对比」和「时间码对比」。';
-    }
+    const inToolbox = launcherRuntime.getActivePage() === 'toolbox';
+    const target = inToolbox ? compare : $('navToolbox');
+    const message = en
+      ? 'Find Transcript compare and Timestamp compare under Comparison tools in Toolbox.'
+      : '在工具箱左侧的「对比工具」里，可以打开「转写对比」和「时间码对比」。';
     if (!gallery.visible(target)) return;
     target.scrollIntoView({ block: 'nearest', inline: 'nearest' });
     target.focus({ preventScroll: true });
