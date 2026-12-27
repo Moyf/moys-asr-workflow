@@ -37,6 +37,8 @@ for (const [language, width] of [['zh', 900], ['en', 760]]) {
     expect(report).toContain(errorContext.occurredAt);
     expect(report).toContain(language === 'en' ? 'Occurred at:' : '发生时间:');
     expect(report).not.toContain('2026-10-05');
+    await expect(footer).toBeVisible();
+    await expect(page.locator('#errorNoticeActions')).toBeVisible();
     const gap = await footer.evaluate((node) => {
       const context = node.getBoundingClientRect();
       const actions = document.querySelector('#errorNoticeActions').getBoundingClientRect();

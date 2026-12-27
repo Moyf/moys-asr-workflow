@@ -1,15 +1,18 @@
 import { launcherFixtureUrl } from '../helpers/launcher-browser-fixture.mjs';
+import { completeStaticLauncherDiscovery, disableLauncherStartupCard } from './launcher-ready.mjs';
 import { test, expect } from '@playwright/test';
 
-async function openScriptMode(page) {
+async function openToolbox(page, tab = '#toolboxScriptAlignmentTab') {
+  await disableLauncherStartupCard(page);
   await page.goto(launcherFixtureUrl());
+  await completeStaticLauncherDiscovery(page);
   await page.waitForFunction(() => window.MAWLauncher?.config?.postprocessProviders?.length > 0);
   await page.locator('#navToolbox').click();
-  await page.locator('#toolboxScriptAlignmentTab').click();
+  await page.locator(tab).click();
 }
 
 test('standalone script tool is before take review and leaves existing subtitle timestamp modes intact', async ({ page }) => {
-  await openScriptMode(page);
+  await openToolbox(page);
   await expect(page.locator('#toolboxScriptAlignmentTab')).toHaveAttribute('aria-selected', 'true');
   await expect(page.locator('#toolboxUtilityMediaDropZone')).toBeVisible();
   const utilityTabs = await page.locator('#toolboxToolNav [data-tool]').evaluateAll(items => items.map(item => item.dataset.tool).filter(tool => ['scriptAlignment', 'burnSubtitle', 'alignment', 'extractAudio', 'waveform'].includes(tool)));
@@ -42,7 +45,7 @@ test('standalone script tool is before take review and leaves existing subtitle 
 });
 
 test('script mode sends script and media without a source project, displays artifacts and warnings', async ({ page }) => {
-  await openScriptMode(page);
+  await openToolbox(page);
   await page.evaluate(() => {
     document.getElementById('jsonPath').value = '/tmp/previous.mosp';
     window.MAWLauncher.config.alignmentModels[0].installed = true;
@@ -98,7 +101,7 @@ test('script mode sends script and media without a source project, displays arti
 });
 
 test('both alignment tools accept pasted manuscripts and keep their file inputs', async ({ page }, testInfo) => {
-  await openScriptMode(page);
+  await openToolbox(page);
   await page.evaluate(() => {
     const model = window.MAWLauncher.config.alignmentModels[0];
     model.installed = model.runtimeAvailable = true;
@@ -187,7 +190,7 @@ test('both alignment tools accept pasted manuscripts and keep their file inputs'
 });
 
 test('input check needs no model, keeps current project and invalidates on input changes', async ({ page }) => {
-  await openScriptMode(page);
+  await openToolbox(page);
   await page.evaluate(() => {
     document.getElementById('jsonPath').value = '/tmp/existing.mosp';
     const original = window.MAWLauncher.callBackend;
@@ -216,7 +219,7 @@ test('input check needs no model, keeps current project and invalidates on input
 });
 
 test('script controls have measured spacing and bilingual labels', async ({ page }) => {
-  await openScriptMode(page);
+  await openToolbox(page);
   const spacing = await page.locator('#toolboxTimestampScriptInputs').evaluate((group) => {
     const anchors = group.querySelector('#toolboxTimestampAnchorsPath').closest('.field');
     const hint = group.querySelector('.toolbox-settings-hint');
@@ -241,17 +244,20 @@ test('script controls have measured spacing and bilingual labels', async ({ page
 });
 
 test('script matching guidance is bilingual, spaced and opens the standalone tool settings', async ({ page }) => {
-  await page.goto(launcherFixtureUrl());
-  await page.waitForFunction(() => window.MAWLauncher?.config?.postprocessProviders?.length > 0);
-  await page.locator('#navToolbox').click();
-  await page.locator('#toolboxMatchTab').click();
+  await openToolbox(page, '#toolboxMatchTab');
   await page.locator('#toolboxInputPath').fill('/tmp/existing.mosp');
   await page.locator('#postprocessScriptPath').fill('/tmp/corrected.txt');
   const guidance = page.locator('#toolboxScriptAlignmentGuidance');
-  await expect(guidance).toContainText('如果不需要生成转录结果，可以直接使用');
+  await expect(guidance).toContainText(/录音.*文稿/);
+  await expect(guidance.getByRole('button')).toHaveAccessibleName('媒体工具 / 文稿匹配');
   await expect(guidance).toHaveRole('note');
-  await expect(guidance).toHaveCSS('border-left-width', '2px');
-  await expect(guidance.locator('xpath=preceding-sibling::*[1]')).toHaveText('使用文稿来匹配和修正转录后的字幕文本。');
+  const linkGap = await guidance.evaluate((element) => {
+    const text = element.querySelector('span').getBoundingClientRect();
+    const link = element.querySelector('button').getBoundingClientRect();
+    return Math.max(link.left - text.right, link.top - text.bottom);
+  });
+  expect(linkGap).toBeGreaterThanOrEqual(8);
+  await expect(guidance.locator('xpath=preceding-sibling::*[1]')).toContainText(/文稿.*替换字幕.*时间保持不变/);
   const gap = await guidance.evaluate((element) => element.nextElementSibling.getBoundingClientRect().top - element.getBoundingClientRect().bottom);
   expect(gap).toBeGreaterThanOrEqual(8);
   console.log(`Script guidance bottom spacing: ${gap}px`);

@@ -2,7 +2,7 @@
 // Deterministic synthetic WAV + project JSON generated at runtime; no committed media.
 // Event/process/port-based lifecycle — no arbitrary sleeps for correctness.
 import { execFileSync } from 'node:child_process';
-import { writeFileSync, readFileSync, existsSync, rmSync, mkdirSync } from 'node:fs';
+import { writeFileSync, readFileSync, existsSync, rmSync, mkdirSync, realpathSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { createServer } from 'node:net';
@@ -60,8 +60,10 @@ function makeRng(seed) {
 const TEMP_BASE = join(tmpdir(), 'opencode', 'maw-e2e');
 
 export function makeTempDir(label) {
-  const dir = join(TEMP_BASE, `${label}-${randomBytes(6).toString('hex')}`);
-  mkdirSync(dir, { recursive: true });
+  // The server reports canonical paths even if Windows TEMP uses an 8.3 alias.
+  mkdirSync(TEMP_BASE, { recursive: true });
+  const dir = join(realpathSync.native(TEMP_BASE), `${label}-${randomBytes(6).toString('hex')}`);
+  mkdirSync(dir);
   return dir;
 }
 
