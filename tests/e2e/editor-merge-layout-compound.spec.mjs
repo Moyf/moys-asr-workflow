@@ -70,6 +70,16 @@ const photo = async (page, name) => {
     await page.screenshot({ path: join(dir, name + '.png'), animations: 'disabled' });
   }
 };
+async function saveAndReadProject(page) {
+  // Don't race Windows' atomic replacement with a polling reader. Fail on
+  // the first unsuccessful save, then check the exact bytes it committed.
+  const saved = page.waitForResponse(response =>
+    response.url().endsWith('/api/project') && response.request().method() === 'POST');
+  await page.keyboard.press('ControlOrMeta+s');
+  expect((await saved).ok()).toBe(true);
+  return JSON.parse(readFileSync(project, 'utf8'));
+}
+
 async function mergeIdentical(page) {
   await page.locator('.cue[data-idx="0"] .text').first().click();
   await page.locator('.cue[data-idx="1"] .text').first().click({ modifiers: ['Shift'] });
@@ -191,8 +201,7 @@ test('classic single-row renderer returns after showing the last hidden section,
   await page.keyboard.press('ControlOrMeta+Shift+z');
   await classic();
   await toggle('panel', false);
-  await page.keyboard.press('ControlOrMeta+s');
-  await expect.poll(() => JSON.parse(readFileSync(project, 'utf8')).workspace)
+  expect((await saveAndReadProject(page)).workspace)
     .toMatchObject({ preset: 'classic', selectedPreset: 'classic', waveformMode: 'basic', hiddenModules: ['panel'] });
   await page.reload();
   await expect(root.locator('.current-cue-panel')).toBeHidden();
@@ -365,8 +374,7 @@ test('compound merge preserves split word timing and saved cue IDs; unavailable 
   await expect(splitDialog(page)).toBeHidden();
   expect(await items()).toEqual(before);
   const edited = await snapshot(page);
-  await page.keyboard.press('Control+s');
-  await expect.poll(() => JSON.parse(readFileSync(project,'utf8')).tracks.find(t => t.role === 'main').segments.map(v => v.text))
+  expect((await saveAndReadProject(page)).tracks.find(t => t.role === 'main').segments.map(v => v.text))
     .toEqual(edited.map(v => v.text));
   await page.reload({waitUntil:'domcontentloaded'});
   await expect.poll(() => snapshot(page)).toEqual(edited);
@@ -449,8 +457,7 @@ test('same-track compound edits on secondary and overlay keep cue IDs and surviv
     expect(get(after)[1].text).not.toBe(get(before)[1].text);
     expect(get(after)[1].text + ' ' + get(after)[2].text).toBe(get(before)[1].text + ' ' + get(before)[2].text);
     expect(after.tracks.find(t => t.role === 'main')).toEqual(before.tracks.find(t => t.role === 'main'));
-    await page.keyboard.press('Control+s');
-    await expect.poll(() => get(JSON.parse(readFileSync(project, 'utf8'))).map(v => v.text))
+    expect(get(await saveAndReadProject(page)).map(v => v.text))
       .toEqual(get(after).map(v => v.text));
     await page.keyboard.press('Control+z');
     await expect.poll(read).toEqual(before);
