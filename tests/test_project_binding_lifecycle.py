@@ -7,6 +7,7 @@ import tempfile
 import threading
 import unittest
 import urllib.error
+import urllib.parse
 import urllib.request
 import wave
 from dataclasses import replace
@@ -316,6 +317,42 @@ class ProjectBindingLifecycleTests(unittest.TestCase):
             self.server._load_deferred_reapeaks(project, generation, binding_generation)
         self.assertEqual(self.server.project.data, before)
         self.assertEqual(self.server.project.json_path, self.paths['b'])
+
+    def test_http_save_as_survives_backup_and_recent_write_failures(self):
+        self.start_http()
+        old = self.server.project_binding_payload()
+        data = self.load_data("a")
+        with (mock.patch.object(server_editor, "write_backup", side_effect=OSError()),
+              mock.patch.object(self.server, "persist_settings", side_effect=OSError())):
+            status, saved = self.post("/api/project", {**old, "project": data, "filename": "copy.mosp", "backupLimit": 2})
+        self.assertEqual(status, 200)
+        self.assertEqual(saved["saveWarnings"], ["备份写入失败", "最近工程设置写入失败"])
+        self.assertGreater(saved["bindingGeneration"], old["bindingGeneration"])
+        self.assertEqual(self.server.project.source_media_path, self.root / "a.wav")
+        self.assertEqual(self.post("/api/project", {**old, "project": data})[0], 409)
+        data["segments"][0]["text"] = "edited after warning"
+        self.assertEqual(self.post("/api/project", {**saved, "project": data})[0], 200)
+        self.assertEqual(json.loads((self.root / "copy.mosp").read_text("utf8"))["segments"][0]["text"],
+                         "edited after warning")
+        self.assertEqual(self.load_data("a")["segments"][0]["text"], "a")
+
+    def test_original_preview_media_range_is_pinned_to_its_tab_binding(self):
+        self.start_http()
+        binding = self.server.project_binding_payload()
+        base = f"http://127.0.0.1:{self.server.server_address[1]}/media?"
+        url = base + urllib.parse.urlencode({k: binding[k] for k in ("bindingGeneration", "sourceMediaId")})
+        request = urllib.request.Request(url, headers={"Range": "bytes=0-7"})
+        with urllib.request.urlopen(request, timeout=5) as response:
+            self.assertEqual(response.status, 206)
+            self.assertEqual(response.read(), (self.root / "a.wav").read_bytes()[:8])
+        with self.server.settings_lock:
+            self.server._bind_project_locked(self.load("b"))
+        for target, code in ((request, 409), (base + "bindingGeneration=1", 400),
+                             (url + "&sourceMediaId=duplicate", 400)):
+            with self.assertRaises(urllib.error.HTTPError) as error:
+                urllib.request.urlopen(target, timeout=5)
+            self.assertEqual(error.exception.code, code)
+            error.exception.close()
 
     def test_http_save_as_returns_new_binding_for_followup_save(self):
         self.start_http()

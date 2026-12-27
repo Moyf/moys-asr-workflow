@@ -839,6 +839,8 @@ function renderRecognitionAlignmentModel(models) {
 
 let explicitAlignmentModelId = "";
 function selectAlignmentModelForManagement(id) {
+  // Keep the active download and its cancel button reachable from either toolbox shortcut.
+  if (state.alignmentPreparing) return false;
   explicitAlignmentModelId = id;
   if (state.alignmentModelManagementId === id) return false;
   state.alignmentModelManagementId = id;

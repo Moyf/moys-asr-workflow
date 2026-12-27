@@ -47,6 +47,16 @@ function playback(page) {
   });
 }
 
+async function originalPreviewUrl(page, source) {
+  const binding = await page.evaluate(() => {
+    const { bindingGeneration, sourceMediaId } = MaweBoot.SERVER_CONFIG;
+    return { bindingGeneration, sourceMediaId };
+  });
+  const expected = new URL(source);
+  expected.search = new URLSearchParams(binding).toString();
+  return expected.href;
+}
+
 function dominantFrequency(page) {
   return page.evaluate(() => {
     const monitor = window.previewAudioMonitor;
@@ -173,7 +183,7 @@ test('local Editor switches real playback and visual waveform without changing p
     return route.fulfill({ status: 507, json: { ok: false, error: '预览音轨缓存空间不足' } });
   });
   await select.selectOption('0');
-  await expect.poll(async () => (await playback(page)).source).toBe(initialPlayback.source);
+  await expect.poll(async () => (await playback(page)).source).toBe(await originalPreviewUrl(page, initialPlayback.source));
   expect(createRequests).toEqual([]);
   await expect.poll(async () => (await playback(page)).time).toBeCloseTo(1.6, 1);
   expect(await playback(page)).toMatchObject({ paused: true, rate: 1.25 });
@@ -227,6 +237,44 @@ test('a failed alternate asset keeps the paused player, exact position and wavef
   await expect.poll(async () => (await waveform(page))?.track).toBe(1);
 });
 
+test('a stale tab cannot restore another project through the original preview URL', async ({ page, context }) => {
+  const isolated = await startServer(project, join(dir, 'dual-track.mp4'), await findFreePort(), { extractWaveform: true });
+  const other = await context.newPage();
+  try {
+    for (const tab of [page, other]) {
+      await disableOnboarding(tab);
+      await tab.route('**/api/new-features', route => route.fulfill({ json: { enabled: false, seen: [], recent: '' } }));
+      await tab.goto(isolated.url);
+      await expect(tab.locator('#media-preview-audio-track')).toHaveValue('0');
+    }
+    const select = page.locator('#media-preview-audio-track');
+    await select.selectOption('1');
+    await expect.poll(async () => (await waveform(page))?.track, { timeout: 25_000 }).toBe(1);
+    const before = await playback(page);
+    const beforePeaks = await waveform(page);
+    expect(before.source).toContain('previewAudio=');
+    const status = await other.evaluate(async data => {
+      const { bindingGeneration, sourceMediaId } = MaweBoot.SERVER_CONFIG;
+      const result = await fetch('/api/project', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ project: data, bindingGeneration, sourceMediaId, filename: 'other.mosp' }) });
+      return result.status;
+    }, JSON.parse(readFileSync(project, 'utf8')));
+    expect(status).toBe(200);
+
+    const refused = page.waitForResponse(response =>
+      new URL(response.url()).pathname === '/media' && response.status() === 409);
+    await select.selectOption('0');
+    await refused;
+    await expect(page.getByText('无法切换预览音轨，已保留当前音轨', { exact: true })).toBeVisible();
+    await expect(select).toHaveValue('1');
+    expect((await playback(page)).source).toBe(before.source);
+    expect(await waveform(page)).toEqual(beforePeaks);
+  } finally {
+    await other.close();
+    await isolated.stop();
+  }
+});
+
 test('the original audition remains selectable when the project waveform and container default differ', async ({ page }) => {
   const otherProject = join(dir, 'nondefault-track.mosp');
   const data = JSON.parse(readFileSync(project, 'utf8'));
@@ -252,7 +300,7 @@ test('the original audition remains selectable when the project waveform and con
     await expect.poll(async () => (await playback(page)).source, { timeout: 25_000 }).toContain('previewAudio=');
     await expect.poll(async () => (await waveform(page))?.track).toBe(0);
     await select.selectOption('');
-    await expect.poll(async () => (await playback(page)).source).toBe(original.source);
+    await expect.poll(async () => (await playback(page)).source).toBe(await originalPreviewUrl(page, original.source));
     expect(await waveform(page)).toEqual(originalWaveform);
     expect(await page.evaluate(() => MawePreviewAudio.active)).toBe(false);
   } finally {
