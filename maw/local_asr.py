@@ -688,6 +688,8 @@ class QwenAsrEngine:
         requested_device = self.device.strip().lower()
         if sys.platform == "darwin" and requested_device == "mps":
             os.environ.setdefault("PYTORCH_ENABLE_MPS_FALLBACK", "1")
+        if on_event:
+            on_event("[local-stage] runtime_import")
         try:
             from qwen_asr import Qwen3ASRModel  # type: ignore[import-not-found]
         except ImportError as error:
@@ -697,7 +699,11 @@ class QwenAsrEngine:
         except ImportError as error:
             raise _missing_dependency("torch", cause=error) from error
 
+        if on_event:
+            on_event("[local-stage] device_check")
         resolved_device = resolve_device(self.device, allow_mps=True)
+        if on_event:
+            on_event("[local-stage] cache_lookup")
         # 主模型与 Forced Aligner 都可能是 HF 仓库 ID：先解析成本地快照
         # （复用缓存；Hugging Face 失败时回退 ModelScope），避免上游加载器
         # 各自联网时无法享受统一的回退与缓存布局。
@@ -1008,8 +1014,11 @@ class QwenAsrEngine:
                 self.debug_writer("qwen-raw", {"chunks": debug_records})
             return result
 
+        if on_event:
+            on_event("[local-stage] asr_probe")
         duration_s = _media_duration_seconds(str(audio_path), ffprobe_path)
         if not math.isfinite(duration_s) or duration_s <= batch_size_s:
+            started = time.perf_counter()
             result = self._transcribe_one(
                 runtime,
                 audio_path,
@@ -1018,6 +1027,9 @@ class QwenAsrEngine:
                 on_event=on_event,
                 debug_records=debug_records,
             )
+            if on_event and math.isfinite(duration_s) and duration_s > 0:
+                elapsed = time.perf_counter() - started
+                on_event(f"[local-progress] 1/1 audio={duration_s:.6f}s processing={elapsed:.6f}s total={duration_s:.6f}s")
             if self.debug_writer and debug_records is not None:
                 self.debug_writer("qwen-raw", {"chunks": debug_records})
             return result
@@ -1030,6 +1042,7 @@ class QwenAsrEngine:
             )
 
         chunk_results: list[LocalTranscription] = []
+        processed_s = processing_s = 0.0
         with tempfile.TemporaryDirectory(prefix="maw-qwen-chunks-") as temp_dir:
             for chunk_index in range(chunk_count):
                 start_s = chunk_index * batch_size_s
@@ -1041,6 +1054,7 @@ class QwenAsrEngine:
                         f"[local] 正在识别第 {chunk_index + 1}/{chunk_count} 段"
                         f"（{start_s:.1f}s - {start_s + chunk_duration_s:.1f}s）"
                     )
+                    on_event("[local-stage] chunk_extract")
                 chunk_path = Path(temp_dir) / f"chunk-{chunk_index:04d}.wav"
                 self._extract_chunk(
                     audio_path,
@@ -1049,6 +1063,7 @@ class QwenAsrEngine:
                     duration_s=chunk_duration_s,
                     ffmpeg_path=ffmpeg_path,
                 )
+                started = time.perf_counter()
                 chunk_result = self._transcribe_one(
                     runtime,
                     chunk_path,
@@ -1059,6 +1074,11 @@ class QwenAsrEngine:
                     chunk_index=chunk_index,
                     offset_ms=int(round(start_s * 1000)),
                 )
+                processing_s += time.perf_counter() - started
+                processed_s += chunk_duration_s
+                if on_event:
+                    on_event(f"[local-progress] {chunk_index + 1}/{chunk_count} audio={processed_s:.6f}s "
+                             f"processing={processing_s:.6f}s total={duration_s:.6f}s")
                 if (
                     chunk_result.text
                     and not chunk_result.items
@@ -2489,6 +2509,8 @@ def prepared_audio(
     suffix = input_path.suffix.lower()
     needs_decode = suffix == ".aac" or suffix in VIDEO_EXTENSIONS or length_limit_s is not None
     if not needs_decode and audio_track == 0:
+        if on_event:
+            on_event("[local-stage] media_probe")
         duration_ms = max(int(round(_media_duration_seconds(str(input_path), ffprobe_path) * 1000)), 1)
         if on_event:
             on_event("[local] 正在准备加载模型……")
@@ -2497,6 +2519,8 @@ def prepared_audio(
 
     with tempfile.TemporaryDirectory(prefix="maw-local-") as temp_dir:
         audio_path = Path(temp_dir) / "audio.wav"
+        if on_event:
+            on_event("[local-stage] media_prepare")
         if needs_decode:
             _extract_audio_for_local(
                 str(input_path),
@@ -2507,6 +2531,8 @@ def prepared_audio(
             )
         else:
             shutil.copy2(input_path, audio_path)
+        if on_event:
+            on_event("[local-stage] media_probe")
         duration_s = _media_duration_seconds(str(audio_path), ffprobe_path)
         if length_limit_s is not None:
             duration_s = min(duration_s, length_limit_s)

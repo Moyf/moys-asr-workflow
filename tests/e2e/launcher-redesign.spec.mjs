@@ -575,7 +575,7 @@ test('transcription stages stay visible with logs, follow background frames and 
   await expect(panel.locator('#transcriptionResultChain')).toContainText('翻译');
 });
 
-test('transcription stages omit audio thumbnails, handle local ASR, language and cancellation', async ({ page }) => {
+test('transcription stages omit audio thumbnails, handle local ASR, language and cancellation', async ({ page }, info) => {
   await prepareFooterTask(page);
   const send = event => page.evaluate(data => window.MAWLauncher.onBackendEvent(data), event);
   const panel = page.locator('#taskProgress');
@@ -584,7 +584,35 @@ test('transcription stages omit audio thumbnails, handle local ASR, language and
   await expect(panel).toContainText('加载模型');
   await expect(panel).not.toContainText('缩略图');
   await expect(panel).not.toContainText('后处理');
+  await send({ type: 'transcription_stage', runId: 'local', stage: 'worker_starting' });
+  await expect(panel.locator('#taskProgressDetail')).toHaveText('等待转写进程返回首条状态');
+  await send({ type: 'transcription_stage', runId: 'local', stage: 'media_probe' });
+  await expect(panel.locator('#taskProgressDetail')).toHaveText('等待媒体探测返回');
+  await send({ type: 'transcription_stage', runId: 'local', stage: 'runtime_import' });
+  await expect(panel.locator('#taskProgressDetail')).toHaveText('加载本地识别依赖');
+  await send({ type: 'transcription_stage', runId: 'local', stage: 'inference_wait' });
+  await expect(panel.locator('#taskProgressDetail')).toHaveText('等待本地识别返回');
+  await expect(panel.locator('#taskProgressElapsed')).toContainText('本阶段');
+  const metrics = panel.locator('#taskProgressMetrics');
+  const measured = { type: 'transcription_measurement', runId: 'local', index: 1, total: 3,
+    audioSeconds: 30, processingSeconds: 9, totalAudioSeconds: 90 };
+  await send({ ...measured, runId: 'old' });
+  await expect(metrics).toBeHidden();
+  await send(measured);
+  await expect(metrics).toContainText('RTF 0.30');
+  await expect(metrics).not.toContainText('剩余识别');
+  await send({ ...measured, index: 2, audioSeconds: 60, processingSeconds: 18 });
+  await expect(metrics).toContainText('已识别 2/3 段');
+  await expect(metrics).toContainText('剩余识别约');
+  await page.setViewportSize({ width: 420, height: 760 });
+  await expect(panel).toBeInViewport();
+  expect(await panel.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+  await page.screenshot({ path: info.outputPath('local-inference-progress-420.png') });
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await send(measured);
+  await expect(metrics).toContainText('已识别 2/3 段');
   await send({ type: 'transcription_stage', runId: 'local', stage: 'align' });
+  await expect(metrics).toBeHidden();
   await expect(panel.locator('[aria-current="step"]')).toHaveText('时间码对齐');
   await page.locator('#settingsButton').click();
   await page.locator('#langEn').click();
@@ -601,8 +629,10 @@ test('transcription stages omit audio thumbnails, handle local ASR, language and
   await send({ type: 'transcription_stage', runId: 'second', stage: 'prepare', frames: false });
   await send({ type: 'transcription_frames', runId: 'local', status: 'running' });
   await expect(panel.locator('[aria-current="step"]')).toHaveText('Media');
-  await send({ type: 'error', code: 'transcription_failed', detail: 'test failure' });
+  await send({ type: 'transcription_stage', runId: 'second', stage: 'worker_starting' });
+  await send({ type: 'error', code: 'transcription_failed', detail: 'test failure', runId: 'second', lastStage: 'worker_starting' });
   await expect(panel).toBeHidden();
+  await expect(page.locator('#errorNotice')).toContainText('Last reported stage: Waiting for the worker');
 });
 
 test('workflow footer aligns actions and keeps the log readable across window sizes', async ({ page }, info) => {

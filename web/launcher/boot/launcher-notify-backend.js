@@ -349,7 +349,8 @@ function handleBackendEvent(event) {
     const hint = downloadKind ? event.downloadHint : null;
     const guidance = hint?.reason === "disk" ? t("download_disk_help") + (hint.path ? "\n" + t("download_disk_path") + redactSensitive(hint.path) : "")
       : hint?.reason === "network" ? t("download_network_help") : "";
-    const message = [baseMessage, guidance].filter(Boolean).join("\n");
+    const lastStage = launcherWorkflow?.errorStage(event) || "";
+    const message = [baseMessage, guidance, lastStage].filter(Boolean).join("\n");
     // 友好提示归错误卡片与 status；复制报告同时保留 detail 和诊断信息。
     setStatus(message);
     if (detail) appendLog(`[detail] ${detail}`);

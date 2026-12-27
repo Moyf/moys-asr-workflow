@@ -13,7 +13,18 @@ function initializeLauncherWorkflow() {
   let progress = null;
   let timer = null;
   const stageLabel = key => t("task_progress_" + key);
-  const detailStage = { upload: "server", queued: "server", parse: "asr", waveform_skipped: "waveform" };
+  const detailStage = { upload: "server", queued: "server", parse: "asr", waveform_skipped: "waveform",
+    worker_starting: "prepare", tool_lookup: "prepare", media_probe: "prepare", media_prepare: "prepare",
+    runtime_import: "server", device_check: "server", cache_lookup: "server", weights_loading: "server",
+    asr_probe: "asr", chunk_extract: "asr", inference_wait: "asr" };
+  const clockText = seconds => [Math.floor(seconds / 60), seconds % 60]
+    .map(n => String(n).padStart(2, "0")).join(":");
+  function measurementText(sample) {
+    const rtf = sample.processingSeconds / sample.audioSeconds;
+    return stageLabel("measurement").replace("{done}", String(sample.index))
+      .replace("{total}", String(sample.total)).replace("{rtf}", rtf.toFixed(2))
+      .replace("{speed}", (1 / rtf).toFixed(1));
+  }
   function mainStages() {
     const stages = ["prepare", "server", "asr"];
     if (progress.align === "before_cache") stages.push("align");
@@ -25,8 +36,9 @@ function initializeLauncherWorkflow() {
 
   function updateElapsed() {
     const total = Math.floor((performance.now() - startedAt) / 1000);
-    const clock = [Math.floor(total / 60), total % 60].map(n => String(n).padStart(2, "0")).join(":");
-    $("taskProgressElapsed").textContent = stageLabel("elapsed").replace("{time}", clock);
+    const current = Math.floor((performance.now() - (progress?.detailStartedAt ?? startedAt)) / 1000);
+    $("taskProgressElapsed").textContent = stageLabel("elapsed").replace("{time}", clockText(total))
+      + " · " + stageLabel("stage_elapsed").replace("{time}", clockText(current));
   }
 
   function renderProgress() {
@@ -82,6 +94,35 @@ function initializeLauncherWorkflow() {
       : current === "post" && activeStep ? t("auto_step_" + activeStep)
       : label(detail);
     if ($("taskProgressDetail").textContent !== message) $("taskProgressDetail").textContent = message;
+    const metrics = $("taskProgressMetrics");
+    const sample = progress.measurement;
+    // This measures actual completed inference calls, not model load or whole-task ETA.
+    const showMetrics = Boolean(sample && current === "asr");
+    metrics.classList.toggle("hidden", !showMetrics);
+    if (showMetrics) {
+      const rtf = sample.processingSeconds / sample.audioSeconds;
+      let text = measurementText(sample);
+      if (sample.index >= 2 && sample.index < sample.total) {
+        const remaining = Math.ceil(rtf * (sample.totalAudioSeconds - sample.audioSeconds));
+        if (Number.isSafeInteger(remaining) && remaining >= 0) {
+          text += " · " + stageLabel("inference_remaining").replace("{time}", clockText(remaining));
+        }
+      }
+      metrics.textContent = text;
+    } else metrics.textContent = "";
+  }
+
+  function trackMeasurement(event) {
+    if (phase !== "running" || !progress || !progress.local || progress.runId !== event.runId) return;
+    const { index, total, audioSeconds, processingSeconds, totalAudioSeconds } = event;
+    if (!Number.isSafeInteger(index) || !Number.isSafeInteger(total) || index < 1 || index > total
+        || ![audioSeconds, processingSeconds, totalAudioSeconds].every(value => Number.isFinite(value) && value > 0)
+        || audioSeconds > totalAudioSeconds) return;
+    const last = progress.measurement;
+    if (last && (index <= last.index || total !== last.total || totalAudioSeconds !== last.totalAudioSeconds
+      || audioSeconds <= last.audioSeconds || processingSeconds < last.processingSeconds)) return;
+    progress.measurement = { index, total, audioSeconds, processingSeconds, totalAudioSeconds };
+    renderProgress();
   }
 
   function trackStage(event) {
@@ -107,6 +148,7 @@ function initializeLauncherWorkflow() {
       if (stages.indexOf(next) < stages.indexOf(progress.current)) return;
       if (event.stage === "waveform_skipped") progress.waveformSkipped = true;
       progress.current = next;
+      if (progress.detail !== event.stage) progress.detailStartedAt = performance.now();
       progress.detail = event.stage;
     }
     renderProgress();
@@ -317,6 +359,9 @@ function initializeLauncherWorkflow() {
     if (Number.isInteger(lastResult.segmentCount) && lastResult.segmentCount >= 0) stats.push(t("redesign_segment_count").replace("{count}", String(lastResult.segmentCount)));
     if (elapsed > 0) stats.push(elapsed < 1000 ? t("redesign_elapsed_short")
       : t("redesign_elapsed").replace("{seconds}", String(Math.round(elapsed / 1000))));
+    if (progress?.measurement && progress.measurement.index === progress.measurement.total) {
+      stats.push(measurementText(progress.measurement));
+    }
     $("transcriptionResultMeta").textContent = stats.join(" · ");
     const files = $("transcriptionResultFiles"); files.replaceChildren();
     ["jsonPath", "srtPath", "translatedSrtPath", "videoPath"].forEach((key) => {
@@ -341,6 +386,8 @@ function initializeLauncherWorkflow() {
   function onEvent(event) {
     if (event.type === "transcription_stage" || event.type === "transcription_frames") {
       trackStage(event);
+    } else if (event.type === "transcription_measurement") {
+      trackMeasurement(event);
     } else if (event.type === "done") {
       const matches = taskMatchesSelection();
       lastResult = matches ? event.result || null : null;
@@ -353,9 +400,11 @@ function initializeLauncherWorkflow() {
       phase = cancelled ? "ready" : "failed";
       refresh();
     } else if (event.type === "postprocess_pipeline" && phase === "running") {
+      const stepChanged = activeStep !== event.step;
       activeStep = event.step;
       if (progress) {
         progress.postprocess = true;
+        if (progress.detail !== "post" || stepChanged) progress.detailStartedAt = performance.now();
         progress.current = progress.detail = "post";
       }
       refresh();
@@ -396,6 +445,14 @@ function initializeLauncherWorkflow() {
   launcherRuntime.onLanguageChanged = () => { oldLanguageChanged?.(); refresh(); };
   launcherWorkflow = {
     refresh, onEvent, expandRecognition: () => setExpanded(true),
+    errorStage(event) {
+      if (phase !== "running" || !progress?.runId || event.runId !== progress.runId
+          || event.lastStage !== progress.detail || event.code === "transcription_cancelled") return "";
+      const detail = progress.detail;
+      const key = detail === "server" && progress.local ? "local"
+        : detail === "asr" ? (progress.local ? "local_asr" : "server_asr") : detail;
+      return stageLabel("last_stage").replace("{stage}", stageLabel(key));
+    },
     revealMediaFields() { $("mediaCard").classList.add("media-fields-visible"); $("singleMediaFields").classList.remove("hidden"); },
     taskMatchesSelection,
     setRunning(running, mediaPath) {
@@ -408,9 +465,10 @@ function initializeLauncherWorkflow() {
         phase = "running";
         if (mediaPath === undefined && progress) {
           progress.current = progress.detail = "post";
+          progress.detailStartedAt = startedAt;
           progress.postprocess = true;
         } else {
-          progress = { current: "prepare", detail: "prepare", local: isLocalProvider(),
+          progress = { current: "prepare", detail: "prepare", detailStartedAt: startedAt, local: isLocalProvider(),
             frames: false, frameState: "waiting" };
         }
         lastResult = null;
