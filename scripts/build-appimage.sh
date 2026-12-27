@@ -28,9 +28,7 @@ echo "==> 1/6 PyInstaller 构建 dist/MAW"
 mkdir -p build
 uv run python -m maw.runtimes.freezer freeze --force
 uv run --group build pyinstaller --noconfirm --clean scripts/packaging/MAW.spec
-# PyInstaller 6 places datas under _internal in an onedir bundle. Keep the
-# user-facing FAQ at the AppImage root as well, where users can find it easily.
-cp "docs/user/FAQ-常见问题.txt" "dist/MAW/FAQ-常见问题.txt"
+uv run --no-sync python scripts/packaging/stage_docs.py dist/MAW
 
 echo "==> 2/6 准备已锁定的 Linux FFmpeg"
 # 保留 bin/ 与 lib/ 的相对位置，供 FFmpeg 的 $ORIGIN/../lib 查找共享库。

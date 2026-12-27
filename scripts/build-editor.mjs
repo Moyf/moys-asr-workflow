@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import * as esbuild from 'esbuild';
-import { assertBuildInputsUnchanged, assertMetafileInputsCaptured, captureBuildInputs,
+import { CARD_MARKDOWN, compileFeatureCard, assertBuildInputsUnchanged, assertMetafileInputsCaptured, captureBuildInputs,
   dependencyHash, isBundleArtifact, json, sha, shouldRebuildBundle, writeArtifact } from './build-shared.mjs';
 
 export { isBundleArtifact, shouldRebuildBundle, writeArtifact } from './build-shared.mjs';
@@ -71,14 +71,15 @@ export async function buildEditor(root = ROOT, options = {}) {
         if (!absolute.startsWith(webRoot + path.sep) || fs.realpathSync(absolute) !== absolute) {
           throw new Error(`Editor import escapes web/ or uses a symbolic link: ${relative}`);
         }
-        const loader = LOADERS[path.extname(relative)];
+        const cardMarkdown = CARD_MARKDOWN.test(relative);
+        const loader = cardMarkdown ? 'json' : LOADERS[path.extname(relative)];
         if (!loader || isBundleArtifact(relative)) throw new Error(`Unsupported editor source: ${relative}`);
         const original = fs.readFileSync(absolute, 'utf8');
         snapshot['web/' + relative] = original;
         const contents = options.transform ? options.transform(relative, original) : original;
         inputs[relative] = sha(contents);
         loadedInputs.set(absolute, relative);
-        return {contents, loader, resolveDir:path.dirname(absolute)};
+        return {contents: cardMarkdown ? JSON.stringify(compileFeatureCard(contents, relative)) : contents, loader, resolveDir:path.dirname(absolute)};
       });
     }}],
   });

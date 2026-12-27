@@ -7,6 +7,7 @@ import { mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
   cleanupTempDir,
+  disableOnboarding,
   findFreePort,
   buildBrowserEditorFixture,
   generateProjectJson,
@@ -26,6 +27,8 @@ let realBoundServer;
 let mediaPath;
 const boundProjectPath = 'C:\\fixture\\工程 空格\\绑定工程.mosp';
 let realProjectPath;
+
+test.beforeEach(async ({ page }) => disableOnboarding(page));
 
 test.beforeAll(async () => {
   tempDir = makeTempDir('new-project');
@@ -242,7 +245,9 @@ test('project name copies only the active bound path and reports clipboard denia
     selection.removeAllRanges();
     selection.addRange(range);
     document.execCommand = () => { window.__execCopyCalls += 1; return true; };
-    document.querySelector('#hint-stack')?.replaceChildren();
+    for (const card of document.querySelectorAll('#hint-stack .hint-card')) {
+      MaweHint.dismissHintCard(card, { animate: false });
+    }
   });
   await projectName.click();
   await expect(page.locator('.hint-warning')).toContainText('复制失败，请检查剪贴板权限。');
@@ -352,7 +357,9 @@ test('media name copies only the trusted bound source path and falls back after 
     navigator.clipboard.writeText = async () => { throw new DOMException('Denied', 'NotAllowedError'); };
     window.__execCopyCalls = 0;
     document.execCommand = () => { window.__execCopyCalls += 1; return true; };
-    document.querySelector('#hint-stack')?.replaceChildren();
+    for (const card of document.querySelectorAll('#hint-stack .hint-card')) {
+      MaweHint.dismissHintCard(card, { animate: false });
+    }
   });
   await mediaName.click();
   await expect(page.locator('.hint-warning')).toContainText('Could not copy. Check clipboard permission.');

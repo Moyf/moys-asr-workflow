@@ -9,7 +9,6 @@ import { MaweWaveformInit } from '../media/editor-waveform-init.js';
 import { MaweCoreState } from '../state/editor-core-state.js';
 import { MaweCuePanelState } from '../state/editor-cue-panel-state.js';
 import { MaweHistory } from '../state/editor-history.js';
-import { MaweMultiSubtitleCore } from '../state/editor-multi-subtitle-core.js';
 import { MaweSettings } from '../state/editor-settings.js';
 import { MaweState } from '../state/editor-state.js';
 import { MaweProjectFontCheck } from '../styles/editor-project-font-check.js';
@@ -22,7 +21,6 @@ import { MaweSettingsPanels } from '../ui/editor-settings-panels.js';
 import { MaweWorkspaces } from '../ui/editor-workspaces.js';
 import { MaweBoot } from './editor-boot.js';
 import { setOnboardingEditor } from './editor-boot.js';
-import { updateSelectionCountText } from '../cues/editor-overlay-cue-selection.js';
 import { applySearch } from '../cues/editor-search.js';
 import { clearTemporaryVisibleSplitCues } from '../cues/editor-cue-elements.js';
 import { captureCueListRenderAnchor, restoreCueListRenderAnchor } from '../cues/editor-cue-list-anchor.js';
@@ -43,7 +41,8 @@ const timingBeforeStartup = MaweJsonRepair.projectTimingSignature(MaweBoot.DATA)
 // 加载时统一拉齐到至少 100ms，避免拆分后看不见字幕块、工程无法保存。
 syncProjectTimebaseAndBindingOffsets(MaweBoot.DATA, { preferFrames: MaweBoot.DATA.timebase?.unit === 'frames' });
 const repairedGroupReferenceCount = AsrEditorUtils.repairGroupReferenceIndices(AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments);
-const repairedTimingCount = MaweJsonRepair.normalizeProjectTimings(MaweBoot.DATA, { preserveValid: true });
+const timingReport = {};
+const repairedTimingCount = MaweJsonRepair.normalizeProjectTimings(MaweBoot.DATA, { preserveValid: true, report: timingReport });
 // 服务器注入的工程里 markers 是 MOSP 包装对象（{schema, items}）；编辑器内部
 // 统一用数组，写出文件时再经 markersToProjectField 包回。不在这里换掉的话，
 // 轨道不渲染，且首次 markerList() 会把包装对象整个清掉。
@@ -107,12 +106,12 @@ MaweBoot.maweDebug('boot:complete', {
   placeholderVisible: MaweDom.playerEmpty ? !MaweDom.playerEmpty.hidden : null,
 });
 MaweGapRemoveUi.updateGapRemoveUi();
-if (repairedTimingCount > 0) {
-  MaweHint.flashHint(`已自动修复 ${repairedTimingCount} 处异常时间码（保底 100ms）`, 'warning');
-} else if (startupContentRepaired && repairedGroupReferenceCount === 0) {
-  MaweHint.flashHint('已修复工程数据，请保存修复结果', 'warning');
-} else if (repairedGroupReferenceCount > 0) {
-  MaweHint.flashHint(`已自动修复 ${repairedGroupReferenceCount} 处分组引用`, 'warning');
+if (!MaweJsonRepair.showTimingRepairs(repairedTimingCount, timingReport)) {
+  if (repairedGroupReferenceCount > 0) {
+    MaweHint.flashHint(`已自动修复 ${repairedGroupReferenceCount} 处分组引用`, 'warning');
+  } else if (startupContentRepaired && repairedTimingCount === 0) {
+    MaweHint.flashHint('已修复工程数据，请保存修复结果', 'warning');
+  }
 }
 void MaweServerConnection.loadServerStartup();
 MaweServerConnection.startServerConnectionMonitor();
@@ -133,23 +132,8 @@ MaweDom.hideDisabledToggle?.addEventListener('change', () => {
   MaweDom.hideDisabled = MaweDom.hideDisabledToggle.checked;
   MaweSettings.updateEditorSettings({ cueListHideDisabled: MaweDom.hideDisabled });
   MaweCoreState.container.classList.toggle('hide-disabled', MaweDom.hideDisabled);
-  if (MaweDom.hideDisabled) {
-    // 清理选中集中的禁用项（隐藏了但还留在选中集会造成状态不一致）
-    [...MaweSelection.selectedIdxs].forEach(i => {
-      if (AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments[i]?.disabled) {
-        MaweState.selection.remove('main', i);
-        const el = MaweCoreState.container.querySelector(`.cue[data-idx="${i}"]`);
-        if (el) el.classList.remove('selected');
-      }
-    });
-    const extensionTrack = MaweMultiSubtitleCore.getActiveExtensionTrack();
-    [...MaweSelection.selectedExtensionIdxs].forEach((index) => {
-      if (extensionTrack?.segments[index]?.disabled) MaweState.selection.remove('extension', index);
-    });
-    MaweSelection.updateMultiSelectionClasses();
-    updateSelectionCountText();
-    if (MaweCoreState.waveformEditor) MaweCoreState.waveformEditor.updateSelection();
-  }
+  if (MaweDom.hideDisabled) MaweSelection.pruneHiddenSelections();
+  applySearch(MaweDom.searchEl.value, { refreshText: false, preserveCueListScroll: false });
   if (MaweCoreState.waveformEditor) MaweCoreState.waveformEditor.updateDisabledVisibility();
   restoreCueListRenderAnchor(cueListAnchor);
 });

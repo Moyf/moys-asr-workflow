@@ -1,29 +1,65 @@
 ---
-import '../styles/global.css';
+import '../styles/docs-home.css';
 import { sitePath } from '../lib/site-path';
 
 interface Props {
   title?: string;
   description?: string;
+  section?: 'docs' | 'updates';
 }
 
 const {
+  section = 'docs',
   title = "MAW — Moy's ASR Workflow",
   description = 'MAW（Moy\'s ASR Workflow）：把音视频转写、波形校对、文稿整理、可逆空隙移除与字幕交付接成一条本地优先的工作流，保留工程以便继续修改。',
 } = Astro.props;
 ---
 
 <!doctype html>
-<html lang="zh-CN">
+<html lang="zh-CN" class:list={['home', section === 'updates' ? 'updates' : 'docs-home']}>
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width" />
     <meta name="description" content={description} />
-    <meta name="theme-color" content="#0d1319" />
+    <script is:inline>
+      const systemTheme = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+      let theme = systemTheme;
+      try { theme = localStorage.getItem('maw-site-theme') || systemTheme; } catch {}
+      document.documentElement.dataset.theme = new URLSearchParams(location.search).get('theme') || theme;
+    </script>
     <link rel="icon" href={sitePath('favicon.ico')} />
     <title>{title}</title>
   </head>
   <body>
+    <slot name="skip" />
+    <header class="site-header is-scrolled">
+      <div class="shell header-inner">
+        <a class="brand" href={sitePath()}><img src={sitePath('home/logo.webp')} alt="" width="38" height="38" /><span>MAW</span></a>
+        <nav class="nav" aria-label="主导航">
+          <a href={sitePath('#features')}>功能</a>
+          <a href={sitePath('#editor')}>编辑器</a>
+          <a href={sitePath('#faq')}>常见问题</a>
+          <a href={sitePath('docs/')} class:list={[section === 'docs' && 'is-active']} aria-current={section === 'docs' ? 'location' : undefined}>文档</a>
+          <a href={sitePath('releases/')} class:list={[section === 'updates' && 'is-active']} aria-current={section === 'updates' ? 'location' : undefined}>更新</a>
+        </nav>
+        <div class="header-actions">
+          {section === 'updates' && <a class="compact-docs" href={sitePath('docs/')}>文档</a>}
+          {section === 'docs' ? <a class="lang-btn" href={sitePath('docs/')}>文档目录</a> : <a class="lang-btn" href="https://github.com/Moyf/moys-asr-workflow/releases/latest">下载 MAW ↗</a>}
+          <button type="button" class="icon-btn" aria-label="深色模式" aria-pressed="false" data-doc-theme>◐</button>
+        </div>
+      </div>
+    </header>
     <slot />
+    <script>
+      const themeButton = document.querySelector('[data-doc-theme]');
+      const syncThemeButton = () => themeButton?.setAttribute('aria-pressed', String(document.documentElement.dataset.theme === 'dark'));
+      syncThemeButton();
+      themeButton?.addEventListener('click', () => {
+        const root = document.documentElement;
+        root.dataset.theme = root.dataset.theme === 'dark' ? 'light' : 'dark';
+        syncThemeButton();
+        try { localStorage.setItem('maw-site-theme', root.dataset.theme); } catch {}
+      });
+    </script>
   </body>
 </html>
