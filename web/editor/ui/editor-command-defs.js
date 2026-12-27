@@ -103,7 +103,7 @@ export function registerBuiltinCommands(palette, editor, doc, fileActions = {}) 
     ['panel.extend', '延长字幕', click('subtitle-extend-manage')],
     ['panel.text-timing', '文本打轴', click('text-timing-manage')],
     ['panel.volume', '工程音量', click('audio-processing-toggle')],
-    ['panel.plain-text', '纯文本编辑', click('timed-text-edit-btn')],
+    ['panel.plain-text', '纯文本编辑', click('timed-text-edit-btn'), null, ['文稿编辑', '全文编辑', '批量编辑', 'plain text', 'transcript']],
     ['panel.text-process', '字幕处理', click('text-process-btn')],
   ]);
   add('设置与帮助', [
@@ -135,7 +135,7 @@ export function registerBuiltinCommands(palette, editor, doc, fileActions = {}) 
       run: () => { const input = byId('search')(); input.focus(); input.select(); },
     }, null, ['搜索字幕', '查找', 'find', 'search']],
     ['edit.overlong', '仅看超长', click('filter-over'), null, ['字数', '筛选', '过滤', 'length']],
-    ['edit.color-filter', '按颜色筛选', click('color-filter-btn'), null, ['过滤', 'filter']],
+    ['edit.color-filter', '按颜色筛选', click('color-filter-btn', () => !byId('color-filter-btn')().closest('[hidden]')), null, ['按说话人筛选', '过滤', 'filter', 'speaker filter']],
   ]);
   add('播放与导航', [
     ['playback.previous', '上一条字幕', click('cue-panel-prev', hasCues), null, ['前一条', 'previous']],
