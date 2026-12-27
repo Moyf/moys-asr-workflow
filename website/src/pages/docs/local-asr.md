@@ -28,9 +28,9 @@ source: "docs/user/LOCAL_ASR.md"
 ## 在 Launcher 准备
 
 1. 选择「本地模型」及目标模型。
-2. 安装或修复对应运行环境。
-3. 在「AI 模型」下载模型或重新扫描已有缓存。
-4. 选择设备，先转写约 30 秒，检查结果和速度后再处理长媒体。
+2. 选好设备、是否使用 FireRed 标点及附加对齐器后，在设置的「AI 模型」展开「准备清单」。查看所选运行环境、权重、VAD／标点／对齐器分别是否就绪及来源；已就绪的资源可悬停或聚焦「本地路径」查看完整目录，点击可在系统文件管理器中打开。自定义模型目录须先保存设置。模型参考体积不是本次实际下载量，没有可靠数据就不显示。
+3. 点击「准备并验证」，按顺序补齐所需项；每一步结束后都重新检查，不自动反复重试。也可保留原来的单项安装、下载和重新扫描操作。点取消后不再启动下一项。
+4. 显示「可转写」表示所选配置的本地文件和运行环境已通过准备检查，不表示做过语音识别、显存或速度测试。先转写约 30 秒检查结果和速度，再处理长媒体。
 
 Windows 打包版提供独立运行环境安装入口；不将 Torch 和权重放进基础冻结包。普通模型共用 `local-runtime`，MOSS 使用 `local-runtime-moss`，OCR 使用自己的环境。当前普通 runtime 版本为 7，MOSS 为 2；旧环境出现需要修复时应补齐依赖。
 
@@ -40,9 +40,15 @@ Windows 打包版提供独立运行环境安装入口；不将 Torch 和权重�
 
 Qwen3-ASR、MOSS、Faster-Whisper 和 Qwen 对齐器先尝试 Hugging Face，连接失败回退 ModelScope；FunASR 路线本身使用 ModelScope，FireRed CTC 从固定官方地址下载。
 
-缓存按来源保存到 `model-cache/huggingface/hub`、`model-cache/modelscope`，FireRed 对齐目录在 `aligners`。扫描识别已完成缓存，也允许显式指定本地模型目录。进度中的大小区间是估计值，不代表推理内存占用。
+缓存按来源保存到 `model-cache/huggingface/hub`、`model-cache/modelscope`，FireRed 对齐目录在 `aligners`。扫描识别已完成缓存，也允许显式指定本地模型目录。下载提示会标明来源；下载器提供实际文件总量时显示该文件的字节进度，Hugging Face 显示已就绪的文件数（含复用的文件）。SenseVoice、Fun-ASR Nano 等通过 FunASR 下载时，ModelScope 会显示当前文件名，不把缓存或重试字节算作本次进度。「当前缓存」包含已有文件，不是本次下载量。
 
-「取消准备」终止准备子进程并保留缓存；重新准备优先复用已有文件，单个临时文件是否支持字节级续传取决于下载器。完全离线使用前，需先准备权重、附加 VAD/标点/对齐器及运行环境。
+安装运行环境时，Launcher 区分准备依赖、下载、安装和验证。打包版能显示当前依赖文件的字节进度时，该百分比只代表一个文件，不代表整个安装。
+
+有实际传输样本时，Launcher 会显示当前文件的速度；长时间没有收到新进度时，提示等待，不会仅凭沉默认定下载失败。下载出错后可以重试原任务，优先复用已完成的文件。下载中可点「取消下载」，依赖安装中可点「取消安装」；界面会等任务确认停止。单个未完成文件能否续传取决于下载器，FireRed 会重新下载未完成的压缩包。完全离线使用前，需先准备权重、附加 VAD/标点/对齐器及运行环境。
+
+在「设置 → AI 模型 → 本地识别模型」展开「此模型的本地缓存」，可按需重新扫描该模型的缓存来源、路径、可核实的版本与文件大小。Hugging Face 的实际快照提交和 ModelScope 镜像的版本并不等价；没有证据时显示「版本未知」。大小按去重后的文件长度统计，不等于回收后立即释放的磁盘空间。
+
+缓存清单只读，不会移动或删除模型。自定义目录可能存放其他文件，因此只展示路径，不遍历目录计算大小。
 
 ## 从源码调用
 
@@ -87,6 +93,7 @@ uv run --no-sync python -m maw.asr.local "clip.mp4" --engine whisper --model lar
 | `--alignment-model ID` / `--alignment-model-path PATH` | 为缺少字词时间码的转写选择共享对齐器。 |
 | `--alignment-mode fill\|generate` | 补缺失或重新生成。 |
 | `--forced-aligner ID` | QwenASR 自身配套对齐模型。 |
+| `--extra-strong-punct CHARS` | 所有本地引擎通用，逐字符替换默认断句符号；传空串禁用标点断句。 |
 | `--audio-track N` | 音频流序号，从 0 开始。 |
 | `-ll` / `--length-limit` | 截取短样本。 |
 | `-o` / `--output PATH` | SRT 输出，工程同名。 |
@@ -118,6 +125,13 @@ FireRed 识别的 ct-punc 是可选组件：生成标点并改善断句，不为
 ## 共享时间码对齐
 
 AI 模型页的「对齐模型」独立管理 Qwen3-ForcedAligner-0.6B 和 FireRedASR2-CTC。QwenASR、MOSS 与工具箱复用缓存，不重复保存权重。
+
+下载时显示当前来源、准备阶段、用时和实际可观测进度。等待下载源响应、下载器未报告总量或检查文件时，不显示估算百分比。若长时间没有新进展，可继续等待、取消，或手动准备模型。
+
+- Qwen3-ForcedAligner：[Hugging Face](https://huggingface.co/Qwen/Qwen3-ForcedAligner-0.6B/tree/main) / [ModelScope](https://www.modelscope.cn/models/qwen/Qwen3-ForcedAligner-0.6B)。下载完整模型目录，包含配置、分词器和权重；仅下载单个权重文件不够。
+- FireRedASR2-CTC：[官方压缩包](https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-fire-red-asr2-ctc-zh_en-int8-2026-02-25.tar.bz2)。解压后使用包含 `model.int8.onnx` 和 `tokens.txt` 的目录。
+
+在对齐模型列表选中对应模型，指定已有模型目录并重新扫描；清除自定义目录后恢复自动扫描。运行环境与模型文件仍需分别就绪。使用已有目录不会自动复制权重。
 
 工具箱「生成时间码」处理 SRT / MOSP / JSON：默认仅补缺失，或重新生成所有字词时间码。输入不覆盖，失败段保留原范围并报告。工程无有效媒体引用时必须指定原始媒体。用法见 [工具箱](../toolbox/)。
 

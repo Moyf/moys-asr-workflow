@@ -47,12 +47,17 @@ def model_prepare_plan(
 ) -> dict[str, object]:
     runtime = runtime_for(root, model.engine)
     custom = str(values.get("modelPath") or "").strip()
+    alignment_paths = values.get("alignmentModelPaths") or {}
+    if not isinstance(alignment_paths, Mapping):
+        alignment_paths = {}
+    if model.engine == "firered" and not custom:
+        custom = str(alignment_paths.get(FIRERED_ASR2_CTC_MODEL_ID) or "").strip()
     cache = str(resolve_model_cache_root(root))
-    status = inspect_local_model(model, custom, model_cache_root=root, runtime_status=runtime)
+    status = inspect_local_model(model, custom, model_cache_root=root, runtime_status=runtime, alignment_model_paths=alignment_paths)
     # inspect_local_model stops at runtime_missing before examining the files.
     # Inventory existing files separately, without downloading or importing the engine.
     files = status if status.runtime_available else inspect_local_model(
-        model, custom, model_cache_root=root, runtime_status=replace(runtime, ready=True))
+        model, custom, model_cache_root=root, runtime_status=replace(runtime, ready=True), alignment_model_paths=alignment_paths)
     rows: list[dict[str, object]] = []
     steps: list[dict[str, object]] = []
 
@@ -103,14 +108,18 @@ def model_prepare_plan(
             continue
         aligner = alignment_model_by_id(key)
         ar = runtime if model.engine != "moss" else runtime_for(root, "")
-        st = inspect_alignment_model(key, model_cache_root=root, runtime_available=True if ar.ready else None)
+        aligner_path = str(alignment_paths.get(key) or "").strip()
+        st = inspect_alignment_model(key, aligner_path, model_cache_root=root, runtime_available=True if ar.ready else None)
         if not st.runtime_available and (model.engine == "moss" or status.runtime_available):
             row("runtime", "ASR / " + aligner.label, False, "pip / uv", ar.path, "runtime", "")
-        prior = recovery_info(aligner, root)
+        prior = recovery_info(aligner, root, aligner_path)
         if prior:
             recovery = recovery or prior
-        row("aligner", aligner.label, st.installed and not prior, "Hugging Face / ModelScope" if key == QWEN_FORCED_ALIGNER_MODEL_ID else "FireRed",
-            st.path or cache, "alignment", key, aligner.estimated_size)
+        if st.status == "path_invalid":
+            invalid = True
+            files = st
+        row("aligner", aligner.label, st.installed and not prior, "custom" if aligner_path else ("Hugging Face / ModelScope" if key == QWEN_FORCED_ALIGNER_MODEL_ID else "FireRed"),
+            st.path or cache, "alignment", key, aligner.estimated_size, model_path=aligner_path)
     for step in steps:
         if step["action"] == "runtime":
             needed_runtime = runtime if step["target"] == model.id else runtime_for(root, "")
