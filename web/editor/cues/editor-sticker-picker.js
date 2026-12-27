@@ -1,6 +1,6 @@
 import { splitGroupsAtCutPoints } from './editor-segment-ops.js';
 import { refreshColorAssignmentUi, refreshStickerAssignmentUi } from './editor-color-filter.js';
-import { stickerUrl, updateMultiSelectionClasses } from './editor-selection.js';
+import { pruneHiddenSelections, stickerUrl } from './editor-selection.js';
 import { syncTimelineGroupRanges } from './editor-text-cleanup.js';
 import { updateOverlayColors, getOverlayTrack, stickerSegmentsForTrack, overlaySticker } from './overlay-track.js';
 
@@ -354,35 +354,11 @@ export function initMaweStickerPicker() {
         if (targets.size) boundExtensionTargets.set(boundTrack, targets);
       });
     }
-    if (isExtension || boundExtensionTargets.size) MaweMultiSubtitleCore.markMultiSubtitleDirty();
+    if (isExtension) MaweMultiSubtitleCore.markMultiSubtitleStateDirty();
+    else if (boundExtensionTargets.size) MaweMultiSubtitleCore.markMultiSubtitleDirty();
+    if (isOverlay) overlayTrackObj._dirty = true;
     command.commit({ cueList: true });
-    // 隐藏开关开启时，刚禁用的项需从选中集移除（保持状态一致）
-    if (MaweDom.hideDisabled && !allDisabled) {
-      if (isOverlay) {
-        validIdxs.forEach((index) => {
-          MaweState.selection.remove('overlay', index);
-          MaweCoreState.container.querySelector(`.cue[data-overlay-idx="${index}"]`)?.classList.remove('selected');
-        });
-      } else {
-        const mainDisabled = new Set();
-        if (!isExtension) validIdxs.forEach((index) => mainDisabled.add(index));
-        const extensionDisabled = isExtension
-          ? new Map([[extensionTrack, new Set(validIdxs)]])
-          : boundExtensionTargets;
-        mainDisabled.forEach((index) => {
-          MaweState.selection.remove('main', index);
-          MaweCoreState.container.querySelector(`.cue[data-idx="${index}"]`)?.classList.remove('selected');
-        });
-        extensionDisabled.forEach((indexes) => indexes.forEach((index) => {
-          MaweState.selection.remove('extension', index);
-          MaweCoreState.container.querySelectorAll(
-            `.multi-cue[data-ext-idx="${index}"], .multi-extension-cue[data-ext-idx="${index}"]`,
-          ).forEach((el) => el.classList.remove('selected'));
-        }));
-        updateMultiSelectionClasses();
-        window.MaweCuePanelWiring.updateSelectionCountText();
-      }
-    }
+    if (MaweDom.hideDisabled && nextDisabled) pruneHiddenSelections();
     const action = allDisabled ? '启用' : '禁用';
     const extensionCount = [...boundExtensionTargets.values()]
       .reduce((total, indexes) => total + indexes.size, 0);
@@ -394,7 +370,7 @@ export function initMaweStickerPicker() {
     MaweHint.flashHint(`已${action} ${detail}`, 'success');
     // 禁用状态同时决定当前时间的预览可见性；列表重绘不会自动触发播放头刷新。
     MaweViewUpdates.invalidate({ preview: 'update' });
-  });
+  }, { captureView: isExtension || isOverlay });
 }
 
   global.MaweStickerPicker = Object.freeze({

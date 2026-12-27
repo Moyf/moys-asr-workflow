@@ -447,8 +447,11 @@ function greenScreenBurnHarness({ includeAudio = false, mediaPath = "" } = {}) {
     toolboxBurnVideoEncoder: { value: "cpu" },
   }));
   const runs = [], errors = new Map();
+  let operationSequence = 0;
   const context = vm.createContext({
+    window: { crypto: { randomUUID: () => `media-operation-${++operationSequence}` } },
     $: id => elements.get(id), busy: false, mediaToolRunning: false, mediaToolCancelling: false,
+    mediaToolOperationId: "", displayedMediaToolOperationId: "",
     utilityMediaManual: false,
     t: key => key, setResult() {}, setFieldError: (id, message) => errors.set(id, message),
     validateBurnEncoding: () => true, burnEncodingPayload: () => ({}),
@@ -463,8 +466,8 @@ function greenScreenBurnHarness({ includeAudio = false, mediaPath = "" } = {}) {
     assert.ok(match, `missing ${name}`);
     return match[0];
   });
-  vm.runInContext([...constants, launcherFunction("extension"), launcherFunction("runBurnSubtitle")].join("\n"), context);
-  return { runs, errors, run: () => context.runBurnSubtitle() };
+  vm.runInContext([...constants, launcherFunction("extension"), launcherFunction("newPostprocessOperationId"), launcherFunction("runBurnSubtitle")].join("\n"), context);
+  return { runs, errors, run: () => context.runBurnSubtitle(), displayedOperationId: () => context.displayedMediaToolOperationId };
 }
 
 test("silent green-screen generation does not require or disable for missing media", async () => {
@@ -476,11 +479,23 @@ test("silent green-screen generation does not require or disable for missing med
     await ui.run();
     assert.equal(ui.runs.length, 1);
     assert.equal(ui.runs[0].method, "run_burn_subtitles");
+    assert.equal(ui.runs[0].payload.operationId, ui.displayedOperationId());
+    assert.match(ui.runs[0].payload.operationId, /^media-operation-\d+$/);
     assert.equal(ui.runs[0].payload.mediaPath, "");
     assert.equal(ui.runs[0].payload.greenScreen, true);
     assert.equal(ui.runs[0].payload.greenScreenIncludeAudio, false);
     assert.equal(ui.errors.get("toolboxUtilityMediaPath"), "");
   }
+});
+
+test("green-screen runs use a fresh operation ID", async () => {
+  const ui = greenScreenBurnHarness();
+  await ui.run();
+  const first = ui.runs[0].payload.operationId;
+  await ui.run();
+  const second = ui.runs[1].payload.operationId;
+  assert.notEqual(first, second);
+  assert.equal(second, ui.displayedOperationId());
 });
 
 test("green-screen audio retains supported audio and video sources", async () => {
