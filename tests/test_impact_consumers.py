@@ -325,6 +325,95 @@ spawnSync(process.env.MAW_TEST_PYTHON, ['-c', 'import json']);
                 self.assertEqual(impact.select_packs(['maw/a.py'])['node_tests'],
                                  ['tests/test_direct.mjs', 'tests/test_transitive.mjs'])
 
+    def test_python_fixture_scripts_select_only_their_browser_and_node_callers(self):
+        editor_specs = {
+            spec.relative_to(impact.ROOT).as_posix()
+            for spec in (impact.ROOT / 'tests/e2e').glob('*.spec.mjs')
+            if 'buildBrowserEditorFixture(' in spec.read_text(encoding='utf-8')
+        }
+        self.assertIn('tests/e2e/overlay-track.spec.mjs', editor_specs)
+        expected = {
+            'tests/helpers/render-editor-fixture.py': editor_specs,
+            'tests/helpers/versioned_source.py': {'tests/e2e/editor-entry-retirement.spec.mjs'},
+            'tests/helpers/generate-ai-review-fixture.py': {
+                'tests/e2e/ai-translation-review.spec.mjs', 'tests/e2e/translation-fixed-track.spec.mjs',
+            },
+            'tests/helpers/script_match_bridge.py': {'tests/e2e/launcher-script-match-cancel.spec.mjs'},
+            'tests/e2e/fixtures/launcher-thumbnail-server.py': {
+                'tests/e2e/filmstrip-cache.spec.mjs', 'tests/test_launcher_thumbnail_lifecycle.mjs',
+            },
+            'tests/e2e/fixtures/deferred-waveform-server.py': {'tests/e2e/waveform-free-timeline.spec.mjs'},
+            'tests/fixtures/create_cleanup_comparison.py': {'tests/e2e/ai-cleanup-comparison-offline.spec.mjs'},
+        }
+        selected = impact.file_consumers(impact.ROOT, list(expected))
+        for path, callers in expected.items():
+            with self.subTest(path=path):
+                self.assertEqual(selected[path], callers)
+
+    def test_copied_lifecycle_fixture_selects_its_node_test_only(self):
+        plan = impact.select_packs(['tests/fixtures/e2e-process-tree.py'])
+        self.assertEqual(plan['node_tests'], ['tests/test_e2e_process_lifecycle.mjs'])
+        self.assertFalse(plan['fallback_checks'])
+        self.assertFalse(plan['e2e_specs'])
+        self.assertFalse(plan['preparation']['python_dependencies'])
+
+    def test_mixed_python_fixtures_preserve_python_node_browser_and_website_checks(self):
+        plan = impact.select_packs([
+            'tests/helpers/versioned_source.py', 'tests/e2e/fixtures/launcher-thumbnail-server.py',
+        ])
+        self.assertEqual(plan['mode'], 'targeted')
+        self.assertFalse(plan['fallback_checks'])
+        self.assertIn('website', plan['packs'])
+        self.assertIn('tests/test_editor_entry_review.py', plan['python_tests'])
+        self.assertEqual(plan['node_tests'], ['tests/test_launcher_thumbnail_lifecycle.mjs'])
+        self.assertEqual(plan['e2e_specs'], [
+            'tests/e2e/editor-entry-retirement.spec.mjs', 'tests/e2e/filmstrip-cache.spec.mjs',
+        ])
+
+    def test_python_fixture_preparation_follows_the_selected_file_alone(self):
+        for path in ('tests/e2e/ai-translation-review.spec.mjs', 'tests/e2e/launcher-script-match-cancel.spec.mjs',
+                     'tests/e2e/ai-cleanup-comparison-offline.spec.mjs', 'tests/test_launcher_thumbnail_lifecycle.mjs'):
+            with self.subTest(path=path):
+                prep = impact.select_packs([path])['preparation']
+                self.assertTrue(prep['python_dependencies'])
+                self.assertEqual(prep['editor_bundle'], path == 'tests/test_launcher_thumbnail_lifecycle.mjs')
+        self.assertFalse(impact.select_packs(['tests/test_e2e_server_process.mjs'])['preparation']['editor_bundle'])
+
+    def test_python_fixture_arguments_are_local_to_each_case(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            spec = root / 'tests/test_cases.mjs'
+            spec.parent.mkdir()
+            spec.write_text("""
+                const args = ['tests/helpers/outer.py'];
+                test('one', () => {
+                    const args = ['tests/helpers/inner.py'];
+                    execFileSync('python', args);
+                });
+                test('two', () => execFileSync('python', args));
+            """, encoding='utf-8')
+            paths = ['tests/helpers/outer.py', 'tests/helpers/inner.py']
+            self.assertEqual(impact.file_consumers(root, paths), {p: {'tests/test_cases.mjs'} for p in paths})
+
+    def test_python_fixture_paths_are_not_enough_without_a_call(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            spec = root / 'tests/e2e/unrelated.spec.mjs'
+            spec.parent.mkdir(parents=True)
+            spec.write_text("""
+                import { buildBrowserEditorFixture } from './helpers.mjs';
+                // execFileSync('python', ['tests/helpers/example.py']);
+                const example = "spawn('python', ['tests/helpers/example.py'])";
+                const unused = 'tests/helpers/example.py';
+                const unusedUrl = fileURLToPath(new URL('../helpers/example.py', import.meta.url));
+                copyFileSync('unrelated', unusedUrl);
+                execFileSync('node', [unused]);
+                execFileSync('python', ['--version']);
+            """, encoding='utf-8')
+            for callers in impact.file_consumers(root, ['tests/helpers/example.py',
+                                                       'tests/helpers/render-editor-fixture.py']).values():
+                self.assertFalse(callers)
+
     def test_server_preparation_follows_called_browser_fixture(self):
         selected = impact.select_packs(['tests/e2e/cue-scroll-stability.spec.mjs'])
         self.assertTrue(selected['preparation']['application'])

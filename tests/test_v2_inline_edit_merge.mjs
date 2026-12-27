@@ -8,7 +8,7 @@ function fixture() {
   const main = { role: 'main', segments: [{ id: 'main-1', text: 'original' }] };
   const secondary = { role: 'secondary', id: 'en', segments: [{ id: 'en-1', text: 'translation' }] };
   const project = { schema: 'moy.asr.project.v2', tracks: [main, secondary] };
-  const calls = { html: [], counts: [], sync: [], commits: 0 };
+  const calls = { html: [], counts: [], sync: [], commits: 0, searches: [], exports: [] };
   const textEl = { innerText: 'edited', removeAttribute() {} };
   const countEl = {};
   const el = { classList: { add() {}, remove() {} }, querySelector: () => countEl };
@@ -22,6 +22,10 @@ function fixture() {
       getExtensionTrack: id => project.tracks.find(track => track.id === id), markMultiSubtitleDirty() {},
     },
     MaweDom: { searchEl: { value: 'find' } },
+    applySearch(query, { refreshText }) {
+      calls.searches.push({ query, refreshText, text: secondary.segments[0].text });
+    },
+    MaweExportSrt: { updateSubtitleExportUi() { calls.exports.push(secondary.segments[0].text); } },
     MaweCoreState: {}, MaweViewUpdates: { invalidate() {} },
     getCurrentCuePanelTarget: () => null,
     setTextHtml: (_element, text, search) => calls.html.push({ text, search }),
@@ -55,7 +59,36 @@ test('finishing a secondary inline edit keeps the main cue unchanged', () => {
   assert.equal(main.segments[0].text, 'original');
   assert.equal(secondary.segments[0].text, 'edited');
   assert.equal(calls.commits, 1);
+  assert.deepEqual(calls.searches, [{ query: 'find', refreshText: false, text: 'edited' }]);
+  assert.deepEqual(calls.exports, ['edited']);
   assert.equal(calls.html[0].text, 'edited');
   assert.equal(calls.counts[0].mode, 'word');
   assert.equal(context.MaweState.editing.extensionEditingState, null);
 });
+
+test('clearing a secondary inline edit refreshes the active search and export after commit', () => {
+  const { context, secondary, calls, textEl, el } = fixture();
+  context.MaweDom.searchEl.value = 'translation';
+  textEl.innerText = '';
+  context.MaweState.editing.extensionEditingState = { el, index: 0, trackId: 'en', textEl, original: 'translation' };
+  context.MaweInlineEdit.finishExtensionEdit(true);
+  assert.equal(secondary.segments[0].text, '');
+  assert.equal(calls.commits, 1);
+  assert.deepEqual(calls.searches, [{ query: 'translation', refreshText: false, text: '' }]);
+  assert.deepEqual(calls.exports, ['']);
+});
+
+for (const [action, save, text] of [['cancelled', false, 'edited'], ['unchanged', true, 'translation']]) {
+  test(`${action} secondary inline edit skips commit, search and export refresh`, () => {
+    const { context, secondary, calls, textEl, el } = fixture();
+    textEl.innerText = text;
+    context.MaweState.editing.extensionEditingState = { el, index: 0, trackId: 'en', textEl, original: 'translation' };
+    context.MaweInlineEdit.finishExtensionEdit(save);
+    assert.equal(secondary.segments[0].text, 'translation');
+    assert.equal(calls.commits, 0);
+    assert.deepEqual(calls.searches, []);
+    assert.deepEqual(calls.exports, []);
+    assert.equal(calls.html[0].text, 'translation');
+    assert.equal(context.MaweState.editing.extensionEditingState, null);
+  });
+}

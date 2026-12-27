@@ -9,7 +9,6 @@ import { MaweWaveformInit } from '../media/editor-waveform-init.js';
 import { MaweCoreState } from '../state/editor-core-state.js';
 import { MaweCuePanelState } from '../state/editor-cue-panel-state.js';
 import { MaweHistory } from '../state/editor-history.js';
-import { MaweMultiSubtitleCore } from '../state/editor-multi-subtitle-core.js';
 import { MaweSettings } from '../state/editor-settings.js';
 import { MaweState } from '../state/editor-state.js';
 import { MaweProjectFontCheck } from '../styles/editor-project-font-check.js';
@@ -22,7 +21,6 @@ import { MaweSettingsPanels } from '../ui/editor-settings-panels.js';
 import { MaweWorkspaces } from '../ui/editor-workspaces.js';
 import { MaweBoot } from './editor-boot.js';
 import { setOnboardingEditor } from './editor-boot.js';
-import { updateSelectionCountText } from '../cues/editor-overlay-cue-selection.js';
 import { applySearch } from '../cues/editor-search.js';
 import { clearTemporaryVisibleSplitCues } from '../cues/editor-cue-elements.js';
 import { captureCueListRenderAnchor, restoreCueListRenderAnchor } from '../cues/editor-cue-list-anchor.js';
@@ -134,23 +132,8 @@ MaweDom.hideDisabledToggle?.addEventListener('change', () => {
   MaweDom.hideDisabled = MaweDom.hideDisabledToggle.checked;
   MaweSettings.updateEditorSettings({ cueListHideDisabled: MaweDom.hideDisabled });
   MaweCoreState.container.classList.toggle('hide-disabled', MaweDom.hideDisabled);
-  if (MaweDom.hideDisabled) {
-    // 清理选中集中的禁用项（隐藏了但还留在选中集会造成状态不一致）
-    [...MaweSelection.selectedIdxs].forEach(i => {
-      if (AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments[i]?.disabled) {
-        MaweState.selection.remove('main', i);
-        const el = MaweCoreState.container.querySelector(`.cue[data-idx="${i}"]`);
-        if (el) el.classList.remove('selected');
-      }
-    });
-    const extensionTrack = MaweMultiSubtitleCore.getActiveExtensionTrack();
-    [...MaweSelection.selectedExtensionIdxs].forEach((index) => {
-      if (extensionTrack?.segments[index]?.disabled) MaweState.selection.remove('extension', index);
-    });
-    MaweSelection.updateMultiSelectionClasses();
-    updateSelectionCountText();
-    if (MaweCoreState.waveformEditor) MaweCoreState.waveformEditor.updateSelection();
-  }
+  if (MaweDom.hideDisabled) MaweSelection.pruneHiddenSelections();
+  applySearch(MaweDom.searchEl.value, { refreshText: false, preserveCueListScroll: false });
   if (MaweCoreState.waveformEditor) MaweCoreState.waveformEditor.updateDisabledVisibility();
   restoreCueListRenderAnchor(cueListAnchor);
 });
