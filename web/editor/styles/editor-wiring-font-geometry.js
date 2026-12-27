@@ -312,6 +312,11 @@ MaweColors.subtitleColorPaletteNames.forEach((name) => {
     }
   });
   hexInput?.addEventListener('change', () => {
+    if (!/^#[0-9a-f]{6}$/iu.test(hexInput.value.trim())) {
+      hexInput.value = MaweColors.currentSubtitleColorPalette()[name];
+      MaweHint.flashHint('颜色格式无效；请使用 #RRGGBB 十六进制格式', 'warning');
+      return;
+    }
     MaweColors.setSubtitleColorPaletteValue(name, hexInput.value);
   });
 });

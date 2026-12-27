@@ -87,8 +87,11 @@ export function initMaweColorFilter() {
 
   function collectProjectColorUsage() {
     const counts = new Map();
-    AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments.forEach((seg) => {
-      const key = effectiveCueColorKey(seg);
+    const segments = AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments;
+    const names = new Map((MaweBoot.DATA.subtitle_groups?.color || []).map(group => [group.id, group.value.name]));
+    segments.forEach(seg => {
+      // Index v2 groups once. Older direct/ref fields need no registry scan.
+      const key = names.get(seg.color_group_id) || AsrEditorUtils.effectiveColorName(seg, segments, null) || COLOR_FILTER_DEFAULT_KEY;
       counts.set(key, (counts.get(key) || 0) + 1);
     });
     return counts;
@@ -129,29 +132,34 @@ export function initMaweColorFilter() {
       const kept = new Set([...colorFilterSelection].filter((key) => usage.has(key)));
       colorFilterSelection = kept.size ? kept : null;
     }
-    const keys = [COLOR_FILTER_DEFAULT_KEY];
-    MaweColors.COLOR_PALETTE.forEach((palette) => { if (usage.has(palette.name)) keys.push(palette.name); });
-    usage.forEach((_count, key) => { if (!keys.includes(key)) keys.push(key); });
-    colorFilterMenu.replaceChildren();
-    const speakerHeading = document.createElement('div');
-    speakerHeading.className = 'dropdown-item';
-    speakerHeading.textContent = ui('按说话人筛选');
-    colorFilterMenu.appendChild(speakerHeading);
-    const tracks = [AsrEditorUtils.getMainTrack(MaweBoot.DATA), MaweMultiSubtitleCore.getActiveExtensionTrack(), getOverlayTrack()].filter(Boolean);
-    const segments = [...new Set(tracks)].flatMap(track => track.segments || []);
-    const speakerCounts = new Map();
-    segments.forEach(segment => {
-      const id = segment.speaker ?? null;
-      speakerCounts.set(id, (speakerCounts.get(id) || 0) + 1);
-    });
-    const identities = [{ id: null }, ...(MaweBoot.DATA.speakers || [])];
     if (speakerFilterSelection) {
-      const available = new Set(identities.map(speaker => speaker.id));
+      const available = new Set([null, ...(MaweBoot.DATA.speakers || []).map(speaker => speaker.id)]);
       const kept = new Set([...speakerFilterSelection].filter(id => available.has(id)));
       speakerFilterSelection = kept.size ? kept : null;
       colorFilterButton?.classList.toggle('filter-active', Boolean((colorFilterSelection && !colorFilterSuspended()) || speakerFilterSelection));
     }
-    identities.forEach(speaker => {
+    // Filtering applies while closed, but the counts and menu nodes are only
+    // needed when the dropdown is displayed. Discard any previous roster.
+    colorFilterMenu.replaceChildren();
+    if (!colorFilterDropdown?.classList.contains('open')) return;
+    const keys = [COLOR_FILTER_DEFAULT_KEY];
+    MaweColors.COLOR_PALETTE.forEach((palette) => { if (usage.has(palette.name)) keys.push(palette.name); });
+    usage.forEach((_count, key) => { if (!keys.includes(key)) keys.push(key); });
+    const speakerHeading = document.createElement('div');
+    speakerHeading.className = 'dropdown-item';
+    speakerHeading.textContent = ui('按说话人筛选');
+    speakerHeading.hidden = !MaweBoot.DATA.speakers?.length && !speakerFilterSelection;
+    if (!speakerHeading.hidden) colorFilterMenu.appendChild(speakerHeading);
+    const tracks = [AsrEditorUtils.getMainTrack(MaweBoot.DATA), MaweMultiSubtitleCore.getActiveExtensionTrack(), getOverlayTrack()].filter(Boolean);
+    const speakerCounts = new Map();
+    if (!speakerHeading.hidden) for (const track of new Set(tracks)) {
+      for (const segment of track.segments) {
+        const id = segment.speaker ?? null;
+        speakerCounts.set(id, (speakerCounts.get(id) || 0) + 1);
+      }
+    }
+    const identities = [{ id: null }, ...(MaweBoot.DATA.speakers || [])];
+    if (!speakerHeading.hidden) identities.forEach(speaker => {
       const count = speakerCounts.get(speaker.id) || 0;
       const label = document.createElement('label');
       label.className = 'speaker-filter-item';
@@ -301,37 +309,20 @@ export function initMaweColorFilter() {
 
   function refreshCueColorRows() {
     MaweMultiSubtitleCore.invalidateSegmentPresentation?.();
-  const extensionTrack = MaweMultiSubtitleCore.getActiveExtensionTrack();
-  MaweCoreState.container.querySelectorAll('.cue').forEach((el) => {
-    const colorBar = el.querySelector(':scope > .color-bar');
-    if (!colorBar) return;
-    if (el.dataset.overlayIdx != null) {
-      const overlayIndex = Number(el.dataset.overlayIdx);
-      const segment = Number.isInteger(overlayIndex)
-        ? getOverlayTrack()?.segments?.[overlayIndex]
-        : null;
-      if (segment) updateCueColorPresentation(el, colorBar, segment);
-      return;
-    }
-    if (el.dataset.extIdx != null && el.dataset.idx == null) {
-      const extensionIndex = Number(el.dataset.extIdx);
-      const segment = Number.isInteger(extensionIndex)
-        ? extensionTrack?.segments?.[extensionIndex]
-        : null;
-      if (segment) updateCueColorPresentation(el, colorBar, segment);
-      return;
-    }
-    const mainIndex = el.dataset.idx != null
-      ? Number(el.dataset.idx)
-      : (el.dataset.mainIdx != null ? Number(el.dataset.mainIdx) : -1);
-    const segment = Number.isInteger(mainIndex) && mainIndex >= 0
-      ? AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments[mainIndex]
-      : null;
-    if (segment) updateCueColorPresentation(el, colorBar, segment);
-  });
-}
-
-
+    const main = AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments;
+    const extension = MaweMultiSubtitleCore.getActiveExtensionTrack()?.segments;
+    const overlay = getOverlayTrack()?.segments;
+    const speakerMode = MaweBoot.DATA.annotation_mode === 'speaker';
+    MaweCoreState.container.querySelectorAll('.cue > .color-bar').forEach(bar => {
+      const el = bar.parentElement;
+      const { idx, mainIdx, extIdx, overlayIdx } = el.dataset;
+      const segment = overlayIdx != null ? overlay?.[Number(overlayIdx)]
+        : extIdx != null ? extension?.[Number(extIdx)] : main[Number(idx ?? mainIdx)];
+      if (!segment || (!speakerMode && !segment.color_group_id && !segment.color && !segment.color_ref
+          && !el.classList.contains('has-color') && !bar.hasAttribute('data-speaker-project-content'))) return;
+      updateCueColorPresentation(el, bar, segment);
+    });
+  }
 
   function refreshCueStickerRows() {
     MaweMultiSubtitleCore.invalidateSegmentPresentation?.();
@@ -401,6 +392,7 @@ export function initMaweColorFilter() {
 
   function positionColorFilterMenu() {
     if (!colorFilterDropdown?.classList.contains('open') || !colorFilterButton || !colorFilterMenu) return;
+    if (!colorFilterMenu.childElementCount) renderColorFilterMenu();
     const buttonRect = colorFilterButton.getBoundingClientRect();
     const menuWidth = colorFilterMenu.offsetWidth;
     const menuHeight = colorFilterMenu.offsetHeight;

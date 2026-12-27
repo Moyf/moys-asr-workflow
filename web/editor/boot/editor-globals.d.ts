@@ -248,7 +248,8 @@ interface MaweStateApi {
 
 interface ViewInvalidation {
   cueList?: boolean | 'panelText'; waveform?: 'none' | 'overlay' | 'full'; preserveCueListScroll?: boolean; cueListAnchor?: unknown;
-  cueListPatch?: { mainIndices?: readonly number[]; overlayIndices?: readonly number[] } | null;
+  cueListPatch?: { mainIndices?: readonly number[]; overlayIndices?: readonly number[];
+    speakers?: { identity?: string; modeChanged?: boolean } } | null;
   preview?: false | 'update' | 'refresh'; save?: boolean;
 }
 interface EditorTransaction {
@@ -260,7 +261,7 @@ interface EditorTransaction {
 interface MaweCommandsApi {
   begin(label: string, options?: { captureView?: boolean; panelTextIndex?: number }): EditorTransaction;
   run<T>(label: string, mutate: (command: EditorTransaction) => T,
-    options?: { captureView?: boolean; invalidate?: ViewInvalidation }): T;
+    options?: { captureView?: boolean; annotationOnly?: 'speaker' | 'color'; invalidate?: ViewInvalidation }): T;
   onBeforeBegin(listener: (label: string, options: { captureView?: boolean }) => void): () => boolean;
 }
 

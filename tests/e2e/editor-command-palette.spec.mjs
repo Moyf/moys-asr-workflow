@@ -47,6 +47,12 @@ test('command palette searches and executes, persists recents, and isolates edit
   await expect(options.first()).toHaveText(/打开工程/);
   await expect(palette.getByRole('option', { name: /播放\/暂停/ })).toHaveCount(0);
   await expect(palette.getByRole('option', { name: /保存工程/ })).toHaveCount(0);
+  await search.fill('纯文本编辑');
+  await expect(options.first()).toHaveAttribute('aria-disabled', 'true');
+  await expect(options.first()).toContainText('请先导入字幕');
+  await search.press('Enter');
+  await expect(search).toBeFocused();
+  await search.fill('');
   const gaps = await palette.evaluate(el => {
     const list = el.querySelector('ul');
     const rect = item => item.getBoundingClientRect();
@@ -126,6 +132,35 @@ test('command palette searches and executes, persists recents, and isolates edit
   expect(errors).toEqual([]);
 });
 
+test('narrowing long results keeps matching rows and follows current command data', async ({ page }) => {
+  await disableOnboarding(page);
+  await page.goto(server.url);
+  await page.evaluate(() => {
+    window.commandVersion = 1;
+    MaweCommandPalette.registerProvider(() => Array.from({ length: 120 }, (_, i) => {
+      const version = window.commandVersion;
+      return { id: 'guest.' + i, title: '嘉宾名单', category: '测试', detail: '人物 ' + i,
+        run: () => { window.executedGuest = [i, version]; } };
+    }));
+  });
+  await page.keyboard.press('Control+k');
+  const query = page.locator('#command-palette-query');
+  const results = page.locator('#command-palette-results');
+  await query.fill('嘉宾');
+  const kept = await results.locator('[data-command-id="guest.119"]').elementHandle();
+  await query.press('End');
+  await expect(results.locator('[aria-selected="true"]')).toHaveAttribute('data-command-id', 'guest.119');
+  await expect(results.locator('[aria-selected="true"]')).toBeInViewport();
+  await page.evaluate(() => { window.commandVersion = 2; });
+  await query.fill('嘉宾 119');
+  await expect(results.locator('li')).toHaveCount(1);
+  expect(await kept.evaluate(node => node.isConnected && node === document.querySelector('#command-palette-results li'))).toBe(true);
+  await expect(query).toHaveAttribute('aria-activedescendant', 'command-palette-option-0');
+  await expect(results.locator('li')).toBeInViewport();
+  await query.press('Enter');
+  expect(await page.evaluate(() => window.executedGuest)).toEqual([119, 2]);
+});
+
 async function chooseFromPalette(page, title) {
   await page.locator('#command-palette-open').click();
   const palette = page.locator('#command-palette');
@@ -141,7 +176,7 @@ function commandRecent(page, id) {
   return page.evaluate(id => window.MaweCommandPalette.list().find(row => row.command.id === id).recent >= 0, id);
 }
 
-test('color and speaker searches open the matching settings tab in either language', async ({ page }) => {
+test('color, speaker and AI context searches open the matching settings tab in either language', async ({ page }) => {
   await disableOnboarding(page);
   await page.goto(server.url);
   const search = page.locator('#command-palette').getByRole('combobox');
@@ -150,9 +185,11 @@ test('color and speaker searches open the matching settings tab in either langua
     ['颜色', '颜色与说话人', 'project-color'],
     ['说话', '颜色与说话人', 'project-color'],
     ['调色板', '调色板', 'subtitle-color'],
+    ['AI 上下文', 'AI 上下文', 'project-ai'],
     ['speaker', 'Colors and speakers', 'project-color'],
     ['说话', 'Colors and speakers', 'project-color'],
     ['custom colors', 'Palette', 'subtitle-color'],
+    ['glossary', 'AI context', 'project-ai'],
   ]) {
     if (query === 'speaker') await page.evaluate(() => window.MAWE_I18N.applyLanguage('en', false));
     await page.keyboard.press('Control+k');
@@ -178,6 +215,151 @@ async function runCommand(page, query, label) {
   await search.press('Enter');
   await expect(root).toBeHidden();
 }
+
+async function loadPaletteCues(page) {
+  await page.addInitScript(() => { window.showSaveFilePicker = undefined; });
+  await disableOnboarding(page);
+  await page.goto(server.url);
+  const chooser = await chooseFromPalette(page, '导入字幕');
+  await chooser.setFiles({ name: 'commands.srt', mimeType: 'text/plain',
+    buffer: Buffer.from('1\n00:00:01,000 --> 00:00:02,000\nFirst\n\n2\n00:00:02,500 --> 00:00:03,500\nSecond\n') });
+  await expect(page.locator('.cue[data-idx]')).toHaveCount(2);
+}
+
+test('cue commands show prerequisites, open plain text, split, merge and undo from the keyboard', async ({ page }, info) => {
+  await page.addInitScript(() => localStorage.setItem('moy.asr.editor.shortcuts.v1', JSON.stringify({ merge: ['Mod+Shift+u'] })));
+  await loadPaletteCues(page);
+  const cues = page.locator('.cue[data-idx]');
+  const search = page.locator('#command-palette-query');
+  const first = page.locator('#command-palette-results li').first();
+  await page.keyboard.press('Control+k');
+  await search.fill('合并字幕');
+  await expect(first).toHaveAttribute('aria-disabled', 'true');
+  await expect(first).toContainText('连续');
+  await search.press('Enter');
+  await expect(search).toBeFocused();
+  await search.fill('纯文本编辑');
+  await search.press('Enter');
+  await expect(page.locator('#timed-text-edit-modal')).toBeVisible();
+  await page.locator('#timed-text-edit-close').click();
+  await cues.first().click();
+  await runCommand(page, '拆分字幕', '拆分字幕');
+  await expect(page.locator('#multi-subtitle-split-modal')).toBeVisible();
+  await page.locator('#multi-subtitle-split-cancel').click();
+  await page.keyboard.press('Control+a');
+  await page.keyboard.press('Control+k');
+  await expect(first).toHaveAttribute('data-command-id', 'edit.merge');
+  await expect(page.locator('[data-command-id="edit.merge"] kbd')).toContainText('Ctrl+Shift+U');
+  await page.locator('#command-palette').screenshot({ path: info.outputPath('selected.png') });
+  await search.fill('合并字幕');
+  await expect(first).toHaveAttribute('data-command-id', 'edit.merge');
+  await search.press('Enter');
+  await expect(cues).toHaveCount(1);
+  await expect(cues).toContainText('Second');
+  await runCommand(page, '撤销', '撤销');
+  await expect(cues).toHaveCount(2);
+  await cues.first().click();
+  await runCommand(page, '合并下一条', '合并后一条字幕');
+  await expect(cues).toHaveCount(1);
+});
+
+test('cue commands assign a named speaker independently of color marks and support undo', async ({ page }, info) => {
+  await loadPaletteCues(page);
+  await runCommand(page, '说话人颜色', '管理说话人');
+  await expect(page.locator('#speaker-new-name')).toBeFocused();
+  await page.locator('#speaker-new-name').fill('主持人');
+  await page.locator('#speaker-new-name').press('Enter');
+  await expect(page.locator('#speaker-palette-extended')).not.toBeChecked();
+  await page.locator('#speaker-palette-extended').check();
+  await page.locator('[data-speaker-shortcut="2"]').selectOption({ index: 1 });
+  const color = page.locator('[data-speaker-field="hex"]');
+  await color.fill('#13579b');
+  await color.press('Tab');
+  await expect(page.locator('[data-speaker-shortcut="2"]').locator('..').locator('i'))
+    .toHaveCSS('background-color', 'rgb(19, 87, 155)');
+  await page.locator('#project-settings-close').click();
+  await runCommand(page, '全选', '选中所有字幕');
+  await runCommand(page, '紫红色', '标记颜色');
+  const snapshot = () => page.evaluate(() => AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments.map(cue =>
+    [cue.color_group_id, cue.speaker ?? null]));
+  const before = await snapshot();
+  expect(before.every(([group]) => !!group)).toBe(true);
+  await page.keyboard.press('Control+k');
+  await page.locator('#command-palette-query').fill('主持人');
+  await expect(page.locator('#command-palette-results li').first()).toContainText('分配说话人');
+  await page.locator('#command-palette').screenshot({ path: info.outputPath('speaker-search.png') });
+  await page.keyboard.press('Enter');
+  expect(await snapshot()).toEqual(before.map(([group]) => [group, 'spk-001']));
+  await runCommand(page, '撤销', '撤销');
+  expect(await snapshot()).toEqual(before);
+  await runCommand(page, '收起为 5 色', '收起为 5 色');
+  expect(await page.evaluate(() => MaweBoot.DATA.palette_size)).toBe(5);
+  await runCommand(page, '按颜色筛选 紫红', '按颜色筛选');
+  await expect(page.locator('#color-filter-btn')).toHaveClass(/filter-active/);
+  await runCommand(page, '清除颜色过滤', '清除颜色过滤');
+  await runCommand(page, '切换到说话人分配', '切换到说话人分配');
+  await runCommand(page, '主持人', '分配说话人');
+  await runCommand(page, '清除说话人', '清除说话人');
+  expect(await snapshot()).toEqual(before);
+});
+
+test('palette requires media to audition, plays the selected interval and adds at the playhead', async ({ page }) => {
+  await loadPaletteCues(page);
+  const cues = page.locator('.cue[data-idx]');
+  await cues.first().click();
+  await page.keyboard.press('Control+k');
+  await page.locator('#command-palette-query').fill('试听');
+  const preview = page.locator('[data-command-id="edit.preview"]');
+  await expect(preview).toHaveAttribute('aria-disabled', 'true');
+  await expect(preview).toContainText('请先导入媒体');
+  await page.keyboard.press('Escape');
+  const audio = join(directory, 'palette-preview.wav');
+  generateWav(audio, 5);
+  const chooser = await chooseFromPalette(page, '导入媒体');
+  await chooser.setFiles(audio);
+  await expect(page.locator('#media-name')).toHaveText('palette-preview.wav');
+  await cues.first().click();
+  await runCommand(page, '试听', '跳转并播放选中字幕');
+  await expect.poll(() => page.evaluate(() => document.getElementById('player').currentTime)).toBeGreaterThan(1);
+  await expect.poll(() => page.evaluate(() => document.getElementById('player').paused)).toBe(true);
+  await runCommand(page, '跳到开头', '跳到开头');
+  await runCommand(page, '创建字幕', '在播放头创建主字幕');
+  await expect(cues).toHaveCount(3);
+  expect(await page.evaluate(() => AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments[0].start)).toBe(0);
+});
+
+test('palette edits and deletes only the selected cue, with undo', async ({ page }) => {
+  await loadPaletteCues(page);
+  const cues = page.locator('.cue[data-idx]');
+  await cues.first().click();
+  await runCommand(page, '编辑字幕', '激活字幕编辑区');
+  await expect(page.locator('#cue-panel-text')).toBeFocused();
+  await runCommand(page, '删除选中字幕', '删除选中字幕');
+  await expect(cues).toHaveCount(1);
+  await expect(cues).toContainText('Second');
+  await runCommand(page, '撤销', '撤销');
+  await expect(cues).toHaveCount(2);
+});
+
+test('expanded palette keeps valid custom colors, including after invalid HEX input', async ({ page }, info) => {
+  await disableOnboarding(page);
+  await page.goto(server.url);
+  await runCommand(page, '调色板', '调色板');
+  await page.locator('#subtitle-color-palette-enabled').check();
+  const hex = page.locator('#subtitle-color-palette-cyan-hex');
+  await hex.fill('#123456');
+  await hex.press('Tab');
+  await expect(page.locator('#subtitle-color-palette-cyan')).toHaveValue('#123456');
+  await hex.fill('invalid');
+  await hex.press('Tab');
+  await expect(hex).toHaveValue('#123456');
+  await page.locator('#subtitle-color-palette-grid').screenshot({ path: info.outputPath('nine-colors.png') });
+  await page.reload();
+  await runCommand(page, '调色板', '调色板');
+  await expect(hex).toHaveValue('#123456');
+  await page.locator('#subtitle-color-palette-reset').click();
+  await expect(hex).toHaveValue('#49c5c1');
+});
 
 test('palette expansion opens settings, workspaces, help and search', async ({ page }, info) => {
   await disableOnboarding(page);

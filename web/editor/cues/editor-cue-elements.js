@@ -25,8 +25,6 @@ import { AsrEditorUtils } from '../../shared/editor-utils.js';
 export function initMaweCueElements() {
   function updateCueColorPresentation(el, colorBar, seg) {
   if (!el || !colorBar || !seg) return;
-  const originalSegment = seg;
-  seg = MaweMultiSubtitleCore.segmentPresentation(seg);
 
   // 颜色组可能在不重建字幕行的情况下从 head 变成 ref（或反过来）。
   // 绑定一次委托式处理器，之后只更新 class / style / data，不替换节点。
@@ -49,46 +47,33 @@ export function initMaweCueElements() {
     colorBar.dataset.colorRefHandlerBound = 'true';
   }
 
-  colorBar.classList.remove('has-color', 'is-ref');
-  colorBar.style.removeProperty('--color-bar');
-  colorBar.style.removeProperty('cursor');
-  if (colorBar.hasAttribute('title') || colorBar.hasAttribute('data-title')) colorBar.title = '';
-  delete colorBar.dataset.colorRefHeadIdx;
-  el.classList.remove('has-color');
-  el.style.removeProperty('--color-bar');
+  const speakerMode = MaweBoot.DATA.annotation_mode === 'speaker';
+  const speaker = speakerMode ? AsrEditorUtils.resolveProjectSpeaker(MaweBoot.DATA, seg) : null;
+  const view = speakerMode ? null : MaweMultiSubtitleCore.segmentPresentation(seg);
+  const ref = !view?.color && view?.color_ref;
+  const color = view?.color || ref;
+  const value = speaker?.color || (color ? MaweColors.colorCssValue(color.name) : '');
+  const title = speakerMode ? speakerDescription(speaker)
+    : ref ? `↑ 属于第 ${Number(ref.headIdx) + 1} 条的颜色（${ref.name}）`
+      : color ? `颜色：${color.name}` : '';
 
-  if (MaweBoot.DATA.annotation_mode === 'speaker') {
-    const speaker = AsrEditorUtils.resolveProjectSpeaker(MaweBoot.DATA, originalSegment);
-    colorBar.dataset.speakerProjectContent = '';
-    if (speaker) {
-      colorBar.classList.add('has-color');
-      el.classList.add('has-color');
-      colorBar.style.setProperty('--color-bar', speaker.color);
-      el.style.setProperty('--color-bar', speaker.color);
-      colorBar.title = speakerDescription(speaker);
-    } else colorBar.title = speakerDescription(null);
-    return;
+  // Do not clear and reapply the same styles and tooltip on every other cue.
+  colorBar.toggleAttribute('data-speaker-project-content', speakerMode);
+  colorBar.classList.toggle('has-color', Boolean(value && !ref));
+  colorBar.classList.toggle('is-ref', Boolean(ref));
+  el.classList.toggle('has-color', Boolean(value));
+  if (colorBar.style.getPropertyValue('--color-bar') !== value) {
+    colorBar.style.setProperty('--color-bar', value);
+    el.style.setProperty('--color-bar', value);
   }
-  delete colorBar.dataset.speakerProjectContent;
-
-  if (seg.color) {
-    const value = MaweColors.colorCssValue(seg.color.name);
-    colorBar.classList.add('has-color');
-    colorBar.style.setProperty('--color-bar', value);
-    el.classList.add('has-color');
-    el.style.setProperty('--color-bar', value);
-    colorBar.title = `颜色：${seg.color.name}`;
-  } else if (seg.color_ref) {
-    const value = MaweColors.colorCssValue(seg.color_ref.name);
-    const headIndex = Number(seg.color_ref.headIdx);
-    colorBar.classList.add('is-ref');
-    colorBar.style.setProperty('--color-bar', value);
-    colorBar.dataset.colorRefHeadIdx = String(headIndex);
-    el.classList.add('has-color');
-    el.style.setProperty('--color-bar', value);
-    colorBar.title = `↑ 属于第 ${headIndex + 1} 条的颜色（${seg.color_ref.name}）`;
+  if (ref) {
+    colorBar.dataset.colorRefHeadIdx = String(ref.headIdx);
     colorBar.style.cursor = 'pointer';
+  } else if (colorBar.dataset.colorRefHeadIdx != null) {
+    delete colorBar.dataset.colorRefHeadIdx;
+    colorBar.style.removeProperty('cursor');
   }
+  if ((colorBar.getAttribute('title') ?? colorBar.getAttribute('data-title') ?? '') !== title) colorBar.title = title;
 }
 
 
@@ -161,31 +146,57 @@ export function initMaweCueElements() {
     if (badge.textContent !== name) badge.textContent = name;
     if ((badge.getAttribute('title') ?? badge.getAttribute('data-title')) !== title) badge.title = title;
     badge.classList.toggle('unassigned', !speaker);
-    if (speaker) badge.style.setProperty('--speaker-color', speaker.color);
-    else badge.style.removeProperty('--speaker-color');
+    if (speaker) {
+      badge.dataset.speakerId = speaker.id;
+      badge.style.setProperty('--speaker-color', speaker.color);
+    } else {
+      delete badge.dataset.speakerId;
+      badge.style.removeProperty('--speaker-color');
+    }
   }
 
-  function appendSpeakerBadge(parent, segment) {
+  function appendSpeakerBadge(parent, segment, before = null) {
     // Plain color projects have no speaker UI to display or translate.
     if (!MaweBoot.DATA.speakers?.length && MaweBoot.DATA.annotation_mode !== 'speaker') return;
     const speaker = AsrEditorUtils.resolveProjectSpeaker(MaweBoot.DATA, segment);
     const badge = document.createElement('span');
     badge.className = 'cue-speaker-badge';
     badge.dataset.speakerProjectContent = '';
-    if (speaker) badge.dataset.speakerId = speaker.id;
     refreshSpeakerBadge(badge, speaker);
-    parent.appendChild(badge);
+    parent.insertBefore(badge, before);
+  }
+
+  function refreshCueSpeakerPresentation(el, segment, { identity, modeChanged }) {
+    if (!segment) return;
+    const badge = el.querySelector('.cue-speaker-badge');
+    const speakerMode = MaweBoot.DATA.annotation_mode === 'speaker';
+    const changed = badge?.dataset.speakerId !== (segment.speaker ?? undefined)
+      || (identity && identity === segment.speaker);
+    if (!changed && !modeChanged) return;
+    if (!speakerMode && !MaweBoot.DATA.speakers?.length) badge?.remove();
+    else if (!badge && changed) {
+      const parent = el.querySelector('.multi-cue-column-header') || el;
+      appendSpeakerBadge(parent, segment, parent.querySelector('.sticker-slot'));
+    } else if (changed) refreshSpeakerBadge(badge, AsrEditorUtils.resolveProjectSpeaker(MaweBoot.DATA, segment));
+    if (modeChanged || speakerMode) updateCueColorPresentation(el, el.querySelector('.color-bar'), segment);
   }
 
   document.addEventListener('mawe:languagechange', () => {
     document.querySelectorAll('.cue-speaker-badge').forEach(badge => {
       const speaker = (MaweBoot.DATA.speakers || []).find(entry => entry.id === /** @type {HTMLElement} */ (badge).dataset.speakerId) || null;
       refreshSpeakerBadge(badge, speaker);
-      if (MaweBoot.DATA.annotation_mode === 'speaker') {
+      if (speaker && MaweBoot.DATA.annotation_mode === 'speaker') {
         const bar = badge.parentElement?.querySelector(':scope > .color-bar');
         if (bar) /** @type {HTMLElement} */ (bar).title = speakerDescription(speaker);
       }
     });
+    // Unassigned rows may have no badge when speaker mode is first enabled.
+    if (MaweBoot.DATA.annotation_mode === 'speaker') {
+      const unassigned = speakerDescription(null);
+      document.querySelectorAll('.cue .color-bar:not(.has-color)').forEach(bar => {
+        /** @type {HTMLElement} */ (bar).title = unassigned;
+      });
+    }
   });
 
   function buildCueEl(seg, idx, { extensionTrack = null, overlayTrack = false } = {}) {
@@ -588,6 +599,7 @@ export function initMaweCueElements() {
   }
 
   MaweCueElements = Object.freeze({
+    refreshCueSpeakerPresentation,
     updateCueColorPresentation,
     updateCueStickerPresentation,
     speakerUi,
@@ -623,6 +635,7 @@ export function initMaweCueElements() {
 
 export function updateCueColorPresentation(...args) { return MaweCueElements.updateCueColorPresentation(...args); }
 export function speakerName(...args) { return MaweCueElements.speakerName(...args); }
+export function refreshCueSpeakerPresentation(...args) { return MaweCueElements.refreshCueSpeakerPresentation(...args); }
 export function updateCueStickerPresentation(...args) { return MaweCueElements.updateCueStickerPresentation(...args); }
 export function buildCueEl(...args) { return MaweCueElements.buildCueEl(...args); }
 export function buildMultiTimeEl(...args) { return MaweCueElements.buildMultiTimeEl(...args); }

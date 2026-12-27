@@ -131,6 +131,10 @@ export function initMaweCommands() {
   }
   const transactions = createEditorCommands({
     capture(label, options) {
+      if (options.annotationOnly) {
+        const record = MaweHistory.captureAnnotationRecord(label, options.annotationOnly, options.invalidate?.cueListPatch?.speakers);
+        return { record, selection: record.view };
+      }
       MaweCueListAnchor.rememberCueListMutation();
       if (Number.isInteger(options.panelTextIndex)) {
         const brief = MaweHistory.panelRecord(label, options.panelTextIndex);
@@ -152,6 +156,7 @@ export function initMaweCommands() {
       return snapshot;
     },
     hasChanges: snapshot => {
+      if (snapshot.record.kind === 'annotation') return MaweHistory.annotationRecordChanged(snapshot.record);
       if (snapshot.record.kind === 'panelText') {
         const cue = MaweHistory.panelTarget(snapshot.record)?.cue;
         const before = snapshot.record.fields;
@@ -165,7 +170,7 @@ export function initMaweCommands() {
           hasGapRemove: Object.hasOwn(MaweState.project, 'gap_remove'), gapRemove: MaweState.project.gap_remove }) !== snapshot.extrasFingerprint);
     },
     publish(snapshot) {
-      if (snapshot.record.kind !== 'panelText') AsrEditorUtils.refreshSubtitleGroupViews(MaweState.project);
+      if (snapshot.record.kind !== 'panelText' && snapshot.record.kind !== 'annotation') AsrEditorUtils.refreshSubtitleGroupViews(MaweState.project);
       if (snapshot.record.kind !== 'ai_batch' || fingerprint(projectSegments()) !== snapshot.fingerprint) MaweState.changes.projectImportDirty = true;
       if (snapshot.record.kind === 'ai_batch') {
         if (fingerprint(MaweState.project.markers) !== fingerprint(snapshot.record.markers)) MaweState.changes.markersDirty = true;
@@ -177,6 +182,7 @@ export function initMaweCommands() {
     },
     restore(snapshot, { dirtyOnly }) {
       snapshot.unlockHistory?.();
+      if (dirtyOnly && snapshot.record.kind === 'annotation') return;
       if (dirtyOnly && snapshot.record.kind === 'panelText') {
         const cue = MaweHistory.panelTarget(snapshot.record)?.cue;
         if (cue) {

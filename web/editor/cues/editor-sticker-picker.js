@@ -218,7 +218,7 @@ export function assignColor(idxs, colorName) {
     MaweHint.flashHint(isUnifiedGroup
       ? `已将关联字幕统一设为「${def.label}色」`
       : `已将字幕设为「${def.label}色」`, 'success');
-  });
+  }, { annotationOnly: 'color' });
 }
 
 
@@ -242,7 +242,7 @@ export function clearColorOnTargets(idxs) {
     syncBoundMainColors(idxs, null);
     refreshColorAssignmentUi();
     MaweHint.flashHint('已清除颜色', 'success');
-  });
+  }, { annotationOnly: 'color' });
 }
 
 function assignTrackColor(track, idxs, colorName) {
@@ -257,7 +257,8 @@ function assignTrackColor(track, idxs, colorName) {
     if (color) AsrEditorUtils.assignSubtitleGroup(MaweBoot.DATA, track.segments, valid, 'color',
       { name: color.name, value: color.value }, null, { replaceHead: true });
     else splitGroupsAtCutPoints(new Set(valid), 'color', 'color_ref', track.segments);
-  }, { invalidate: { cueList: true, waveform: 'full', preview: 'update' } });
+    refreshColorAssignmentUi();
+  }, { annotationOnly: 'color' });
 }
 
 

@@ -108,6 +108,62 @@ for (const count of [64, 65]) {
   });
 }
 
+test('long single-column lists keep selection, scroll and chronological overlay order across batches', async ({ page }, info) => {
+  const sample = bilingualProject(200);
+  sample.tracks = [sample.tracks[0], { id: 'overlay', role: 'overlay', enabled: true, name: '叠加字幕',
+    segments: [{ id: 'o1', text: 'Overlay', start: 149900, end: 149980, items: [] }] }];
+  sample.bindings = [];
+  sample.bilingual = { display_mode: 'main' };
+  await disableOnboarding(page);
+  await page.goto(server.url);
+  await page.evaluate(input => {
+    MaweSettings.updateEditorSettings({ autoSaveProject: false });
+    MaweProjectLoad.applyCanonicalProject(input, 'long-main.mosp');
+  }, sample);
+  const list = page.locator('#cues-container');
+  const cues = list.locator('.cue');
+  const batches = list.locator('.cue-list-batch');
+  await expect(cues).toHaveCount(201);
+  const sizes = () => batches.evaluateAll(groups => groups.map(group => group.childElementCount));
+  expect(await sizes()).toEqual([64, 64, 64, 9]);
+  const moveOverlay = start => page.evaluate(start => {
+    const overlay = MaweBoot.DATA.tracks.find(t => t.role === 'overlay').segments[0];
+    Object.assign(overlay, { start, end: start + 80 });
+    MaweCuePanel.patchCueRows({ overlayIndices: [0] });
+  }, start);
+  await moveOverlay(900);
+  await expect(cues.nth(1)).toHaveText(/Overlay/);
+  expect(await sizes()).toEqual([64, 64, 64, 9]);
+  await moveOverlay(149900);
+  await expect(cues.nth(150)).toHaveText(/Overlay/);
+  expect(await sizes()).toEqual([64, 64, 64, 9]);
+  const search = page.locator('#search');
+  await search.fill('main line 152');
+  await expect(list.locator('.cue.hidden')).toHaveCount(200);
+  await expect.poll(() => list.evaluate(el => el.scrollHeight - el.clientHeight)).toBeLessThan(5);
+  await search.fill('');
+  await expect(list.locator('.cue.hidden')).toHaveCount(0);
+  const text = i => list.locator(`.cue[data-idx="${i}"] .text`);
+  await text(12).click();
+  await text(152).click({ modifiers: ['Shift'] });
+  await expect(list.locator('.cue[data-idx].selected')).toHaveCount(141);
+  await text(152).click();
+  await expect(page.locator('#cue-panel-text')).toHaveValue('main line 152');
+  await text(152).evaluate(el => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
+  const top = () => text(152).evaluate(el => el.getBoundingClientRect().top);
+  const initial = await top();
+  await page.keyboard.press('Control+k');
+  await expect(page.locator('#command-palette-query')).toBeFocused();
+  await page.keyboard.press('Escape');
+  await page.evaluate(() => {
+    MaweSpeakerLabels.setAnnotationMode('speaker');
+    MaweSpeakerLabels.assignShortcut([{ track_id: 'main', segment_id: 'main152' }], 1);
+  });
+  await expect(list.locator('.cue[data-idx="152"] .cue-speaker-badge')).toBeVisible();
+  expect(Math.abs(await top() - initial)).toBeLessThan(4);
+  await list.screenshot({ path: info.outputPath('long-single-column.png') });
+});
+
 test('large bilingual lists keep filtered rows, range selection and edits across batches', async ({ page }) => {
   const sample = bilingualProject(200);
   await disableOnboarding(page);

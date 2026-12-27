@@ -103,8 +103,8 @@ export function registerBuiltinCommands(palette, editor, doc, fileActions = {}) 
     ['panel.extend', '延长字幕', click('subtitle-extend-manage')],
     ['panel.text-timing', '文本打轴', click('text-timing-manage')],
     ['panel.volume', '工程音量', click('audio-processing-toggle')],
-    ['panel.plain-text', '纯文本编辑', click('timed-text-edit-btn'), null, ['文稿编辑', '全文编辑', '批量编辑', 'plain text', 'transcript']],
-    ['panel.text-process', '字幕处理', click('text-process-btn')],
+    ['panel.plain-text', '纯文本编辑', { ...click('timed-text-edit-btn'), unavailableReason: '请先导入字幕' }, null, ['文稿编辑', '全文编辑', '批量编辑', 'plain text', 'transcript']],
+    ['panel.text-process', '字幕处理', click('text-process-btn'), null, ['查找替换', '批量替换', '修剪空白', 'find replace']],
   ]);
   add('设置与帮助', [
     ['settings.project', '工程设置', click('project-settings-toggle')],
@@ -175,6 +175,7 @@ export function registerBuiltinCommands(palette, editor, doc, fileActions = {}) 
     ['settings.subtitle-style', '字幕样式', settings('subtitle-style'), null, ['字体', '字号', '描边', '背景色', 'font', 'outline']],
     ['settings.project-tracks', '字幕轨道', settings('project-tracks'), null, ['副轨', '叠加轨', '字词轨', 'tracks']],
     ['settings.multi-subtitle', '双语字幕设置', settings('multi-subtitle'), null, ['副字幕', '绑定', '主副轨', 'bilingual']],
+    ['settings.project-ai', 'AI 上下文', settings('project-ai'), null, ['术语表', '主题', 'glossary', 'AI context']],
     ['settings.project-sticker', '工程表情包', settings('project-sticker'), null, ['贴纸', 'sticker']],
   ]);
   add('全局设置', [

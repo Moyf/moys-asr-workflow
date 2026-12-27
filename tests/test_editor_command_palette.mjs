@@ -198,3 +198,15 @@ test('built-in save and seek commands follow the editor capability and reuse its
   assert.equal(get('file.save'), undefined);
   assert.equal(get('file.save-as'), undefined);
 });
+
+test('unavailable actions explain prerequisites only on search and follow live control state', () => {
+  const palette = createCommandRegistry();
+  let ready = false;
+  palette.register(def('edit.split', { when: () => ready, unavailableReason: 'Select one cue' }));
+  assert.equal(palette.list().length, 0);
+  const [blocked] = palette.list('split');
+  assert.equal(blocked.disabledReason, 'Select one cue');
+  assert.equal(palette.available(blocked.command), false);
+  ready = true;
+  assert.equal(palette.list()[0].disabledReason, '');
+});

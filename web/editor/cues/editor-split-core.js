@@ -1709,6 +1709,13 @@ export function closeLinkedSplitModal() {
 
 
 export function openMainWaveformSplitModal(mainIndex, timeMs, { splitTextMode = null } = {}) {
+  if (MaweMultiSubtitleCore.multiSubtitleVisible() && MaweMultiSubtitleCore.bindingForMainIndex(mainIndex)) {
+    pendingLinkedSplit = linkedSplitState(mainIndex, { timeMs, splitTextMode });
+    if (!pendingLinkedSplit) return false;
+    MaweDom.multiSubtitleSplitModal?.classList.add('show');
+    renderLinkedSplitText(pendingLinkedSplit);
+    return true;
+  }
   const state = mainWaveformSplitState(mainIndex, { timeMs });
   if (state) state.splitTextMode = splitTextMode;
   if (!state) {

@@ -491,6 +491,10 @@ export function initMaweShortcuts() {
       ? (/Mac|iPhone|iPad/.test(window.navigator?.platform || '') ? 'Cmd' : 'Ctrl')
       : part.length === 1 ? part.toUpperCase() : part).join('+');
   }
+  function shortcutLabel(id) {
+    const entry = commands.find(item => item.id === id);
+    return entry ? bindings(entry).map(displayChord).join(' / ') : '';
+  }
   function splitVariantLabel(target) {
     const entry = commands.find(item => item.id === 'split');
     const binding = effectiveBindings(entry).find(item => item.target === target);
@@ -567,7 +571,7 @@ export function initMaweShortcuts() {
 
   MaweShortcuts = Object.freeze({
     commands, chord, validChord, bindings, setBinding, resetBindings, takeSavedBindingWarnings, displayChord, resolveEvent,
-    effectiveBindings, splitVariantLabel, physicalCode, isOverriddenSaveChord, isModalOpen, isDialogModalOpen, isNativeDialogOpen, wasModalOpen, wasDialogModalOpen,
+    effectiveBindings, shortcutLabel, splitVariantLabel, physicalCode, isOverriddenSaveChord, isModalOpen, isDialogModalOpen, isNativeDialogOpen, wasModalOpen, wasDialogModalOpen,
     showShortcutBlocked,
     get interceptedSpace() { return interceptedSpace; },
     set interceptedSpace(v) { interceptedSpace = v; },

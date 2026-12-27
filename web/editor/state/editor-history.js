@@ -3,6 +3,7 @@ import { MaweBoot } from '../boot/editor-boot.js';
 import { MaweProjectLoad } from '../io/editor-project-load.js';
 import { MaweServerSave } from '../io/editor-server-save.js';
 import { createScopedUndoNotice } from './editor-scoped-undo.js';
+import { MaweColorFilter } from '../cues/editor-color-filter.js';
 import { MaweCueListAnchor } from '../cues/editor-cue-list-anchor.js';
 import { renderCurrentCuePanel, renderAll } from '../cues/editor-cue-panel.js';
 import { MaweInlineEdit } from '../cues/editor-inline-edit.js';
@@ -32,6 +33,7 @@ export let MaweHistory;
 import { getOverlayTrack } from '../cues/overlay-track.js';
 import { afterExternalMarkersChange } from '../markers/editor-marker-editing.js';
 import { AsrEditorUtils } from '../../shared/editor-utils.js';
+import { SPEAKER_PROJECT_FIELDS } from '../../shared/utils/speaker-identity.js';
 
 export function initMaweHistory() {
   // 撤销/重做：历史栈、快照与各类型记录的入栈恢复。
@@ -39,6 +41,7 @@ export function initMaweHistory() {
   // === 统一撤销/重做 ===
   // 不同类型的记录共享一个历史栈：
   //   panelText  —— 单主轨面板改字与同步后的字词标签
+  //   annotation —— 说话人及字幕归属，或普通颜色组及成员关系
   //   segments   —— 字幕增删改、拆分合并、表情包/颜色、批量替换等
   //   layout     —— 布局导入/重置/拖动停靠
   //   gap_remove —— 静音空隙扫描与人工修正
@@ -101,6 +104,70 @@ export function initMaweHistory() {
     if (textTiming) record.textTiming = textTiming;
     record.projectChanges = { projectImportDirty: MaweState.changes.projectImportDirty };
     return record;
+  }
+
+  // These commands cannot edit timings, text, bindings or track structure.
+  // A full snapshot would clone and compare every word on each number key.
+  function annotationData(type) {
+    const project = MaweBoot.DATA;
+    const color = type === 'color';
+    const fields = color ? { color: project.subtitle_groups.color, next_id: project.subtitle_groups.next_id }
+      : Object.fromEntries(SPEAKER_PROJECT_FIELDS.map(key => [key, project[key]]));
+    const tracks = project.tracks.map(track => ({
+      id: track.id,
+      cues: track.segments.map(cue => color
+        ? { id: cue.id, color_group_id: cue.color_group_id, color_group_metadata: cue.color_group_metadata }
+        : { id: cue.id, speaker: cue.speaker }),
+    }));
+    return { fields, tracks };
+  }
+
+  function captureAnnotationRecord(label, type, patch) {
+    return { kind: 'annotation', label, type, patch, data: cloneValue(annotationData(type)),
+      view: snapshotEditorSelection(), projectChanges: { projectImportDirty: MaweState.changes.projectImportDirty } };
+  }
+
+  function annotationRecordChanged(record) {
+    return JSON.stringify(record.data) !== JSON.stringify(annotationData(record.type));
+  }
+
+  function annotationTargetsMatch(record) {
+    const tracks = MaweBoot.DATA.tracks;
+    return tracks.length === record.data.tracks.length && tracks.every((track, i) => {
+      const saved = record.data.tracks[i];
+      return saved.id === track.id && saved.cues.length === track.segments.length
+        && track.segments.every((cue, j) => saved.cues[j].id === cue.id);
+    });
+  }
+
+  function applyAnnotationRecord(record) {
+    if (!annotationTargetsMatch(record)) return false;
+    const project = MaweBoot.DATA;
+    const color = record.type === 'color';
+    function restoreFields(target, saved, keys) {
+      for (const key of keys) {
+        if (saved[key] === target[key]) continue;
+        if (Object.hasOwn(saved, key)) target[key] = cloneValue(saved[key]);
+        else delete target[key];
+      }
+    }
+    restoreFields(color ? project.subtitle_groups : project, record.data.fields,
+      color ? ['color', 'next_id'] : SPEAKER_PROJECT_FIELDS);
+    const keys = color ? ['color_group_id', 'color_group_metadata'] : ['speaker'];
+    project.tracks.forEach((track, i) => {
+      const saved = record.data.tracks[i].cues;
+      track.segments.forEach((cue, j) => restoreFields(cue, saved[j], keys));
+    });
+    MaweState.reconcileSegmentsDirty();
+    MaweCoreState.waveformEditor?.discardCueQuickEdit?.();
+    MaweCuePanelState.resetCuePanelEditState({ discard: true });
+    if (JSON.stringify(snapshotEditorSelection()) !== JSON.stringify(record.view)) {
+      MaweSelection.clearSelection({ silent: true });
+      restoreEditorSelection(record.view);
+    }
+    if (color) MaweColorFilter.refreshColorAssignmentUi();
+    MaweViewUpdates.invalidate(record.patch ? { cueListPatch: { speakers: record.patch }, preview: 'update' } : {});
+    return true;
   }
 
   // Plain main-track typing owns text and its synchronized word labels.
@@ -272,6 +339,9 @@ export function initMaweHistory() {
 
   // 按记录 kind 拍下当前状态，作为对端栈的镜像（label 沿用原记录）
   function snapshotCurrentForKind(kind, label, sourceRecord = null) {
+    if (kind === 'annotation') {
+      return annotationTargetsMatch(sourceRecord) ? captureAnnotationRecord(label, sourceRecord.type, sourceRecord.patch) : null;
+    }
     if (kind === 'panelText') {
       const target = panelTarget(sourceRecord);
       return target && panelRecord(label, target.index);
@@ -335,6 +405,7 @@ export function initMaweHistory() {
 
   function applyHistoryRecord(record) {
   MaweWordTiming.clearSelection();
+  if (record.kind === 'annotation') return applyAnnotationRecord(record);
   if (record.kind === 'ai_batch') {
     if (record.hasMarkers) MaweBoot.DATA.markers = cloneValue(record.markers);
     else delete MaweBoot.DATA.markers;
@@ -518,7 +589,7 @@ export function initMaweHistory() {
     }
     if (MaweInlineEdit.editingState) MaweInlineEdit.finishEdit(false);  // 撤销前丢弃当前编辑（保持快照前后一致）
     const current = snapshotCurrentForKind(top.kind, top.label, top);
-    if (!current && top.kind === 'panelText') { MaweHint.flashHint('字幕已变化，无法撤销这次编辑', 'warning'); return; }
+    if (!current && (top.kind === 'panelText' || top.kind === 'annotation')) { MaweHint.flashHint('字幕已变化，无法撤销这次编辑', 'warning'); return; }
     const record = editorHistory.popUndo(current);
     if (!record) return;
     applyHistoryRecord(record);
@@ -541,7 +612,7 @@ export function initMaweHistory() {
     }
     if (MaweInlineEdit.editingState) MaweInlineEdit.finishEdit(false);
     const current = snapshotCurrentForKind(top.kind, top.label, top);
-    if (!current && top.kind === 'panelText') { MaweHint.flashHint('字幕已变化，无法重做这次编辑', 'warning'); return; }
+    if (!current && (top.kind === 'panelText' || top.kind === 'annotation')) { MaweHint.flashHint('字幕已变化，无法重做这次编辑', 'warning'); return; }
     const record = editorHistory.popRedo(current);
     if (!record) return;
     applyHistoryRecord(record);
@@ -588,6 +659,7 @@ export function initMaweHistory() {
     get gapRemoveDirty() { return MaweState.changes.gapRemoveDirty; },
     set gapRemoveDirty(v) { MaweState.changes.gapRemoveDirty = v; },
     panelRecord, panelTarget, expandPanelRecord, snapshotSegments,
+    captureAnnotationRecord, annotationRecordChanged,
     snapshotEditorSelection,
     captureSegmentsRecord,
     captureAiBatchRecord,

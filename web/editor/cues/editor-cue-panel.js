@@ -25,14 +25,14 @@ import { scheduleOnboarding } from '../boot/editor-onboarding.js';
 let MaweCuePanel;
 import { MAWE_I18N } from '../../shared/editor-i18n.js';
 import { buildOverlayCueEl } from './editor-overlay-cue-rows.js';
-import { applyCharCount, bindBatchedDualCueEvents, buildBoundExtensionIds, buildCueEl, buildDualCueEl, buildExtensionCueEl, fmtShort, setTextHtml, speakerName } from './editor-cue-elements.js';
+import { applyCharCount, bindBatchedDualCueEvents, buildBoundExtensionIds, buildCueEl, buildDualCueEl, buildExtensionCueEl, fmtShort, refreshCueSpeakerPresentation, setTextHtml, speakerName } from './editor-cue-elements.js';
 import { captureCueListRenderAnchor, invalidateCueListVisualAnchorRestore, restoreCueListRenderAnchor, scrollCueToCenter } from './editor-cue-list-anchor.js';
 import { startEdit } from './editor-inline-edit.js';
 import { openExtensionSplitModal, openOverlaySplitModal, splitAtCursor, splitTimeForTextOffset } from './editor-split-core.js';
 import { refreshTimedTextEditButton } from './editor-timed-text-edit.js';
 import { formatTimelineTimecode, millisecondsFromFrameNumber, parseFrameTimecode, projectTimebase, syncProjectTimebaseAndBindingOffsets, timelineIsFrameMode, timelineMinimumDurationMs, timelineTimingAdapter } from './editor-timeline.js';
 import { MaweWordTiming, syncTextChange } from './editor-word-timing.js';
-import { refreshColorFilterUi } from './editor-color-filter.js';
+import { MaweColorFilter, refreshColorFilterUi, syncColorFilterControls } from './editor-color-filter.js';
 import { applySearch } from './editor-search.js';
 import { selectOnly, selectOnlyExtension, stickerUrl, updateMultiSelectionClasses } from './editor-selection.js';
 import { getOverlayTrack, overlayTrackVisible } from './overlay-track.js';
@@ -88,13 +88,15 @@ export function initMaweCuePanel() {
   }
   overlaySegments.forEach((seg, i) => rows.push({ start: seg.start, order: 1, el: buildOverlayCueEl(seg, i) }));
   rows.sort((a, b) => a.start - b.start || a.order - b.order);
-  // One visibility boundary per batch lets Chromium skip whole sections of a
-  // long bilingual list while every cue stays in document order and searchable.
-  if (batchedTrack) {
+  // Group long single-column lists too. A visibility boundary per cue makes
+  // opening a modal and changing speaker colors relayout thousands of rows.
+  // Short lists can keep the existing per-row layout and scroll anchors.
+  if (batchedTrack || rows.length > batchSize * 2) {
     for (let start = 0; start < rows.length; start += batchSize) {
       const batch = document.createElement('div');
       batch.className = 'cue-list-batch';
-      bindBatchedDualCueEvents(batch, batchedTrack);
+      if (batchedTrack) bindBatchedDualCueEvents(batch, batchedTrack);
+      else batch.classList.add('cue-list-batch-single');
       const end = Math.min(start + batchSize, rows.length);
       batch.style.setProperty('--cue-batch-rows', String(end - start));
       for (let i = start; i < end; i++) batch.appendChild(rows[i].el);
@@ -522,6 +524,7 @@ export function initMaweCuePanel() {
     });
   });
 
+  let speakerOptionsKey;
   function syncCuePanelSpeakerField(target) {
   if (!MaweDom.cuePanel) return;
   let speakerField = MaweDom.cuePanel.querySelector('.cue-panel-speaker');
@@ -540,25 +543,30 @@ export function initMaweCuePanel() {
       MaweCuePanel.commitCuePanelEdit();
       MaweSpeakerLabels.assignIdentity([{ track_id: track.id, segment_id: current.segment.id }], identity);
     });
-    speakerField.append(text, select);
+    const dot = document.createElement('i');
+    dot.className = 'cue-speaker-dot';
+    speakerField.append(text, dot, select);
     MaweDom.cuePanelTarget.insertAdjacentElement('afterend', speakerField);
+    speakerOptionsKey = undefined;
   }
   const speakerSelect = speakerField.querySelector('select');
-  speakerSelect.replaceChildren();
-  const unassigned = document.createElement('option');
-  unassigned.value = '';
-  unassigned.dataset.speakerProjectContent = '';
-  unassigned.textContent = speakerName(null);
-  speakerSelect.appendChild(unassigned);
-  (MaweBoot.DATA.speakers || []).forEach(speaker => {
-    const option = document.createElement('option');
-    option.value = speaker.id;
-    option.dataset.speakerProjectContent = '';
-    option.textContent = `${speakerName(speaker)}（${speaker.id}）`;
-    speakerSelect.appendChild(option);
-  });
+  const people = MaweBoot.DATA.speakers || [];
+  const key = JSON.stringify([MAWE_I18N?.language, people.map(person => [person.id, person.name])]);
+  if (key !== speakerOptionsKey) {
+    speakerSelect.replaceChildren(...[null, ...people].map(speaker => {
+      const option = document.createElement('option');
+      option.value = speaker?.id || '';
+      option.dataset.speakerProjectContent = '';
+      option.textContent = speaker ? `${speakerName(speaker)}（${speaker.id}）` : speakerName(null);
+      return option;
+    }));
+    speakerOptionsKey = key;
+  }
   speakerSelect.value = target?.segment?.speaker || '';
   speakerSelect.disabled = !target;
+  speakerField.hidden = !MaweBoot.DATA.speakers?.length && MaweBoot.DATA.annotation_mode !== 'speaker';
+  const speaker = MaweBoot.DATA.speakers?.find(person => person.id === speakerSelect.value);
+  speakerField.querySelector('.cue-speaker-dot').style.backgroundColor = speaker?.color || 'transparent';
   }
 
   document.addEventListener('mawe:languagechange', () => syncCuePanelSpeakerField(getCurrentCuePanelTarget()));
@@ -883,14 +891,43 @@ export function initMaweCuePanel() {
     if (key >= cueListRowSortKey(rows[i - 1])) continue;
     let j = i - 1;
     while (j > 0 && cueListRowSortKey(rows[j - 1]) > key) j -= 1;
-    MaweCoreState.container.insertBefore(rows[i], rows[j]);
+    const source = rows[i].parentElement;
+    const destination = rows[j].parentElement;
+    destination.insertBefore(rows[i], rows[j]);
+    // Insertion sort only moves backwards. Pass the overflow row forward
+    // through each crossed batch to preserve its size and scroll estimate.
+    for (let batch = destination; batch !== source; batch = batch.nextElementSibling) {
+      batch.nextElementSibling.prepend(batch.lastElementChild);
+    }
     rows.splice(j, 0, rows.splice(i, 1)[0]);
   }
 }
 
 
 
-  function patchCueRows({ mainIndices = [], overlayIndices = [] } = {}) {
+  function patchSpeakerRows(speakers) {
+    // A main assignment can also change bound subtitles. Compare the rendered
+    // identities in each column, including overlays, without replacing rows.
+    MaweMultiSubtitleCore.invalidateSegmentPresentation?.();
+    const main = AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments;
+    const extension = MaweMultiSubtitleCore.getActiveExtensionTrack()?.segments;
+    const overlay = getOverlayTrack()?.segments;
+    MaweCoreState.container.querySelectorAll('.cue:not(.multi-dual-cue), .multi-cue-column:not(.multi-cue-empty)').forEach(el => {
+      const { idx, mainIdx, extIdx, overlayIdx } = el.dataset;
+      const segment = overlayIdx != null ? overlay?.[Number(overlayIdx)]
+        : extIdx != null ? extension?.[Number(extIdx)] : main[Number(idx ?? mainIdx)];
+      refreshCueSpeakerPresentation(el, segment, speakers);
+    });
+    const filtered = MaweColorFilter.speakerFilterSelection || (speakers.modeChanged && MaweColorFilter.colorFilterSelection);
+    syncColorFilterControls();
+    if (filtered) applySearch(MaweDom.searchEl.value, { refreshText: false, preserveCueListScroll: false });
+    syncCuePanelSpeakerField(getCurrentCuePanelTarget());
+    MaweCoreState.waveformEditor?.refreshCueOverlay?.();
+    MaweExportSrt.updateSubtitleExportUi();
+  }
+
+  function patchCueRows({ mainIndices = [], overlayIndices = [], speakers = null } = {}) {
+  if (speakers) return patchSpeakerRows(speakers);
   if (MaweMultiSubtitleCore.multiSubtitleVisible() || (!mainIndices.length && !overlayIndices.length)) {
     renderAll({ waveform: 'none' });
     return;

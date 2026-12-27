@@ -1,4 +1,5 @@
 import { MaweBoot } from '../boot/editor-boot.js';
+import { MaweSettings } from '../state/editor-settings.js';
 import { MaweState } from '../state/editor-state.js';
 import { MaweMultiSubtitleCore } from '../state/editor-multi-subtitle-core.js';
 import { MaweMediaPlayback } from '../media/editor-media-playback.js';
@@ -9,6 +10,8 @@ import { AsrEditorUtils } from '../../shared/editor-utils.js';
 import { MaweColorFilter } from '../cues/editor-color-filter.js';
 import { MaweStickerPicker } from '../cues/editor-sticker-picker.js';
 import { MaweSegmentOps } from '../cues/editor-segment-ops.js';
+import { bindSelectedSubtitlePair, unbindSelectedSubtitlePair, beginPendingExtensionBinding,
+  alignSelectedExtensionSubtitleRanges } from '../cues/editor-binding-align.js';
 import { addCueAtWaveformTime } from '../cues/editor-add-cue.js';
 import { commitCuePanelEdit, focusCuePanelText, getCurrentCuePanelTarget } from '../cues/editor-cue-panel.js';
 import { mergeAdjacentSubtitle, mergeSubtitlesFromUser } from '../cues/editor-merge-adjacent.js';
@@ -32,7 +35,7 @@ export function cueCommands(translate) {
   const commands = [];
   function edit(id, title, enabled, run, keywords = [], reason = '请先选中一条字幕') {
     commands.push({ id: 'edit.' + id, title, category: '编辑', shortcutId: id, keywords, run,
-      action: true, disabledReason: enabled ? '' : reason });
+      action: true, contextual: ['merge', 'split', 'edit'].includes(id), when: () => Boolean(enabled), unavailableReason: reason });
   }
   edit('merge', '合并选中字幕', adjacent,
     () => mergeSubtitlesFromUser(indices, { kind, track, detachPanel: true }),
@@ -53,18 +56,45 @@ export function cueCommands(translate) {
   }, ['分割字幕', '切开', 'split']);
   edit('edit', '激活字幕编辑区', single && target?.index === first, () => focusCuePanelText(), ['编辑字幕', '改字']);
   if (MaweMediaPlayback.transportDuration() > 0) {
-    edit('add', '在播放头创建主字幕', true, () => addCueAtWaveformTime(MaweMediaPlayback.timelineTimeMs(), 0, 0),
+    edit('add', '在播放头创建主字幕', true, () => {
+      const main = AsrEditorUtils.getMainTrack(project);
+      const before = main.segments.length;
+      addCueAtWaveformTime(MaweMediaPlayback.timelineTimeMs(), 0, 0);
+      return main.segments.length > before;
+    },
       ['新建字幕', '添加字幕', '插入字幕', '创建字幕']);
-    edit('preview', '跳转并播放选中字幕', ready, () => {
-      const cue = track.segments[first];
-      MaweMediaPlayback.auditionRange(cue.start, cue.end);
-    }, ['试听', '预听', 'audition'], '请先选择字幕');
   }
+  const hasMedia = MaweMediaPlayback.hasLoadedMedia();
+  edit('preview', '跳转并播放选中字幕', ready && hasMedia, () => {
+    const cue = track.segments[first];
+    return MaweMediaPlayback.auditionRange(cue.start, cue.end);
+  }, ['试听', '预听', 'audition'], hasMedia ? '请先选择字幕' : '请先导入媒体，然后才能试听');
   edit('delete', '删除选中字幕', ready, () => {
     if (kind === 'overlay') return deleteOverlayCues(indices);
     if (kind === 'extension' && !selected('main').size) return MaweSegmentOps.deleteExtensionSegments(indices);
     return MaweSegmentOps.deleteSegments([...selected('main')], [...selected('extension')]);
   }, ['删除字幕', 'delete'], '请先选择字幕');
+
+  if (MaweMultiSubtitleCore.multiSubtitleVisible()) {
+    const secondary = MaweMultiSubtitleCore.getActiveExtensionTrack();
+    const extension = [...selected('extension')];
+    const index = extension[0];
+    if (extension.length === 1 && secondary?.segments[index]) {
+      if (MaweMultiSubtitleCore.bindingForExtensionIndex(index, secondary)) {
+        edit('unbind', '解绑副字幕', true, () => unbindSelectedSubtitlePair(), ['解除绑定']);
+      } else {
+        edit('bind', '绑定主副字幕', true, () => selected('main').size === 1
+          ? bindSelectedSubtitlePair() : beginPendingExtensionBinding(index, secondary));
+      }
+    }
+    edit('align', '对齐副字幕时间', extension.length, () => alignSelectedExtensionSubtitleRanges(),
+      ['时间对齐', '同步时间'], '请先选中至少一条副字幕');
+  }
+  if (kind !== 'extension' && MaweSettings.EDITOR_SETTINGS.stickersEnabled && MaweBoot.STICKERS?.length) {
+    edit('sticker', '分配表情包', ready,
+      () => MaweStickerPicker.openStickerPicker(indices, indices.length > 1, { overlay: kind === 'overlay' }),
+      ['贴纸', 'sticker'], '请先选择字幕');
+  }
 
   const speakerMode = project.annotation_mode === 'speaker';
   commands.push({ id: 'panel.speakers', title: '管理说话人', category: '工具面板',
@@ -73,22 +103,43 @@ export function cueCommands(translate) {
   commands.push({ id: 'annotation.toggle', title: speakerMode ? '切换到颜色标记' : '切换到说话人分配',
     category: '编辑', keywords: ['数字键', '标注模式', 'annotation mode'],
     run: () => MaweSpeakerLabels.setAnnotationMode(speakerMode ? 'color' : 'speaker') });
+  const extended = project.palette_size === 9;
+  commands.push({ id: 'annotation.palette-size', title: extended ? '收起为 5 色' : '扩展为 9 色',
+    category: '编辑', keywords: ['五色', '九色', '调色板大小', 'palette size'],
+    run: () => MaweSpeakerLabels.setPaletteSize(extended ? 5 : 9) });
   if (MaweColorFilter.speakerFilterSelection) commands.push({ id: 'filter.clear-speaker', title: '清除说话人过滤',
     category: '编辑', run: () => MaweColorFilter.setSpeakerFilterSelection(null) });
+  if (!MaweColorFilter.colorFilterSuspended()) {
+    for (const color of MaweColors.COLOR_PALETTE) {
+      if (!MaweColorFilter.colorFilterUsageCache.has(color.name)) continue;
+      commands.push({ id: 'filter.' + color.name, title: '按颜色筛选', category: '筛选',
+        detail: translate(color.label), keywords: [color.name, color.label + '色'], color: color.value,
+        run: () => MaweColorFilter.setColorFilterSelection(new Set([color.name])) });
+    }
+  }
   if (MaweColorFilter.colorFilterSelection) commands.push({ id: 'filter.clear-color', title: '清除颜色过滤',
     category: '编辑', run: () => MaweColorFilter.setColorFilterSelection(null) });
-  if (!ready) return commands;
-
   const refs = () => indices.map(index => ({ track_id: track.id, segment_id: track.segments[index].id }));
   const people = project.speakers || [];
   const palette = MaweColors.ACTIVE_COLOR_PALETTE;
+  const names = new Set();
+  const repeated = new Set();
+  for (const { name } of people) {
+    if (names.has(name)) repeated.add(name);
+    names.add(name);
+  }
   people.forEach((speaker, index) => {
     const slot = palette.findIndex((_, i) => project.speaker_shortcuts?.[i + 1] === speaker.id);
-    commands.push({ id: 'speaker.assign-' + index, title: '分配说话人', category: '编辑',
-      subject: speaker, detail: (speaker.name || translate('未命名说话人')) + '（' + speaker.id + '）',
-      color: speaker.color, shortcutId: speakerMode && slot >= 0 ? 'color-' + (slot + 1) : null,
+    const name = speaker.name || translate('未命名说话人');
+    const identity = { subject: speaker, color: speaker.color, keywords: [speaker.id],
+      detail: repeated.has(speaker.name) || !speaker.name ? name + '（' + speaker.id + '）' : name };
+    if (ready) commands.push({ ...identity, id: 'speaker.assign-' + index, title: '分配说话人', category: '编辑',
+      shortcutId: speakerMode && slot >= 0 ? 'color-' + (slot + 1) : null,
       run: () => MaweSpeakerLabels.assignIdentity(refs(), speaker.id) });
+    commands.push({ ...identity, id: 'speaker.filter-' + index, title: '按说话人筛选', category: '筛选',
+      run: () => MaweColorFilter.setSpeakerFilterSelection(new Set([speaker.id])) });
   });
+  if (!ready) return commands;
   if (speakerMode || indices.some(i => track.segments[i].speaker)) commands.push({
     id: 'speaker.clear', title: '清除说话人', category: '编辑', shortcutId: speakerMode ? 'color-0' : null,
     run: () => MaweSpeakerLabels.clearIdentity(refs()) });
@@ -100,7 +151,7 @@ export function cueCommands(translate) {
     const slot = index + 1;
     if (speakerMode && project.speaker_shortcuts?.[slot]) return;
     commands.push({ id: (speakerMode ? 'speaker.create-' : 'color.mark-') + slot, category: '编辑',
-      title: speakerMode ? '新建并分配说话人' : '标记颜色', shortcutId: 'color-' + slot,
+      title: speakerMode ? '新建并分配说话人' : '标记颜色', action: true, shortcutId: 'color-' + slot,
       detail: slot + ' · ' + translate(color.label), keywords: [color.name, color.label + '色', '分配颜色'],
       color: color.value, run: () => mark(color.name) });
   });

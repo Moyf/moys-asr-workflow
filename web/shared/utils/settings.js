@@ -16,7 +16,7 @@ export function createUtilsModule(dependencies) {
 
 
   const EDITOR_SUBTITLE_COLOR_NAMES = Object.freeze([
-    'yellow', 'green', 'red', 'purple', 'blue',
+    'yellow', 'green', 'red', 'purple', 'blue', 'orange', 'cyan', 'magenta', 'gray',
   ]);
 
   const DEFAULT_EDITOR_SUBTITLE_COLOR_PALETTE = Object.freeze({
@@ -25,6 +25,10 @@ export function createUtilsModule(dependencies) {
     red: '#f07f6f',
     purple: '#bf89e6',
     blue: '#61a7fa',
+    orange: '#f2a65a',
+    cyan: '#49c5c1',
+    magenta: '#d675b9',
+    gray: '#969fab',
   });
 
 

@@ -1786,7 +1786,7 @@ __WAVEFORM_CSS__
 </div><div class="editor-settings-page" id="editor-settings-page-subtitle-color" role="tabpanel" aria-labelledby="editor-settings-tab-subtitle-color" hidden><span class="editor-settings-group-heading" id="subtitle-color-palette-title">自定义颜色</span>
 <div class="editor-settings-group subtitle-color-palette-group" id="subtitle-color-palette-settings" role="group" aria-labelledby="subtitle-color-palette-title">
     <div class="subtitle-preview-settings-fields">
-        <label class="toggle editor-settings-item" title="开启后可自定义五种字幕颜色；关闭时使用内置色值">
+        <label class="toggle editor-settings-item" title="自定义九种标记颜色，关闭后使用内置色值">
           <input type="checkbox" id="subtitle-color-palette-enabled" aria-label="自定义色值">
           自定义色值
         </label>
@@ -1812,6 +1812,22 @@ __WAVEFORM_CSS__
           <label class="subtitle-color-palette-field" data-subtitle-palette-name="blue">
             <span class="subtitle-color-palette-label"><span class="subtitle-color-palette-swatch" data-subtitle-palette-swatch="blue"></span>蓝</span>
             <span class="subtitle-color-palette-value"><input type="color" id="subtitle-color-palette-blue" data-subtitle-palette-color="blue" value="#61a7fa" aria-label="蓝字幕颜色"><input type="text" id="subtitle-color-palette-blue-hex" data-subtitle-palette-hex="blue" value="#61a7fa" maxlength="7" pattern="^#[0-9a-fA-F]{6}$" spellcheck="false" aria-label="蓝字幕颜色十六进制值"></span>
+          </label>
+          <label class="subtitle-color-palette-field" data-subtitle-palette-name="orange">
+            <span class="subtitle-color-palette-label"><span class="subtitle-color-palette-swatch" data-subtitle-palette-swatch="orange"></span>橙</span>
+            <span class="subtitle-color-palette-value"><input type="color" id="subtitle-color-palette-orange" data-subtitle-palette-color="orange" value="#f2a65a" aria-label="橙字幕颜色"><input type="text" id="subtitle-color-palette-orange-hex" data-subtitle-palette-hex="orange" value="#f2a65a" maxlength="7" pattern="^#[0-9a-fA-F]{6}$" spellcheck="false" aria-label="橙字幕颜色十六进制值"></span>
+          </label>
+          <label class="subtitle-color-palette-field" data-subtitle-palette-name="cyan">
+            <span class="subtitle-color-palette-label"><span class="subtitle-color-palette-swatch" data-subtitle-palette-swatch="cyan"></span>青</span>
+            <span class="subtitle-color-palette-value"><input type="color" id="subtitle-color-palette-cyan" data-subtitle-palette-color="cyan" value="#49c5c1" aria-label="青字幕颜色"><input type="text" id="subtitle-color-palette-cyan-hex" data-subtitle-palette-hex="cyan" value="#49c5c1" maxlength="7" pattern="^#[0-9a-fA-F]{6}$" spellcheck="false" aria-label="青字幕颜色十六进制值"></span>
+          </label>
+          <label class="subtitle-color-palette-field" data-subtitle-palette-name="magenta">
+            <span class="subtitle-color-palette-label"><span class="subtitle-color-palette-swatch" data-subtitle-palette-swatch="magenta"></span>紫红</span>
+            <span class="subtitle-color-palette-value"><input type="color" id="subtitle-color-palette-magenta" data-subtitle-palette-color="magenta" value="#d675b9" aria-label="紫红字幕颜色"><input type="text" id="subtitle-color-palette-magenta-hex" data-subtitle-palette-hex="magenta" value="#d675b9" maxlength="7" pattern="^#[0-9a-fA-F]{6}$" spellcheck="false" aria-label="紫红字幕颜色十六进制值"></span>
+          </label>
+          <label class="subtitle-color-palette-field" data-subtitle-palette-name="gray">
+            <span class="subtitle-color-palette-label"><span class="subtitle-color-palette-swatch" data-subtitle-palette-swatch="gray"></span>灰</span>
+            <span class="subtitle-color-palette-value"><input type="color" id="subtitle-color-palette-gray" data-subtitle-palette-color="gray" value="#969fab" aria-label="灰字幕颜色"><input type="text" id="subtitle-color-palette-gray-hex" data-subtitle-palette-hex="gray" value="#969fab" maxlength="7" pattern="^#[0-9a-fA-F]{6}$" spellcheck="false" aria-label="灰字幕颜色十六进制值"></span>
           </label>
           <button type="button" class="subtitle-color-palette-reset" id="subtitle-color-palette-reset">恢复默认</button>
         </div>
@@ -2848,7 +2864,7 @@ __WAVEFORM_CSS__
       </div>
       <input type="search" id="search" placeholder="过滤字幕" autocomplete="off">
       <div class="dropdown color-filter-dropdown" id="color-filter-dropdown">
-        <button type="button" id="color-filter-btn" hidden title="按颜色过滤显示的字幕" aria-expanded="false" aria-controls="color-filter-menu">🎨</button>
+        <button type="button" id="color-filter-btn" hidden title="按说话人或颜色筛选字幕" aria-expanded="false" aria-controls="color-filter-menu">🎨</button>
         <div class="dropdown-menu color-filter-menu" id="color-filter-menu" role="menu"></div>
       </div>
       <span class="info cue-list-count">显示 <b id="visible-count">0</b> / <b id="total-count">0</b></span>

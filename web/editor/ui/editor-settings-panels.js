@@ -90,7 +90,8 @@ export function initMaweSettingsPanels() {
       const markerMirror = /** @type {HTMLInputElement} */ (document.getElementById('project-marker-track-toggle'));
       if (markerMirror) markerMirror.checked = isEditingEnabled()
         ?? (MaweSettings.EDITOR_SETTINGS.markerEditingEnabled === true);
-      MaweSpeakerManager?.sync?.();
+      // The floating panel clears aria-hidden after onOpen.
+      MaweSpeakerManager?.sync?.({ opening: true });
     },
   });
   document.getElementById('project-settings-close')?.addEventListener('click', () => projectFloatingPanel.close());
