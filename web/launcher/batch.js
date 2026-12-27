@@ -133,6 +133,12 @@ export function initLauncherBatch(launcherRuntime) {
       path.textContent = item.mediaPath;
       path.title = item.mediaPath;
       body.append(heading, path);
+      if (item.status === "done" && item.resegmentSummary) {
+        const summary = document.createElement("div");
+        summary.className = "resegment-summary";
+        launcherRuntime.renderResegmentSummary?.(summary, item.resegmentSummary);
+        body.append(summary);
+      }
 
       if (item.detail || item.logs.length) {
         const details = document.createElement("details");
@@ -262,7 +268,7 @@ export function initLauncherBatch(launcherRuntime) {
       $("status").textContent = t("batch_complete");
       return;
     }
-    itemsToRun.forEach((item) => { item.status = "queued"; item.partial = false; item.detail = ""; item.rawDetail = ""; item.errorCode = ""; item.logs = []; item.result = null; });
+    itemsToRun.forEach((item) => { item.status = "queued"; item.partial = false; item.detail = ""; item.rawDetail = ""; item.errorCode = ""; item.logs = []; item.result = null; item.resegmentSummary = null; });
     state.progress = { total: itemsToRun.length, finished: 0, done: 0, failed: 0 };
     state.running = true;
     state.cancelling = false;
@@ -335,6 +341,7 @@ export function initLauncherBatch(launcherRuntime) {
       const detail = event.error || event.detail || nested.error || nested.detail || "";
       const code = event.code || nested.code || "";
       item.partial = (event.postprocessStatus || nested.postprocessStatus) === "partial";
+      item.resegmentSummary = event.resegmentSummary || nested.resegmentSummary || null;
       const nextStatus = event.status || nested.status || (item.result ? "done" : item.status);
       if (nextStatus === "done" && item.result?.jsonPath) launcherRuntime.rememberRecentProject?.(item.result.jsonPath);
       if (nextStatus === "running") {
@@ -361,6 +368,7 @@ export function initLauncherBatch(launcherRuntime) {
         if (outcome.status === "done" && jsonPath) launcherRuntime.rememberRecentProject?.(jsonPath);
         item.status = outcome.status || item.status;
         item.partial = (outcome.postprocessStatus || outcome.postprocess_status) === "partial";
+        item.resegmentSummary = outcome.resegmentSummary || null;
         setItemDetail(item, outcome.error || outcome.detail || "", outcome.code || "");
       });
       // batchDone 是终态真源：未被 outcomes 覆盖、仍停在 queued/running 的行必须落到终态。

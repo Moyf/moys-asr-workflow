@@ -347,10 +347,10 @@ class BatchRunnerTests(unittest.TestCase):
         item = BatchItem("test", replace(self._items(1)[0].request, postprocess_plan=plan))
 
         def postprocess(plan, **kwargs):
-            for detail in ({"attempt": 2}, {"wait": 2}, {"fallback": 1}):
+            for detail in ({"attempt": 2}, {"wait": 2}, {"fallback": 1}, {"fallback": 1, "stopped": 1}):
                 kwargs["on_event"]({"stage": "detail", "step": "resegment", "current": 2, "total": 5, **detail})
             return PipelineResult(self.root / "ok.mosp", self.root / "ok.srt", self.root,
-                                  ("resegment",), fallback_batches=1)
+                                  ("resegment",), fallback_batches=1, resegment_summary={"stats": {"aiChanges": 3}})
 
         result = run_batch(
             (item,), settings={}, manifest_path=path, cancel_event=threading.Event(),
@@ -359,9 +359,10 @@ class BatchRunnerTests(unittest.TestCase):
         )
         self.assertEqual(result["postprocessStatus"], "partial")
         self.assertEqual(result["outcomes"][0]["fallbackBatches"], 1)
+        self.assertEqual(result["outcomes"][0]["resegmentSummary"]["stats"]["aiChanges"], 3)
         self.assertEqual(json.loads(path.read_text(encoding="utf8"))["items"][0]["postprocessStatus"], "partial")
         log = " ".join(e["message"] for e in events if e["type"] == "batch_item_log")
-        for phrase in ("2/5", "第 2 次尝试", "2 秒后重试", "断点校验失败", "部分完成"):
+        for phrase in ("2/5", "第 2 次尝试", "2 秒后重试", "断点校验失败", "已停止新请求", "改用本地规则", "部分完成"):
             self.assertIn(phrase, log)
 
     def test_batch_passes_ocr_runtime_root_and_routes_pipeline_logs(self) -> None:

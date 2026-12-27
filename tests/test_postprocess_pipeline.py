@@ -94,6 +94,37 @@ class PostprocessPipelineTests(CompactContainerAssertions, unittest.TestCase):
         self.assertTrue(result.project_path.is_file())
         self.assertTrue(result.srt_path.is_file())
 
+    def test_resegment_summary_compares_only_retained_files_from_the_right_step(self):
+        settings = {"deepseek": {"apiKey": "test", "baseUrl": "https://example.test", "model": "mock", "verified": "1"}}
+        for previous, retain, report in [(False, False, False), (True, False, False),
+                                          (True, True, False), (True, False, True)]:
+            with self.subTest(previous=previous, retain=retain, report=report):
+                events = []
+                step = {"id": "resegment", "enabled": True, "generateComparison": report}
+                with mock.patch("maw.postprocess_boundary_edits.default_app_data_root", return_value=self.root), \
+                     mock.patch("maw.postprocess_pipeline.complete_boundaries", return_value={"draft": '{"cuts":[]}'}):
+                    result = run_postprocess_pipeline(
+                        self.plan(self.replace_step(previous), step, retain=retain), media_path=self.media,
+                        project_path=self.project, srt_path=self.srt, env_path=self.env_path,
+                        ffmpeg_path=None, cancel_event=Event(), llm_settings=settings, on_event=events.append,
+                    )
+                summary = events[-1]["resegmentSummary"]
+                self.assertEqual(result.resegment_summary, summary)
+                self.assertEqual((summary["stats"]["sourceCues"], summary["stats"]["outputCues"]), (2, 1))
+                self.assertEqual(summary["stats"]["aiChanges"], 1)
+                if report:
+                    self.assertTrue(Path(summary["comparisonPath"]).is_file())
+                    self.assertNotIn("paths", summary)
+                elif retain:
+                    before, after = [main_segments(read_project(Path(p))) for p in summary["paths"]]
+                    self.assertEqual([s["text"] for s in before], ["正字", "保留"])
+                    self.assertEqual([s["text"] for s in after], ["正字保留"])
+                elif previous:
+                    self.assertNotIn("paths", summary)
+                else:
+                    self.assertEqual(summary["paths"], [str(self.srt), str(result.srt_path)])
+                    self.assertTrue(all(Path(p).is_file() for p in summary["paths"]))
+
     def match_step(self, enabled: bool = True) -> dict[str, object]:
         script = self.root / "script.txt"
         script.write_text("正字\n保留\n", encoding="utf-8")

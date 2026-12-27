@@ -2976,6 +2976,44 @@ textarea::placeholder {
   background: var(--red-soft);
 }
 
+.resegment-limit-heading,
+.resegment-summary-row {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+}
+.resegment-limit-heading .inline-link,
+.resegment-summary .inline-link { margin-inline-start: auto; font-size: 13px; }
+.resegment-summary {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  white-space: normal;
+  color: var(--text-secondary);
+  font-size: 13px;
+  line-height: 1.5;
+  font-variant-numeric: tabular-nums;
+}
+.resegment-summary strong { font-size: 14px; color: var(--text-primary); }
+.resegment-summary summary { cursor: pointer; }
+.resegment-summary .review { color: var(--amber); font-weight: 600; }
+.resegment-summary details[open] { flex-basis: 100%; min-width: 0; }
+.resegment-summary .notes { margin-top: 8px; white-space: pre-line; overflow-wrap: anywhere; }
+#toolboxResegmentSummary { flex: 1 1 100%; }
+#toolboxResult:has(.resegment-summary:not(.hidden)) {
+  padding: 14px 16px;
+  border-color: var(--border-subtle);
+  background: var(--bg-raised);
+}
+#transcriptionResegmentSummary,
+.batch-row .resegment-summary {
+  grid-column: 1 / -1;
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border-subtle);
+}
+
 .toolbox-stream-output {
   margin-top: 12px;
   padding: 9px 10px;

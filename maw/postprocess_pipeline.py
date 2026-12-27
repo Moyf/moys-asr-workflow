@@ -486,6 +486,7 @@ class PipelineResult:
     media_path: Path | None = None
     skipped_steps: tuple[str, ...] = ()
     fallback_batches: int = 0
+    resegment_summary: dict[str, object] | None = None
 
 
 class PostprocessCancelled(RuntimeError):
@@ -774,6 +775,7 @@ def run_postprocess_pipeline(
             manifest_steps = manifest["steps"]
             assert isinstance(manifest_steps, list)
             manifest_steps[index - 1].pop("boundaryStats", None)
+            manifest_steps[index - 1].pop("comparisonPath", None)
             manifest_steps[index - 1]["status"] = "running"
             _write_manifest(run_directory, manifest)
             _emit(on_event, {"stage": "step_start", "index": index, "total": len(steps), "step": step_id})
@@ -987,6 +989,23 @@ def run_postprocess_pipeline(
         manifest["status"] = "done"
         fallback_batches = sum(s.get("boundaryStats", {}).get("fallbackBatches", 0) for s in manifest_steps)
         manifest["fallbackBatches"] = fallback_batches
+        keep_intermediate = bool(normalized.get("retainIntermediate") or skipped or fallback_batches)
+        # Compare this step only, even when proofread or translation also ran.
+        resegment_summary = None
+        before = str(initial_project_path)
+        for item in manifest_steps:
+            if item.get("status") != "done":
+                continue
+            after = item.get("projectPath") or before
+            if item.get("id") == "resegment" and item.get("boundaryStats"):
+                resegment_summary = {"stats": item["boundaryStats"]}
+                if item.get("comparisonPath"):
+                    resegment_summary["comparisonPath"] = item["comparisonPath"]
+                elif keep_intermediate and before != after:
+                    resegment_summary["paths"] = [before, after]
+                elif completed == ["resegment"]:
+                    resegment_summary["paths"] = [str(srt_path), str(final_srt)]
+            before = after
         manifest["skippedSteps"] = skipped
         manifest["warnings"] = warnings
         manifest["finalProjectPath"] = str(final_project)
@@ -1001,6 +1020,7 @@ def run_postprocess_pipeline(
         print(f"后处理总用时: {format_elapsed(pipeline_elapsed)}")
         _emit(on_event, {
             "stage": "done",
+            "resegmentSummary": resegment_summary,
             "skippedSteps": skipped,
             "fallbackBatches": fallback_batches,
             "warnings": warnings,
@@ -1027,8 +1047,9 @@ def run_postprocess_pipeline(
             current_media if current_media != media_path else None,
             tuple(skipped),
             fallback_batches,
+            resegment_summary,
         )
-        if not bool(normalized.get("retainIntermediate")) and not skipped and not fallback_batches:
+        if not keep_intermediate:
             shutil.rmtree(run_directory, ignore_errors=True)
             # 中间产物清掉后，只为这次运行而建的「后处理」根目录如果是空的也一并移除；
             # 仍有其他运行的目录或用户文件时不动（rmdir 只在空目录时成功）。

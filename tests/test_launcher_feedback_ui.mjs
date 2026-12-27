@@ -74,6 +74,7 @@ function aiLifecycleHarness() {
       elements.set(id, {
         textContent: "", value: fields[id] || "", checked: true, disabled: false,
         scrollTop: 0, scrollHeight: 0,
+        replaceChildren() { this.textContent = ""; },
         classList: {
           add: (...names) => names.forEach((name) => classes.add(name)),
           remove: (...names) => names.forEach((name) => classes.delete(name)),
@@ -95,7 +96,7 @@ function aiLifecycleHarness() {
   let cancelResult = { ok: true, active: true, cancelled: true };
   const context = vm.createContext({
     $: element, busy: false, activeToolId: "llm", runningToolId: "", toolboxResultTool: "", toolboxStreamTool: "",
-    activePostprocessOperationId: "",
+    activePostprocessOperationId: "", lastResegmentSummary: null,
     displayedPostprocessOperationId: "", postprocessOperationReady: false,
     postprocessOperationSequence: 0, postprocessCancelling: false,
     postprocessSettingsActionVisible: false,
@@ -126,7 +127,7 @@ function aiLifecycleHarness() {
     },
   });
   const functions = [
-    "renderPostprocessResultActions", "setResult", "newPostprocessOperationId",
+    "renderPostprocessResultActions", "renderResegmentSummary", "setResult", "newPostprocessOperationId",
     "beginAiPostprocessOperation", "finishAiPostprocessOperation", "cancelAiPostprocess",
     "renderPostprocessStatus", "resetStreamOutput", "beginStreamOutput", "appendStreamText",
     "renderPostprocessStream", "syncSharedOutputVisibility", "toolIdentity", "resultOwningTool",

@@ -30,11 +30,11 @@ def local_block(rows: list[dict], number: int) -> dict:
 
 
 def _unique(pairs):
+    # A duplicate block ID or field invalidates just that decision. No valid
+    # field accepts null, and an ambiguous value must never be used.
     result = {}
     for key, value in pairs:
-        if key in result:
-            raise ValueError("断句结果含重复字段")
-        result[key] = value
+        result[key] = None if key in result else value
     return result
 
 
@@ -49,6 +49,8 @@ def decode_edits(response: Mapping, count: int) -> dict:
     if not isinstance(data, dict):
         raise ValueError("断句结果必须为对象")
     if count == 1:
+        if any(value is None for value in data.values()):
+            raise ValueError("断句结果含重复字段或空值")
         return {"1": data}
     if not set(data) <= {str(i + 1) for i in range(count)}:
         raise ValueError("包含未知区块")
@@ -120,8 +122,7 @@ class BoundaryCheckpoint:
             warnings.append("断句进度不可读，已从头开始。")
 
     def save(self, number: int, edit: dict) -> None:
-        if not self.path:
-            return
+        # Valid replies remain usable in this run even if the cache is read-only.
         self.edits[str(number)] = edit
         self.flush()
 

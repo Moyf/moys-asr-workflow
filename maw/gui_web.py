@@ -4216,7 +4216,7 @@ class LauncherApi:
             if skipped:
                 details.append(f"跳过 {len(skipped)} 个失败的 AI 步骤")
             if fallback:
-                details.append(f"重新断句有 {fallback} 批保留原文，请复核")
+                details.append(f"重新断句有 {fallback} 批改用本地规则，请复核")
             summary = "部分完成，" + "，".join(details) if details else "全部完成"
             self._emit({"type": "log", "message": f"[后处理] {summary}：{artifacts}"})
             for warning in event.get("warnings") or []:

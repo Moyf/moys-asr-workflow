@@ -170,6 +170,54 @@ class BoundaryEditsTests(unittest.TestCase):
             with self.subTest(add=add, remove=remove), self.assertRaises(ValueError):
                 resolve_edits(block, {"add": add, "remove": remove})
 
+    def test_duplicate_field_or_block_id_only_retries_the_ambiguous_decision(self):
+        for draft in ('{"1":{"cuts":[1]},"2":{"cuts":[],"cuts":[1]}}',
+                      '{"1":{"cuts":[1]},"2":{"cuts":[]},"2":{"cuts":[1]}}'):
+            calls = []
+
+            def complete(_, blocks):
+                calls.append([block["text"] for block in blocks])
+                return {"draft": draft} if len(calls) == 1 else reply(KEEP)
+
+            art, project = self.process(self.blocks(2), complete, packed=True)
+            self.assertEqual(calls, [["词0", "词1"], ["词1"]])
+            self.assertEqual([s["text"] for s in main_segments(project)], ["词", "0", "词1"])
+            self.assertEqual((art.stats["localChanges"], art.stats["aiChanges"]), (0, 1))
+
+    def test_early_auth_failure_saves_valid_later_block_from_same_reply(self):
+        def complete(_, blocks):
+            if len(blocks) == 3:
+                return reply({"1": SPLIT, "3": SPLIT})
+            raise LlmClientError("invalid", category="provider_response", status_code=401)
+
+        with self.assertRaises(PostprocessStepError):
+            self.process(self.blocks(3), complete, packed=True)
+        self.assertFalse(list(self.root.glob("*.srt")))
+        art, project = self.process(self.blocks(3), lambda *_: reply(KEEP))
+        self.assertEqual((art.stats["restoredBatches"], art.stats["requests"]), (2, 1))
+        self.assertEqual([s["text"] for s in main_segments(project)], ["词", "0", "词1", "词", "2"])
+
+    def test_separate_punctuation_keeps_english_words_and_word_limit(self):
+        cues = [timed("Hello.", ["Hello", "."]), timed("Good morning", ["Good", "morning"], 500)]
+        def complete(_, blocks):
+            self.assertEqual(blocks[0]["text"], "Hello. Good morning")
+            self.assertIn("] Good", blocks[0]["marked"])
+            return reply({"cuts": []})
+
+        for maximum in (3, 2):
+            _, project = self.process(cues, complete, asr_max_words=maximum, metadata={"split_mode": "word"})
+            result = main_segments(project)
+            self.assertEqual([s["text"] for s in result],
+                             ["Hello. Good morning"] if maximum == 3 else ["Hello.", "Good morning"])
+
+    def test_english_sentence_ending_in_a_number_separates_the_next_word(self):
+        cues = [timed("In 2024.", ["In", "2024", "."]), timed("Next", ["Next"], 700)]
+        def complete(_, blocks):
+            self.assertEqual(blocks[0]["text"], "In 2024. Next")
+            return reply({"cuts": []})
+        _, project = self.process(cues, complete)
+        self.assertEqual([s["text"] for s in main_segments(project)], ["In 2024. Next"])
+
     def test_redundant_tail_does_not_bypass_word_guards_or_force_a_second_call(self):
         segments = [timed("60fps", ["60", "fps"]), timed("你好", ["你", "好"], 3000)]
         art, project = self.process(segments, lambda *_: reply({"add": [1, 2], "remove": []}))
@@ -404,6 +452,50 @@ class BoundaryEditsTests(unittest.TestCase):
         self.assertEqual([i for s in result for i in s["items"]], source["items"])
         self.assertEqual(len(result), 3)
 
+    def test_exhausted_model_falls_back_to_local_limit_and_reports_one_review_per_batch(self):
+        words = [part for line in JAPANESE_PASSAGES[0] for part in line.split("|")]
+        source = timed("".join(words), words)
+        for options, maximum in [({"metadata": {"asr_limits": {"max_len": 14, "max_words": 6}}}, 14),
+                                 ({"limit_mode": "custom", "max_chars": 12}, 12)]:
+            art, project = self.process([source], lambda *_: {"draft": "invalid"}, **options)
+            rows = main_segments(project)
+            self.assertEqual("".join(s["text"] for s in rows), source["text"])
+            self.assertEqual([i for s in rows for i in s["items"]], source["items"])
+            self.assertTrue(all(len(s["text"].rstrip("、。")) <= maximum for s in rows))
+            self.assertEqual((art.stats["sourceCues"], art.stats["outputCues"]), (1, len(rows)))
+            self.assertEqual((art.stats["localChanges"], art.stats["aiChanges"]), (1, 0))
+            self.assertEqual((art.stats["requests"], art.stats["fallbackBatches"], art.stats["reviewBatches"]), (3, 1, 1))
+            self.assertTrue(art.diagnostic_path.is_file())
+            self.assertEqual(project["markers"]["items"][0]["review"]["status"], "pending")
+
+    def test_stop_sending_after_three_failures_still_limits_later_timed_cues(self):
+        cues = [timed("字" * 24, ["字"] * 24, i * 8000) for i in range(5)]
+        def offline(*_):
+            raise LlmClientError("offline", category="network")
+        art, project = self.process(cues, offline)
+        self.assertEqual((art.stats["requests"], art.stats["fallbackBatches"]), (9, 5))
+        self.assertEqual((art.stats["localChanges"], art.stats["aiChanges"], art.stats["reviewBatches"]), (5, 0, 5))
+        rows = main_segments(project)
+        self.assertEqual([w for s in rows for w in s["items"]], [w for s in cues for w in s["items"]])
+        self.assertTrue(all(len(s["text"]) <= 18 for s in rows))
+
+    def test_unlimited_repairs_dangling_kana_without_forcing_a_long_cue_to_split(self):
+        words = list("これは長い字幕です" * 5)
+        cues = [timed("デザ", ["デ", "ザ"]), timed("インです", ["イン", "です"], 450),
+                timed("".join(words), words, 3000)]
+        art, project = self.process(cues, lambda *_: reply(KEEP), limit_mode="unlimited")
+        self.assertEqual([s["text"] for s in main_segments(project)], ["デザインです", "".join(words)])
+        self.assertEqual((art.stats["localChanges"], art.stats["aiChanges"]), (1, 0))
+
+    def test_local_and_ai_changes_are_counted_only_where_the_final_boundaries_changed(self):
+        cues = [timed("デザ", ["デ", "ザ"]), timed("インです", ["イン", "です"], 450),
+                timed("次の", ["次の"], 900), timed("予定", ["予定"], 1200)]
+        for cuts, expected in [([2, 4, 5], (1, 0)), ([4], (1, 1)), ([], (0, 1))]:
+            art, project = self.process(cues, lambda *_: reply({"cuts": cuts}))
+            self.assertEqual((art.stats["localChanges"], art.stats["aiChanges"]), expected)
+            self.assertEqual(art.stats["outputCues"], len(main_segments(project)))
+            self.assertEqual(art.stats["reviewBatches"], 0)
+
     def test_stop_after_three_exhausted_blocks(self):
         calls = []
 
@@ -421,13 +513,35 @@ class BoundaryEditsTests(unittest.TestCase):
         def complete(_, blocks):
             return reply({"4": {"cuts": [1]}} if len(blocks) == 4 else {})
 
-        with self.assertRaisesRegex(ValueError, "连续 3 批"):
-            self.process(segments, complete, packed=True)
+        partial, output = self.process(segments, complete, packed=True)
+        self.assertEqual(partial.stats["fallbackBatches"], 3)
+        self.assertEqual(partial.stats["restoredBatches"], 0)
+        self.assertEqual([s["text"] for s in main_segments(output)][-2:], ["词", "3"])
         cache = next((self.root / "resegment").glob("*.json"))
         self.assertEqual(json.loads(cache.read_text()), {"4": {"cuts": [1]}})
         art, project = self.process(segments, lambda *_: reply({"cuts": []}))
         self.assertEqual(art.stats["restoredBatches"], 1)
         self.assertEqual([s["text"] for s in main_segments(project)][-2:], ["词", "3"])
+
+    def test_valid_reply_survives_disabled_checkpoint_storage(self):
+        cp = BoundaryCheckpoint((), "", [], [], [])
+        cp.save(4, KEEP)
+        self.assertEqual(cp.edits, {"4": KEEP})
+
+    def test_prefetch_cancellation_does_not_lose_pending_block_or_hide_original_error(self):
+        from concurrent.futures import Future
+        from types import SimpleNamespace
+        from maw.postprocess_pipeline import PostprocessCancelled
+        from maw.postprocess_resegment import _save_pending, source_units
+
+        future = Future()
+        future.set_exception(PostprocessCancelled("cancelled"))
+        transport = SimpleNamespace(pending={1: SPLIT}, ahead=(2, [{}], future))
+        cp = BoundaryCheckpoint((), "", [], [], [])
+        units = source_units(self.blocks(1)[0], 0)
+        batches = [[{"id": "c0001", "items": [{"text": u.text} for u in units]}]]
+        _save_pending(transport, batches, {0: units}, cp)
+        self.assertEqual(cp.edits, {"1": SPLIT})
 
     def test_dense_request_restarts_numbering_only_at_existing_sentence_ends(self):
         words = ["今日", "も", "元気", "です。"]
@@ -677,6 +791,10 @@ class BoundaryEditsTests(unittest.TestCase):
         )
         self.assertEqual(manifest["fallbackBatches"], 1)
         self.assertEqual(manifest["steps"][0]["boundaryStats"]["requests"], 3)
+        summary = result.resegment_summary
+        self.assertEqual(summary["stats"]["reviewBatches"], 1)
+        self.assertEqual(summary["stats"]["aiChanges"], 2)
+        self.assertEqual([len(main_segments(read_project(Path(path)))) for path in summary["paths"]], [3, 5])
         self.assertEqual(manifest["skippedSteps"], [])
 
     def test_backoff_cancel_does_not_send_another_request(self):

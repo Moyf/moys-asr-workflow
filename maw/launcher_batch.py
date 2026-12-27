@@ -157,11 +157,13 @@ def run_batch(
             }
             skipped = list(pipeline_result.skipped_steps) if isinstance(pipeline_result, PipelineResult) else []
             fallback = pipeline_result.fallback_batches if isinstance(pipeline_result, PipelineResult) else 0
+            if isinstance(pipeline_result, PipelineResult) and pipeline_result.resegment_summary:
+                outcome["resegmentSummary"] = pipeline_result.resegment_summary
             if skipped or fallback:
                 outcome.update(postprocessStatus="partial", skippedSteps=skipped, fallbackBatches=fallback)
                 detail = f"跳过步骤 {', '.join(skipped)}" if skipped else ""
                 if fallback:
-                    detail += f" 断句 {fallback} 批保留原文"
+                    detail += f" 断句 {fallback} 批改用本地规则"
                 _emit_item_log(on_event, item, index, {"message": f"[后处理] 部分完成，{detail.strip()}，请复核。"})
         except (TranscriptionCancelledError, PostprocessCancelled):
             outcome = {"id": item.item_id, "status": "cancelled", "index": index}
@@ -272,10 +274,12 @@ def _emit_item_log(on_event: BatchEvent | None, item: BatchItem, index: int, eve
             stats = event.get("boundaryStats") or {}
             message = (f"[重新断句] 共 {stats.get('totalBatches', 0)} 批，调用 {stats.get('requests', 0)} 次，"
                        f"本地处理 {stats.get('localBatches', 0)} 批，复用 {stats.get('restoredBatches', 0)} 批，"
-                       f"失败保留原文 {stats.get('fallbackBatches', 0)} 批。")
+                       f"回退本地 {stats.get('fallbackBatches', 0)} 批。")
         elif event.get("fallback"):
             reason = "网络请求失败" if event.get("network") else "断点校验失败"
-            message = f"[重新断句] {position} {reason}，本批保留原文，待复核。"
+            if event.get("stopped"):
+                reason = "已停止新请求"
+            message = f"[重新断句] {position} {reason}，改用本地规则，待复核。"
         elif event.get("wait"):
             message = f"[重新断句] {position} 网络异常，{event['wait']} 秒后重试。"
         elif event.get("attempt"):
