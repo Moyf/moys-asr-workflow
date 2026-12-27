@@ -3861,6 +3861,8 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
             self.cancel_ai_task()
         elif path == "/api/ai/models":
             self.list_ai_models()
+        elif path == "/api/ai/library":
+            self.ai_library()
         elif path == "/api/ass-styles":
             self.update_ass_styles()
         elif path == "/api/ass-font-aliases":
@@ -5364,6 +5366,24 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
             self.send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": str(error)})
             return
         self.send_json(HTTPStatus.OK, payload)
+
+    def ai_library(self) -> None:
+        from maw.editor_assistant import library_request
+
+        try:
+            request = self.read_json_request(max_bytes=32 * 1024)
+            self._check_request_token(request)
+            action, payload = request.get("action"), request.get("payload", {})
+            if not isinstance(action, str) or not isinstance(payload, dict):
+                raise ValueError
+            result = library_request(default_app_data_root(), action, payload)
+        except PermissionError:
+            self.send_json(HTTPStatus.FORBIDDEN, {"ok": False, "error": "访问 AI 工作流被拒绝。"})
+            return
+        except (OSError, ValueError, UnicodeError):
+            self.send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": "请检查工作流名称、内容和本机存储。"})
+            return
+        self.send_json(HTTPStatus.OK, result)
 
     def _inject_timecode_media(self, payload: dict, kind: str) -> None:
         """时间码对齐任务的媒体/FFmpeg 路径由服务端从当前工程绑定解析。
