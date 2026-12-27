@@ -18,6 +18,56 @@ test.beforeEach(async ({ page }) => {
     ? route.fulfill({ json: mockProviderSettings }) : route.abort());
 });
 
+test('adaptive reasoning shares model choices with Launcher and keeps a saved effort', async ({ page }, info) => {
+  await disableOnboarding(page);
+  let saved = { ...mockProviderSettings.providers[0], baseUrl: 'https://api.openai.com/v1',
+    model: 'gpt-6.3-astra', reasoningMode: 'xhigh' };
+  await page.route('**/api/ai/settings', route => {
+    if (route.request().method() === 'POST') saved = { ...saved, ...route.request().postDataJSON() };
+    return route.fulfill({ json: { ok: true, providerId: 'custom', providers: [saved] } });
+  });
+  let release;
+  const pending = new Promise(resolve => { release = resolve; });
+  await page.route('**/api/ai/models', async route => {
+    await pending;
+    await route.fulfill({ json: {
+      ok: true, models: ['vendor/chat'], reasoningEfforts: { 'vendor/chat': ['minimal', 'high'] },
+    } });
+  });
+  await page.goto(server.url);
+  await page.locator('#editor-settings-toggle').click();
+  await page.locator('#editor-settings-tab-ai').click();
+  const select = page.locator('#ai-reasoning-select');
+  await expect(select).toHaveValue('xhigh');
+  await select.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: info.outputPath('editor-reasoning.png') });
+  await page.locator('#ai-base-url-input').fill('https://openrouter.ai/api/v1');
+  await page.locator('#ai-model-input').fill('vendor/chat');
+  await expect(select).toHaveValue('auto');
+  const note = page.locator('#ai-reasoning-note');
+  await expect(note).toBeVisible();
+  await note.scrollIntoViewIfNeeded();
+  const gap = await note.evaluate(el => el.getBoundingClientRect().top -
+    document.getElementById('ai-reasoning-select').getBoundingClientRect().bottom);
+  expect(gap).toBeGreaterThanOrEqual(8);
+  await page.locator('#editor-settings-panel').screenshot({ path: info.outputPath('manual-reasoning.png') });
+  await page.locator('#ai-models-refresh').click();
+  try {
+    await expect(page.locator('#ai-settings-status')).toContainText('正在拉取');
+    for (const id of ['ai-provider-select', 'ai-model-input', 'ai-api-key-input', 'ai-models-refresh']) {
+      await expect(page.locator('#' + id)).toBeDisabled();
+    }
+  } finally { release(); }
+  await expect(page.locator('#ai-provider-select')).toBeEnabled();
+  await expect(select).toHaveAttribute('data-reasoning-source', 'api');
+  await expect(note).toBeHidden();
+  await expect(select).toHaveValue('auto');
+  await select.selectOption('minimal');
+  await page.locator('#ai-settings-save').click();
+  await expect.poll(() => saved.reasoningMode).toBe('minimal');
+  await expect(select).toHaveValue('minimal');
+});
+
 async function openSuggestions(page) {
   await expect(page.locator('#ai-preview-open')).toBeVisible();
   await page.locator('#ai-preview-open').click();

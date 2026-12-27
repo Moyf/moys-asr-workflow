@@ -18,6 +18,9 @@ test.beforeAll(async () => {
 });
 test.afterAll(async () => { await server?.stop(); cleanupTempDir(dir); });
 test.beforeEach(async ({ page }) => {
+  // These cases exercise Help and subtitle processing, independently of tips.
+  await page.route('**/api/new-features', route => route.request().method() === 'GET'
+    ? route.fulfill({ json: { enabled: false, seen: [], recent: '' } }) : route.fallback());
   await disableOnboarding(page);
   await page.addInitScript(() => localStorage.setItem('moy.asr.editor.settings.v1', JSON.stringify({ autoSaveProject: false })));
   await page.goto(server.url);

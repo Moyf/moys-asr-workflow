@@ -4,6 +4,7 @@ import { stubAssFontCoverage, waitForAssFonts } from './ass-font-readiness.mjs';
 import {
   getMainTrack, getOverlayTrack, materializeTrackSegments,
   cleanupTempDir,
+  disableOnboarding,
   buildBrowserEditorFixture,
   findFreePort,
   generateWaveformPayload,
@@ -13,6 +14,7 @@ import {
   openSettingsPage,
 } from './helpers.mjs';
 
+test.beforeEach(async ({ page }) => disableOnboarding(page));
 
 function assertCanonical(project) {
   expect(project.schema).toBe('moy.asr.project.v2');

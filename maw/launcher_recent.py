@@ -1,6 +1,8 @@
 """Launcher-only local project history. Stores paths and timestamps, never contents."""
 
+from collections.abc import Callable
 from datetime import datetime, timezone
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -11,7 +13,8 @@ from threading import Lock
 class RecentProjects:
     LIMIT = 30
 
-    def __init__(self, path: Path):
+    def __init__(self, path: Path, editor_history: Callable[[], list[dict]] | None = None):
+        self.editor_history = editor_history
         self.path = path
         self.lock = Lock()
 
@@ -42,7 +45,24 @@ class RecentProjects:
                 continue
             seen.add(key)
             normalized.append({"path": str(candidate), "openedAt": opened})
-        return {"enabled": raw.get("enabled") is not False, "entries": normalized[:self.LIMIT]}
+        value = {"enabled": raw.get("enabled") is not False, "entries": normalized[:self.LIMIT]}
+        hidden = raw.get("hiddenEditor", [])
+        if isinstance(hidden, list):
+            value["hiddenEditor"] = [key for key in hidden if isinstance(key, str)]
+        return value
+
+    @staticmethod
+    def _key(path: str) -> str:
+        # 移除启动器记录后，避免只读的编辑器历史把它加回来。无需另存原路径。
+        return hashlib.sha256(os.fsencode(os.path.normcase(path))).hexdigest()
+
+    def _editor_entries(self) -> dict[str, dict]:
+        entries = {}
+        for item in self.editor_history() if self.editor_history else ():
+            path = item["path"]
+            if Path(path).suffix.lower() in {".mosp", ".json"}:
+                entries[self._key(path)] = {**item, "openedAt": ""}
+        return entries
 
     def _save(self, value: dict) -> None:
         self.path.parent.mkdir(parents=True, exist_ok=True)
@@ -58,10 +78,14 @@ class RecentProjects:
             if temporary is not None and temporary.exists():
                 temporary.unlink()
 
-    @staticmethod
-    def _payload(value: dict) -> dict:
+    def _payload(self, value: dict, editor: dict[str, dict]) -> dict:
         entries = []
-        for entry in value["entries"]:
+        projects = list(value["entries"])
+        if value["enabled"]:
+            seen = {self._key(item["path"]) for item in projects}
+            seen.update(value.get("hiddenEditor", []))
+            projects.extend(item for key, item in editor.items() if key not in seen)
+        for entry in projects[:self.LIMIT]:
             try:
                 exists = Path(entry["path"]).is_file()
             except (OSError, ValueError):
@@ -71,18 +95,22 @@ class RecentProjects:
 
     def get(self) -> dict:
         with self.lock:
-            return self._payload(self._load())
+            value = self._load()
+            return self._payload(value, self._editor_entries() if value["enabled"] else {})
 
     def update(self, payload: dict) -> dict:
         with self.lock:
             value = self._load()
             action = payload.get("action")
+            editor = self._editor_entries()
+            hidden = set(value.get("hiddenEditor", [])).intersection(editor)
             if action == "enabled":
                 if not isinstance(payload.get("enabled"), bool):
                     raise ValueError("enabled must be a boolean")
                 value["enabled"] = payload["enabled"]
             elif action == "clear":
                 value["entries"] = []
+                hidden.update(editor)
             elif action in {"remember", "relocate", "remove"}:
                 raw = payload.get("path")
                 if not isinstance(raw, str) or not raw.strip():
@@ -93,15 +121,19 @@ class RecentProjects:
                 path = path.resolve()
                 key = os.path.normcase(str(path))
                 if action == "remove":
+                    hidden.add(self._key(str(path)))
                     value["entries"] = [entry for entry in value["entries"] if os.path.normcase(entry["path"]) != key]
                 else:
                     if not path.is_file():
                         raise ValueError("Project file does not exist")
                     if action == "relocate":
                         old = payload.get("previousPath")
-                        if not isinstance(old, str) or not any(entry["path"] == old for entry in value["entries"]):
+                        original = next((e for e in value["entries"] if e["path"] == old), None)
+                        if original is None and isinstance(old, str) and value["enabled"]:
+                            original = editor.get(self._key(old))
+                        if not original or original["path"] != old:
                             raise ValueError("Previous project is not in history")
-                        original = next(entry for entry in value["entries"] if entry["path"] == old)
+                        hidden.add(self._key(old))
                         value["entries"] = [entry for entry in value["entries"] if entry["path"] != old and os.path.normcase(entry["path"]) != key]
                         value["entries"].insert(0, {"path": str(path), "openedAt": original["openedAt"]})
                     elif value["enabled"]:
@@ -110,5 +142,6 @@ class RecentProjects:
                         value["entries"] = value["entries"][:self.LIMIT]
             else:
                 raise ValueError("Unknown recent project action")
+            value["hiddenEditor"] = sorted(hidden.intersection(editor))
             self._save(value)
-            return self._payload(value)
+            return self._payload(value, editor)

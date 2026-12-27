@@ -19,6 +19,32 @@ class RecentProjectsTests(unittest.TestCase):
         # store 端会规范化路径（Windows TEMP 8.3 别名 / macOS /var 符号链接），期望值保持同一形式。
         return str(path.resolve())
 
+    def test_editor_history_merges_by_path_without_resurrecting_cleared_entries(self):
+        first = self.project()
+        other = self.project("other.mosp")
+        editor = [{"path": first}, {"path": other, "name": "Other"}]
+        store = RecentProjects(self.store.path, lambda: editor)
+        items = store.update({"action": "remember", "path": first})["entries"]
+        self.assertEqual([row["path"] for row in items], [first, other])
+        self.assertEqual(items[1]["openedAt"], "")
+        self.assertEqual(items[1]["name"], "Other")
+        store.update({"action": "remove", "path": first})
+        self.assertEqual([e["path"] for e in store.get()["entries"]], [other])
+        store.update({"action": "clear"})
+        self.assertEqual(RecentProjects(store.path, lambda: editor).get()["entries"], [])
+        self.assertNotIn("other.mosp", store.path.read_text(encoding="utf-8"))
+        editor.insert(0, {"path": self.project("new.mosp")})
+        self.assertEqual(len(store.get()["entries"]), 1)
+        self.assertEqual(store.update({"action": "enabled", "enabled": False})["entries"], [])
+
+    def test_editor_only_missing_project_can_be_relocated(self):
+        old = str((self.root / "old.mosp").resolve())
+        store = RecentProjects(self.store.path, lambda: [{"path": old}])
+        self.assertFalse(store.get()["entries"][0]["exists"])
+        new = self.project()
+        store.update({"action": "relocate", "path": new, "previousPath": old})
+        self.assertEqual([e["path"] for e in store.get()["entries"]], [new])
+
     def test_empty_history_defaults_to_enabled_without_creating_a_file(self):
         self.assertEqual(self.store.get(), {"ok": True, "enabled": True, "entries": [], "limit": 30})
         self.assertFalse(self.store.path.exists())

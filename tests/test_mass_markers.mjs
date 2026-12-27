@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import fs from 'node:fs';
 import vm from 'node:vm';
-import {initModuleSource} from './helpers/init-module-source.mjs';
+import {initModuleSource, plainModuleSource} from './helpers/init-module-source.mjs';
 import { loadEditorModule } from './helpers/editor-module-loader.mjs';
 import { runtimeProject } from './helpers/runtime-project.mjs';
 import { exposeWindowGlobals } from './helpers/vm-window-globals.mjs';
@@ -295,6 +295,7 @@ test(`${path} merge preserves equal identity and refuses mixed identity without 
       const run = context.MaweCommands.run;
       context.MaweCommands.run = (...args) => { history++; return run(...args); };
     }
+    vm.runInNewContext(plainModuleSource('editor/ui/editor-forge.js'), exposeWindowGlobals(context));
     vm.runInNewContext(initModuleSource('editor/cues/editor-segment-ops.js'), exposeWindowGlobals(context));
     if (path === 'extension') context.window.MaweSegmentOps.mergeExtensionSegments([0, 1], track);
     else context.window.MaweSegmentOps.mergeContiguousIndices([0, 1]);

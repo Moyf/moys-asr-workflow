@@ -3,8 +3,12 @@ import { MAWE_I18N } from '../../shared/editor-i18n.js';
 import { MaweBoot } from '../boot/editor-boot.js';
 import { MaweHost } from '../boot/editor-host.js';
 import { MaweInlineEdit } from '../cues/editor-inline-edit.js';
+import { MaweShortcuts } from '../cues/editor-shortcuts.js';
 import { MaweLoadingProgress } from '../io/editor-loading-progress.js';
-import { MaweProjectSave } from '../io/editor-project-save.js';
+import { MaweHelpPanel } from './editor-help-panel.js';
+import { MaweDom } from './editor-dom.js';
+import { AsrEditorUtils } from '../../shared/editor-utils.js';
+import { showCoachMark, dismissCoachMark } from '../../shared/new-feats/coach-mark.js';
 import { MaweServerSave } from '../io/editor-server-save.js';
 import { isPlaybackActive } from '../media/editor-media-playback.js';
 import { MaweCoreState } from '../state/editor-core-state.js';
@@ -28,31 +32,130 @@ export function initEditorNewFeatures() {
     ? { read: () => preferenceRequest(), write: preferenceRequest }
     : featureBrowserStorage('editor');
   const gapTarget = () => document.getElementById('gap-export-checkbox');
-  const fileTarget = () => [MaweProjectSave.jsonNameEl, MaweProjectSave.mediaNameEl].find(featureControlVisible);
-  const closeSettings = () => MaweSettingsPanels.setEditorSettingsPanelOpen(false);
-  mountGallery({
+  const commandTarget = () => document.getElementById('command-palette-open');
+  const palette = MaweShortcuts.commands.find(entry => entry.id === 'command-palette');
+  const paletteKey = () => MaweShortcuts.bindings(palette).map(MaweShortcuts.displayChord).join(' / ');
+  const projectReady = () => {
+    const waveform = MaweCoreState.waveformEditor;
+    return (!config?.startupStatus || config.startupStatus === 'ready')
+      && !isPlaybackActive()
+      && !MaweState.projectLoadPending && !MaweLoadingProgress.editorLoadingDepth
+      && !MaweServerSave.projectSaveInFlight && !MaweServerSave.projectCheckpointInFlight
+      && !MaweInlineEdit.editingState && !MaweInlineEdit.extensionEditingState
+      && !waveform?.hasCueDrag?.() && !waveform?.markerDrag && !waveform?.markerCreateDrag;
+  };
+  const coachCopy = {
+    zh: {
+      help: ['回看新功能', '点这里打开新功能卡片。'],
+      command: ['搜索命令', () => `点击这里${paletteKey() ? `，或按 ${paletteKey()}` : ''}，搜索要用的功能或设置。`],
+      safe: ['显示安全区参考线', '打开后，视频预览里会显示 5% 和 10% 安全区参考线。'],
+      diagnostics: ['编辑器性能诊断', '开启后复现卡顿，再回来点「复制诊断」。'],
+      export: ['导出去空隙版本', '勾选后，再选你要的导出格式；已标记的空隙不会出现在导出结果里。'],
+      gaps: ['先标记空隙', '点这里管理空隙。标记好要移除的空隙后，就能选择导出去空隙版本。'],
+      import: ['先导入媒体', '导入音频或视频后，再标记要从导出中移除的空隙。'],
+    },
+    en: {
+      help: ['Revisit What’s New', 'Click here to open the new feature cards.'],
+      command: ['Search commands', () => `Click here${paletteKey() ? ` or press ${paletteKey()}` : ''} to find an action or setting.`],
+      safe: ['Show safe area guides', 'Turn this on to see the 5% and 10% guides in the video preview.'],
+      diagnostics: ['Editor performance diagnostics', 'Turn this on, reproduce the slowdown, then come back and select Copy diagnostics.'],
+      export: ['Export without gaps', 'Check this, then choose an export format to omit the gaps marked for removal.'],
+      gaps: ['Mark gaps first', 'Open the gap panel and mark the gaps you want to omit before exporting.'],
+      import: ['Import media first', 'Add audio or video before marking gaps to omit from your export.'],
+    },
+  };
+  const focusAndFlash = (target, coach, highlight = target) => {
+    if (!featureControlVisible(target)) return;
+    target.focus({ preventScroll: true });
+    MaweSettingsPanels.flashSettingsTarget(highlight);
+    const english = MAWE_I18N?.language === 'en';
+    const copy = coachCopy[english ? 'en' : 'zh'][coach];
+    dismissCoachMark();
+    if (!copy) return;
+    const [title, message] = copy;
+    showCoachMark({ target, placementAnchor: target.closest('label') || target, title,
+      message: typeof message === 'function' ? message() : message,
+      dismissLabel: english ? 'Got it' : '知道了', delayMs: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 1200 });
+  };
+  const settingsAction = (name, id, coach) => {
+    const tabId = `editor-settings-tab-${name}`;
+    const target = () => {
+      const tab = document.getElementById(tabId);
+      const page = document.getElementById(tab?.getAttribute('aria-controls') || '');
+      const control = document.getElementById(id);
+      if (!tab || tab.hidden || !page?.contains(control) || control.matches(':disabled, [aria-disabled="true"]')) return null;
+      // The dialog and inactive page are hidden until opened; a hidden subtree inside the page is unavailable.
+      const hidden = control.closest('[hidden], [inert]');
+      return hidden !== page && page.contains(hidden) ? null : control;
+    };
+    return {
+      available: () => Boolean(target()),
+      run() {
+        MaweHelpPanel.helpFloatingPanel.close();
+        MaweSettingsPanels.openEditorSettingsAtTab(tabId);
+        const control = target();
+        if (!featureControlVisible(control)) return;
+        control.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+        focusAndFlash(control, coach);
+      },
+    };
+  };
+  const runtimeVersion = document.getElementById('editor-about-version')?.textContent;
+  const refresh = mountGallery({
     surface: 'editor',
-    version: document.getElementById('editor-about-version')?.textContent,
+    version: runtimeVersion,
+    runtimeVersion,
     entry,
+    shortcut: document.getElementById('editor-new-features-toolbar'),
+    fallbackFocus: MaweDom.helpToggle,
+    mascotUrl: entry?.dataset.mascotUrl,
     storage,
     language: () => MAWE_I18N?.language,
     languageEvent: 'mawe:languagechange',
+    modKeyLabel: AsrEditorUtils.modKeyLabel,
+    paletteKey,
     actions: {
-      browse: { available: () => entry?.isConnected },
-      gapOption: { available: () => featureControlVisible(gapTarget()), target: gapTarget, prepareFocus: closeSettings },
-      fileName: { available: () => Boolean(fileTarget()), target: fileTarget, prepareFocus: closeSettings },
+      safeAreaSettings: settingsAction('subtitle-preview', 'safe-area-guides-toggle', 'safe'),
+      diagnosticsSettings: settingsAction('developer', 'editor-performance-diagnostics', 'diagnostics'),
+      helpEntry: {
+        available: () => entry?.isConnected,
+        run() {
+          MaweSettingsPanels.setEditorSettingsPanelOpen(false);
+          MaweHelpPanel.helpFloatingPanel.open();
+          focusAndFlash(entry, 'help');
+        },
+      },
+      locateGap: {
+        available: () => true,
+        run() {
+          MaweHelpPanel.helpFloatingPanel.close();
+          MaweSettingsPanels.setEditorSettingsPanelOpen(false);
+          const target = gapTarget();
+          if (featureControlVisible(target)) focusAndFlash(target, 'export', target.closest('label'));
+          else {
+            const gapTool = MaweCoreState.waveformEditor?.durationMs
+              ? document.getElementById('gap-remove-manage') : null;
+            const destination = [gapTool, document.getElementById('import-btn'), MaweDom.helpToggle].find(featureControlVisible);
+            focusAndFlash(destination, destination === gapTool ? 'gaps' : destination?.id === 'import-btn' ? 'import' : null);
+          }
+        },
+      },
+      commandEntry: {
+        available: () => commandTarget()?.isConnected,
+        run() {
+          MaweHelpPanel.helpFloatingPanel.close();
+          MaweSettingsPanels.setEditorSettingsPanelOpen(false);
+          focusAndFlash(commandTarget(), 'command');
+        },
+      },
     },
     readyAndIdle: () => {
-      const waveform = MaweCoreState.waveformEditor;
-      return (!config?.startupStatus || config.startupStatus === 'ready')
-        && !isPlaybackActive()
-        && !MaweState.projectLoadPending && !MaweLoadingProgress.editorLoadingDepth
-        && !MaweServerSave.projectSaveInFlight && !MaweServerSave.projectCheckpointInFlight
-        && !MaweInlineEdit.editingState && !MaweInlineEdit.extensionEditingState
-        && !waveform?.hasCueDrag?.() && !waveform?.markerDrag && !waveform?.markerCreateDrag
+      return projectReady()
         && !document.querySelector('#onboarding-layer:not([hidden])')
         && ![...document.querySelectorAll('[role="dialog"], dialog[open], [aria-expanded="true"][aria-haspopup="menu"], .gap-video-job:not([data-completed]), .hint-card[data-persistent]')]
           .some(featureControlVisible);
     },
   });
+  document.addEventListener('mawe:languagechange', () => dismissCoachMark());
+  MaweDom.helpPanel?.addEventListener('mawe:help-open', refresh);
 }

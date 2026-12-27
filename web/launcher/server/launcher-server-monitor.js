@@ -98,18 +98,20 @@ async function monitorServerStatus() {
   else handleServerStatusMonitorFailure();
   scheduleServerStatusMonitor();
 }
-// latest（顶部黄字）常驻展示最新日志行；quietLatest 供 runtime 安装过程
-// 使用——那段时间逐行 [runtime] 输出已在自动滚动的列表与面板进度区出现，
-// 黄字再显示同一行会相邻重复。
-const appendLog = (text, { inline = false, quietLatest = false } = {}) => { text = redactSensitive(text); const log = $("log"); const needsSpace = inline && log.textContent && !log.textContent.endsWith("\n"); log.textContent += `${needsSpace ? " " : ""}${text}${inline ? "" : "\n"}`; log.scrollTop = log.scrollHeight; state.lastLogMessage = text; const latest = $("logLatest"); if (quietLatest) { latest.classList.add("hidden"); latest.dataset.inline = "false"; return; } const inlineLatest = inline && latest.dataset.inline === "true"; latest.textContent = inlineLatest ? `${latest.textContent} ${text}` : text; latest.dataset.inline = String(inline); latest.classList.remove("hidden"); };
-function appendRuntimeLogLines(messages) {
-  const lines = messages.map(redactSensitive);
+// 用户向上翻阅时保留阅读位置，回到底部后继续跟随新消息。
+function appendLogText(text) {
   const log = $("log");
-  log.append(`${lines.join("\n")}\n`);
-  log.scrollTop = log.scrollHeight;
-  state.lastLogMessage = lines.at(-1);
-  $("logLatest").classList.add("hidden");
-  $("logLatest").dataset.inline = "false";
+  const follow = log.scrollHeight - log.clientHeight - log.scrollTop < 2;
+  log.append(text);
+  if (follow) log.scrollTop = log.scrollHeight;
+}
+function appendLog(text, { inline = false } = {}) {
+  const last = $("log").lastChild?.textContent;
+  const space = inline && last && !last.endsWith("\n") ? " " : "";
+  appendLogText(space + redactSensitive(text) + (inline ? "" : "\n"));
+}
+function appendRuntimeLogLines(messages) {
+  appendLogText(messages.map(redactSensitive).join("\n") + "\n");
 }
 function confirmAction(message) { $("batchConfirmMessage").textContent = String(message || ""); $("batchConfirmModal").classList.remove("hidden"); $("batchConfirmYes").focus(); return new Promise((resolve) => { launcherRuntime.confirmResolve = resolve; }); }
 function finishConfirm(value) { const resolve = launcherRuntime.confirmResolve; launcherRuntime.confirmResolve = null; $("batchConfirmModal").classList.add("hidden"); resolve?.(value); }
