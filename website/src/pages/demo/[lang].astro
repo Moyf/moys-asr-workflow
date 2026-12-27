@@ -1,0 +1,25 @@
+---
+import EditorTrial from '../../components/EditorTrial.astro';
+import { trialCopy } from '../../i18n/trial';
+import type { Lang } from '../../i18n/home';
+
+export function getStaticPaths() {
+  return (['zh', 'en'] as const).map(lang => ({ params: { lang }, props: { lang } }));
+}
+const { lang } = Astro.props as { lang: Lang };
+---
+<!doctype html>
+<html lang={lang === 'zh' ? 'zh-CN' : 'en'}>
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex" />
+    <title>{trialCopy[lang].title}</title>
+  </head>
+  <body>
+    <main><EditorTrial lang={lang} standalone /></main>
+  </body>
+</html>
+<style>
+  :global(body) { margin: 0; font: 15px/1.45 system-ui, sans-serif; color-scheme: light dark; background: Canvas; color: CanvasText; }
+</style>
