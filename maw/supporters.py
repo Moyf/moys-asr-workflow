@@ -16,6 +16,7 @@ import tempfile
 import threading
 from datetime import date, datetime, timezone
 from decimal import Decimal, InvalidOperation
+from http.client import HTTPException
 from pathlib import Path
 from urllib.error import HTTPError
 from urllib.parse import urlsplit
@@ -226,7 +227,7 @@ class SupporterDirectory:
                 if incoming is None:
                     raise ValueError("Not modified without a document")
                 network_failed = False
-            except (OSError, ValueError, TypeError, RecursionError):
+            except (OSError, HTTPException, ValueError, TypeError, RecursionError):
                 data, response_etag, incoming, network_failed = None, "", None, True
             self._root.mkdir(parents=True, exist_ok=True)
             with (self._root / "directory.lock").open("a+b") as handle:
