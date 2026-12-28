@@ -7,6 +7,7 @@ import { MaweSegmentOps } from '../cues/editor-segment-ops.js';
 import { MaweSelection } from '../cues/editor-selection.js';
 import { MaweSplitCore } from '../cues/editor-split-core.js';
 import { MaweProjectMediaInputs } from '../io/editor-project-media-inputs.js';
+import { MaweCoreState } from '../state/editor-core-state.js';
 import { MaweCommands } from '../state/editor-commands.js';
 import { MaweHistory } from '../state/editor-history.js';
 import { MaweMultiSubtitleCore } from '../state/editor-multi-subtitle-core.js';
@@ -29,6 +30,7 @@ export function initMaweAiStructureTasks() {
   const SPLIT_MARKER = '\u23AA'; // ⎪ U+23AA，与后端 ai-suggest-split 预设提示词约定一致
   const STRUCT_TASK_LABELS = Object.freeze({
     'ai-smart-merge': 'AI 智能合并',
+    'jev-spacing': 'Jev 判断合并空格',
     'ai-suggest-split': 'AI 拆分建议',
     'ai-timecode-items': '时间码→字词',
   });
@@ -182,7 +184,57 @@ export function initMaweAiStructureTasks() {
 
   // === 智能合并：复用编辑器合并计划，确认时才写入结构和润色文本 ===
 
-  function runSmartMerge(targets = []) {
+  function spacingPayload(jev, parts) {
+    return {
+      left: Array.from(parts[0]).slice(-48).join(''), right: Array.from(parts[1]).slice(0, 48).join(''),
+      expectedModel: jev.model,
+      expectedProvider: jev.provider || 'typesafe',
+      ...(jev.provider === 'bailian' ? { expectedHost: jev.bailianHost } : {}),
+    };
+  }
+
+  // Only intercept a user command for a single junction. A declined command
+  // continues through the synchronous editor path, including its normal guards.
+  function tryAutoMerge(targets, onMerged, sourceIndex) {
+    const jev = MaweAiSettings.serverSettings?.jev;
+    if (!jev?.autoSpacing || !jev.hasApiKey || !MaweAiSettings.aiEnabled() || !MaweAiSettings.serverAvailable()) return false;
+    const indexes = normalizeTargets(targets);
+    if (indexes.length !== 2 || indexes[1] !== indexes[0] + 1) return false;
+    const segments = AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments;
+    const parts = indexes.map(index => String(segments[index].text || ''));
+    if (!parts[0].trim() || !parts[1].trim()) return false;
+    const plan = MaweSegmentOps.previewMerge(indexes, true);
+    if (!plan) return true;
+    const merge = separator => MaweSegmentOps.mergeSegments(indexes, onMerged, sourceIndex,
+      { snapshot: plan.snapshot, separator });
+    // Existing whitespace is authoritative and costs no request.
+    if (/\s$/u.test(parts[0]) || /^\s/u.test(parts[1])) {
+      merge('');
+      return true;
+    }
+    const payload = { ...spacingPayload(jev, parts), automatic: true };
+    const context = MaweAiTextTasks.captureTaskContext();
+    MaweAiTasks.begin('jev-spacing', payload, STRUCT_TASK_LABELS['jev-spacing'], {
+      beforeComplete: async (isCurrent, result, onWait) => {
+        if (!await MaweAiTextTasks.waitForTaskApply(context, isCurrent, onWait)) return false;
+        const current = MaweAiSettings.serverSettings?.jev;
+        if (!isCurrent() || !MaweAiSettings.aiEnabled() || !current?.autoSpacing ||
+            current.model !== jev.model || current.provider !== jev.provider ||
+            (jev.provider === 'bailian' && current.bailianHost !== jev.bailianHost) ||
+            MaweCoreState.waveformEditor?.cueQuickEdit ||
+            MaweSegmentOps.previewMerge(indexes)?.snapshot !== plan.snapshot ||
+            (result.useLocal !== true && !['', ' '].includes(result.separator))) {
+          throw new Error(MAWE_I18N.translateText('Jev 判断失败，字幕未修改。'));
+        }
+        if (!merge(result.useLocal === true ? undefined : result.separator)) return false;
+        if (result.useLocal === true) MaweHint.flashHint(MAWE_I18N.translateText('Jev 未给出判断，已按原规则合并。'), 'warning');
+        return true;
+      },
+    }).catch(error => MaweHint.flashHint(error.message || 'AI 任务失败', 'invalid'));
+    return true;
+  }
+
+  function runSmartMerge(targets = [], spacingOnly = false) {
     if (!MaweAiSettings.serverAvailable()) {
       MaweHint.flashHint('AI 功能仅在本地服务器版编辑器可用（当前通过 file:// 打开）', 'invalid');
       return;
@@ -205,13 +257,31 @@ export function initMaweAiStructureTasks() {
     }
     const parts = cues.map(cue => cue.text);
     const { id, text, start, end } = plan.merged;
-    beginStructureTask('ai-smart-merge', {
+    const tr = message => MAWE_I18N?.translateText?.(message) || message;
+    const kind = spacingOnly ? 'jev-spacing' : 'ai-smart-merge';
+    const jev = MaweAiSettings.serverSettings?.jev;
+    const bailian = jev?.provider === 'bailian';
+    if (spacingOnly) {
+      if (parts.length !== 2 || !jev?.hasApiKey || (bailian && !jev.bailianHost)) {
+        const problem = !bailian ? '请检查 Jev 模型和密钥。' : !jev.hasApiKey
+          ? '请先在启动器保存千问转写密钥。' : '请检查千问转写密钥、地域和工作空间 ID。';
+        MaweHint.flashHint(tr(problem), 'invalid');
+        return;
+      }
+      const destination = MaweAiSettings.decisionLabel(jev) + (bailian && !jev.bailianHost.startsWith('trial.') ? '\n' + jev.bailianHost : '');
+      if (!window.confirm(destination + '\n' + tr('仅发送两句交界处各最多 48 个字符，可能计费。查看合并预览？'))) return;
+    }
+    beginStructureTask(kind, spacingOnly ? spacingPayload(jev, parts) : {
       mergedId: id, mergedText: text, parts,
       lang: MaweAiTextTasks.detectTaskLang([{ text }]),
     }, (result, context) => {
-      const after = String(result?.texts?.[id] || '');
+      const separator = spacingOnly ? result?.separator : undefined;
+      if (spacingOnly && (!['', ' '].includes(separator) || MaweSegmentOps.previewMerge(indexes)?.snapshot !== plan.snapshot)) {
+        throw new Error(tr('Jev 判断失败，字幕未修改。'));
+      }
+      const after = spacingOnly ? MaweSegmentOps.previewMerge(indexes, false, separator).merged.text : String(result?.texts?.[id] || '');
       const secondary = plan.mergedExtension;
-      const tr = message => MAWE_I18N?.translateText?.(message) || message;
+      const decision = spacingOnly ? tr(separator ? '插入一个空格' : '不添加空格') : '';
       const rows = [{
         id, index: indexes[0], start, end, before: parts.join('\n'), after,
         structure: secondary ? tr('副字幕') + ' ' + plan.secondaryCount + ' → 1\n' + secondary.text
@@ -228,9 +298,10 @@ export function initMaweAiStructureTasks() {
       const apply = async selected => {
         if (!await MaweAiTextTasks.waitForTaskApply(context)) return [];
         if (!refresh(selected).some(row => !row.conflict)) return [];
-        return MaweSegmentOps.mergeSegments(indexes, null, null, { text: after, snapshot: plan.snapshot }) ? [id] : [];
+        return MaweSegmentOps.mergeSegments(indexes, null, null, { text: after, snapshot: plan.snapshot, separator }) ? [id] : [];
       };
-      if (!MaweAiPreview.present({ label: 'AI 智能合并 · ' + parts.length + ' → 1', rows, refresh, apply })) {
+      const label = spacingOnly ? MaweAiSettings.decisionLabel(jev) + ' · ' + decision : 'AI 智能合并 · ' + parts.length + ' → 1';
+      if (!MaweAiPreview.present({ label, rows, refresh, apply })) {
         throw new Error('无法保存 AI 建议，请先处理已有结果');
       }
     }).catch(error => MaweHint.flashHint(error.message || 'AI 任务失败', 'invalid'));
@@ -482,6 +553,7 @@ export function initMaweAiStructureTasks() {
 
 
   MaweAiStructureTasks = Object.freeze({
+    tryAutoMerge,
     runSmartMerge,
     runSuggestSplit,
     runTimecodeItems,

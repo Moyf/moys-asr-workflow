@@ -646,6 +646,7 @@ function providerGateHarness({ providers, storedTaskMemory = {}, backendProvider
     setTestConnectionAttention() {}, setSettingsSaveStatus() {}, clearSettingsErrors() {}, fillProviderSelects() {},
     providerLabel: (item) => item.label,
     renderProviderKeyStatus() {}, renderLlmVerification() {},
+    refreshJev() {},
     renderAutoPostprocessState() {},
     persistAutoPlanSoon() {},
   });

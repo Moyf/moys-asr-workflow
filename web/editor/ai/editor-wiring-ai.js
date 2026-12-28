@@ -13,6 +13,7 @@ import { MaweAiTasks } from './editor-ai-tasks.js';
 import { MaweAiStructureTasks } from './editor-ai-structure-tasks.js';
 import { wireEditorSpeechRange } from './editor-speech-range.js';
 import { MAWE_I18N } from '../../shared/editor-i18n.js';
+import { wireJevSettings } from '../../shared/jev-settings.js';
 
 export let MaweAi;
 
@@ -66,8 +67,10 @@ export function initMaweAiWiring() {
 
 
   function wireSettingsControls() {
+    const refreshJev = wireJevSettings(jev => MaweAiSettings.saveSettings({ jev }));
     const saving = () => element('ai-settings-save')?.matches(':disabled');
     document.addEventListener('mawe:ai-settings-updated', () => {
+      refreshJev(MaweAiSettings.serverSettings?.jev);
       if (!saving() && !MaweAiSettings.hasDraft) MaweAiSettings.fillSettingsPanel();
     });
     window.addEventListener('focus', () => {
@@ -158,6 +161,7 @@ export function initMaweAiWiring() {
   // 公共门面：右键菜单等外部模块只感知 MaweAi，不直接依赖两个子门面。
   MaweAi = Object.freeze({
     aiEnabled: () => MaweAiSettings.aiEnabled(),
+    tryAutoMerge: MaweAiStructureTasks.tryAutoMerge,
     serverAvailable: () => MaweAiSettings.serverAvailable(),
     canFillTiming: targets => Boolean(MaweAiStructureTasks?.missingTimingTargets(targets).length),
     fillTiming: targets => MaweAiStructureTasks?.runTimecodeItems(targets, true),

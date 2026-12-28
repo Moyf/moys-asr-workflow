@@ -32,6 +32,10 @@ export function initMaweAiSettings() {
     return item?.model ? [item.label || item.id, item.model].join(' · ') : '';
   }
 
+  function decisionLabel(config) {
+    return (config.provider === 'bailian' ? 'Alibaba Cloud' : 'TypeSafe') + ' · ' + config.model;
+  }
+
   function acceptSettings(body) {
     serverSettings = body;
     document.dispatchEvent?.(new CustomEvent('mawe:ai-settings-updated'));
@@ -90,7 +94,7 @@ export function initMaweAiSettings() {
     }
     ++revision;
     loadPromise = null;
-    draft = false;
+    if (!('jev' in payload)) draft = false;
     return acceptSettings(body);
   }
 
@@ -216,6 +220,7 @@ export function initMaweAiSettings() {
   MaweAiSettings = Object.freeze({
     selectedProvider,
     modelLabel,
+    decisionLabel,
     markEdited() { draft = true; },
     get hasDraft() { return draft; },
     aiEnabled,

@@ -398,6 +398,18 @@ export function initMaweAiTasks() {
     const current = active;
     renderTask({ stage: 'submitting', percent: 0 });
     async function submit() {
+      if (kind === 'jev-spacing') {
+        const settings = await MaweAiSettings.fetchSettings({ force: true });
+        if (current.cancelRequested) { markCancelled(); return; }
+        if ((payload.automatic && (!MaweAiSettings.aiEnabled() || !settings?.jev?.autoSpacing)) ||
+            !settings?.jev?.hasApiKey || settings.jev.model !== payload.expectedModel ||
+            (settings.jev.provider || 'typesafe') !== payload.expectedProvider ||
+            (payload.expectedProvider === 'bailian' && settings.jev.bailianHost !== payload.expectedHost)) {
+          throw new Error(MAWE_I18N.translateText('快速判断设置已变更，请重新确认。'));
+        }
+        current.model = MaweAiSettings.decisionLabel(settings.jev);
+        renderTask({ stage: 'submitting', percent: 0 });
+      }
       if (kind.startsWith('ai-') && kind !== 'ai-timecode-items') {
         const previous = MaweAiSettings.selectedProvider();
         const settings = await MaweAiSettings.fetchSettings({ force: true });
@@ -429,7 +441,7 @@ export function initMaweAiTasks() {
         return;
       }
       renderTask(body.task);
-      current.timer = setInterval(() => { tick(); }, POLL_INTERVAL_MS);
+      current.timer = setInterval(() => { tick(); }, kind === 'jev-spacing' ? 150 : POLL_INTERVAL_MS);
     }
     submit().catch((error) => {
       if (active !== current || current.settled) return;
@@ -501,6 +513,10 @@ export function initMaweAiTasks() {
     });
     addSeparator();
     const structure = MaweAiStructureTasks;
+    addEntry('Jev 判断合并空格…', () => structure?.runSmartMerge(targets, true), {
+      disabled: targets.length !== 2 || Math.abs(targets[0] - targets[1]) !== 1,
+      hint: '请选择相邻两句含文字的主字幕。',
+    });
     const timecodeReady = Boolean(MaweBoot.SERVER_CONFIG?.sourceMediaId && !MaweProjectMediaInputs?.currentMediaBlobUrl);
     addEntry('AI 拆分建议…', () => structure?.runSuggestSplit(targets), {
       disabled: !hasTargets,

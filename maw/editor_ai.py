@@ -26,6 +26,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from maw import jev
 from maw.editor_assistant import context_block, run_chat, run_combo
 from maw.editor_speech import run_speech_range
 from maw.gui_config import load_env, save_env
@@ -111,6 +112,7 @@ def read_settings(env_path: Path) -> dict[str, Any]:
         "ok": True,
         "providerId": provider_id,
         "providers": provider_payloads(env_path),
+        "jev": jev.settings(env_path),
         "baseUrl": values["baseUrl"],
         "model": values["model"],
         "reasoningMode": normalize_reasoning_mode(values["reasoningMode"]),
@@ -137,6 +139,9 @@ def resolve_llm_settings(env_path: Path, provider_id: str | None = None) -> LlmS
 
 def write_settings(env_path: Path, payload: Mapping[str, Any]) -> dict[str, Any]:
     """校验并保存 AI 设置；返回保存后的读取视图（key 只以掩码回传）。"""
+    if isinstance(payload.get("jev"), dict):
+        jev.save_settings(env_path, payload["jev"])
+        return read_settings(env_path)
     provider_id = str(payload.get("providerId") or "").strip()
     preset = preset_by_id(provider_id)
     if preset.id != provider_id:
@@ -709,6 +714,7 @@ class _CancelProbe:
 
 
 TASK_RUNNERS: dict[str, TaskRunner] = {
+    "jev-spacing": jev.run_spacing,
     "ai-instruct": lambda env_path, payload, report, cancel: run_ai_text_task(
         "ai-instruct", env_path, payload, report, cancel),
     "ai-proofread": lambda env_path, payload, report, cancel: run_ai_text_task(

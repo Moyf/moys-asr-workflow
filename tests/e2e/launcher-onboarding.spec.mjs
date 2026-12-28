@@ -12,9 +12,17 @@ async function desktop(page, overrides = {}) {
   await page.addInitScript(({ config, overrides }) => {
     window.calls = [];
     window.prefs = [];
+    config.jev = { provider: 'bailian', model: 'decision-model', hasApiKey: true, hasBailianKey:true, bailianHost:'trial.cn-beijing.maas.aliyuncs.com' };
     window.pywebview = { api: new Proxy({}, { get(_, method) {
       if (method === 'then') return;
       if (method === 'check_ffmpeg') return async () => ({ ok: true, found: !window.missingTools });
+      if (method === 'save_jev_settings') return async payload => {
+        window.lastJev = payload;
+        config.jev = payload.provider === 'bailian'
+          ? { ...config.jev, autoSpacing:payload.autoSpacing, provider:'bailian', model:'decision-model', hasApiKey:true, hasTypeSafeKey:false }
+          : { ...config.jev, provider:'typesafe', model: payload.model, hasApiKey: !payload.clearApiKey && !!payload.apiKey };
+        return { ok: true, jev: config.jev };
+      };
       if (method === 'get_config') return async () => {
         const guiLang = localStorage.getItem('test.firstLang') || '';
         return { ...config, firstLauncherRun: !guiLang, guiLang, ...overrides };
@@ -78,6 +86,75 @@ test('Qwen quick start checks tools and leaves the first file ready for manual s
   await expect(page.locator('#srtPath')).toHaveValue('interview.srt');
   await expect(page.locator('#start')).toBeEnabled();
   expect(await page.evaluate(() => window.calls.map(c => c.providerId))).toEqual(['qwen']);
+});
+
+test('Launcher Bailian choice uses the saved ASR connection without forwarding drafts', async ({ page }, info) => {
+  await desktop(page);
+  await go(page, 'skip');
+  await page.locator('#settingsButton').click();
+  await page.locator('#settingsLlmTab').click();
+  await page.locator('#jev-settings summary').click();
+  await expect(page.locator('#jev-provider')).toHaveValue('bailian');
+  await expect(page.locator('#jev-reuse')).toBeVisible();
+  expect(await page.locator('#jev-settings').innerText()).not.toMatch(/地域|工作空间|aliyuncs|北京|新加坡/);
+  await page.locator('#jev-provider').selectOption('typesafe');
+  await page.locator('#jev-key').fill('fake-unsaved');
+  await page.locator('#jev-provider').selectOption('bailian');
+  await expect(page.locator('#jev-key')).toBeHidden();
+  await expect(page.locator('#jev-clear')).toBeHidden();
+  await expect(page.locator('#jev-reuse')).toBeVisible();
+  await expect(page.locator('#jev-auto-spacing')).not.toBeChecked();
+  await page.locator('#jev-auto-spacing').check();
+  await page.locator('#jev-save').click();
+  await expect(page.locator('#jev-saved')).toBeVisible();
+  expect(await page.evaluate(()=>window.lastJev)).toEqual({provider:'bailian',autoSpacing:true,expectedHost:'trial.cn-beijing.maas.aliyuncs.com'});
+  await expect(page.locator('#jev-auto-spacing')).toBeChecked();
+  expect(await page.locator('#jev-auto-description').evaluate(el=>el.getBoundingClientRect().top-el.previousElementSibling.getBoundingClientRect().bottom)).toBeGreaterThanOrEqual(8);
+  await expect(page.locator('#jev-ready')).toBeVisible();
+  for(const width of [1200,620]){
+    await page.setViewportSize({width,height:800});
+    await page.locator('#jev-settings').screenshot({path:info.outputPath('bailian-launcher-'+width+'.png')});
+    const metrics=await page.locator('#jev-settings').evaluate(el=>({
+      overflow:el.scrollWidth-el.clientWidth,
+      gap:el.querySelector('#jev-bailian').getBoundingClientRect().top-el.querySelector('#jev-model').getBoundingClientRect().bottom
+    }));
+    expect(metrics.overflow).toBeLessThanOrEqual(1);
+    expect(metrics.gap).toBeGreaterThanOrEqual(8);
+  }
+});
+
+test('Launcher saves and clears a separate Jev key', async ({ page }, info) => {
+  await desktop(page);
+  await go(page, 'skip');
+  await page.locator('#settingsButton').click();
+  await page.locator('#settingsLlmTab').click();
+  await page.locator('#jev-settings summary').click();
+  await page.locator('#jev-provider').selectOption('typesafe');
+  await page.locator('#jev-obtain').click();
+  expect(await page.evaluate(() => window.opened)).toBe('https://console.typesafe.ai/');
+  await page.locator('#jev-key').fill('fake-verified');
+  await page.locator('#jev-save').click();
+  await expect(page.locator('#jev-ready')).toBeVisible();
+  await expect(page.locator('#jev-saved')).toBeVisible();
+  await expect(page.locator('#jev-key')).toHaveValue('');
+  await page.locator('#jev-settings').screenshot({ path: info.outputPath('launcher-jev.png') });
+  await page.setViewportSize({ width: 620, height: 700 });
+  await page.evaluate(() => { document.documentElement.dataset.theme = 'dark'; });
+  await page.locator('#jev-settings').screenshot({ path: info.outputPath('launcher-narrow.png'), animations: 'disabled' });
+  expect(await page.locator('#jev-settings').evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+  const gap = await page.locator('#jev-key').evaluate(el => el.getBoundingClientRect().top - el.previousElementSibling.getBoundingClientRect().bottom);
+  expect(gap).toBeGreaterThanOrEqual(8);
+  const summary = page.locator('#jev-settings summary');
+  await summary.scrollIntoViewIfNeeded();
+  const position = await summary.boundingBox();
+  for (const open of [false, true]) {
+    await page.mouse.click(position.x + 25, position.y + 24);
+    await expect(page.locator('#jev-settings')).toHaveJSProperty('open', open);
+    expect((await summary.boundingBox()).y).toBeCloseTo(position.y, 0);
+  }
+  page.once('dialog', d => d.accept());
+  await page.locator('#jev-clear').click();
+  await expect(page.locator('#jev-empty')).toBeVisible();
 });
 
 test('a first-run guide takes precedence and returns to the selected startup page when skipped', async ({ page }) => {

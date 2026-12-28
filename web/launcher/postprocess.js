@@ -2,11 +2,20 @@ import { createOcrPreview } from "./forms/launcher-ocr-preview.js";
 import { reasoningChoices, syncReasoningSelect } from "../shared/llm-reasoning.js";
 import { createReviewWorkbench } from "./workbench.js";
 import { createComboPresets } from "./combo-presets.js";
+import { wireJevSettings } from "../shared/jev-settings.js";
 
 export function initLauncherPostprocess(launcherRuntime) {
   "use strict";
 
   const $ = (id) => document.getElementById(id);
+  const refreshJev = wireJevSettings(payload => launcherRuntime.backend === "real"
+    ? bridge("save_jev_settings", payload) : null);
+  $("jev-settings")?.addEventListener("toggle", () => {
+    if (launcherRuntime.backend === "real" && $("jev-settings").open) {
+      void refreshPostprocessProviderStatus().catch(() => setSettingsSaveStatus(t("llm_refresh_failed"), "error"));
+    }
+  });
+  $("jev-obtain")?.addEventListener("click", () => bridge("open_url", { url: "https://console.typesafe.ai/" }));
   const panels = { waveform: "toolboxWaveformPanel", match: "toolboxMatchPanel", timestamps: "toolboxTimestampsPanel", scriptAlignment: "toolboxScriptAlignmentPanel", ocr: "toolboxOcrPanel", llm: "toolboxLlmPanel", replace: "toolboxReplacePanel", ffconcat: "toolboxFfconcatPanel", alignment: "toolboxAlignmentPanel", burnSubtitle: "toolboxBurnSubtitlePanel", extractAudio: "toolboxExtractAudioPanel" };
   const TASK_PROMPT_KEYS = { ai_cleanup: "toolbox_task_cleanup", proofread: "toolbox_task_proofread", resegment: "toolbox_task_resegment", combo: "combo_prompt", translate_en: "toolbox_task_translate_en", translate_zh: "toolbox_task_translate_zh" };
   const SUBTITLE_EXTS = new Set([".mosp", ".json", ".srt"]);
@@ -2180,6 +2189,7 @@ export function initLauncherPostprocess(launcherRuntime) {
     const providers = launcherRuntime.config?.postprocessProviders || [];
     if (!fresh.size || providers.some(item => !fresh.has(item.id))) return false;
     providerStatusApplied = request;
+    refreshJev(result.jev);
     const previous = providers.find(item => item.selected)?.id;
     providers.forEach((item) => {
       const next = fresh.get(String(item?.id || ""));
@@ -3381,6 +3391,7 @@ export function initLauncherPostprocess(launcherRuntime) {
 
   function initialize() {
     const config = launcherRuntime.config;
+    refreshJev(config?.jev, launcherRuntime.backend !== "real");
     if (!config?.postprocessProviders?.length) return;
     const selectedProvider = config.postprocessProviders.find((item) => item.selected)?.id || config.postprocessProviders[0].id;
     fillProviderSelects(selectedProvider);

@@ -101,6 +101,47 @@ class GuiWebBridgeTests(CompactContainerAssertions, unittest.TestCase):
         prefs_patcher.start()
         self.addCleanup(prefs_patcher.stop)
 
+    def test_jev_is_shared_separately_without_echoing_the_key(self) -> None:
+        from maw import editor_ai
+
+        with mock.patch.dict(os.environ, {"MAW_JEV_API_KEY": "", "MAW_JEV_MODEL": ""}):
+            before = editor_ai.read_settings(self.env_path)
+            saved = self.api.save_jev_settings({"model": "jev-latest", "apiKey": "fake-verified"})
+            self.assertTrue(saved["ok"])
+            self.assertEqual(saved["jev"]["provider"], "typesafe")
+            self.assertEqual(saved["jev"]["model"], "jev-latest")
+            self.assertTrue(saved["jev"]["hasApiKey"])
+            editor = editor_ai.read_settings(self.env_path)
+            self.assertEqual(editor["jev"], saved["jev"])
+            self.assertEqual(before["model"], editor["model"])
+            self.assertNotIn("fake-verified", str(editor))
+            editor_ai.write_settings(self.env_path, {"jev": {"model": "jev-next", "apiKey": ""}})
+            launcher = self.api.get_config({"postprocessOnly": True})
+            self.assertEqual(launcher["jev"]["model"], "jev-next")
+            self.assertTrue(launcher["jev"]["hasApiKey"])
+            self.assertNotIn("fake-verified", str(launcher))
+            editor_ai.write_settings(self.env_path, {"jev": {"model": "jev-next", "clearApiKey": True}})
+            self.assertFalse(self.api.get_config()["jev"]["hasApiKey"])
+
+    def test_bailian_decision_shares_asr_credentials_and_preserves_typesafe(self) -> None:
+        from maw import editor_ai
+
+        with mock.patch.dict(os.environ, {"MAW_JEV_API_KEY": "", "MAW_JEV_MODEL": "",
+                                          "DASHSCOPE_API_KEY": "fake-asr", "DASHSCOPE_REGION": "beijing",
+                                          "DASHSCOPE_WORKSPACE_ID": "llm-example"}):
+            self.api.save_jev_settings({"model": "jev-next", "apiKey": "fake-verified"})
+            saved = self.api.save_jev_settings({"provider": "bailian"})
+            editor = editor_ai.read_settings(self.env_path)["jev"]
+            self.assertEqual(editor, saved["jev"])
+            self.assertEqual(editor["model"], "decision-model")
+            self.assertTrue(editor["hasApiKey"])
+            self.assertNotIn("fake-", str(editor))
+            self.assertNotIn("fake-asr", self.env_path.read_text(encoding="utf-8"))
+            editor_ai.write_settings(self.env_path, {"jev": {"provider": "typesafe", "model": editor["typeSafeModel"]}})
+            current = self.api.get_config({"postprocessOnly": True})["jev"]
+            self.assertEqual(current["model"], "jev-next")
+            self.assertTrue(current["hasApiKey"])
+
     def test_launcher_and_editor_share_effective_model_without_exposing_key(self) -> None:
         from maw import editor_ai
 
@@ -114,7 +155,7 @@ class GuiWebBridgeTests(CompactContainerAssertions, unittest.TestCase):
         self.assertEqual(next(p["label"] for p in editor["providers"] if p["selected"]), "Local")
         editor_ai.write_settings(self.env_path, {**provider, "model": "from-editor"})
         refreshed = self.api.get_config({"postprocessOnly": True})
-        self.assertEqual(set(refreshed), {"postprocessProviders"})
+        self.assertEqual(set(refreshed), {"postprocessProviders", "jev"})
         current = next(p for p in refreshed["postprocessProviders"] if p["selected"])
         self.assertEqual(current["model"], "from-editor")
         self.assertNotIn("apiKey", current)

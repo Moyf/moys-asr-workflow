@@ -11,10 +11,10 @@ test.beforeAll(async () => {
 });
 test.afterAll(async () => { await server?.stop(); cleanupTempDir(directory); });
 
-async function start(page, results) {
+async function start(page, results, jev = { provider: 'typesafe', model: 'jev-latest', hasApiKey: true }) {
   const calls = [], saved = new Map(), terms = [];
   await disableOnboarding(page);
-  await page.route('**/api/ai/settings', route => route.fulfill({ json: { ok: true, providerId: 'custom', providers: [
+  await page.route('**/api/ai/settings', route => route.fulfill({ json: { ok: true, jev, providerId: 'custom', providers: [
     { id: 'custom', label: 'Test', model: '本机示例模型', baseUrl: 'http://127.0.0.1:1234/v1', reasoningMode: 'auto' },
   ] } }));
   await page.route('**/api/ai/library', route => {
@@ -31,6 +31,7 @@ async function start(page, results) {
   await page.route('**/api/ai/tasks', route => route.fulfill({ json: {
     ok: true, tasks: calls.map(({ kind }, i) => ({ id: String(i + 1), status: 'done',
       result: kind === 'ai-chat' ? { answer: '这里的达芬奇指剪辑软件。' }
+        : kind === 'jev-spacing' ? { separator: ' ' }
         : kind === 'ai-combo' ? { decisions: [{ action: 'resegment' }, { action: 'resegment' }], segments: [
           { id: 'a', start: 1000, end: 1400, text: '试试' },
           { id: 'a-combo-1', start: 1510, end: 2300, text: '达芬奇' },
@@ -59,6 +60,253 @@ async function start(page, results) {
   return { calls, saved, terms };
 }
 const cues = page => page.evaluate(() => AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments.map(c => c.text));
+
+test('Jev settings survive reload in the isolated server without saving the chat draft', async ({ page }) => {
+  await disableOnboarding(page);
+  await page.goto(server.url);
+  async function openSettings() {
+    await page.waitForFunction(() => Boolean(window.MaweCoreState?.waveformEditor));
+    await page.locator('#editor-settings-toggle').click();
+    await page.locator('#editor-settings-tab-ai').click();
+    await page.locator('#ai-feature-toggle').check();
+    await page.locator('#jev-settings summary').click();
+  }
+  await openSettings();
+  await expect(page.locator('#jev-empty')).toBeVisible();
+  await page.locator('#ai-model-input').fill('unsaved-demo');
+  await expect(page.locator('#jev-provider')).toHaveValue('bailian');
+  await expect(page.locator('#jev-missing')).toBeVisible();
+  await expect(page.locator('#jev-key')).toBeHidden();
+  await page.locator('#jev-provider').selectOption('typesafe');
+  await expect(page.locator('#jev-auto-spacing')).not.toBeChecked();
+  await page.locator('#jev-key').fill('fake-verified');
+  await page.locator('#jev-auto-spacing').check();
+  const response = page.waitForResponse(r => r.url().endsWith('/api/ai/settings') && r.request().method() === 'POST');
+  await page.locator('#jev-save').click();
+  const saved = await (await response).json();
+  expect(saved.jev).toMatchObject({ provider: 'typesafe', model: 'jev-latest', hasApiKey: true });
+  expect(JSON.stringify(saved)).not.toContain('fake-verified');
+  expect(saved.model).not.toBe('unsaved-demo');
+  await expect(page.locator('#ai-model-input')).toHaveValue('unsaved-demo');
+  await page.reload();
+  await openSettings();
+  await expect(page.locator('#jev-ready')).toBeVisible();
+  await expect(page.locator('#jev-key')).toHaveValue('');
+  await expect(page.locator('#jev-auto-spacing')).toBeChecked();
+  await page.locator('#jev-provider').selectOption('bailian');
+  await expect(page.locator('#jev-missing')).toBeVisible();
+  await expect(page.locator('#jev-clear')).toBeHidden();
+  await expect(page.locator('#jev-auto-spacing')).not.toBeChecked();
+  await page.locator('#jev-save').click();
+  await expect(page.locator('#jev-saved')).toBeVisible();
+  await page.reload();
+  await openSettings();
+  await expect(page.locator('#jev-provider')).toHaveValue('bailian');
+  await expect(page.locator('#jev-model')).toHaveValue('decision-model');
+  await expect(page.locator('#jev-key')).toBeHidden();
+  await page.locator('#jev-provider').selectOption('typesafe');
+  await expect(page.locator('#jev-ready')).toBeVisible();
+  page.once('dialog', d => d.accept());
+  await page.locator('#jev-clear').click();
+  await expect(page.locator('#jev-empty')).toBeVisible();
+});
+
+test('Jev automatic spacing applies C and adjacent shortcuts without preview, preserves quick edit and undo', async ({ page }) => {
+  const host = 'trial.cn-beijing.maas.aliyuncs.com';
+  const { calls } = await start(page, undefined, { provider: 'bailian', model: 'decision-model',
+    hasApiKey: true, hasBailianKey: true, bailianHost: host, autoSpacing: true });
+  await page.keyboard.press('c');
+  await expect.poll(() => cues(page)).toEqual(['试试达分奇 的剪辑工具']);
+  expect(calls).toHaveLength(1);
+  expect(calls[0].payload).toEqual({ automatic: true, expectedProvider: 'bailian', expectedModel: 'decision-model',
+    expectedHost: host, left: '试试达分奇', right: '的剪辑工具' });
+  await expect(page.locator('#ai-preview-open')).toBeHidden();
+  const quick = page.locator('.waveform-cue-quick-edit textarea');
+  await expect(quick).toBeVisible();
+  expect(await quick.evaluate(el => el.selectionStart)).toBe('试试达分奇 '.length);
+  await page.keyboard.press('Escape');
+  await page.evaluate(() => {
+    MaweHistory.performUndo();
+    MaweSettings.updateEditorSettings({ quickEditAfterMerge: false });
+    MaweSelection.selectOnly(1);
+  });
+  expect(await cues(page)).toEqual(['试试达分奇', '的剪辑工具']);
+  await page.route('**/api/ai/tasks', route => route.fulfill({ json: { ok: true,
+    tasks: [{ id: '2', status: 'done', result: { separator: '' } }] } }));
+  await page.keyboard.press('Control+Shift+a');
+  await expect.poll(() => cues(page)).toEqual(['试试达分奇的剪辑工具']);
+  await expect(quick).toBeHidden();
+  expect(calls).toHaveLength(2);
+});
+
+test('Jev automatic spacing ignores a late decision after an edit and honors local fallback', async ({ page }) => {
+  const { calls } = await start(page, undefined, { provider: 'typesafe', model: 'jev-latest', hasApiKey: true, autoSpacing: true });
+  await page.evaluate(() => MaweSettings.updateEditorSettings({ quickEditAfterMerge: false }));
+  let done = false;
+  await page.route('**/api/ai/tasks', route => route.fulfill({ json: { ok: true,
+    tasks: [{ id: String(calls.length), status: done ? 'done' : 'running',
+      result: calls.length === 1 ? { separator: ' ' } : { useLocal: true } }] } }));
+  await page.keyboard.press('c');
+  await expect.poll(() => calls.length).toBe(1);
+  await page.keyboard.press('c');
+  await page.evaluate(() => { AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments[0].text = '手动修改'; });
+  done = true;
+  await expect(page.locator('#ai-task-progress')).toHaveClass(/is-error/);
+  expect(await cues(page)).toEqual(['手动修改', '的剪辑工具']);
+  expect(calls).toHaveLength(1);
+  await page.keyboard.press('c');
+  await expect.poll(() => cues(page)).toEqual(['手动修改的剪辑工具']);
+  expect(calls).toHaveLength(2);
+});
+
+test('Jev automatic spacing limits disclosure and cancellation leaves both cues untouched', async ({ page }) => {
+  const { calls } = await start(page, undefined, { provider: 'typesafe', model: 'jev-latest', hasApiKey: true, autoSpacing: true });
+  await page.route('**/api/ai/tasks', route => route.fulfill({ json: { ok: true, tasks: [{ id: '1', status: 'running' }] } }));
+  await page.route('**/api/ai/task/cancel', route => route.fulfill({ json: { ok: true } }));
+  const left = 'private' + '🎬'.repeat(48), right = 'x'.repeat(48) + 'private';
+  await page.evaluate(([left, right]) => {
+    const [a,b] = AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments;
+    a.text = left;
+    b.text = right;
+  }, [left, right]);
+  await page.keyboard.press('c');
+  await expect.poll(() => calls.length).toBe(1);
+  expect(calls[0].payload).toMatchObject({ left: '🎬'.repeat(48), right: 'x'.repeat(48) });
+  expect(JSON.stringify(calls)).not.toContain('private');
+  await page.locator('#ai-task-progress-cancel').click();
+  await expect(page.locator('#ai-task-progress-label')).toContainText('已取消');
+  expect(await cues(page)).toEqual([left, right]);
+});
+
+test('Jev automatic spacing skips existing whitespace, disabled AI and speaker conflicts', async ({ page }) => {
+  const { calls } = await start(page, undefined, { provider: 'typesafe', model: 'jev-latest', hasApiKey: true, autoSpacing: true });
+  await page.evaluate(() => {
+    MaweSettings.updateEditorSettings({ quickEditAfterMerge: false });
+    AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments[0].text = '试试达分奇 ';
+  });
+  await page.keyboard.press('c');
+  expect(await cues(page)).toEqual(['试试达分奇 的剪辑工具']);
+  await page.evaluate(() => {
+    MaweHistory.performUndo();
+    const [a,b] = AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments;
+    a.text = '试试达分奇';
+    a.speaker = 'A';
+    b.speaker = 'B';
+    MaweSelection.selectRange(0, 1);
+  });
+  await page.keyboard.press('c');
+  expect(await cues(page)).toHaveLength(2);
+  await page.evaluate(() => {
+    AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments[1].speaker = 'A';
+    MaweSettings.updateEditorSettings({ aiEnabled: false });
+  });
+  await page.keyboard.press('c');
+  expect(await cues(page)).toHaveLength(1);
+  expect(calls).toHaveLength(0);
+});
+
+test('Bailian confirms the selected workspace before merging adjacent cues', async ({ page }, info) => {
+  const host = 'llm-example.cn-beijing.maas.aliyuncs.com';
+  const { calls } = await start(page, undefined, { provider: 'bailian', model: 'decision-model',
+    hasApiKey: true, hasBailianKey: true, bailianHost: host, hasTypeSafeKey: false });
+  await page.locator('#editor-settings-toggle').click();
+  await page.locator('#editor-settings-tab-ai').click();
+  await page.locator('#jev-settings summary').click();
+  await expect(page.locator('#jev-reuse')).toBeVisible();
+  expect(await page.locator('#jev-settings').innerText()).not.toMatch(/工作空间|aliyuncs|地域/);
+  await expect(page.locator('#jev-key')).toBeHidden();
+  await expect(page.locator('#jev-model')).toHaveJSProperty('readOnly', true);
+  await page.locator('#jev-settings').screenshot({path:info.outputPath('bailian-editor.png')});
+  await page.locator('#editor-settings-close').click();
+  await page.evaluate(() => MaweContextMenus.showContextMenu(100, 100, 0));
+  const actions = page.locator('.ctxmenu-submenu.ai-actions');
+  await actions.hover();
+  let consent = '';
+  page.once('dialog', d => { consent = d.message(); return d.accept(); });
+  await actions.getByRole('button', { name: /Jev/ }).click();
+  await page.locator('#ai-preview-open').click();
+  expect(consent).toContain(host);
+  expect(consent).toContain('decision-model');
+  expect(calls[0].payload).toMatchObject({expectedProvider:'bailian',expectedModel:'decision-model',expectedHost:host});
+  expect(calls[0].payload).not.toHaveProperty('apiKey');
+  expect(await cues(page)).toEqual(['试试达分奇', '的剪辑工具']);
+  await page.locator('#ai-preview-apply').click();
+  await expect.poll(() => cues(page)).toEqual(['试试达分奇 的剪辑工具']);
+});
+
+test('Jev spacing requires consent, previews the separator alone and undoes both cues', async ({ page }, info) => {
+  const { calls } = await start(page);
+  await page.locator('#editor-settings-toggle').click();
+  await page.locator('#editor-settings-tab-ai').click();
+  await page.locator('#jev-settings summary').click();
+  await expect(page.locator('#jev-ready')).toBeVisible();
+  const gap = await page.locator('#jev-key').evaluate(el => el.getBoundingClientRect().top - el.previousElementSibling.getBoundingClientRect().bottom);
+  expect(gap).toBeGreaterThanOrEqual(8);
+  await page.mouse.move(1, 1);
+  await page.locator('#jev-settings').screenshot({ path: info.outputPath('editor-jev.png') });
+  await page.locator('#editor-settings-panel').screenshot({ path: info.outputPath('editor-models.png') });
+  await page.locator('#editor-settings-close').click();
+  for (const accept of [false, true]) {
+    await page.evaluate(() => MaweContextMenus.showContextMenu(100, 100, 0));
+    const actions = page.locator('.ctxmenu-submenu.ai-actions');
+    await actions.hover();
+    page.once('dialog', d => accept ? d.accept() : d.dismiss());
+    await actions.getByRole('button', { name: /Jev/ }).click();
+    if (!accept) expect(calls).toEqual([]);
+  }
+  await page.locator('#ai-preview-open').click();
+  expect(calls).toHaveLength(1);
+  expect(calls[0]).toMatchObject({ kind: 'jev-spacing', payload: { left: '试试达分奇', right: '的剪辑工具' } });
+  expect(await cues(page)).toEqual(['试试达分奇', '的剪辑工具']);
+  await page.locator('#ai-preview-apply').click();
+  await expect.poll(() => cues(page)).toEqual(['试试达分奇 的剪辑工具']);
+  await page.evaluate(() => MaweHistory.performUndo());
+  expect(await cues(page)).toEqual(['试试达分奇', '的剪辑工具']);
+});
+
+test('Editor AI controls stay aligned and accessible in both settings widths', async ({ page }, info) => {
+  await start(page);
+  await page.locator('#editor-settings-toggle').click();
+  await page.locator('#editor-settings-tab-ai').click();
+  const summary = page.locator('#jev-settings summary');
+  await expect(summary).toBeInViewport({ ratio: 1 });
+  await page.locator('#editor-settings-panel').screenshot({ path: info.outputPath('ai-panel.png') });
+  for (const width of [720, 510]) {
+    await page.locator('#editor-settings-panel').evaluate((panel, width) => { panel.style.width = width + 'px'; }, width);
+    await summary.scrollIntoViewIfNeeded();
+    const bounds = await summary.boundingBox();
+    for (const open of [true, false]) {
+      await page.mouse.click(bounds.x + 26, bounds.y + 22);
+      await expect(page.locator('#jev-settings')).toHaveJSProperty('open', open);
+      expect((await summary.boundingBox()).y).toBeCloseTo(bounds.y, 0);
+    }
+    await summary.focus();
+    await page.keyboard.press('Enter');
+    await expect(summary).toBeFocused();
+    for (const field of ['#jev-key', '#jev-model', '#ai-api-key-input', '#ai-model-input']) {
+      const gap = await page.locator(field).evaluate(el => el.getBoundingClientRect().top - el.previousElementSibling.getBoundingClientRect().bottom);
+      expect(gap).toBeGreaterThanOrEqual(8);
+    }
+    await expect(page.locator('#jev-obtain')).toHaveAttribute('href', 'https://console.typesafe.ai/');
+    await page.locator('#jev-settings').scrollIntoViewIfNeeded();
+    expect(await page.locator('#editor-settings-page-ai').evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+    for (const theme of ['light','dark']) {
+      await page.evaluate(t => { document.documentElement.dataset.theme = t; }, theme);
+      await page.locator('#jev-settings').screenshot({ path: info.outputPath('editor-' + width + '-' + theme + '.png'), animations: 'disabled' });
+    }
+    await summary.evaluate(el => el.scrollIntoView({ block: 'start' }));
+    const scrolled = await summary.boundingBox();
+    await page.keyboard.press('Space');
+    await expect(page.locator('#jev-settings')).toHaveJSProperty('open', false);
+    await expect(summary).toBeFocused();
+    expect((await summary.boundingBox()).y).toBeCloseTo(scrolled.y, 0);
+    for (const open of [true, false]) {
+      await page.mouse.click(scrolled.x + 26, scrolled.y + 22);
+      await expect(page.locator('#jev-settings')).toHaveJSProperty('open', open);
+      expect((await summary.boundingBox()).y).toBeCloseTo(scrolled.y, 0);
+    }
+  }
+});
 
 test('Launcher and Editor refresh saved models on focus without sending drafts or stale requests', async ({ page, context }, info) => {
   const { calls } = await start(page);
@@ -152,6 +400,8 @@ test('project context, optional sticker, scoped chat and editable suggestions', 
   await page.locator('#project-ai-topic').fill('调色课程');
   await page.locator('#project-ai-glossary').fill('达分奇 → 达芬奇');
   await expect(page.locator('#project-ai-share')).not.toBeChecked();
+  const fieldGap = await page.locator('#project-ai-topic').evaluate(el => el.getBoundingClientRect().top - el.previousElementSibling.getBoundingClientRect().bottom);
+  expect(fieldGap).toBeGreaterThanOrEqual(8);
   await page.locator('#project-settings-panel').screenshot({ path: info.outputPath('context.png') });
   await page.locator('#project-settings-close').click();
   await page.screenshot({ path: info.outputPath('mascot.png') });
@@ -293,6 +543,7 @@ test('assistant keeps subtitles, chat and preset names intact in compact localiz
   for (const [lang, title] of [
     ['en', 'Moy selection assistant'], ['zh-TW', 'Moy 選取範圍助手'], ['ja', 'Moy 選択アシスタント'],
   ]) {
+    if (lang === 'ja') await page.setViewportSize({ width: 390, height: 844 });
     await page.locator('#language-toggle').evaluate((el, value) => {
       el.value = value;
       el.dispatchEvent(new Event('change', { bubbles: true }));

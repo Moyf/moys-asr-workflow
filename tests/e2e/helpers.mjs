@@ -53,7 +53,7 @@ function pythonCommandArgs(args) {
 
 function buildE2EProcessEnv(extra = {}, { isolateAiSettings = false } = {}) {
   const inherited = isolateAiSettings ? Object.fromEntries(Object.keys(process.env)
-    .filter((key) => !/^(MAW_POSTPROCESS_|DASHSCOPE_API_KEY$|MAW_ENV_FILE$)/i.test(key))
+    .filter((key) => !/^(MAW_POSTPROCESS_|MAW_JEV_|DASHSCOPE_|MAW_ENV_FILE$)/i.test(key))
     .map((key) => [key, process.env[key]])) : process.env;
   const environment = { ...inherited, ...extra };
   // An inherited PYTHONPATH can reintroduce packages from a different

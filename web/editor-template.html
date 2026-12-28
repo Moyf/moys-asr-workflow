@@ -2197,22 +2197,85 @@ __WAVEFORM_CSS__
 <span class="editor-settings-group-heading" id="default-sticker-root-title">默认文件夹</span>
 <div class="editor-settings-group" role="group" aria-labelledby="default-sticker-root-title"><div class="editor-settings-sub-group"><label class="editor-settings-item" for="sticker-root-input">默认目录</label><div class="sticker-root-controls"><input type="text" id="sticker-root-input" placeholder="输入绝对路径" autocomplete="off" aria-describedby="sticker-root-status"><button type="button" id="sticker-root-read">应用</button></div><p class="editor-settings-hint" id="sticker-root-status" role="status" aria-live="polite"></p><small class="editor-settings-hint">工程设置中的覆盖目录优先；清空覆盖后恢复使用默认目录。</small></div></div>
 </div>
-  <div class="editor-settings-page" id="editor-settings-page-ai" role="tabpanel" aria-labelledby="editor-settings-tab-ai" hidden><div class="editor-settings-group agent-bridge-preferences"><label class="toggle editor-settings-item"><input type="checkbox" id="agent-bridge-review-internal"> <span data-agent-en="Review internal AI suggestions before applying" data-agent-zh="内置 AI 建议应用前核对">内置 AI 建议应用前核对</span></label><label class="toggle editor-settings-item"><input type="checkbox" id="agent-bridge-review-external"> <span data-agent-en="Review external AI suggestions before applying" data-agent-zh="外部 AI 建议应用前核对">外部 AI 建议应用前核对</span></label></div><span class="editor-settings-group-heading" id="ai-feature-title">AI 辅助</span>
-<p class="editor-settings-hint" data-agent-en="Color and sticker changes still require preview, and gaps still require confirmation even when review is off. Internal review applies only to supported tasks." data-agent-zh="关闭核对后，颜色和表情包仍须预览，空隙仍须确认；内置 AI 核对仅对已支持的任务生效。">关闭核对后，颜色和表情包仍须预览，空隙仍须确认；内置 AI 核对仅对已支持的任务生效。</p><div class="editor-settings-group" role="group" aria-labelledby="ai-feature-title"><div class="editor-settings-sub-group"><label class="toggle editor-settings-item" title="开启后显示内置 AI 处理入口；关闭不影响外部 AI 连接，停止外部访问请撤销授权"><input type="checkbox" id="ai-feature-toggle"> 启用内置 AI 功能</label>
+  <div class="editor-settings-page" id="editor-settings-page-ai" role="tabpanel" aria-labelledby="editor-settings-tab-ai" hidden>
+  <span class="editor-settings-group-heading" id="ai-feature-title">AI 辅助</span>
+  <div class="editor-settings-group" role="group" aria-labelledby="ai-feature-title"><div class="editor-settings-sub-group"><label class="toggle editor-settings-item" title="开启后显示内置 AI 处理入口；关闭不影响外部 AI 连接，停止外部访问请撤销授权"><input type="checkbox" id="ai-feature-toggle"> 启用内置 AI 功能</label>
 <label class="toggle editor-settings-item"><input type="checkbox" id="ai-assistant-toggle"> 在编辑器角落显示 Moy 选区助手</label>
 <small class="editor-settings-hint">启用内置 AI 后可用。选中主字幕，点击角落的 Moy 即可提问、修改或运行组合工作流。</small>
-<small class="editor-settings-hint">供应商、模型与密钥与 Launcher 工具箱共享同一份配置，改一处两边同步；密钥保存在本机 .env，不会上传。</small></div></div>
-<span class="editor-settings-group-heading" id="ai-provider-title">供应商与模型</span>
-<div class="editor-settings-group" role="group" aria-labelledby="ai-provider-title"><div class="editor-settings-sub-group">
-<label class="editor-settings-item" for="ai-provider-select">供应商</label><select id="ai-provider-select" class="editor-settings-item"></select>
-<label class="editor-settings-item" for="ai-base-url-input">API URL</label><input type="text" id="ai-base-url-input" class="editor-settings-item" placeholder="https://api.example.com/v1" autocomplete="off" spellcheck="false">
-<label class="editor-settings-item" for="ai-model-input">模型</label><input type="text" id="ai-model-input" class="editor-settings-item" list="ai-model-datalist" placeholder="模型 ID" autocomplete="off" spellcheck="false"><datalist id="ai-model-datalist"></datalist>
-<label class="editor-settings-item" for="ai-api-key-input">API Key</label><input type="password" id="ai-api-key-input" class="editor-settings-item" placeholder="留空保持当前密钥不变" autocomplete="new-password" aria-describedby="ai-api-key-status">
-<small class="editor-settings-hint" id="ai-api-key-status" role="status" aria-live="polite"></small>
-<label class="editor-settings-item" for="ai-reasoning-select">思考强度</label><select id="ai-reasoning-select" class="editor-settings-item" aria-describedby="ai-reasoning-note"><option value="off">关闭思考</option><option value="auto">自动</option><option value="on">开启思考</option><option value="none">关闭 (none)</option><option value="minimal">极低 (minimal)</option><option value="low">低</option><option value="medium">中</option><option value="high">高</option><option value="xhigh">超高 (xhigh)</option><option value="max">最高 (max)</option></select>
-<small id="ai-reasoning-note" class="editor-settings-hint" hidden>未确认可用档位。建议选自动，手动指定可能被拒绝。</small>
-<div class="ai-settings-actions"><button type="button" id="ai-settings-save">保存设置</button><button type="button" id="ai-settings-test">测试连接</button><button type="button" id="ai-models-refresh" title="从供应商拉取可用模型列表">拉取模型</button></div>
-<p class="editor-settings-hint" id="ai-settings-status" role="status" aria-live="polite"></p></div></div>
+</div>
+    <div class="editor-settings-group agent-bridge-preferences"><label class="toggle editor-settings-item"><input type="checkbox" id="agent-bridge-review-internal"> <span data-agent-en="Review internal AI suggestions before applying" data-agent-zh="内置 AI 建议应用前核对">内置 AI 建议应用前核对</span></label><label class="toggle editor-settings-item"><input type="checkbox" id="agent-bridge-review-external"> <span data-agent-en="Review external AI suggestions before applying" data-agent-zh="外部 AI 建议应用前核对">外部 AI 建议应用前核对</span></label>
+      <p class="editor-settings-hint" data-agent-en="Color and sticker changes still require preview, and gaps still require confirmation even when review is off. Internal review applies only to supported tasks." data-agent-zh="关闭核对后，颜色和表情包仍须预览，空隙仍须确认；内置 AI 核对仅对已支持的任务生效。">关闭核对后，颜色和表情包仍须预览，空隙仍须确认；内置 AI 核对仅对已支持的任务生效。</p>
+    </div>
+  </div>
+  <details id="jev-settings" class="editor-settings-group">
+    <summary>
+      <span class="jev-symbol"><svg aria-hidden="true" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M13.5 2 4 14h7l-.5 8L20 10h-7l.5-8Z"/></svg></span>
+      <span class="jev-heading"><strong>Jev 快速判断</strong><span>合并相邻主字幕时，判断两句之间是否需要空格。</span></span>
+      <span class="jev-state" role="status">
+        <span id="jev-ready" hidden>已配置密钥</span>
+        <span id="jev-empty">未配置密钥</span>
+      </span>
+      <svg aria-hidden="true" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>
+    </summary>
+    <div class="jev-body">
+      <div class="jev-fields">
+        <div>
+          <label for="jev-provider">判断服务</label>
+          <select id="jev-provider">
+            <option value="bailian">阿里云百炼</option>
+            <option value="typesafe">TypeSafe Jev</option>
+          </select>
+        </div>
+        <div>
+          <label for="jev-model">模型 ID</label>
+          <input type="text" id="jev-model" value="decision-model" readonly autocomplete="off" spellcheck="false" maxlength="84">
+        </div>
+        <div id="jev-credentials" hidden>
+          <div class="jev-key-title">
+            <label for="jev-key">TypeSafe API Key</label>
+            <a id="jev-obtain" href="https://console.typesafe.ai/" target="_blank" rel="noopener noreferrer"><span>获取密钥</span><svg aria-hidden="true" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M7 17 17 7M7 7h10v10"/></svg></a>
+          </div>
+          <input id="jev-key" type="password" autocomplete="new-password" spellcheck="false" placeholder="留空保持当前密钥不变">
+        </div>
+        <div id="jev-bailian" hidden>
+          <span id="jev-reuse" hidden>沿用千问转写密钥，无需另填。</span>
+          <span id="jev-missing" hidden>请先在启动器保存千问转写密钥。</span>
+          <span id="jev-invalid" hidden>请检查千问转写密钥、地域和工作空间 ID。</span>
+        </div>
+      </div>
+      <div class="jev-auto">
+        <label for="jev-auto-spacing">
+          <input type="checkbox" id="jev-auto-spacing" aria-describedby="jev-auto-description" disabled>
+          <span>合并时自动判断空格</span>
+        </label>
+        <p id="jev-auto-description">启用内置 AI 后，合并两条相邻主字幕时自动发送交界处各最多 48 个字符到所选服务，可能计费。结果直接应用，可撤销。</p>
+      </div>
+      <div class="jev-actions">
+        <button id="jev-save" type="button" class="primary">保存 Jev 设置</button>
+        <button id="jev-clear" hidden type="button" class="ghost" disabled>清除 Jev 密钥</button>
+        <span role="status" aria-live="polite">
+          <span id="jev-saved" hidden>已保存到本机</span>
+          <span id="jev-error" hidden>未能保存，请检查 Jev 模型 ID 和密钥。</span>
+        </span>
+      </div>
+      <p class="jev-usage">需要先预览时，选中相邻两句，右键选择「AI 处理 → Jev 判断合并空格」。</p>
+    </div>
+  </details>
+  <div class="editor-settings-group ai-provider-card" role="group" aria-labelledby="ai-provider-title">
+    <div class="ai-provider-heading">
+      <strong id="ai-provider-title">供应商与模型</strong>
+      <small class="editor-settings-hint">与启动器共用模型和密钥。密钥保存在本机。</small>
+    </div>
+    <div class="ai-provider-fields">
+    <div class="ai-control"><label class="editor-settings-item" for="ai-provider-select">供应商</label><select id="ai-provider-select" class="editor-settings-item"></select></div>
+    <div class="ai-control"><label class="editor-settings-item" for="ai-model-input">模型</label><input type="text" id="ai-model-input" class="editor-settings-item" list="ai-model-datalist" placeholder="模型 ID" autocomplete="off" spellcheck="false"><datalist id="ai-model-datalist"></datalist></div>
+    <div class="ai-control ai-full"><label class="editor-settings-item" for="ai-base-url-input">API URL</label><input type="text" id="ai-base-url-input" class="editor-settings-item" placeholder="https://api.example.com/v1" autocomplete="off" spellcheck="false"></div>
+    <div class="ai-control"><label class="editor-settings-item" for="ai-api-key-input">API Key</label><input type="password" id="ai-api-key-input" class="editor-settings-item" placeholder="留空保持当前密钥不变" autocomplete="new-password" aria-describedby="ai-api-key-status"><small class="editor-settings-hint" id="ai-api-key-status" role="status" aria-live="polite"></small></div>
+    <div class="ai-control"><label class="editor-settings-item" for="ai-reasoning-select">思考强度</label><select id="ai-reasoning-select" class="editor-settings-item" aria-describedby="ai-reasoning-note"><option value="off">关闭思考</option><option value="auto">自动</option><option value="on">开启思考</option><option value="none">关闭 (none)</option><option value="minimal">极低 (minimal)</option><option value="low">低</option><option value="medium">中</option><option value="high">高</option><option value="xhigh">超高 (xhigh)</option><option value="max">最高 (max)</option></select><small id="ai-reasoning-note" class="editor-settings-hint" hidden>未确认可用档位。建议选自动，手动指定可能被拒绝。</small></div>
+    </div>
+    <div class="ai-settings-actions"><button type="button" id="ai-settings-save">保存设置</button><button type="button" id="ai-settings-test">测试连接</button><button type="button" id="ai-models-refresh" title="从供应商拉取可用模型列表">拉取模型</button></div>
+    <p class="editor-settings-hint" id="ai-settings-status" role="status" aria-live="polite"></p>
+  </div>
 </div>
   <div class="editor-settings-page" id="editor-settings-page-easter-eggs" role="tabpanel" aria-labelledby="editor-settings-tab-easter-eggs" hidden>
 

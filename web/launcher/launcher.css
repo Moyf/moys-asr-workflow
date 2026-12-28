@@ -5074,6 +5074,7 @@ html[data-theme="light"] .mawe-tooltip .mawe-tooltip-text {
 /* 新手引导：场景选择、转写设置和编辑器入口。 */
 #pageOnboarding .page-scroll { padding: 0 22px 28px; scrollbar-gutter: stable both-edges; }
 .guide-wrap { max-width: 790px; margin: 0 auto; }
+#jev-settings .jev-actions button { min-height: 34px; }
 .guide-welcome, .guide-check {
   display: flex;
   align-items: center;

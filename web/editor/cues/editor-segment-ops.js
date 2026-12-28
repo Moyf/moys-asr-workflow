@@ -104,7 +104,7 @@ function firstGroupSpeakerMergeConflict(groups) {
   // 把主轨连续下标 sorted 合并为一条，并维护 group 引用与组时间范围。
   // 入口先检查说话人；这里再次守卫，避免内部调用静默清除身份。
 // Everything before the splice is also used by the read-only AI preview.
-function planMerge(sorted, sources, syncImpact) {
+function planMerge(sorted, sources, syncImpact, separator = undefined) {
   const { segs, extensionTrack, extensionMergeSegments, extensionColorGroup } = sources;
   const stickerGroup = AsrEditorUtils.resolveMergedGroupInheritance(
     AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments, sorted, 'sticker', 'sticker_ref',
@@ -116,7 +116,7 @@ function planMerge(sorted, sources, syncImpact) {
   // items 层同步裁掉被折叠的符号，保持 items 拼接 == 合并文本。
   const mainJoin = AsrEditorUtils.joinSegmentTextsMassFold(
     segs,
-    MaweMultiSubtitleCore.mergeJoinSeparatorForMode(MaweMultiSubtitleCore.getMainSubtitleSplitMode({ text: segs.map((s) => s.text || '').join('\n') })),
+    separator ?? MaweMultiSubtitleCore.mergeJoinSeparatorForMode(MaweMultiSubtitleCore.getMainSubtitleSplitMode({ text: segs.map((s) => s.text || '').join('\n') })),
     MaweSettings.EDITOR_SETTINGS.assSpecialSymbolRule,
   );
   const merged = {
@@ -174,7 +174,7 @@ function planMerge(sorted, sources, syncImpact) {
   return { merged, mergedExtension, stickerGroup, colorGroup, mainJoin };
 }
 
-function previewMerge(sorted, notify = false) {
+function previewMerge(sorted, notify = false, separator = undefined) {
   if (sorted.length < 2 || sorted.some((index, i) => index !== sorted[0] + i
       || !AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments[index])) {
     if (notify) MaweHint.flashHint('选中的字幕必须连续', 'invalid');
@@ -186,7 +186,7 @@ function previewMerge(sorted, notify = false) {
     if (notify) showSpeakerMergeConflict(conflict);
     return null;
   }
-  const { merged, mergedExtension } = planMerge(sorted, sources, null);
+  const { merged, mergedExtension } = planMerge(sorted, sources, null, separator);
   const { segs, extensionMergeSegments, oldMainIds, oldExtensionIds, multi } = sources;
   const bindings = (multi.bindings || []).filter(b => oldMainIds.includes(b.source?.segment_id) || oldExtensionIds.includes(b.target?.segment_id));
   const sync = MaweSettings.EDITOR_SETTINGS.multiSubtitleAutoSyncDuration === true;
@@ -195,13 +195,13 @@ function previewMerge(sorted, notify = false) {
   return { merged, mergedExtension, snapshot, sync, secondaryCount: extensionMergeSegments.length };
 }
 
-function mergeContiguousIndicesWithJunction(sorted, syncImpact) {
+function mergeContiguousIndicesWithJunction(sorted, syncImpact, separator = undefined) {
   const sources = collectMainMergeSources(sorted);
   const conflict = speakerMergeConflict(sources);
   if (conflict) { showSpeakerMergeConflict(conflict); return null; }
   const { multi, extensionTrack, oldMainIds, extensionMergeIndices,
     extensionColorGroup, oldExtensionIds, otherBoundExtensionIds } = sources;
-  const { merged, mergedExtension, stickerGroup, colorGroup, mainJoin } = planMerge(sorted, sources, syncImpact);
+  const { merged, mergedExtension, stickerGroup, colorGroup, mainJoin } = planMerge(sorted, sources, syncImpact, separator);
   MaweMultiSubtitleCore.removeBindingsForSegmentIds(oldMainIds, oldExtensionIds);
 
   // 表情包仅同组继承；颜色跨组同色仍保色，但不沿用原组引用。
@@ -282,12 +282,12 @@ export function mergeSegments(idxs, onMerged = null, sourceIndex = null, review 
   const cueListAnchor = captureVisibleCueListVisualAnchor(sourceEl);
   commitCuePanelEdit();
   if (review && previewMerge(sorted)?.snapshot !== review.snapshot) return false;
-  return MaweCommands.run(review ? 'AI 智能合并' : '合并字幕', (command) => {
+  return MaweCommands.run(review?.text != null ? 'AI 智能合并' : '合并字幕', (command) => {
     clearSelection({ silent: true });
     const syncImpact = {};
-    const result = mergeContiguousIndicesWithJunction(sorted, syncImpact);
+    const result = mergeContiguousIndicesWithJunction(sorted, syncImpact, review?.separator);
     if (!result) { command.cancel(); return false; }
-    if (review && review.text !== result.merged.text) {
+    if (review?.text != null && review.text !== result.merged.text) {
       const previous = result.merged.text;
       result.merged.text = review.text;
       const timing = AsrEditorUtils.planWordTimingTextSync(result.merged, previous);

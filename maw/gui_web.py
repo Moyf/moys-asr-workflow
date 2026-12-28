@@ -48,6 +48,7 @@ from maw.asr_presets import (
     validate_options,
     write_preset,
 )
+from maw import jev
 from maw.asr_errors import api_key_error_code, asr_error_code, redact_asr_text
 from maw.ass_styles import find_ass_style, load_ass_style_library
 from maw.ffmpeg import MACOS_FFMPEG_CANDIDATE_DIRECTORIES, FfmpegTools, bundled_ffmpeg_directory, ffmpeg_search_path, media_duration_seconds, resolve_ffmpeg_tools
@@ -909,7 +910,7 @@ class LauncherApi:
 
     def get_config(self, _payload: Mapping[str, object] | None = None) -> dict[str, object]:
         if _payload and _payload.get("postprocessOnly") is True:
-            return {"postprocessProviders": _postprocess_provider_payloads(self.paths.env_path)}
+            return {"postprocessProviders": _postprocess_provider_payloads(self.paths.env_path), "jev": jev.settings(self.paths.env_path)}
         config = effective_config(self.paths.env_path)
         visible_providers = tuple(item for item in PROVIDERS if not item.hidden)
         default_provider = visible_providers[0] if visible_providers else PROVIDERS[0]
@@ -1054,6 +1055,7 @@ class LauncherApi:
                 for item in visible_providers
             ],
             "postprocessProviders": _postprocess_provider_payloads(self.paths.env_path),
+            "jev": jev.settings(self.paths.env_path),
             "postprocessAutoPlan": load_postprocess_plan(self.paths.env_path),
             "zoomPercent": config.zoom_percent,
             "serverPort": self.default_server_port,
@@ -1259,6 +1261,12 @@ class LauncherApi:
         title = str(payload.get("title") or "")
         message = str(payload.get("message") or "")
         return {"ok": True, "sent": send_system_notification(title, message)}
+
+    def save_jev_settings(self, payload: Mapping[str, object]) -> dict[str, object]:
+        try:
+            return {"ok": True, "jev": jev.save_settings(self.paths.env_path, payload)}
+        except (ValueError, OSError):
+            return {"ok": False}
 
     def save_postprocess_settings(self, payload: Mapping[str, object]) -> dict[str, object]:
         preset = preset_by_id(str(payload.get("providerId") or "deepseek"))
