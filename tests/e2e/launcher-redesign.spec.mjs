@@ -585,6 +585,7 @@ test('transcription stages omit audio thumbnails, handle local ASR, language and
   await expect(panel).not.toContainText('缩略图');
   await expect(panel).not.toContainText('后处理');
   await send({ type: 'transcription_stage', runId: 'local', stage: 'align' });
+  await expect(page.locator('#status')).not.toContainText('转写已保存');
   await expect(panel.locator('[aria-current="step"]')).toHaveText('时间码对齐');
   await page.locator('#settingsButton').click();
   await page.locator('#langEn').click();

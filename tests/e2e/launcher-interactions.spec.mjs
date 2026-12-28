@@ -2377,6 +2377,67 @@ test('provider HTTP failures keep retry guidance and original transcription disc
   await expect(page.locator('#jsonPath')).toHaveValue('D:\\Demo\\clip.mosp');
 });
 
+test('recover saved subtitles and resume only the failed stage without a new ASR request', async ({ page }, info) => {
+  await page.addInitScript(() => localStorage.setItem('maw.new-features.launcher.v1',
+    JSON.stringify({ enabled: false, seen: [], recent: '' })));
+  await gotoLauncher(page);
+  const config = await page.evaluate(() => window.MAWLauncher.config);
+  await page.addInitScript((initial) => {
+    window.recoveryCalls = [];
+    window.pywebview = { api: new Proxy({}, { get: (_, method) => method === 'then' ? undefined : async payload => {
+      window.recoveryCalls.push({ method, payload });
+      if (method === 'get_config') return initial;
+      if (method === 'check_server_media') return { ok: true, hasMedia: true, mediaExists: true };
+      return { ok: true };
+    } }) };
+  }, config);
+  await page.reload();
+  await page.waitForFunction(() => document.body.classList.contains('launcher-ready'));
+  const saved = 'C:/media/saved.mosp';
+  const send = event => page.evaluate(data => window.MAWLauncher.onBackendEvent(data), event);
+  await send({ type: 'dropMedia', path: 'C:/media/saved.wav' });
+  await page.locator('#recognitionExpand').click();
+  await page.locator('#apiKey').fill('test-key');
+  await page.locator('#start').click();
+  await expect(page.locator('#stop')).toBeVisible();
+  await send({ type: 'transcription_stage', runId: 'moss', stage: 'prepare', local: true, align: 'after_write', postprocess: true });
+  await send({ type: 'transcription_stage', runId: 'moss', stage: 'align' });
+  await expect(page.locator('#status')).toContainText('转写已保存');
+  await page.evaluate(path => {
+    window.MAWLauncher.setJsonPath(path); // Same project path: setJsonPath alone will not reset.
+    document.querySelector('#serverMediaPath').value = 'C:/media/unrelated.mp4';
+    document.querySelector('#serverRememberMedia').checked = true;
+    window.MAWLauncher.onBackendEvent({ type: 'error', code: 'alignment_failed', failedStep: 'alignment',
+      detail: 'model unavailable', canRetry: true, originalSrtPath: 'C:/media/saved.srt', originalProjectPath: path });
+  }, saved);
+  await expect(page.locator('#errorNoticeTitle')).toHaveText('转写已保存');
+  await expect(page.locator('#errorNoticeMessage')).toContainText('中断于：字词对齐');
+  await expect(page.locator('#retryPostprocess')).toHaveText('从字词对齐继续');
+  await page.setViewportSize({ width: 760, height: 820 });
+  await page.locator('#errorNotice').scrollIntoViewIfNeeded();
+  await page.screenshot({ path: info.outputPath('recovery.png') });
+  const gap = await page.locator('#retryPostprocess').evaluate(el =>
+    el.getBoundingClientRect().left - document.querySelector('#openFolder').getBoundingClientRect().right);
+  expect(gap).toBeGreaterThanOrEqual(8);
+  await expect(page.locator('#retryPostprocess')).toBeInViewport({ ratio: 1 });
+  await page.getByRole('button', { name: '打开已保存的字幕工程' }).click();
+  await expect.poll(() => page.evaluate(() => window.recoveryCalls.filter(({method}) => method === 'start_server')
+    .map(call => [call.payload.jsonPath, call.payload.mediaPath]))).toEqual([[saved, '']]);
+  await expect(page.locator('#serverMediaPath')).toHaveValue('');
+  await page.locator('#retryPostprocess').click();
+  await expect.poll(() => page.evaluate(() => window.recoveryCalls.filter(c => c.method === 'start_transcription' || c.method === 'retry_postprocess').map(c => c.method))).toEqual(['start_transcription', 'retry_postprocess']);
+  await expect(page.locator('#taskProgress [aria-current="step"]')).toHaveText('时间码对齐');
+  await page.evaluate(() => window.MAWLauncher.onBackendEvent({ type: 'postprocess_pipeline', stage: 'step_start', step: 'translate' }));
+  await expect(page.locator('#status')).toContainText('正在执行：翻译');
+  await page.evaluate(path => window.MAWLauncher.onBackendEvent({ type: 'error', code: 'postprocess_provider_response',
+    detail: 'test', canRetry: true, originalProjectPath: path, failedStep: 'translate', completedSteps: ['replace'] }), saved);
+  await expect(page.locator('#errorNoticeMessage')).toContainText('已完成：固定替换 · 中断于：翻译');
+  await expect(page.locator('#retryPostprocess')).toHaveText('从失败步骤继续');
+  await page.evaluate(() => window.MAWLauncher.onBackendEvent({ type: 'error', code: 'asr_network_error' }));
+  await expect(page.getByRole('button', { name: '打开已保存的字幕工程' })).toHaveCount(0);
+  await expect(page.locator('#retryPostprocess')).toBeHidden();
+});
+
 test('error notice and status remain above the fixed footer at desktop and narrow widths', async ({ page }) => {
   const measure = () => page.evaluate(() => {
     const box = (selector) => {

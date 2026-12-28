@@ -42,7 +42,23 @@ $("start").addEventListener("click", async () => {
   }
 });
 $("stop").addEventListener("click", async () => { if (!state.running) return; $("stop").disabled = true; setStatus(t("batch_stopping")); const result = await bridge("cancel_transcription"); if (!result.ok) { $("stop").disabled = false; setStatus(result.detail || result.error || t("failed")); } });
-$("retryPostprocess").addEventListener("click", async () => { hideErrorNotice(); $("retryPostprocess").classList.add("hidden"); setRunning(true); const result = await bridge("retry_postprocess"); if (!result.ok) { setRunning(false); applyErrorResult(result, false); launcherWorkflow?.onEvent({ type: "error" }); } });
+$("retryPostprocess").addEventListener("click", async () => {
+  const button = $("retryPostprocess");
+  const savedReport = state.errorReport;
+  button.classList.add("hidden");
+  setRunning(true);
+  const result = await bridge("retry_postprocess");
+  // A fast worker can already have delivered a new failure or completion.
+  if (!state.running) return;
+  if (result.ok) {
+    if (state.errorReport === savedReport) hideErrorNotice();
+    return;
+  }
+  setRunning(false);
+  button.classList.remove("hidden");
+  applyErrorResult(result, false, { recoveryProject: savedReport?.recoveryProject || "" });
+  launcherWorkflow?.onEvent({ type: "error" });
+});
 $("openMawe").addEventListener("click", openServerEditor);
 $("openSampleProject")?.addEventListener("click", openSampleProject); $("stopServer").addEventListener("click", stopEditorServer); $("openFolder").addEventListener("click", () => bridge("open_output_folder")); $("openLogFolder").addEventListener("click", () => bridge("open_log_folder"));
 $("openMenu").addEventListener("click", () => $("htmlMenu").classList.toggle("hidden")); $("openHtml").addEventListener("click", () => { $("htmlMenu").classList.add("hidden"); bridge("open_html"); }); $("openBlankHtml").addEventListener("click", () => { $("htmlMenu").classList.add("hidden"); bridge("open_blank_html"); }); document.addEventListener("click", (event) => { if (!event.target.closest(".split-wrap")) $("htmlMenu").classList.add("hidden"); });
