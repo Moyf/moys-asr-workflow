@@ -17,6 +17,7 @@ export function initMaweTooltip(global = window) {
   const FORCE_NATIVE_SELECTOR = '[data-tooltip-force-native]';
   const TITLE_SOURCE_ATTR = 'title';
   const TITLE_STORE_ATTR = 'data-title';
+  const COACH_TARGET = 'data-maw-coach-target';
   const SHOW_DELAY_MS = 350;
   const HIDE_DELAY_MS = 80;
   const EDGE_GAP = 8;
@@ -62,6 +63,10 @@ export function initMaweTooltip(global = window) {
     records.forEach((record) => {
       if (record.type === 'attributes') {
         const element = record.target;
+        if (record.attributeName === COACH_TARGET) {
+          if (element.hasAttribute(COACH_TARGET)) hideNow();
+          return;
+        }
         if (record.attributeName === TITLE_SOURCE_ATTR) {
           storeTitle(element);
           return;
@@ -95,7 +100,7 @@ export function initMaweTooltip(global = window) {
       subtree: true,
       childList: true,
       attributes: true,
-      attributeFilter: [TITLE_SOURCE_ATTR, TITLE_STORE_ATTR],
+      attributeFilter: [TITLE_SOURCE_ATTR, TITLE_STORE_ATTR, COACH_TARGET],
     });
   }
 
@@ -196,8 +201,8 @@ export function initMaweTooltip(global = window) {
 
   function show(element) {
     pendingTarget = null;
-    if (!element.isConnected || element.closest('[data-maw-coach-target]')
-      || element.querySelector('[data-maw-coach-target]')) return;
+    // Closing the gallery can leave a different button under the pointer.
+    if (!element.isConnected || document.querySelector(`[${COACH_TARGET}]`)) return;
     const text = currentTitleText(element);
     target = null;
     if (!text) return;
