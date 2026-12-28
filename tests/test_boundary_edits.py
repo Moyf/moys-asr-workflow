@@ -17,6 +17,7 @@ from maw.postprocess import (
 from maw.postprocess_boundary_edits import BoundaryCheckpoint, decode_edits, resolve_edits
 from maw.postprocess_io import read_project
 from maw.postprocess_llm import LlmClientError
+from tests.compact_assertions import CompactContainerAssertions
 from tests.test_postprocess_resegment import timed
 
 
@@ -67,7 +68,7 @@ JAPANESE_PASSAGES = (
 )
 
 
-class BoundaryEditsTests(unittest.TestCase):
+class BoundaryEditsTests(CompactContainerAssertions, unittest.TestCase):
     def setUp(self):
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.enterContext(patch.dict(os.environ, MAW_APP_DATA_ROOT=str(self.root)))
