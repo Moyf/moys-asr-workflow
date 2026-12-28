@@ -272,7 +272,8 @@ export function mergeSegments(idxs, onMerged = null, sourceIndex = null) {
     MaweViewUpdates.invalidate({ preview: 'update' });
     const impactText = MaweMultiSubtitleCore.boundSyncImpactText(syncImpact);
     const speakerText = speakerSyncImpactText(syncImpact);
-    const message = `已合并 ${sorted.length} 条${impactText ? `，${impactText}` : ''}${speakerText ? `，${speakerText}` : ''}`;
+    const message = sorted.length === 2 && !impactText && !speakerText ? '已合并两条字幕'
+      : `已合并 ${sorted.length} 条${impactText ? `，${impactText}` : ''}${speakerText ? `，${speakerText}` : ''}`;
     // 分隔符撤销会成为最新的叠放提示。单独显示同步影响，避免遮住裁短、解绑或说话人变更。
     MaweHint.flashHint(MAWE_I18N?.translateText?.(message) || message, impactText ? 'warning' : 'success', {
       dismissible: Boolean(committed && result.correction && (impactText || speakerText)),

@@ -96,6 +96,7 @@ export interface CueDragState {
   moved?: boolean; frame?: number; previewFrame?: number; altKey?: boolean;
   shiftKey?: boolean; ctrlKey?: boolean; metaKey?: boolean; trackChanged?: boolean;
   transferOriginTrack?: string;
+  boundSelectionHint?: (() => void) | null;
   boundDragImpacts?: Map<Cue, CueDragImpact>; dragImpacts?: CueDragImpact[];
   rebuildFollowerOverlay?: boolean;
   convertedToOverlay?: boolean; squeezeOriginals?: Map<number, Cue>; allowSqueeze?: boolean;
@@ -143,6 +144,7 @@ export interface WaveformOptions {
   getSegments(track?: string): Cue[];
   getSelection(track?: string): ReadonlySet<number>;
   selectCue(index: number): void;
+  captureBoundSelectionHint?(track: string, index: number, event: PointerEvent): (() => void) | null;
   getExtensionSegments?(trackId?: string | null): Cue[];
   getActiveExtensionTrackId?(): string | undefined;
   getExtensionSelection?(): ReadonlySet<number>;

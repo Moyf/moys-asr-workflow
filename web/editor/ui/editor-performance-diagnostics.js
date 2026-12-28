@@ -110,7 +110,7 @@ export function initEditorPerformanceDiagnostics() {
       if (frameGaps !== recording) return;
       fallback.value = '';
       fallback.hidden = true;
-      MaweHint.flashHint(MAWE_I18N.translateText('已复制'));
+      MaweHint.flashHint(MAWE_I18N.translateText('已复制诊断报告'));
     } catch {
       if (frameGaps !== recording) return;
       fallback.value = report;
