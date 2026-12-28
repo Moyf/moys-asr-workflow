@@ -6,7 +6,6 @@ export function showCoachMark({ target, placementAnchor = target, title, message
   dismissCoachMark();
   if (!target?.isConnected || !placementAnchor?.isConnected || !message) return;
   target.setAttribute('data-maw-coach-target', '');
-  window.MaweTooltip?.hide();
   const listeners = new AbortController();
   const listen = (node, type, fn, options = {}) => node?.addEventListener(type, fn, { ...options, signal: listeners.signal });
   const card = document.createElement('aside');
@@ -46,7 +45,8 @@ export function showCoachMark({ target, placementAnchor = target, title, message
   const outside = event => { if (!card.contains(event.target)) dismiss(); };
   listen(document, 'pointerdown', outside, { capture: true, passive: true });
   listen(document, 'click', outside, { capture: true });
-  listen(document, 'focusin', event => {
+  // Dismiss before the document's tooltip handler sees the newly focused control.
+  listen(window, 'focusin', event => {
     if (event.target !== target && !card.contains(event.target)) dismiss();
   }, { capture: true });
   listen(window, 'keydown', event => {
