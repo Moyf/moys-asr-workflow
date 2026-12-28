@@ -171,7 +171,7 @@ function createLauncherPostprocessUI({ steps, checkboxes, tools, panels, label, 
     currentStep = id;
     selectTool(tools[id]);
     if (["cleanup", "proofread", "resegment", "translate"].includes(id)) {
-      switchOperation(id === "cleanup" ? "ai_cleanup" : id === "translate" ? `translate_${$("autoTranslateTarget").value}` : id);
+      switchOperation(id === "cleanup" ? "ai_cleanup" : id === "translate" ? ($("autoTranslateTarget").value === "en" ? "translate_en" : "translate_zh") : id);
     }
     movedPanel = $(panels[tools[id]]);
     panelHome = movedPanel.parentElement;
@@ -274,7 +274,14 @@ function createLauncherPostprocessUI({ steps, checkboxes, tools, panels, label, 
       if (footer.parentElement !== container) container.append(footer);
     }
     $("toolboxLlmTitle").textContent = currentOperation === "custom" ? tr("toolbox_custom") : label(({ ai_cleanup: "cleanup", translate_zh: "translate", translate_en: "translate" }[currentOperation] || currentOperation));
-    $("toolboxTranslateTarget").value = $("autoTranslateTarget").value;
+    const target = $("toolboxTranslateTarget");
+    const unavailable = $("autoTranslateTarget").querySelector("[data-unsupported]");
+    const previous = target.querySelector("[data-unsupported]");
+    if (previous?.value !== unavailable?.value) {
+      previous?.remove();
+      if (unavailable) target.add(unavailable.cloneNode(true));
+    }
+    target.value = $("autoTranslateTarget").value;
     summary.textContent = tr("redesign_builtin_prompt");
     footer.querySelector("span").textContent = tr(ocr ? "auto_postprocess_title" : "redesign_auto_available");
     if (ocr) {
