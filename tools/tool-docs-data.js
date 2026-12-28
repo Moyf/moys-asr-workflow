@@ -382,6 +382,8 @@
   function mountToolCatalog({data, docs, viewer}) {
   const labels={maintained:'持续维护',experimental:'实验验证',paused:'暂停维护',retired:'已过期，不再维护',deferred:'暂不处理',cli:'CLI 专用'};
   const root=document.getElementById('tools'),search=document.getElementById('search'),status=document.getElementById('status');
+  document.addEventListener('click',event=>{const button=event.target.closest('[data-tool-doc]');if(!button)return;const request=docs.resolve(button.dataset.toolDoc)||{path:button.dataset.toolDoc,sourceUrl:new URL(button.dataset.toolDoc,document.baseURI).href};void viewer.open({...request,title:button.dataset.docTitle||button.textContent},button);});
+  if (!root) return; // Individual tools can reuse just the offline documentation viewer.
   function node(tag,className,text){const el=document.createElement(tag);if(className)el.className=className;if(text!==undefined)el.textContent=text;return el;}
   function link(href,label,primary){const el=node('a','link-btn'+(primary?' primary':''),label);el.href=href;return el;}
   function docButton(t){const el=node('button','link-btn','使用说明');el.type='button';el.dataset.toolDoc=t.docs;el.dataset.docTitle=t.name+' · 使用说明';return el;}
@@ -390,7 +392,6 @@
   if(!filtered.length)root.append(node('p','tool-empty','当前筛选下没有工具。'));
   const stats=document.getElementById('stats');stats.replaceChildren();for(const [value,label]of[[data.length,'个工具'],[filtered.length,'当前显示'],[data.filter(t=>t.status==='maintained').length,'持续维护']]){const item=node('span');item.append(node('b','',String(value)),' '+label);stats.append(item);}}
   search.addEventListener('input',render);status.addEventListener('change',render);document.getElementById('reset').addEventListener('click',()=>{search.value='';status.value='all';render();});render();
-  document.addEventListener('click',event=>{const button=event.target.closest('[data-tool-doc]');if(!button)return;const request=docs.resolve(button.dataset.toolDoc)||{path:button.dataset.toolDoc,sourceUrl:new URL(button.dataset.toolDoc,document.baseURI).href};void viewer.open({...request,title:button.dataset.docTitle||button.textContent},button);});
 }
   const data = {
   "version": 1,
@@ -401,7 +402,7 @@
     },
     "README.md": {
       "format": "markdown",
-      "text": "# 本地浏览器工具\n\n维护者入口：[工具功能介绍与状态](index.html)。新增工具或调整维护状态时，必须同步 `catalog.js` 与对应 README；介绍页从清单自动渲染，不能只在聊天里记录。\n\n「使用说明」以页内阅读弹窗显示，弹窗保留「打开源文件」入口。说明正文只在各工具 README 维护，离线副本由生成脚本同步，不能手改。Markdown 解析与 HTML 安全清理复用本地固定版本成熟库，不加载 CDN；已过期工具的说明仅保留历史使用边界。\n\n==阅读说明不会修改工具的工作状态==。高亮中可以包含 **强调文字**，代码示例中的 `==这段保留原样==` 不转换；共享渲染接口和安全边界见 [共享模块说明](shared/README.md)。\n\n工具按用途保留各自结构，共享 Launcher 的主题与基础交互。开发前阅读 [工具页规范](TOOL_PAGE_GUIDE.md) 和 [性能约定](AGENTS.md)；共用样式/主题启动在 `shared/tool-page.css`、`shared/tool-page.js`。\n\n| 工具 | 用途 / 入口 | 结构与边界 |\n| --- | --- | --- |\n| [转写对比](compare.html) | 本地打开，最多载入 10 个 SRT / MOSP；也可从 Launcher 结果链「转写对比」预载打开 | 可隐藏、恢复单个文件；多列按时间对齐、字符差异与双向定位 |\n| 文稿匹配对照 | Launcher → 文稿修正 → 预览下方「打开完整对照」 | 三栏对照、异常筛选、匹配说明卡片、可双向定位的底部时间线、改字与按组恢复；可另存完整 MOSP，不覆盖原件 |\n| [时间码对比](timestamp-compare.html) | 本地打开，最多载入两个文件；也可从 Launcher 结果链「时间码对比」预载打开 | 2.0 工程使用当前主轨。按重叠的时间区间归组，拆句和合句可并排查看，缺段不顺延配对；精简仅隐藏辅助时间条，明细仍可展开 |\n| [人工核对清单](verification-checklist/README.md) | Markdown / JSON 生成 | 分区进度、整行打勾、备注、结果导出；保留稳定 ID 与原存储键 |\n| [文案重写／文案评审](copy-review/README.md) | 已过期，不再维护 | 保留历史页面与数据用于追溯，不再作为当前文案工作入口 |\n| [开发看板](dev-dashboard/README.md) | 受限 localhost 服务 | 任务列、拖拽、状态选择和卡片媒体预览；共用资源走精确路由，CSP 不放宽 |\n| [CHANGELOG 编辑器](changelog-editor/README.md) | 本地 / 看板入口 | 保留编辑预览与文件授权；窄屏上下分屏，不改变写盘与冲突流程 |\n| [波形实验台](waveform-compare/README.md) | 暂停维护 | 保留现有实验实现，不继续更新或列为本轮人工验收目标 |\n| [OCR 确认页](term-extract/README.md) | 单个或多个视频的术语候选审阅 | 离线修改导出词、保存进度；可选 AI 语义筛选与同音复核建议；尚未接入 Launcher 工具箱 |\n\n时间码对比保留两侧原段号。段级和字词明细各自按时间重叠归组，仅在一对一时显示起止差值；区间只首尾相接不算重叠。适合对比同一时间轴的两个版本，不做语义匹配或整体平移补偿。\n\n转写对比和文稿匹配对照的行内准星只在当前时间窗口超过 30 秒时缩至 30 秒；更细的缩放保持不变。\n\n[Filmstrip Lab](filmstrip-lab/README.md) 是阶段 0 历史原型，维护者本轮暂不处理；`merge-flow.mjs` 为 CLI，无浏览器界面。\n\n静态页依赖仓库内相对资源，保留目录一起使用；独立生成页内联共用资源，无需外部网络。模板更新不自动改写既有报告，按工具说明重新生成或明确指定刷新。\n\n精简开关的样式直接复用 OCR 确认页。核对清单精简只显示每项标题与勾选，看板精简只显示标题、忽略按钮和状态选择；工作数据与结果导出不因精简改变。\n"
+      "text": "# 本地浏览器工具\n\n维护者入口：[工具功能介绍与状态](index.html)。新增工具或调整维护状态时，必须同步 `catalog.js` 与对应 README；介绍页从清单自动渲染，不能只在聊天里记录。\n\n「使用说明」以页内阅读弹窗显示，弹窗保留「打开源文件」入口。说明正文只在各工具 README 维护，离线副本由生成脚本同步，不能手改。Markdown 解析与 HTML 安全清理复用本地固定版本成熟库，不加载 CDN；已过期工具的说明仅保留历史使用边界。\n\n==阅读说明不会修改工具的工作状态==。高亮中可以包含 **强调文字**，代码示例中的 `==这段保留原样==` 不转换；共享渲染接口和安全边界见 [共享模块说明](shared/README.md)。\n\n工具按用途保留各自结构，共享 Launcher 的主题与基础交互。开发前阅读 [工具页规范](TOOL_PAGE_GUIDE.md) 和 [性能约定](AGENTS.md)；共用样式/主题启动在 `shared/tool-page.css`、`shared/tool-page.js`。\n\n| 工具 | 用途 / 入口 | 结构与边界 |\n| --- | --- | --- |\n| [Jev 字幕评测](jev-eval/README.md) | 双击 `jev-eval/start.cmd` 或[离线预览](jev-eval/index.html) | 默认使用百炼，提供 118 道合成题，可对照 TypeSafe Jev 及 Qwen Audio-Jev，支持空格指令对比与本地规则回放 |\n| [转写对比](compare.html) | 本地打开，最多载入 10 个 SRT / MOSP；也可从 Launcher 结果链「转写对比」预载打开 | 可隐藏、恢复单个文件；多列按时间对齐、字符差异与双向定位 |\n| 文稿匹配对照 | Launcher → 文稿修正 → 预览下方「打开完整对照」 | 三栏对照、异常筛选、匹配说明卡片、可双向定位的底部时间线、改字与按组恢复；可另存完整 MOSP，不覆盖原件 |\n| [时间码对比](timestamp-compare.html) | 本地打开，最多载入两个文件；也可从 Launcher 结果链「时间码对比」预载打开 | 2.0 工程使用当前主轨。按重叠的时间区间归组，拆句和合句可并排查看，缺段不顺延配对；精简仅隐藏辅助时间条，明细仍可展开 |\n| [人工核对清单](verification-checklist/README.md) | Markdown / JSON 生成 | 分区进度、整行打勾、备注、结果导出；保留稳定 ID 与原存储键 |\n| [文案重写／文案评审](copy-review/README.md) | 已过期，不再维护 | 保留历史页面与数据用于追溯，不再作为当前文案工作入口 |\n| [开发看板](dev-dashboard/README.md) | 受限 localhost 服务 | 任务列、拖拽、状态选择和卡片媒体预览；共用资源走精确路由，CSP 不放宽 |\n| [CHANGELOG 编辑器](changelog-editor/README.md) | 本地 / 看板入口 | 保留编辑预览与文件授权；窄屏上下分屏，不改变写盘与冲突流程 |\n| [波形实验台](waveform-compare/README.md) | 暂停维护 | 保留现有实验实现，不继续更新或列为本轮人工验收目标 |\n| [OCR 确认页](term-extract/README.md) | 单个或多个视频的术语候选审阅 | 离线修改导出词、保存进度；可选 AI 语义筛选与同音复核建议；尚未接入 Launcher 工具箱 |\n\n时间码对比保留两侧原段号。段级和字词明细各自按时间重叠归组，仅在一对一时显示起止差值；区间只首尾相接不算重叠。适合对比同一时间轴的两个版本，不做语义匹配或整体平移补偿。\n\n转写对比和文稿匹配对照的行内准星只在当前时间窗口超过 30 秒时缩至 30 秒；更细的缩放保持不变。\n\n[Filmstrip Lab](filmstrip-lab/README.md) 是阶段 0 历史原型，维护者本轮暂不处理；`merge-flow.mjs` 为 CLI，无浏览器界面。\n\n静态页依赖仓库内相对资源，保留目录一起使用；独立生成页内联共用资源，无需外部网络。模板更新不自动改写既有报告，按工具说明重新生成或明确指定刷新。\n\n精简开关的样式直接复用 OCR 确认页。核对清单精简只显示每项标题与勾选，看板精简只显示标题、忽略按钮和状态选择；工作数据与结果导出不因精简改变。\n"
     },
     "TOOL_PAGE_GUIDE.md": {
       "format": "markdown",
@@ -422,6 +423,10 @@
     "filmstrip-lab/README.md": {
       "format": "markdown",
       "text": "# Filmstrip lab\n\nIssue #229 的独立实验工具，不是正式产品入口。运行方式、三路线比较、实测矩阵、缓存/授权边界与未验证项见 [实验报告](../../docs/engineering/FILMSTRIP_EXPLORATION.md)。\n\n前端源码位于 `web/experiments/filmstrip/`；fixture、sprite、截图和原始测量位于根 `.artifacts/filmstrip/`，不入 Git。服务仅绑定 127.0.0.1，启动时 CLI 精确授权媒体，Ctrl+C 或 idle timeout 退出。\n"
+    },
+    "jev-eval/README.md": {
+      "format": "markdown",
+      "text": "# Jev 字幕评测\n\n用 118 道合成样例对照参考答案，先找出容易误判的场景，再决定哪些值得接入。首批题目用于探索，不代表真实项目的准确率。\n\n## 开始\n\n1. Windows 双击本目录的 `start.cmd`。也可以在仓库根目录运行 `python tools/jev-eval/serve.py`。使用 Python 3.10 或更新版本，仅需标准库。启动后自动打开本机网页，保持终端运行，用完按 Ctrl+C。端口冲突可加 `--port 18762`。\n2. 默认选中「阿里云百炼」，粘贴百炼 API Key 即可。切换到「Jev · 文本」可使用 TypeSafe API Key，默认模型为 `jev-latest`。两种密钥分开使用，只留在当前页面，不读取 MAW 或旧 Playground 的配置。仅打开 index.html 时可离线浏览、出题和导出 Signal。\n3. 在「合并空格」点「先试 6 题」。核对每题的请求体、目标服务与调用次数，再决定是否发送。也可单测或按组运行。每题独立请求，不传其他题、参考答案或理由。文本请求经本机服务发往 TypeSafe 或百炼，可能计费。请勿粘贴私密字幕。\n4. 收到结果后看「误判」「误采纳」「弃权」。点行内原文打开详情，复核置信度、耗时、答案理由和实际请求。参考答案有争议时可改评分用答案，所有模型的评分随之更新，不额外请求。\n5. 「导出报告」包含当前模型全部组的样例、原始和修订答案、预测、耗时、阈值和汇总，包含未测题。详情中的「导出 Signal」可在原 jev-test 的 Jev Playground 导入，修改措辞后单独复测。\n\n## 对照百炼与 Jev\n\n1. 升级时先关掉旧服务，再双击新版 `start.cmd`。在原浏览器使用相同地址与端口可继续使用先前成绩。单纯刷新旧服务无法启用新增接口。\n2. 百炼可使用有权调用 [decision-model](https://help.aliyun.com/zh/model-studio/decision-model-api) 的千问转写密钥。需要指定地域或工作空间时，展开「高级设置」。北京留空使用[试用域名](https://help.aliyun.com/zh/model-studio/regions)，新加坡必填。切换地域会清空工作空间和密钥。成绩按模型和指令保存，不按工作空间分组。\n3. 原版指令与 MAW 一致。百炼和 Jev 使用相同题目及选项，文本测试只发送文字。百炼页的「分歧」只对照当前指令下两家都有效作答的题。百炼无需先配置 Jev。\n4. 对于合并空格，先跑原版，再切换「新版 · 优先复核」重测。新版额外展示两种候选拼接写法，要求缺少语境或排版约定时选复核。原版和新版独立保存，不影响其余场景与 MAW。Jev 新版对照自己的原版，百炼新版同时列出百炼原版的共同成绩（如有）。\n5. 「应复核命中」显示应复核且选中复核的题数和应复核的题数，分母只含已经得到有效回答的题。「误报」是本应明确判断却选复核的数量。点「漏复核」筛出应当复核却直接给出决定的题。\n6. 「本地规则回放」用已有回答模拟缩写、连字符、标点、中日文和跨文字排版等规则，保留模型的主动复核。逐题显示改判和原因，不额外请求，不覆盖模型成绩。规则根据首批题目调整过，建议用未参与调整的新材料复验。音频页继续使用原指令。\n\n## 对照 Qwen Audio-Jev\n\n1. 通过本机服务启动后，在「Jev · 文本」选「只测配音题」，运行本组尚未测试且有音频的题。已经跑过的文本成绩可以复用。只测音频时可以直接进入下一步。\n2. 切到「Audio‑Jev Tiny」或「Audio‑Jev 完整版」。点原文试听，选「单测」或「先试 6 题」。确认后本机服务将音频、字幕和选项上传到 [Qwen 的 Hugging Face 公共演示](https://huggingface.co/spaces/FunAudioLLM/qwen-audio-jev)。分别调用 decide_tiny 和 decide，无需百炼或 TypeSafe 密钥。公共服务可能排队、休眠或限流，请勿上传私密录音。每题先上传再推理，即使推理失败，文件也可能已上传。\n3. 查看共同得分和「分歧」。只对比两侧都成功作答的同一题，双方使用同一参考答案。文本侧读取字幕，音频侧同时获得录音和字幕。两者的置信度量纲与校准可能不同。音频耗时包含转码、上传、排队与推理。导出音频报告时包含对应的文本结果和各音频选项概率。\n4. 独立包内含 30 段合成语音，覆盖合并空格 10 题、碎句合并 4 题、口播清理 4 题、句尾标点 4 题和情绪标注 8 题。源码不提交音频。在装有中英文桌面语音的 Windows 上可运行 `pwsh -File tools/jev-eval/make-demos.ps1` 生成，刷新后可用。合成朗读可能暗示标点，也无法还原真实语气。请用获准分享的独立录音复测。\n5. 点原文可添加对应录音，支持浏览器能解码的 30 秒内、12 MB 以内片段。音频在浏览器内转为 16 kHz 单声道 WAV，不写入报告或浏览器存储。刷新页面后自选音频需重新选择，历史结果保留音频来源。替换或移除会清除本题两个音频模型的旧结果，操作前可先导出。无音频的题不会发出请求。\n\n## 题库与边界\n\n合并空格有 30 题。默认指令和选项对齐 Editor，输入保留接缝左右各最多 48 个字符。以 New 和 York、上和海、every 和 day 为例，分别检查插空格、直接相连和主动弃权。工具不写回工程。\n\n其他十一组每组 8 题，均为实验性的 Choice 任务。包括断句、碎句合并、多 ASR 仲裁、口播清理、句尾标点、专名、修改风险、双语、OCR、关键词和情绪。多 ASR、口播、OCR 仅有文字线索，无法验证声音或画面。情绪题是独立的简化分组，不与旧项目直接比成绩。自定义题请选择有代表性的新材料，避免用调过指令的样例当作独立验证集。\n\n## 如何读数\n\n- 严格准确率为与当前参考答案完全相符的有效回答比例。参考为需复核时，回答 unsure 才算正确。错误弃权也算误判，主动弃权可能与误判重叠。没有有效回答时不显示百分比。\n- 模拟自动采纳仅保留置信度达到阈值且未弃权的回答。缺少置信度的回答不采纳。覆盖率以本组全体题目为分母，包含未测和失败题。采纳正确率以采纳数为分母。误采纳表示会被自动采用的错误答案。置信度不是实测准确率。\n- 对照 60%、80%、95% 时无需联网。注意误采纳是否随阈值提高而下降，也要看覆盖题数。单题往返耗时包含网络和代理时间。\n- 暂停不会中断已发出的请求，超时也可能产生费用。失败时停止队列并记录失败项，不自动重试。重测替换所选题的旧结果，可以先导出报告留底。\n\n## 本机数据\n\n题目调整、自定义样例及成绩按当前浏览器和地址保留，切换模型会切换成绩。离线文件与不同端口各自独立。清空本组只清除当前模型本组成绩。在详情中删除自定义题会同时清除它在所有模型下的成绩。\n"
     },
     "merge-flow.mjs": {
       "format": "source",
@@ -449,6 +454,25 @@
   Object.freeze(data.documents);
   Object.freeze(data);
   const toolCatalog = Object.freeze([
+  {
+    "id": "jev-eval",
+    "name": "Jev 字幕评测",
+    "category": "实验工具",
+    "status": "experimental",
+    "entry": "jev-eval/index.html",
+    "docs": "jev-eval/README.md",
+    "summary": "默认使用阿里云百炼，可同题对比 TypeSafe Jev 和 Qwen Audio-Jev Tiny / 完整版。",
+    "features": [
+      "12 个场景、118 道合成题和自定义样例",
+      "空格指令对比、复核命中与本地规则回放",
+      "合成配音与自选录音、单题与分组试跑",
+      "导出 JSON 评测报告与 Playground Signal"
+    ],
+    "input": "文本实测需对应的 TypeSafe 或百炼密钥，音频实测需配音或短录音",
+    "output": "各场景成绩、逐题判断和耗时",
+    "command": "python tools/jev-eval/serve.py",
+    "boundary": "本机打开 HTML 可预览。启动本机服务并确认后发给 TypeSafe 或百炼（可能计费），音频测试上传到 Hugging Face 公共 Space。"
+  },
   {
     "id": "transcript-compare",
     "name": "转写对比",

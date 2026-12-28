@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="zh-CN" data-tool-page="jev-eval">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<base href="../">
+<title>Jev 字幕评测 · MAW</title>
+<script src="shared/tool-page.js"></script>
+<link rel="stylesheet" href="shared/tool-page.css">
+<link rel="stylesheet" href="shared/markdown.css">
+<link rel="stylesheet" href="shared/doc-viewer.css">
+<link rel="stylesheet" href="jev-eval/style.css">
+</head>
+<body>
+<header><div class="wrap bar">
+  <div class="brand"><svg width="33" height="33" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="3" aria-hidden="true"><path d="M3 13v6m6-12v18M15 3v26m6-20v14m6-11v8"/></svg>
+  <h1>Jev 字幕评测</h1><span>MAW</span></div>
+  <nav><button data-tool-doc="jev-eval/README.md" data-doc-title="Jev 字幕评测 · 使用说明">使用说明</button>
+  <button id="export" disabled>导出报告 ↓</button><button data-tool-theme class="tool-theme" aria-label="切换主题">◐</button></nav>
+</div></header>
+<main class="wrap bailian-mode">
+<div id="local" hidden>当前为离线预览，可查看题库、出题或导出 Signal。实测请双击同目录的 <b>start.cmd</b>。文本 Jev 和百炼分别使用各自的密钥。</div>
+<div class="layout">
+<aside>
+ <div class="head"><h2>测试场景</h2><span id="total"></span></div>
+ <div id="groups"></div>
+ <div class="tools"><button id="add">＋ 自定义样例</button><button id="retry" disabled>重试失败项</button></div>
+</aside>
+<section>
+ <div class="workspace">
+  <div id="engine" role="group" aria-label="评测模型">
+   <button value="bailian" aria-pressed="true">阿里云百炼</button>
+   <button value="" aria-pressed="false">Jev · 文本</button>
+   <button value="Qwen-Audio-3.1-Jev-Tiny" aria-pressed="false">Audio‑Jev Tiny</button>
+   <button value="Qwen-Audio-3.1-Jev" aria-pressed="false">Audio‑Jev 完整版</button>
+  </div>
+  <div class="head"><h2 id="title"></h2><span id="progress"></span></div>
+  <p id="intro"></p>
+  <div class="setup" id="setup">
+    <label class="typesafe">模型<input id="model" maxlength="84" spellcheck="false" value="jev-latest" autocomplete="off"></label>
+    <label class="typesafe">TypeSafe API Key<input id="key" type="password" autocomplete="off" placeholder="仅限本页，不保存" maxlength="1024"></label>
+    <label class="bailian">百炼 API Key<input id="bailianKey" type="password" autocomplete="off" placeholder="可用千问转写密钥，不保存" maxlength="1024"></label>
+    <div id="audioInfo" hidden></div>
+    <button id="run" class="primary">运行本组</button>
+  </div>
+  <details id="bailianAdvanced">
+    <summary>高级设置</summary>
+    <div>
+      <label>地域<select id="region"><option value="beijing">北京</option><option value="singapore">新加坡</option></select></label>
+      <label>工作空间 ID<input id="workspace" maxlength="63" spellcheck="false" autocomplete="off" placeholder="北京留空用试用域名"></label>
+    </div>
+  </details>
+  <div class="notice"><span id="message" role="status">逐题请求百炼，可能计费。请单独输入百炼密钥，页面不读取 MAW 配置。</span>
+  <button id="pairedRun" hidden></button><button id="stop" hidden>停止后续请求</button><button id="quick">先试 6 题 →</button></div>
+  <div id="comparison" hidden></div>
+  <div id="experiment" hidden>
+    <label>空格判断指令<select id="variant"><option value="base">原版 · 与 Editor 一致</option><option value="review">新版 · 优先复核</option></select></label>
+    <span id="recall"></span>
+    <button id="replay">本地规则回放</button>
+  </div>
+  <div id="storage" role="alert" hidden></div>
+  <div id="metrics"></div>
+  <div class="threshold"><label for="cut">按置信度模拟自动采纳</label><input id="cut" type="range" min="0" max="100" value="80" step="1"><output id="level" for="cut">80%</output><span id="quality"></span></div>
+ </div>
+ <div class="listhead"><div id="filters"></div><button id="reset">清空本组结果</button></div>
+ <div id="table">
+   <div class="cols th"><span>输入片段</span><span>参考答案</span><span id="judge">Jev 判断</span><span>置信度</span><span>操作</span></div>
+   <div id="rows"></div>
+ </div>
+ <p class="foot">点样例可查看理由、请求和耗时，也可带到原有的 Jev Playground 复测。只向服务发送确认范围内的题目。</p>
+</section>
+</div>
+</main>
+<dialog id="modal" aria-labelledby="heading">
+ <div class="head"><h2 id="heading"></h2><button id="close" aria-label="关闭">×</button></div>
+ <div id="content"></div><div id="actions"></div>
+</dialog>
+<script src="shared/vendor/marked-18.1.3/marked.umd.js"></script>
+<script src="shared/vendor/dompurify-3.4.17/purify.min.js"></script>
+<script src="tool-docs-data.js"></script>
+<script src="jev-eval/cases.js"></script>
+<script src="jev-eval/audio.js"></script>
+<script src="jev-eval/app.js"></script>
+</body></html>
