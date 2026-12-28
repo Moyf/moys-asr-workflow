@@ -17,7 +17,7 @@ from maw.language import DEFAULT_MAX_WORDS, normalize_language_code, split_mode_
 from maw.subtitle_segmentation import body_character_count
 from maw.postprocess_ai_cleanup_items import item_text_spans, scoped_item_ranges, verified_scope_indices
 from maw.postprocess_io import SubtitleArtifact
-from maw.postprocess_boundary_edits import BoundaryCheckpoint, BoundaryRequests, local_block, resolve_edits
+from maw.postprocess_boundary_edits import BoundaryCheckpoint, BoundaryRequests, decode_edits, local_block, resolve_edits
 from maw.postprocess_draft import draft_lines
 from maw.postprocess_resegment_diagnostics import ResegmentTrace
 from maw.postprocess_llm import (
@@ -305,7 +305,8 @@ def _separator(left: str, right: str) -> str:
     ):
         return " "
     if left and right and _word_letter(right[0]) and (
-        _word_letter(left[-1]) or (left[-1] in ",.!?;:" and len(left) > 1 and _word_letter(left[-2]))
+        _word_letter(left[-1]) or (left[-1] in ",.!?;:" and len(left) > 1
+                                  and (_word_letter(left[-2]) or left[-2].isdecimal()))
     ):
         return " "
     return ""
@@ -314,8 +315,9 @@ def _separator(left: str, right: str) -> str:
 def _group_text(group: Sequence[Unit]) -> str:
     """Restore word spacing only at joins between different source cues."""
     return group[0].text + "".join(
-        (_separator(a.text, b.text) if a.source != b.source else "") + b.text
-        for a, b in zip(group, group[1:])
+        (_separator("".join(u.text for u in group[max(0, i - 2):i]), b.text)
+         if group[i - 1].source != b.source else "") + b.text
+        for i, b in enumerate(group[1:], 1)
     )
 
 
@@ -373,7 +375,7 @@ def request_block(rows: list[dict], number: int) -> dict:
     marked, plain, allowed, sentence_ends = [], [], [], []
     for pos, word in enumerate(words, 1):
         if pos - 1 in original:
-            word = _separator(words[pos - 2], word) + word
+            word = _separator("".join(words[max(0, pos - 3):pos - 1]), word) + word
         plain.append(word)
         marked.append(word)
         if pos == len(words):
@@ -800,6 +802,10 @@ def _mechanical_splits(groups: list[list[Unit]]) -> bool:
     widths = [len(group) for group in groups[:-1]]
     for _, run in groupby(enumerate(widths), key=lambda pair: pair[1]):
         indexes = [i for i, _ in run]
+        # Width between cuts is independent of the distance from block start
+        # to the first cut. A run starting later includes its preceding cut.
+        if indexes and indexes[0] > 0:
+            indexes.insert(0, indexes[0] - 1)
         if len(indexes) < 6:
             continue
         unsupported = 0
@@ -827,16 +833,31 @@ def _retain_pauses(groups: list[list[Unit]]) -> list[list[Unit]]:
     return kept
 
 
-def _save_pending(pending, batches, by_source, checkpoint):
+def _save_pending(transport, batches, by_source, checkpoint):
     """A stop must not discard valid later blocks in an already paid reply."""
-    for number, edit in pending.items():
+    def save(number, edit):
         batch = batches[number - 1]
         units = [u for row in batch for u in by_source[int(row["id"][1:]) - 1]]
         try:
             _edit_groups(local_block(batch, 1), edit, units)
         except ValueError:
-            continue
+            return
         checkpoint.save(number, edit)
+
+    for number, edit in transport.pending.items():
+        save(number, edit)
+    transport.pending.clear()
+    if transport.ahead:
+        first, blocks, future = transport.ahead
+        transport.ahead = None
+        if not future.cancel():
+            try:
+                edits = decode_edits(future.result(), len(blocks))
+            except (LlmClientError, ValueError, TypeError, KeyError, OSError, RuntimeError):
+                # Preserve the original failure/cancellation, never retry here.
+                return
+            for key, edit in edits.items():
+                save(first + int(key) - 1, edit)
 
 
 def _retry_positions(block, units):
@@ -891,7 +912,6 @@ def _request_groups(
                 trace.start(number, attempt, instruction, batch)
                 response = transport.complete(instruction, copy.deepcopy(batch))
                 trace.update(response=response)
-            _raise_if_cancelled(is_cancelled)
             validating = True
             if wire:
                 edit = transport.decode(number, reply)
@@ -899,7 +919,9 @@ def _request_groups(
                 checkpoint.save(number, edit)
                 transport.parallel = True
             else:
+                _raise_if_cancelled(is_cancelled)
                 groups = parse_boundaries(response, units)
+            _raise_if_cancelled(is_cancelled)
         except (LlmClientError, PostprocessStepError) as error:
             transport.throttled = True
             trace.update(error=str(error))
@@ -921,6 +943,7 @@ def _request_groups(
         except (ValueError, TypeError, KeyError) as error:
             if not validating:
                 raise
+            _raise_if_cancelled(is_cancelled)
             transport.throttled = True
             if not shared:
                 trace.update(validation="失败", error=str(error), issues=getattr(error, "issues", []))
@@ -1033,90 +1056,100 @@ def _run_resegment(
         )
     checkpoint = BoundaryCheckpoint(request.boundary_profile, prompt, sources, batches, warnings)
     last_failure = ""
-    for number, batch in enumerate(batches, 1):
-        _raise_if_cancelled(is_cancelled)
-        indexes = [int(str(row["id"])[1:]) - 1 for row in batch]
-        units = [u for i in indexes for u in by_source[i]]
-        progress = dict(current=number, total=len(batches))
-        groups = None
-        response = {}
-        if len(units) == 1:
-            local += 1
-            groups = [units]
-        elif str(number) in checkpoint.edits:
-            try:
-                groups = _edit_groups(local_block(batch, 1), checkpoint.edits[str(number)], units)
-                restored += 1
-            except ValueError:
-                del checkpoint.edits[str(number)]
+    resumed = set(checkpoint.edits)
+    stopped = False
+    try:
+        for number, batch in enumerate(batches, 1):
+            _raise_if_cancelled(is_cancelled)
+            indexes = [int(str(row["id"])[1:]) - 1 for row in batch]
+            units = [u for i in indexes for u in by_source[i]]
+            progress = dict(current=number, total=len(batches))
+            groups = None
+            response = {}
+            if len(units) == 1:
+                local += 1
+                groups = [units]
+            elif str(number) in checkpoint.edits:
+                try:
+                    groups = _edit_groups(local_block(batch, 1), checkpoint.edits[str(number)], units)
+                    restored += int(str(number) in resumed)
+                except ValueError:
+                    del checkpoint.edits[str(number)]
 
-        if groups is None:
-            groups, response, reason, last_error = _request_groups(
-                number, batches, units, prompt, wire=bool(request.boundary_profile),
-                transport=transport, checkpoint=checkpoint, trace=trace,
-                on_status=on_status, is_cancelled=is_cancelled,
-            )
-        if groups is None:
-            last_failure = f"第 {number} 批{reason}：{last_error}"
-            failed += 1
-            consecutive += 1
-            warnings.append(f"第 {number}/{len(batches)} 批{reason}，保留原文与时间，请复核。")
-            if maximum and any(_length(str(sources[i]["text"]), measure) > maximum for i in indexes):
-                warnings.append(f"第 {number} 批原字幕超过最大 {label}，需人工处理。")
-            annotations.append({"source_ids": [row["id"] for row in batch], "kind": "review",
-                                "message": f"{reason}，本段保留原文，需复核。"})
-            output_groups.extend(by_source[i] for i in indexes)
-            _notify_status(on_status, "toolbox_status_llm_batch_done", **progress, fallback=1,
-                           network=int(reason.startswith("网络")))
-            if consecutive >= 3:
-                _save_pending(transport.pending, batches, by_source, checkpoint)
-                raise ValueError(f"连续 {consecutive} 批断句失败，已停止请求。最近一批：{last_error}")
-            continue
-        if len(units) > 1:
-            consecutive = 0
-        from maw.postprocess_annotations import validate_annotations
-        notes, note_warnings = validate_annotations(response.get("annotations"), {f"c{i + 1:04d}": sources[i] for i in indexes})
-        annotations.extend(notes)
-        warnings.extend(note_warnings)
-        local_language = _batch_language(language, units)
-        if request.boundary_profile and _mechanical_splits(groups):
-            message = "模型连续按固定词项数拆分，已回到原分段并按长度检查，请复核。"
-            groups = [by_source[i] for i in indexes]
-            annotations.append({"source_ids": [row["id"] for row in batch], "kind": "review",
-                                "message": message})
-            warnings.append(f"第 {number}/{len(batches)} 批：{message}")
-        retain_pauses = request.boundary_profile and (local_language == "ja" or language == "ja")
-        if retain_pauses and maximum:
-            groups = _retain_pauses(groups)
-        for group in refine_groups(groups, maximum, local_language, measure):
-            parts = _protected_parts(group, maximum, measure, local_language, inherited)
-            # With no limit, check the entire proposed merge before separating pauses.
-            if retain_pauses and not maximum:
-                parts = _retain_pauses(parts)
-            if (
-                maximum and local_language == "ja" and len(parts) >= 3
-                and group[0].source == group[-1].source
-                and not any(_has_break_hint(a, b) for a, b in zip(group, group[1:]))
-                and all(_length(_group_text(part), measure) <= maximum for part in parts)
-            ):
-                message = "日语长句缺少标点和明显停顿，已按长度补拆，请复核断句位置。"
-                annotations.append({"source_ids": [f"c{group[0].source + 1:04d}"],
-                                    "kind": "review", "message": message})
-                warnings.append(f"第 {group[0].source + 1} 条原字幕：{message}")
-            for part in parts:
-                output_groups.append(part)
-                if not maximum or _length(_group_text(part), measure) <= maximum:
-                    continue
-                annotations.append({"source_ids": [f"c{i + 1:04d}" for i in dict.fromkeys(u.source for u in part)], "kind": "review", "message": f"完整词项、数字单位或无可靠词级时间的字幕无法安全满足最大 {label}，已保留，请人工核查。"})
-                warnings.append(
-                    f"第 {part[0].source + 1} 条原字幕含超长完整词项、数字单位或无可靠词级时间，无法安全满足最大 {label}，已保留。"
+            if groups is None and not stopped:
+                groups, response, reason, last_error = _request_groups(
+                    number, batches, units, prompt, wire=bool(request.boundary_profile),
+                    transport=transport, checkpoint=checkpoint, trace=trace,
+                    on_status=on_status, is_cancelled=is_cancelled,
                 )
-        _notify_status(
-            on_status,
-            "toolbox_status_llm_batch_done",
-            current=number,
-            total=len(batches),
-        )
+            if groups is None:
+                failed += 1
+                if stopped:
+                    reason = "已停止模型请求"
+                else:
+                    last_failure = f"第 {number} 批{reason}：{last_error}"
+                    consecutive += 1
+                warnings.append(f"第 {number}/{len(batches)} 批{reason}，保留原文与时间，请复核。")
+                if maximum and any(_length(str(sources[i]["text"]), measure) > maximum for i in indexes):
+                    warnings.append(f"第 {number} 批原字幕超过最大 {label}，需人工处理。")
+                annotations.append({"source_ids": [row["id"] for row in batch], "kind": "review",
+                                    "message": f"{reason}，本段保留原文，需复核。"})
+                output_groups.extend(by_source[i] for i in indexes)
+                _notify_status(on_status, "toolbox_status_llm_batch_done", **progress, fallback=1,
+                               network=int(reason.startswith("网络")))
+                if not stopped and consecutive >= 3:
+                    stopped = True
+                    last_failure = f"连续 {consecutive} 批断句失败，已停止请求。最近一批：{last_error}"
+                    warnings.append("连续 3 批断句失败，已停止新请求；未验证的批次保留原文与时间。")
+                    _save_pending(transport, batches, by_source, checkpoint)
+                continue
+            if len(units) > 1:
+                consecutive = 0
+            from maw.postprocess_annotations import validate_annotations
+            notes, note_warnings = validate_annotations(response.get("annotations"), {f"c{i + 1:04d}": sources[i] for i in indexes})
+            annotations.extend(notes)
+            warnings.extend(note_warnings)
+            local_language = _batch_language(language, units)
+            if request.boundary_profile and _mechanical_splits(groups):
+                message = "模型连续按固定词项数拆分，已回到原分段并按长度检查，请复核。"
+                groups = [by_source[i] for i in indexes]
+                annotations.append({"source_ids": [row["id"] for row in batch], "kind": "review",
+                                    "message": message})
+                warnings.append(f"第 {number}/{len(batches)} 批：{message}")
+            retain_pauses = request.boundary_profile and (local_language == "ja" or language == "ja")
+            if retain_pauses and maximum:
+                groups = _retain_pauses(groups)
+            for group in refine_groups(groups, maximum, local_language, measure):
+                parts = _protected_parts(group, maximum, measure, local_language, inherited)
+                # With no limit, check the entire proposed merge before separating pauses.
+                if retain_pauses and not maximum:
+                    parts = _retain_pauses(parts)
+                if (
+                    maximum and local_language == "ja" and len(parts) >= 3
+                    and group[0].source == group[-1].source
+                    and not any(_has_break_hint(a, b) for a, b in zip(group, group[1:]))
+                    and all(_length(_group_text(part), measure) <= maximum for part in parts)
+                ):
+                    message = "日语长句缺少标点和明显停顿，已按长度补拆，请复核断句位置。"
+                    annotations.append({"source_ids": [f"c{group[0].source + 1:04d}"],
+                                        "kind": "review", "message": message})
+                    warnings.append(f"第 {group[0].source + 1} 条原字幕：{message}")
+                for part in parts:
+                    output_groups.append(part)
+                    if not maximum or _length(_group_text(part), measure) <= maximum:
+                        continue
+                    annotations.append({"source_ids": [f"c{i + 1:04d}" for i in dict.fromkeys(u.source for u in part)], "kind": "review", "message": f"完整词项、数字单位或无可靠词级时间的字幕无法安全满足最大 {label}，已保留，请人工核查。"})
+                    warnings.append(
+                        f"第 {part[0].source + 1} 条原字幕含超长完整词项、数字单位或无可靠词级时间，无法安全满足最大 {label}，已保留。"
+                    )
+            _notify_status(
+                on_status,
+                "toolbox_status_llm_batch_done",
+                current=number,
+                total=len(batches),
+            )
+    finally:
+        _save_pending(transport, batches, by_source, checkpoint)
     if failed and failed + local == len(batches):
         raise ValueError(f"{last_failure}。所有模型批次失败，未写出输出产物。")
     covered = {u.source for group in output_groups for u in group}

@@ -29,6 +29,7 @@ from typing import TYPE_CHECKING, BinaryIO, Final, final
 from send2trash import send2trash
 
 from maw.app_paths import application_directory, default_app_data_root
+from maw.supporters import SupporterDirectory
 from maw.web_build import BundlePreflightError, ensure_bundle
 from maw.asr_presets import (
     MAX_NAME_LENGTH,
@@ -537,6 +538,8 @@ class LauncherApi:
         self.window_getter = window_getter or _active_window
         self.default_server_port = default_server_port
         self._log_sink = log_sink
+        self._supporter_directory: SupporterDirectory | None = None
+        self._supporter_directory_lock = Lock()
         self.cancel_event: Event | None = None
         self.worker: threading.Thread | None = None
         self.batch_worker: threading.Thread | None = None
@@ -2320,6 +2323,18 @@ class LauncherApi:
     def github_star(self, payload: Mapping[str, object]) -> dict[str, object]:
         starred = payload == {} and self._is_trusted_launcher_source() and star_maw()
         return {"starred": True if starred else None}
+
+    def _get_supporter_directory(self) -> SupporterDirectory:
+        with self._supporter_directory_lock:
+            if self._supporter_directory is None:
+                self._supporter_directory = SupporterDirectory()
+            return self._supporter_directory
+
+    def get_supporters(self, payload: Mapping[str, object] | None = None) -> dict[str, object]:
+        directory = self._get_supporter_directory()
+        if payload and payload.get("refresh") is True:
+            directory.refresh(automatic=payload.get("automatic") is True)
+        return directory.snapshot()
 
     def open_url(self, payload: Mapping[str, object]) -> dict[str, object]:
         url = str(payload.get("url") or "").strip()

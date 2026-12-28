@@ -57,6 +57,20 @@ class FakeWindow:
 
 @final
 class GuiWebBridgeTests(CompactContainerAssertions, unittest.TestCase):
+    def test_supporter_bridge_reads_snapshot_without_implicitly_refreshing(self) -> None:
+        with mock.patch("maw.gui_web.SupporterDirectory") as directory:
+            directory.return_value.snapshot.return_value = {"ok": True, "supporters": []}
+            self.assertEqual(self.api.get_supporters(), {"ok": True, "supporters": []})
+            self.api.get_supporters()
+        directory.assert_called_once_with()
+        directory.return_value.refresh.assert_not_called()
+
+    def test_supporter_bridge_distinguishes_startup_and_manual_refresh(self) -> None:
+        with mock.patch("maw.gui_web.SupporterDirectory") as directory:
+            self.api.get_supporters({"refresh": True, "automatic": True})
+            self.api.get_supporters({"refresh": True})
+        self.assertEqual(directory.return_value.refresh.call_args_list, [mock.call(automatic=True), mock.call(automatic=False)])
+
     def test_open_postprocess_folder_falls_back_after_intermediate_cleanup(self) -> None:
         self.api.postprocess_workspace_directory = self.root / "deleted-run"
         self.api.result = SimpleNamespace(srt_path=self.root / "final.srt")

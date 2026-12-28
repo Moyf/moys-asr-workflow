@@ -158,6 +158,89 @@ class BoundaryEditsTests(unittest.TestCase):
         self.assertEqual(artifact.stats["requests"], 1)
         self.assertEqual([s["text"] for s in project["segments"]], ["甲乙", "丙丁"])
 
+    def test_duplicate_field_or_block_id_only_retries_ambiguous_block(self):
+        for draft in ('{"1":{"cuts":[1]},"2":{"cuts":[],"cuts":[1]},"3":{"cuts":[1]}}',
+                      '{"1":{"cuts":[1]},"2":{"cuts":[]},"2":{"cuts":[1]},"3":{"cuts":[1]}}'):
+            with self.subTest(draft=draft):
+                calls = []
+
+                def complete(_, blocks):
+                    calls.append([block["text"] for block in blocks])
+                    return {"draft": draft} if len(calls) == 1 else reply(KEEP)
+
+                segments = self.blocks(3)
+                artifact, project = self.process(segments, complete, packed=True)
+                self.assertEqual(calls, [["词0", "词1", "词2"], ["词1"]])
+                self.assertEqual(artifact.stats["fallbackBatches"], 0)
+                self.assertEqual([s["text"] for s in project["segments"]], ["词", "0", "词1", "词", "2"])
+                self.assertEqual([i for s in project["segments"] for i in s["items"]],
+                                 [i for s in segments for i in s["items"]])
+
+    def test_early_auth_failure_and_cancel_save_paid_later_blocks(self):
+        for category in ("provider_response", "cancelled"):
+            with self.subTest(category=category):
+                def complete(_, blocks):
+                    if len(blocks) == 3:
+                        return reply({"1": SPLIT, "3": SPLIT})
+                    raise LlmClientError("stopped", category=category, status_code=401)
+
+                model = category
+                error = PostprocessStepError if category == "provider_response" else LlmClientError
+                before = set(self.root.glob("*.srt"))
+                with self.assertRaises(error):
+                    self.process(self.blocks(3), complete, packed=True, model=model)
+                self.assertEqual(set(self.root.glob("*.srt")), before)
+                art, project = self.process(self.blocks(3), lambda *_: reply(KEEP), model=model)
+                self.assertEqual((art.stats["restoredBatches"], art.stats["requests"]), (2, 1))
+                self.assertEqual([s["text"] for s in project["segments"]], ["词", "0", "词1", "词", "2"])
+
+    def test_cancel_after_reply_checkpoints_all_valid_blocks_without_output(self):
+        cancelled = threading.Event()
+
+        def complete(_, blocks):
+            cancelled.set()
+            return reply({"1": SPLIT, "2": SPLIT, "3": SPLIT})
+
+        segments = self.blocks(3)
+        with self.assertRaises(LlmClientError) as caught:
+            self.process(segments, complete, packed=True, cancelled=cancelled.is_set)
+        self.assertEqual(caught.exception.category, "cancelled")
+        self.assertFalse(list(self.root.glob("*.srt")))
+        art, project = self.process(segments, lambda *_: self.fail("all replies already paid"))
+        self.assertEqual((art.stats["restoredBatches"], art.stats["requests"]), (3, 0))
+        self.assertEqual([i for s in project["segments"] for i in s["items"]],
+                         [i for s in segments for i in s["items"]])
+
+    def test_separate_punctuation_keeps_english_spacing_and_word_limit(self):
+        cues = [timed("Hello.", ["Hello", "."]), timed("Good morning", ["Good", "morning"], 500)]
+
+        def complete(_, blocks):
+            self.assertEqual(blocks[0]["text"], "Hello. Good morning")
+            self.assertIn("] Good", blocks[0]["marked"])
+            return reply({"cuts": []})
+
+        for maximum in (3, 2):
+            _, project = self.process(cues, complete, asr_max_words=maximum, metadata={"split_mode": "word"})
+            self.assertEqual([s["text"] for s in project["segments"]],
+                             ["Hello. Good morning"] if maximum == 3 else ["Hello.", "Good morning"])
+            self.assertEqual([i for s in project["segments"] for i in s["items"]],
+                             [i for s in cues for i in s["items"]])
+
+    def test_prefetch_cancellation_keeps_pending_and_does_not_mask_original(self):
+        from concurrent.futures import Future
+        from types import SimpleNamespace
+        from maw.postprocess_pipeline import PostprocessCancelled
+        from maw.postprocess_resegment import _save_pending, source_units
+
+        future = Future()
+        future.set_exception(PostprocessCancelled("cancelled"))
+        transport = SimpleNamespace(pending={1: SPLIT}, ahead=(2, [{}], future))
+        checkpoint = BoundaryCheckpoint((), "", [], [], [])
+        units = source_units(self.blocks(1)[0], 0)
+        batches = [[{"id": "c0001", "items": [{"text": u.text} for u in units]}]]
+        _save_pending(transport, batches, {0: units}, checkpoint)
+        self.assertEqual(checkpoint.edits, {"1": SPLIT})
+
     def test_redundant_additions_must_accompany_a_real_unambiguous_edit(self):
         block = {"cuts": [2], "units": [1, 2, 3, 4]}
         self.assertEqual(resolve_edits(block, {"add": [1, 2, 4], "remove": []}), [1, 2, 4])
@@ -420,13 +503,32 @@ class BoundaryEditsTests(unittest.TestCase):
         def complete(_, blocks):
             return reply({"4": {"cuts": [1]}} if len(blocks) == 4 else {})
 
-        with self.assertRaisesRegex(ValueError, "连续 3 批"):
-            self.process(segments, complete, packed=True)
+        partial, output = self.process(segments, complete, packed=True)
+        self.assertEqual(partial.stats["fallbackBatches"], 3)
+        self.assertEqual(partial.stats["restoredBatches"], 0)
+        self.assertEqual([s["text"] for s in output["segments"]][-2:], ["词", "3"])
+        self.assertEqual([i for s in output["segments"] for i in s["items"]],
+                         [i for s in segments for i in s["items"]])
         cache = next((self.root / "resegment").glob("*.json"))
         self.assertEqual(json.loads(cache.read_text()), {"4": {"cuts": [1]}})
         art, project = self.process(segments, lambda *_: reply({"cuts": []}))
         self.assertEqual(art.stats["restoredBatches"], 1)
         self.assertEqual([s["text"] for s in project["segments"]][-2:], ["词", "3"])
+
+    def test_stop_after_three_failures_preserves_prior_success_and_skips_new_requests(self):
+        segments = self.blocks(5)
+        calls = []
+
+        def complete(_, blocks):
+            calls.append(blocks[0]["text"])
+            return reply(SPLIT) if len(calls) == 1 else {"draft": "invalid"}
+
+        artifact, output = self.process(segments, complete)
+        self.assertEqual(calls, ["词0"] + ["词1"] * 3 + ["词2"] * 3 + ["词3"] * 3)
+        self.assertEqual(artifact.stats["fallbackBatches"], 4)
+        self.assertEqual([s["text"] for s in output["segments"]], ["词", "0", "词1", "词2", "词3", "词4"])
+        self.assertEqual([i for s in output["segments"] for i in s["items"]],
+                         [i for s in segments for i in s["items"]])
 
     def test_dense_request_restarts_numbering_only_at_existing_sentence_ends(self):
         words = ["今日", "も", "元気", "です。"]
@@ -468,6 +570,28 @@ class BoundaryEditsTests(unittest.TestCase):
         self.assertEqual([s["text"] for s in project["segments"]], [text])
         self.assertTrue(any("固定词项" in w for w in art.warnings))
         self.assertEqual(project["markers"]["items"][0]["review"]["status"], "pending")
+
+    def test_six_equal_interval_cuts_ignore_short_first_group(self):
+        text = "みんなで近くの公園まで歩いて帰り道に店へ寄って飲み物を買いました"
+        source = timed(text, list(text))
+        for i, item in enumerate(source["items"]):
+            item.update(start=i * 300, end=(i + 1) * 300)
+        source["end"] = source["items"][-1]["end"]
+        artifact, output = self.process([source], lambda *_: reply({"cuts": [3, 8, 13, 18, 23, 28]}),
+                                        limit_mode="unlimited")
+        self.assertEqual([s["text"] for s in output["segments"]], [text])
+        self.assertTrue(any("固定词项" in warning for warning in artifact.warnings))
+        self.assertEqual(output["segments"][0]["items"], source["items"])
+
+    def test_six_equal_interval_cuts_with_sentence_punctuation_are_allowed(self):
+        phrases = ["はい。"] + ["そうです。"] * 6
+        text = "".join(phrases)
+        source = timed(text, list(text))
+        artifact, output = self.process([source], lambda *_: reply({"cuts": [3, 8, 13, 18, 23, 28]}),
+                                        limit_mode="unlimited")
+        self.assertEqual([s["text"] for s in output["segments"]], phrases)
+        self.assertFalse(any("固定词项" in warning for warning in artifact.warnings))
+        self.assertEqual([i for s in output["segments"] for i in s["items"]], source["items"])
 
     def test_repeated_independent_sentences_keep_their_equal_width(self):
         text = "はい。" * 8
