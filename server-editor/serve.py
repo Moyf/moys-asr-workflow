@@ -125,6 +125,7 @@ from maw.media import (  # noqa: E402
     encode_mp3_m4a,
     mp3_seek_risk,
     read_bwf_time_reference,
+    requires_source_confirmation,
     resolve_project_media,
 )
 from maw.media_identity import FileRevision, file_revision, reliable_revision, source_fingerprint  # noqa: E402
@@ -235,7 +236,7 @@ class ServerProject:
         previous_metadata = self.data.get("media_metadata") or {}
         previous = previous_metadata.get("source_fingerprint")
         metadata = incoming.get("media_metadata") or {}
-        if metadata.get("source_confirmation_required"):
+        if requires_source_confirmation(incoming):
             return False
         if previous_metadata.get("cache_policy") == "content-v1" and "cache_policy" not in metadata:
             metadata = incoming["media_metadata"] = {**metadata, "cache_policy": "content-v1"}
@@ -1639,7 +1640,7 @@ def load_project(
         # anything or replace the original identity with the M4A identity.
         browser_metadata = attach_expected.get("media_metadata") or {}
         server_metadata = data.get("media_metadata") or {}
-        if (browser_metadata.get("source_confirmation_required")
+        if (requires_source_confirmation(attach_expected)
                 or source_media_path != Path(attach_expected["media"]).expanduser().resolve()
                 or any(key in browser_metadata and browser_metadata[key] != server_metadata.get(key)
                        for key in ("source_fingerprint", "selected_audio_track"))):
@@ -1782,7 +1783,7 @@ def load_project(
             reference = rebase_project_media({}, json_path, media_path=resolution.resolved_path)["media"]
             stamp, identity = selected_proof
             if (reference == media_value and not evidence
-                    and not (raw_data.get("media_metadata") or {}).get("source_confirmation_required")):
+                    and not requires_source_confirmation(raw_data)):
                 reference = None
         if reference is not None:
             if not identity:
@@ -3449,7 +3450,7 @@ def _restore_runtime_inline_caches(previous: dict | None, incoming: dict) -> Non
         return
     if str(previous.get("media") or "") != str(incoming.get("media") or ""):
         return
-    if (incoming.get("media_metadata") or {}).get("source_confirmation_required"):
+    if requires_source_confirmation(incoming):
         return
     previous_id = (previous.get("media_metadata") or {}).get("source_fingerprint")
     incoming_id = (incoming.get("media_metadata") or {}).get("source_fingerprint")
