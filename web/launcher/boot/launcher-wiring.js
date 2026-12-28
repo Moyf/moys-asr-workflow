@@ -39,8 +39,8 @@ $("retryPostprocess").addEventListener("click", async () => {
     return;
   }
   setRunning(false);
-  button.classList.remove("hidden");
-  applyErrorResult(result, false, { recoveryProject: savedReport?.recoveryProject || "" });
+  if (result.canRetry !== false) button.classList.remove("hidden");
+  applyErrorResult(result, false, { recoveryProject: result.canRetry === false ? "" : savedReport?.recoveryProject });
 });
 $("openMawe").addEventListener("click", openServerEditor);
 $("openSampleProject")?.addEventListener("click", openSampleProject); $("stopServer").addEventListener("click", stopEditorServer); $("openFolder").addEventListener("click", () => bridge("open_output_folder")); $("openLogFolder").addEventListener("click", () => bridge("open_log_folder"));

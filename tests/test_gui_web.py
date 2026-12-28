@@ -5745,6 +5745,10 @@ class GuiWebBridgeTests(CompactContainerAssertions, unittest.TestCase):
             self.assertEqual((failure["failedStep"], failure["canRetry"]), ("alignment", True))
             self.assertEqual(failure["originalProjectPath"], str(original.json_path))
             postprocess.assert_not_called()
+            original.json_path.rename(self.root / "moved.mosp")
+            missing = self.api.retry_postprocess()
+            self.assertEqual((missing["ok"], missing["code"], missing["canRetry"]), (False, "json_not_found", False))
+            (self.root / "moved.mosp").rename(original.json_path)
             original.srt_path.rename(self.root / "moved.srt")
             self.assertFalse(self.api.retry_postprocess()["ok"])
             (self.root / "moved.srt").rename(original.srt_path)
@@ -5942,12 +5946,14 @@ class GuiWebBridgeTests(CompactContainerAssertions, unittest.TestCase):
                     self.assertEqual(path.read_bytes(), content)
 
     def test_partial_alignment_publication_disables_retry_but_keeps_original_project(self) -> None:
+        from maw.file_errors import FileWriteError
         from maw.postprocess_io import ARTIFACT_PAIR_PARTIAL_PUBLISH
         original = TranscriptionResult(self.root / "raw.srt", self.root / "raw.mosp", None)
         for path in (original.srt_path, original.json_path):
             path.write_bytes(b"original")
         request = TranscriptionRequest(self.root / "clip.wav", original.srt_path, engine="moss", alignment_model="aligner")
-        for error in (OSError(ARTIFACT_PAIR_PARTIAL_PUBLISH), LocalRuntimeError(ARTIFACT_PAIR_PARTIAL_PUBLISH)):
+        wrapped = FileWriteError(OSError(ARTIFACT_PAIR_PARTIAL_PUBLISH))
+        for error in (wrapped, LocalRuntimeError(str(wrapped))):
             with (
                 self.subTest(error=type(error).__name__),
                 mock.patch.object(self.api, "_align_transcription_result", side_effect=error),
@@ -5956,6 +5962,8 @@ class GuiWebBridgeTests(CompactContainerAssertions, unittest.TestCase):
                 self.api._finish_saved_transcription(request, original, threading.Event())
                 failure = emit.call_args.args[0]
                 self.assertFalse(failure["canRetry"])
+                self.assertEqual(failure["code"], "alignment_output_incomplete")
+                self.assertIn(ARTIFACT_PAIR_PARTIAL_PUBLISH, failure["detail"])
                 self.assertEqual(failure["originalProjectPath"], str(original.json_path))
                 self.assertIsNone(self.api.alignment_retry_request)
                 self.assertIs(self.api.result, original)
