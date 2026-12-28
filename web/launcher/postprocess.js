@@ -64,7 +64,7 @@
   let postprocessCancelling = false;
   let postprocessSettingsActionVisible = false;
   let inputManual = false;
-  let utilityMediaManual = false;
+  let utilityMediaSource = "launcher";
   let timestampMediaManual = false;
   let subtitleBurnManual = false;
   let alignmentProjectManual = false;
@@ -819,7 +819,7 @@
         setFieldError("toolboxInputPath", "");
       }
     }
-    if (!utilityMediaManual) $("toolboxUtilityMediaPath").value = $("mediaPath").value.trim();
+    if (utilityMediaSource === "launcher") $("toolboxUtilityMediaPath").value = $("mediaPath").value.trim();
     if (!timestampMediaManual && $("toolboxTimestampMediaPath").value !== $("mediaPath").value.trim()) {
       $("toolboxTimestampMediaPath").value = $("mediaPath").value.trim();
     }
@@ -1472,7 +1472,7 @@
     return {
       projectPath: $("toolboxAlignmentProjectPath").value.trim(),
       ...source,
-      mediaPathAuto: !utilityMediaManual,
+      mediaPathAuto: utilityMediaSource !== "chosen",
       mediaPath: $("toolboxUtilityMediaPath").value.trim(),
     };
   }
@@ -2940,7 +2940,7 @@
     try {
       const result = await bridge("run_ffconcat_rebuild", { mediaPath, ffconcatPath });
       if (result.ok) {
-        utilityMediaManual = true;
+        utilityMediaSource = "generated";
         $("toolboxUtilityMediaPath").value = result.mediaPath;
         syncPaths();
         setResult(`${t("toolbox_media_done")}\n${result.mediaPath}`, "success");
@@ -3052,7 +3052,7 @@
         ...burnEncodingPayload(),
       });
       if (result.ok) {
-        utilityMediaManual = true;
+        utilityMediaSource = "generated";
         $("toolboxUtilityMediaPath").value = result.mediaPath;
         syncPaths();
         void refreshAudioTracks();
@@ -3105,7 +3105,7 @@
     try {
       const result = await bridge("run_extract_audio", { mediaPath, audioIndex });
       if (result.ok) {
-        utilityMediaManual = true;
+        utilityMediaSource = "generated";
         $("toolboxUtilityMediaPath").value = result.mediaPath;
         syncPaths();
         void refreshAudioTracks();
@@ -3289,7 +3289,7 @@
   $("pickToolboxUtilityMedia").addEventListener("click", async () => {
     const result = await bridge("choose_file", { kind: "media" });
     if (result.ok) {
-      utilityMediaManual = true;
+      utilityMediaSource = "chosen";
       $("toolboxUtilityMediaPath").value = result.path;
       setFieldError("toolboxUtilityMediaPath", "");
       syncUtilityMediaName();
@@ -3355,7 +3355,7 @@
   $("openTranscriptCompare").addEventListener("click", (event) => { void openCompareTool("transcript", event.currentTarget); });
   $("openTimestampCompare").addEventListener("click", (event) => { void openCompareTool("timestamp", event.currentTarget); });
   $("toolboxUtilityMediaPath").addEventListener("input", () => {
-    utilityMediaManual = Boolean($("toolboxUtilityMediaPath").value.trim());
+    utilityMediaSource = $("toolboxUtilityMediaPath").value.trim() ? "chosen" : "launcher";
     setFieldError("toolboxUtilityMediaPath", "");
     syncPaths();
     void refreshAudioTracks();

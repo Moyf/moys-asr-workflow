@@ -29,7 +29,7 @@ SPEC.loader.exec_module(SERVER)
 class ServerAlignTests(CompactContainerAssertions, unittest.TestCase):
     def test_unconfirmed_browser_import_ignores_namesake_and_stale_waveform(self) -> None:
         with TemporaryDirectory() as temporary:
-            root = Path(temporary)
+            root = Path(temporary).resolve()
             media = root / "recording.wav"
             media.touch()
             script = root / "script.txt"

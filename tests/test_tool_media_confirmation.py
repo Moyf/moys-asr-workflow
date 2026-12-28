@@ -14,7 +14,7 @@ class SourceConfirmationTests(unittest.TestCase):
     def setUp(self):
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
-        self.root = Path(directory.name)
+        self.root = Path(directory.name).resolve()
         self.project = self.root / "take.mosp"
         self.script = self.root / "script.txt"
         self.script.write_text("原文", encoding="utf-8")
@@ -59,13 +59,33 @@ class SourceConfirmationTests(unittest.TestCase):
                     run_timestamp_alignment(TimestampAlignmentRequest(self.project, None, None, "test"))
                 align.assert_not_called()
 
+    def test_selected_recording_is_retained_in_the_timestamp_output_only(self):
+        from maw.postprocess_io import read_project
+        for metadata in self.records:
+            self.write_source(metadata)
+            before = self.project.read_bytes()
+            with self.subTest(metadata=metadata), mock.patch("maw.timestamp_alignment.align_project") as align:
+                align.return_value.failed_segments = 0
+                align.return_value.warnings = ()
+                artifact, _ = run_timestamp_alignment(
+                    TimestampAlignmentRequest(self.project, None, self.original, "test", output_mode="json")
+                )
+                result = read_project(artifact.project_path)
+                self.assertEqual((artifact.project_path.parent / result["media"]).resolve(), self.original)
+                self.assertNotIn("browser_media_reference", result)
+                self.assertFalse(result.get("media_metadata", {}).get("source_confirmation_required"))
+                self.assertEqual(self.project.read_bytes(), before)
+
     def test_recording_review_requires_explicit_original_even_with_a_namesake(self):
         for metadata in self.records:
             self.write_source(metadata)
             with self.subTest(metadata=metadata):
                 with self.assertRaisesRegex(RecordingWorkflowError, "选择"):
                     load_recording_inputs(self.project, self.script)
-                _, _, media = load_recording_inputs(self.project, self.script, self.original)
+                loaded, _, media = load_recording_inputs(self.project, self.script, self.original)
+                self.assertNotIn("browser_media_reference", loaded)
+                self.assertFalse(loaded.get("media_metadata", {}).get("source_confirmation_required"))
+                self.assertEqual(Path(loaded["media"]), self.original)
                 self.assertEqual(media, self.original)
 
     def test_ocr_does_not_use_a_namesake_or_launcher_fallback(self):

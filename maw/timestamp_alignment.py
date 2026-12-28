@@ -552,6 +552,11 @@ def run_timestamp_alignment(
     if media is None:
         raise TimestampAlignmentError("生成字词时间码需要选择原始媒体文件。")
     media = media.expanduser().resolve(strict=False)
+    if request.media_path and "browser_media_reference" in project:
+        from maw.project_io import strip_inline_caches
+        project = strip_inline_caches(project)
+        project.pop("browser_media_reference")
+        project["media"] = str(media)
     report = align_project(
         project,
         media_path=media,

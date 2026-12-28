@@ -400,6 +400,10 @@ def load_recording_inputs(project_path: Path, script_path: Path, media: Path | N
     if not value.is_file():
         raise RecordingWorkflowError("ASR 工程媒体不存在。")
     validate_media_binding(project, project_path, value)
+    if media is not None and "browser_media_reference" in project:
+        project = strip_inline_caches(project)
+        project.pop("browser_media_reference")
+        project["media"] = str(value)
     return project, script, value
 
 
