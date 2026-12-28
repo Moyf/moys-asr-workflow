@@ -465,6 +465,12 @@ def bundles_consumed(root: Path, tests: set[str]) -> set[str]:
                     name_ = node.func.attr if isinstance(node.func, ast.Attribute) else node.func.id if isinstance(node.func, ast.Name) else ''
                     if name_ in {'render_empty_editor_page', 'ensure_editor_bundle'}:
                         needed.add('editor')
+                    # Running MAW.spec checks both bundles before invoking the
+                    # packaging builders. Reading its source alone needs neither.
+                    if (name_ == 'run_path' and node.args
+                            and any(isinstance(part, ast.Constant) and isinstance(part.value, str)
+                                    and Path(part.value).name == 'MAW.spec' for part in ast.walk(node.args[0]))):
+                        needed.update(components)
                 if isinstance(node, ast.BinOp):
                     parts = list(ast.walk(node))
                     if any(isinstance(part, ast.Name) and part.id in roots for part in parts):
