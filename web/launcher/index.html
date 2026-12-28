@@ -577,7 +577,7 @@
       </div>
       <button id="stopServer" class="ghost server-stop hidden" type="button" data-i18n="server_stop">停止服务器</button>
       <button id="openFolder" class="ghost hidden" type="button" data-i18n="open_folder">打开输出文件夹</button>
-      <button id="retryPostprocess" class="ghost hidden" type="button" data-i18n="retry_postprocess">重新尝试自动处理</button>
+      <button id="retryPostprocess" class="ghost hidden" type="button" data-i18n="retry_postprocess">从失败步骤继续</button>
     </footer>
   </main>
 
@@ -1164,10 +1164,18 @@
           <p class="hint" style="margin-top: 8px;" data-i18n="toolbox_cleanup_review_hint">默认关闭。开启后追加漏清扫描与剪后安全审计，会增加请求次数；每个阶段均保存本地记录。</p>
         </div>
         <div id="postprocessResegmentOptions" class="hidden" style="margin-top: 16px;">
-          <label for="postprocessResegmentMaxChars" data-i18n="toolbox_resegment_max_chars">每条字幕最大字数（可选）</label>
-          <input id="postprocessResegmentMaxChars" type="number" min="1" max="500" step="1" inputmode="numeric" style="display: block; margin-top: 8px; width: 160px;" data-i18n-placeholder="toolbox_resegment_max_placeholder">
+          <label for="postprocessResegmentLimitMode" data-i18n="toolbox_resegment_limit">每条字幕长度上限</label>
+          <select id="postprocessResegmentLimitMode" aria-describedby="postprocessResegmentLimitHint" style="display: block; margin-top: 8px; width: 100%;">
+            <option value="inherit" data-i18n="toolbox_resegment_inherit">沿用转写上限</option>
+            <option value="custom" data-i18n="toolbox_resegment_custom">自定义字数</option>
+            <option value="unlimited" data-i18n="toolbox_resegment_unlimited">不限长度</option>
+          </select>
+          <div id="postprocessResegmentCustom" class="hidden" style="margin-top: 12px;">
+            <label for="postprocessResegmentMaxChars" data-i18n="toolbox_resegment_max_chars">最大字符数</label>
+            <input id="postprocessResegmentMaxChars" type="number" min="1" max="500" step="1" inputmode="numeric" aria-describedby="postprocessResegmentMaxCharsError postprocessResegmentLimitHint" style="display: block; margin-top: 8px; width: 160px;" data-i18n-placeholder="toolbox_resegment_max_placeholder">
+          </div>
           <p id="postprocessResegmentMaxCharsError" class="field-error"></p>
-          <p class="hint" style="margin-top: 8px;" data-i18n="toolbox_resegment_max_hint">留空按自然语义断句；中文、英文和标点逐字符计数，空白不计。无法安全拆分的超长词项或缺时间码段会保留并提示。</p>
+          <p id="postprocessResegmentLimitHint" class="hint" style="margin-top: 8px;" data-i18n="toolbox_resegment_inherit_hint">优先使用工程记录的转写上限。旧工程和 SRT 使用当前转写设置。</p>
         </div>
         <div style="margin-top: 16px;">
           <label class="check-field" for="postprocessGenerateComparison">

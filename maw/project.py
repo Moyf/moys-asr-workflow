@@ -420,6 +420,15 @@ def _validate_transcription_metadata(
     errors: list[ProjectValidationError],
 ) -> None:
     """Validate optional ASR metadata without changing legacy project values."""
+    if "asr_limits" in project:
+        limits = project["asr_limits"]
+        if not isinstance(limits, dict):
+            errors.append(ProjectValidationError("$.asr_limits", "must be an object"))
+        else:
+            for key in ("max_len", "max_words"):
+                value = limits.get(key)
+                if type(value) is not int or value < 1:
+                    errors.append(ProjectValidationError(f"$.asr_limits.{key}", "must be a positive integer"))
     for field in ("language", "language_source", "split_mode", "timestamp_granularity", "timed_text_edit_view"):
         if field in project and not isinstance(project[field], str):
             errors.append(ProjectValidationError(f"$.{field}", "must be a string"))

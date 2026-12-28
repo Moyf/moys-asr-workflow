@@ -625,7 +625,8 @@ class PostprocessTests(unittest.TestCase):
         self.assertEqual(project_segments(read_project(self.project_path))[0], original)
         self.assertEqual(list(self.root.glob('*.mosp')), [self.project_path])
 
-    def test_resegment_network_failure_preserves_source_with_both_success_protocols(self) -> None:
+    @mock.patch('maw.postprocess_resegment._backoff')
+    def test_resegment_network_failure_preserves_source_with_both_success_protocols(self, delay) -> None:
         for mode, failed_batch in [(mode, batch) for mode in ["cues", "atoms"] for batch in [1, 2]]:
             with self.subTest(mode=mode, failed_batch=failed_batch):
                 project = sample_project(self.media)
@@ -642,7 +643,7 @@ class PostprocessTests(unittest.TestCase):
                 def complete(_prompt, cues):
                     nonlocal calls
                     calls += 1
-                    if calls == failed_batch:
+                    if failed_batch <= calls < failed_batch + 3:
                         raise LlmClientError('timeout', category='network')
                     if mode == 'cues':
                         return {'groups': [{'id': cue['id'], 'text': text} for cue in cues
@@ -684,7 +685,7 @@ class PostprocessTests(unittest.TestCase):
         self.assertEqual(list(self.root.glob('*.mosp')), [self.project_path])
         self.assertEqual(calls, 3)
 
-    def test_failed_batch_and_unusable_response_do_not_write_output(self) -> None:
+    def test_failed_batch_and_unusable_response_preserve_originals_for_review(self) -> None:
         calls = 0
         before = {path for path in self.root.iterdir() if not path.name.endswith(".md")}
 
@@ -696,11 +697,12 @@ class PostprocessTests(unittest.TestCase):
             return {"groups": [{"id": cues[0]["id"], "text": ""}]}
 
         with mock.patch("maw.postprocess.MAX_LLM_CUES_PER_REQUEST", 1):
-            with self.assertRaisesRegex(ValueError, "没有生成可用字幕"):
-                run_llm_postprocess(LlmPostprocessRequest(
-                    project_path=self.project_path, srt_path=None, output_mode=OutputMode.JSON,
-                    operation="proofread", custom_prompt=""), complete=complete)
-        self.assertEqual({path for path in self.root.iterdir() if not path.name.endswith(".md")}, before)
+            result = run_llm_postprocess(LlmPostprocessRequest(
+                project_path=self.project_path, srt_path=None, output_mode=OutputMode.JSON,
+                operation="proofread", custom_prompt=""), complete=complete)
+        output = read_project(result.project_path)
+        self.assertTrue(all("review" in marker for marker in output["markers"]["items"]))
+        self.assertTrue({path for path in self.root.iterdir() if not path.name.endswith(".md")} > before)
 
     def test_llm_transient_provider_status_degrades_batch_to_original_text(self) -> None:
         # 429 / 5xx 是长任务中最常见的中途失败，与网络中断同等对待。

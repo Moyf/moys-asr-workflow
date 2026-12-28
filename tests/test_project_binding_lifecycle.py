@@ -65,6 +65,80 @@ class ProjectBindingLifecycleTests(unittest.TestCase):
     def load(self, name):
         return server_editor.load_project(self.paths[name], None, str(self.root), no_waveform=True, peaks_per_second=100)
 
+    def test_browser_drop_does_not_claim_a_pending_same_name_m4a_and_receives_detached_binding(self):
+        self.start_http()
+        old = self.server.project_binding_payload()
+        converted = self.root / "matching.m4a"
+        converted.write_bytes(b"server conversion")
+        self.server.mp3_imports[converted.name] = (converted, server_editor._project_file_revision(converted))
+        project = {**self.server.project.data, "media": converted.name,
+                   "browser_media_reference": {"name": converted.name, "needs_relink": True}}
+        payload = {**old, "project": project, "browserLocalMedia": True, "backupLimit": 2}
+        status, _ = self.post("/api/project", {**payload, "backupOnly": True})
+        self.assertEqual(status, 200)
+        self.assertEqual(self.server.binding_generation, old["bindingGeneration"])
+        self.assertEqual(self.server.project.media_path, self.root / "a.wav")
+        with (mock.patch.object(server_editor, "write_backup", side_effect=OSError),
+              mock.patch.object(self.server, "persist_settings", side_effect=OSError)):
+            status, reply = self.post("/api/project", payload)
+        self.assertEqual(status, 200)
+        self.assertEqual(len(reply["saveWarnings"]), 2)
+        self.assertGreater(reply["bindingGeneration"], old["bindingGeneration"])
+        self.assertNotEqual(reply["sourceMediaId"], old["sourceMediaId"])
+        self.assertIsNone(self.server.project.media_path)
+        self.assertIsNone(self.server.project.source_media_path)
+        self.assertIsNone(self.server.project.reapeaks_path)
+        self.assertFalse(self.server.mp3_imports)
+        self.assertEqual(self.post("/api/project", payload)[0], 409)
+        self.assertEqual(self.post("/api/project", {**payload, **self.server.project_binding_payload()})[0], 200)
+
+
+    def test_pending_conversion_requires_explicit_relink_even_after_repeated_save(self):
+        self.start_http()
+        old = self.server.project_binding_payload()
+        converted = self.root / "matching.m4a"
+        converted.write_bytes(b"server conversion")
+        self.server.mp3_imports[converted.name] = (converted, server_editor._project_file_revision(converted))
+        # The exact sample could match a pending conversion but its provenance
+        # isn't the server-registered import. The client may not know of it.
+        record = {"name": converted.name, **server_editor.browser_media_sample(converted)}
+        project = {**self.server.project.data, "media": converted.name, "browser_media_reference": record}
+        payload = {**old, "project": project, "browserLocalMedia": True}
+        status, reply = self.post("/api/project", payload)
+        self.assertEqual(status, 200)
+        self.assertTrue(reply["browserMediaReference"]["needs_relink"])
+        self.assertIsNone(self.server.project.media_path)
+        self.assertTrue(json.loads(self.paths["a"].read_text())["browser_media_reference"]["needs_relink"])
+        # Simulate a second in-flight save before the client has adopted the
+        # mandatory marker. It must not remove it.
+        status, reply2 = self.post("/api/project", {**payload, **self.server.project_binding_payload()})
+        self.assertEqual(status, 200)
+        self.assertEqual(reply2["bindingGeneration"], reply["bindingGeneration"])
+        self.assertTrue(reply2["browserMediaReference"]["needs_relink"])
+        self.assertFalse(server_editor.resolve_project_media(self.paths["a"],
+                         json.loads(self.paths["a"].read_text())).loadable)
+
+    def test_browser_local_save_without_reference_fails_closed_and_explicit_picker_recovers(self):
+        self.start_http()
+        binding = self.server.project_binding_payload()
+        project = {**self.server.project.data, "media": "a.wav"}
+        status, reply = self.post("/api/project", {**binding, "project": project,
+                                                    "browserLocalMedia": True})
+        self.assertEqual(status, 200)
+        self.assertTrue(reply["browserMediaReference"]["needs_relink"])
+        self.assertIsNone(self.server.project.media_path)
+        disk = json.loads(self.paths["a"].read_text())
+        self.assertFalse(server_editor.resolve_project_media(self.paths["a"], disk).loadable)
+        # Existing Launcher explicit association can reopen it and clear the
+        # marker; no new picker API or automatic same-stem fallback is needed.
+        reopened = server_editor.load_project(
+            self.paths["a"], str(self.root / "a.wav"), str(self.root),
+            no_waveform=True, peaks_per_second=100, remember_media=True,
+        )
+        self.assertEqual(reopened.media_path, self.root / "a.wav")
+        self.assertNotIn("browser_media_reference", reopened.data)
+        self.assertNotIn("browser_media_reference", json.loads(self.paths["a"].read_text()))
+
     def test_stale_or_missing_http_binding_cannot_save_or_create_backup(self):
         binding = self.server.project_binding_payload()
         with self.server.settings_lock:

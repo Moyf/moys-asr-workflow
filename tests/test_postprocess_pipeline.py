@@ -92,6 +92,33 @@ class PostprocessPipelineTests(CompactContainerAssertions, unittest.TestCase):
         self.assertTrue(result.project_path.is_file())
         self.assertTrue(result.srt_path.is_file())
 
+    def test_proofread_review_and_diagnostics_survive_in_manifest(self) -> None:
+        def complete(_settings, _prompt, cues):
+            return {"groups": []}
+        settings = {"deepseek": {"apiKey": "secret-test-token", "baseUrl": "https://example.test", "model": "demo-model", "verified": "1"}}
+        step = {"id": "proofread", "enabled": True, "providerId": "deepseek", "generateComparison": True}
+        with mock.patch("maw.postprocess_pipeline.complete_subtitle_groups", side_effect=complete):
+            result = run_postprocess_pipeline(self.plan(step, retain=True), media_path=self.media, project_path=self.project,
+                srt_path=self.srt, env_path=self.env_path, ffmpeg_path=None, cancel_event=Event(), llm_settings=settings)
+        manifest = json.loads((result.run_directory / "manifest.json").read_text(encoding="utf-8"))
+        entry = manifest["steps"][0]
+        self.assertTrue(entry["reviewRequired"])
+        self.assertIn("空结果", entry["reviewWarnings"][0])
+        diagnostic = Path(entry["diagnosticPath"]).read_text(encoding="utf-8")
+        self.assertNotIn("secret-test-token", diagnostic)
+        self.assertNotIn("错字", diagnostic)
+        self.assertIn("demo-model", diagnostic)
+        self.assertIn("空结果", Path(entry["comparisonPath"]).read_text(encoding="utf-8"))
+
+    def test_proofread_diagnostic_does_not_prevent_normal_cleanup(self) -> None:
+        settings = {"deepseek": {"apiKey": "secret-test-token", "baseUrl": "https://example.test", "model": "demo-model", "verified": "1"}}
+        with mock.patch("maw.postprocess_pipeline.complete_subtitle_groups", side_effect=lambda _s, _p, cues: {"groups": [{"id": c["id"], "text": c["text"]} for c in cues]}):
+            result = run_postprocess_pipeline(self.plan({"id": "proofread", "enabled": True}), media_path=self.media,
+                project_path=self.project, srt_path=self.srt, env_path=self.env_path, ffmpeg_path=None,
+                cancel_event=Event(), llm_settings=settings)
+        self.assertFalse(result.run_directory.exists())
+        self.assertTrue(result.project_path.exists())
+
     def match_step(self, enabled: bool = True) -> dict[str, object]:
         script = self.root / "script.txt"
         script.write_text("正字\n保留\n", encoding="utf-8")
@@ -254,6 +281,22 @@ class PostprocessPipelineTests(CompactContainerAssertions, unittest.TestCase):
         plan["steps"][0]["maxChars"] = "-1"
         _, errors = validate_plan(plan, env_path=self.env_path, media_path=self.media, llm_settings=settings)
         self.assertEqual(errors[0]["field"], "postprocessResegmentMaxChars")
+
+    def test_resegment_plan_remembers_limit_mode_and_migrates_existing_count(self) -> None:
+        from maw.postprocess_pipeline import normalize_plan, enabled_steps
+        for values, expected in [
+            ({}, "inherit"), ({"maxChars": 0}, "inherit"), ({"maxChars": "24"}, "custom"),
+            ({"limitMode": "unlimited"}, "unlimited"), ({"limitMode": "inherit", "maxChars": 20}, "inherit"),
+        ]:
+            with self.subTest(values=values):
+                plan = self.plan({"id": "resegment", "enabled": True, **values})
+                step, = enabled_steps(normalize_plan(normalize_plan(plan)))
+                self.assertEqual(step["limitMode"], expected)
+        settings = {"deepseek": {"apiKey": "test-key", "baseUrl": "https://example.test/v1", "model": "test", "verified": "1"}}
+        for values in [{"limitMode": "custom", "maxChars": ""}, {"limitMode": "invalid"}]:
+            _, errors = validate_plan(self.plan({"id": "resegment", "enabled": True, **values}),
+                                      env_path=self.env_path, media_path=self.media, llm_settings=settings)
+            self.assertEqual(errors[0]["field"], "postprocessResegmentMaxChars")
 
     def test_translation_prefilter_default_and_false_survive_plan_and_request(self) -> None:
         settings = {"deepseek": {"apiKey": "test-key", "baseUrl": "https://example.test/v1", "model": "test", "verified": "1"}}
@@ -706,8 +749,10 @@ class PostprocessPipelineTests(CompactContainerAssertions, unittest.TestCase):
         failures = sorted(result.run_directory.glob("failed-*"))
         self.assertEqual(len(failures), 4)
         self.assertEqual(json.loads((failures[0] / "input.mosp").read_text(encoding="utf-8"))["segments"][0]["text"], "错字")
-        self.assertEqual(json.loads((failures[1] / "input.mosp").read_text(encoding="utf-8"))["segments"][0]["text"], "正字")
-        self.assertTrue(all((folder / "failure.md").is_file() and (folder / "input.srt").is_file() for folder in failures))
+        self.assertFalse((failures[1] / "input.mosp").exists())
+        self.assertFalse((failures[1] / "input.srt").exists())
+        self.assertTrue(all((folder / "failure.md").is_file() for folder in failures))
+        self.assertTrue(all((folder / "input.srt").is_file() for folder in (failures[0], *failures[2:])))
         self.assertEqual(events[-1]["skippedSteps"], list(result.skipped_steps))
         self.assertEqual(len(events[-1]["warnings"]), 4)
 
