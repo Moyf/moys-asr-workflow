@@ -167,20 +167,23 @@ mediaEl.title = target ? translatedEditorText(target.path ? '点击复制媒体�
 mediaEl.onclick = target ? copyMediaName : null;
 }
 
-let mainCueIndexForPoll;
+/** @typedef {number | {trackId: string, index: number}} EditedCueHint */
+/** @type {EditedCueHint | undefined} */
+let cueHintForPoll;
 
-/** @param {number} [editedMainCueIndex] */
-function updateProjectDirtyIndicator(editedMainCueIndex, cachedOnly = false) {
+/** @param {EditedCueHint} [editedCue] */
+function updateProjectDirtyIndicator(editedCue, cachedOnly = false) {
 const jsonEl = document.getElementById('json-name');
 if (!jsonEl || jsonEl.classList.contains('empty')) {
-  mainCueIndexForPoll = undefined;
+  cueHintForPoll = undefined;
   return;
 }
-const hasCueHint = editedMainCueIndex !== undefined;
-const changedText = hasCueHint && MaweState.savedMainCueTextDiffers(editedMainCueIndex, { cachedOnly });
-if (hasCueHint && !cachedOnly) mainCueIndexForPoll = changedText ? editedMainCueIndex : undefined;
+// A mismatch proves a change. All other cases still require the full persistence check.
+const hasCueHint = editedCue !== undefined;
+const changedText = hasCueHint && MaweState.savedCueTextDiffers(editedCue, { cachedOnly });
+if (hasCueHint && !cachedOnly) cueHintForPoll = changedText ? editedCue : undefined;
 const dirty = changedText || Boolean(MaweServerSave?.hasUnsavedProjectChanges?.());
-if (!dirty) mainCueIndexForPoll = undefined;
+if (!dirty) cueHintForPoll = undefined;
 jsonEl.classList.toggle('dirty', dirty);
 if (!String(jsonEl.textContent || '').trim()) return;
 const action = boundProjectPath() ? '点击复制工程完整路径' : '点击复制工程文件名';
@@ -191,8 +194,8 @@ jsonEl.onclick = copyProjectName;
 
 // Other dirty-state subscribers still receive every notification.
 let batchingDirtyIndicator = false;
-/** @template T @param {() => T} edit @param {number} [editedMainCueIndex] */
-function batchDirtyIndicatorUpdates(edit, editedMainCueIndex) {
+/** @template T @param {() => T} edit @param {EditedCueHint} [editedCue] */
+function batchDirtyIndicatorUpdates(edit, editedCue) {
   if (batchingDirtyIndicator) return edit();
   const before = MaweState.getProjectDirtyEpoch();
   batchingDirtyIndicator = true;
@@ -201,7 +204,7 @@ function batchDirtyIndicatorUpdates(edit, editedMainCueIndex) {
   } finally {
     batchingDirtyIndicator = false;
     if (MaweState.getProjectDirtyEpoch() !== before) {
-      try { updateProjectDirtyIndicator(editedMainCueIndex); } catch (error) {
+      try { updateProjectDirtyIndicator(editedCue); } catch (error) {
         window.console?.error?.('editor-project-save: dirty indicator failed', error);
       }
     }
@@ -569,9 +572,9 @@ return markProjectSaved(handle.name, null, { silent, contentFingerprint, epoch: 
       const epoch = MaweState.getProjectDirtyEpoch();
       if (epoch === lastSeenDirtyEpoch) return;
       lastSeenDirtyEpoch = epoch;
-      const editedMainCueIndex = mainCueIndexForPoll;
-      mainCueIndexForPoll = undefined;
-      updateProjectDirtyIndicator(editedMainCueIndex, true);
+      const editedCue = cueHintForPoll;
+      cueHintForPoll = undefined;
+      updateProjectDirtyIndicator(editedCue, true);
     }, 1000);
     document.addEventListener('mawe:languagechange', () => updateProjectDirtyIndicator());
     document.addEventListener('mawe:languagechange', updateMediaCopyHint);

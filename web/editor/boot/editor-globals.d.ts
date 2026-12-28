@@ -237,7 +237,7 @@ interface MaweStateApi {
   restoreSessionHighlights(): void;
   segmentsFingerprint(): string;
   noteSavedSegments(fingerprint?: string): void;
-  savedMainCueTextDiffers(index: number, options?: { cachedOnly?: boolean }): boolean;
+  savedCueTextDiffers(hint: number | { trackId: string; index: number }, options?: { cachedOnly?: boolean }): boolean;
   markSaved(): void;
   reconcileSegmentsDirty(): void;
   markProjectDirty(): void;

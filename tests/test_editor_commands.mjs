@@ -173,6 +173,43 @@ test('before-begin listeners finish a merged gesture before capturing the next c
   assert.equal(calls, 1);
 });
 
+test('Home stops at the first selectable cue and End respects first occurrence order', () => {
+  const source = readFileSync(new URL('../web/editor/cues/editor-cue-list-anchor.js', import.meta.url), 'utf8');
+  for (const [kind, attr] of [['main', 'idx'], ['main', 'mainIdx'], ['extension', 'extIdx']]) {
+    const track = kind === 'main' ? 'main' : { id: 'translation' };
+    const rows = ['0', 'bad', '1', '2', '7', '2', '8'].map((id, i) => ({
+      dataset: { [attr]: id },
+      classList: { contains: name => name === 'hidden' && !i },
+      getBoundingClientRect: () => ({ top: 120, bottom: 140 }),
+    }));
+    const container = {
+      scrollTop: 25,
+      scrollTo({ top }) { assert.equal(top, this.scrollTop); },
+      querySelectorAll: () => rows,
+      querySelector: selector => rows.find(row => selector.includes(`="${row.dataset[attr]}"`)),
+      getBoundingClientRect: () => ({ top: 0, bottom: 400 }),
+    };
+    const selected = [], checked = [];
+    const { api } = moduleExports(source, 'api: (initMaweCueListAnchor(), MaweCueListAnchor)', {
+      document: { getElementById: () => null }, MaweCoreState: { container }, MaweSelection: {},
+      cancelAnimationFrame() {}, getCurrentCuePanelTarget: () => ({ kind, track }),
+      isHiddenDisabled(index, current) {
+        assert.equal(current, track);
+        checked.push(index);
+        return index === 1 || index === 8;
+      },
+      selectOnly: index => selected.push(index),
+      selectOnlyExtension: (index, current) => { assert.equal(current, track); selected.push(index); },
+    });
+    assert.equal(api.navigateCueListBoundary('Home'), true);
+    assert.deepEqual(checked, [1, 2]);
+    assert.equal(api.navigateCueListBoundary('End'), true);
+    assert.deepEqual(selected, [2, 7]);
+    rows.length = 0;
+    assert.equal(api.navigateCueListBoundary('End'), false);
+  }
+});
+
 test('a command may commit before reselecting its newly rendered result without publishing twice', () => {
   const { commands, data, history, updates } = commandFixture();
   const value = commands.run('split', command => {
