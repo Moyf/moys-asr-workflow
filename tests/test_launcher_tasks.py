@@ -389,6 +389,43 @@ os._exit(9)
                 self.assertEqual(state["result"], {})
                 self.assertEqual(api.pump.enqueue.call_args.args[0]["code"], "background_checkpoint_unavailable")
 
+    def test_partial_alignment_output_cannot_be_retried_or_opened_after_resume(self):
+        from maw.postprocess_io import ARTIFACT_PAIR_PARTIAL_PUBLISH
+
+        task, plan = self._saved_source()
+        with mock.patch.object(LauncherApi, "_align_transcription_result", side_effect=OSError(ARTIFACT_PAIR_PARTIAL_PUBLISH)):
+            api, state = self._resume_in_launcher(task, plan)
+        self.assertEqual(state["state"], "failed")
+        self.assertFalse(state["canResume"])
+        self.assertFalse(state["result"])
+        error = api.pump.enqueue.call_args.args[0]
+        self.assertEqual(error["code"], "alignment_workspace_incomplete")
+        self.assertFalse(error["canRetry"])
+        self.assertNotIn("originalProjectPath", error)
+        self.assertNotIn("originalSrtPath", error)
+
+    def test_partial_alignment_first_attempt_keeps_original_private(self):
+        from maw.postprocess_io import ARTIFACT_PAIR_PARTIAL_PUBLISH
+
+        task = self.claim()
+        api = self._launcher()
+        request = TranscriptionRequest(self.media, self.request.srt_path, provider="local", engine="moss",
+                                       alignment_model="fixture")
+        managed, result = ManagedOutput.create(task, request).recognize(request, self.transcribe)
+        with mock.patch.object(api, "_align_transcription_result", side_effect=OSError(ARTIFACT_PAIR_PARTIAL_PUBLISH)):
+            api._background_worker(task, api._finish_saved_transcription, (request, result, task.cancel, None, managed), "align")
+        state = self.ledger.snapshot(task.id)
+        self.assertEqual(state["state"], "failed")
+        self.assertFalse(state["canResume"])
+        self.assertFalse(state["result"])
+        self.assertTrue(result.json_path.exists())
+        self.assertTrue(result.srt_path.exists())
+        error = api.pump.enqueue.call_args.args[0]
+        self.assertEqual(error["code"], "alignment_workspace_incomplete")
+        self.assertFalse(error["canRetry"])
+        self.assertNotIn("originalProjectPath", error)
+        self.assertNotIn("originalSrtPath", error)
+
     def test_resume_rejects_replaced_pcm_even_when_size_and_mtime_match(self):
         task, plan = self._saved_source()
         self._replace_pcm()

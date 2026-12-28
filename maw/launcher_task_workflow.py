@@ -137,6 +137,24 @@ class ManagedOutput:
         checkpoint.save_recognition(result)
         return checkpoint, result
 
+    def align_saved(self, request, result, align) -> TranscriptionResult:
+        """Only advance the saved recognition after a complete, source-matched alignment."""
+        if not self.task.update("align", resumable=True, starting=True):
+            raise TranscriptionCancelledError
+        try:
+            aligned = align(request, result, self.task.cancel)
+        except (OSError, RuntimeError, ValueError) as error:
+            from maw.postprocess_io import ARTIFACT_PAIR_PARTIAL_PUBLISH
+
+            if ARTIFACT_PAIR_PARTIAL_PUBLISH in str(error):
+                self.task.update("align", resumable=False)
+            raise
+        if self.task.cancel.is_set():
+            raise TranscriptionCancelledError
+        self.check_media(self.task.checkpoint()[1])
+        self.save_recognition(aligned, aligned=True)
+        return aligned
+
     def save_recognition(self, result: TranscriptionResult, *, aligned: bool = False) -> None:
         self._owned_file(result.json_path)
         self._owned_file(result.srt_path)

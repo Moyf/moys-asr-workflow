@@ -1513,6 +1513,7 @@ STRINGS["ja"] = {
   "err.alignment_prepare_failed": "アライメントモデルを準備できません。ログを確認して再試行してください。",
   "err.alignment_prepare_failed.detail": "アライメントモデルを準備できません：{detail}",
   "err.alignment_output_incomplete": "位置合わせの出力が一部しか保存されませんでした。出力先のプロジェクトと SRT を確認してください。元の字幕は引き続き開けます。",
+  "err.alignment_workspace_incomplete": "位置合わせのファイルを完全に保存できず、字幕は出力されませんでした。ディスクの空き容量と書き込み権限を確認してください。",
   "err.alignment_failed": "単語・文字のタイムコードを生成できません。メディア、字幕、アライメントモデルを確認してください。",
   "err.alignment_failed.detail": "単語・文字のタイムコードを生成できません：{detail}",
   "diagnostic.processState": "プロセス",

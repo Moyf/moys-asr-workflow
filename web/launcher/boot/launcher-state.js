@@ -240,6 +240,7 @@ Object.assign(ERROR_TEXT.zh, {
   alignment_prepare_running: "对齐模型正在准备中，请等待完成。",
   alignment_prepare_failed: (detail) => `对齐模型准备失败：${detail || "请查看日志后重试。"}`,
   alignment_output_incomplete: "对齐文件只写出了一部分。请先检查输出文件夹中的工程和 SRT，原始字幕仍可打开。",
+  alignment_workspace_incomplete: "对齐文件未完整写出，本次任务没有交付字幕。请检查磁盘剩余空间和写入权限。",
   alignment_failed: (detail) => `字词时间码生成失败：${detail || "请检查媒体、字幕文本和对齐模型。"}`,
 });
 Object.assign(ERROR_TEXT.en, {
@@ -249,6 +250,7 @@ Object.assign(ERROR_TEXT.en, {
   alignment_prepare_running: "The aligner is being prepared. Please wait.",
   alignment_prepare_failed: (detail) => `Aligner preparation failed: ${detail || "check the log and retry."}`,
   alignment_output_incomplete: "Some alignment files may be incomplete. Check the project and SRT in the output folder. You can still open the original subtitles.",
+  alignment_workspace_incomplete: "Alignment files are incomplete. No subtitles were delivered. Check free disk space and write permissions.",
   alignment_failed: (detail) => `Word/character timestamp generation failed: ${detail || "check the media, subtitle text, and aligner."}`,
 });
 Object.assign(STRINGS.zh, {

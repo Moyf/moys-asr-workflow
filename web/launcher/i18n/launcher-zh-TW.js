@@ -1513,6 +1513,7 @@ STRINGS["zh-TW"] = {
   "err.alignment_prepare_failed": "對齊模型準備失敗：請檢視日誌後重試。",
   "err.alignment_prepare_failed.detail": "對齊模型準備失敗：{detail}",
   "err.alignment_output_incomplete": "對齊結果只寫入了一部分。請先檢查輸出資料夾中的專案和 SRT，原始字幕仍可開啟。",
+  "err.alignment_workspace_incomplete": "對齊檔案未完整寫入，本次工作未交付字幕。請檢查磁碟剩餘空間和寫入權限。",
   "err.alignment_failed": "字詞時間碼生成失敗：請檢查媒體、字幕文字和對齊模型。",
   "err.alignment_failed.detail": "字詞時間碼生成失敗：{detail}",
   "diagnostic.processState": "程序狀態",

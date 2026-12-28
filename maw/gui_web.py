@@ -4539,17 +4539,13 @@ class LauncherApi:
             else:
                 media, project, srt = output.read_recognition(saved)
                 if saved.get("pendingAlignment"):
-                    task.update("align", resumable=True)
-                    result = self._align_transcription_result(
+                    result = output.align_saved(
                         TranscriptionRequest(media, output.requested, provider="local", engine="moss",
                                              alignment_model=str(saved["alignmentModel"]),
                                              alignment_model_path=str(saved.get("alignmentModelPath") or ""),
                                              device=str(saved.get("device") or "auto")),
-                        TranscriptionResult(srt, project, None, output.raw), cancel_event,
+                        TranscriptionResult(srt, project, None, output.raw), self._align_transcription_result,
                     )
-                    # Never promote a result computed while the source was replaced.
-                    output.check_media(saved)
-                    output.save_recognition(result, aligned=True)
                     project, srt = result.json_path, result.srt_path
                 if saved.get("planDigest"):
                     plan = load_postprocess_plan(self.paths.env_path)
@@ -4582,7 +4578,6 @@ class LauncherApi:
             self._emit({"type": "error", "code": "background_checkpoint_unavailable"})
         except Exception as error:  # noqa: BLE001 - do not leak local paths, source data or provider credentials
             if ARTIFACT_PAIR_PARTIAL_PUBLISH in str(error):
-                task.update("align", resumable=False)
                 self._emit({"type": "error", "code": "alignment_output_incomplete"})
             else:
                 self._emit({"type": "error", "code": "postprocess_failed"})
@@ -4895,13 +4890,18 @@ class LauncherApi:
                 raise TranscriptionCancelledError()
             if request.alignment_model and str(request.engine or "").strip().casefold() == "moss":
                 if managed is not None:
-                    managed.task.update("align", resumable=True)
-                aligned_result = self._align_transcription_result(request, result, cancel_event)
-                if cancel_event.is_set():
-                    raise TranscriptionCancelledError()
-                if managed is not None:
-                    managed.save_recognition(aligned_result, aligned=True)
-                result = aligned_result
+                    result = managed.align_saved(request, result, self._align_transcription_result)
+                else:
+                    aligned_result = self._align_transcription_result(request, result, cancel_event)
+                    if cancel_event.is_set():
+                        raise TranscriptionCancelledError()
+                    result = aligned_result
+        except TaskUnavailable:
+            self._emit({"type": "error", "code": "background_checkpoint_unavailable"})
+            if self.worker is threading.current_thread():
+                self.worker = None
+            self.pump.flush()
+            return
         except (TranscriptionCancelledError, LocalRuntimeCancelled, TimestampAlignmentError,
                 LocalRuntimeError, OSError, ValueError) as error:
             if isinstance(error, (TranscriptionCancelledError, LocalRuntimeCancelled, TimestampAlignmentCancelled)) or cancel_event.is_set():
@@ -4917,8 +4917,6 @@ class LauncherApi:
                 # retry or delete it. Managed runtime errors retain the marker;
                 # keep the original project available.
                 can_retry = ARTIFACT_PAIR_PARTIAL_PUBLISH not in str(error)
-                if managed is not None and not can_retry:
-                    managed.task.update("align", resumable=False)
                 if managed is None and can_retry:
                     self.alignment_retry_request = replace(request, api_key="")
                 self._emit({
@@ -5553,6 +5551,8 @@ class LauncherApi:
                 event = {key: value for key, value in event.items() if key not in {
                     "originalProjectPath", "originalSrtPath", "postprocessRunDirectory",
                 }}
+                if event.get("code") == "alignment_output_incomplete":
+                    event["code"] = "alignment_workspace_incomplete"
                 event = {**event, "canRetry": snapshot["canResume"], "taskState": snapshot["state"],
                          "billingUnknown": snapshot["billingUnknown"]}
         if event.get("type") == "error":

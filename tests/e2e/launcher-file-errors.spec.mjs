@@ -46,6 +46,13 @@ for (const language of ['zh', 'en']) {
     await expect(page.locator('#retryPostprocess')).toBeHidden();
     await page.locator('#errorNotice').screenshot({ path: testInfo.outputPath('partial-' + language + '.png') });
     await page.evaluate(() => window.MAWLauncher.onBackendEvent({
+      type: 'error', code: 'alignment_workspace_incomplete', failedStep: 'alignment', canRetry: false,
+    }));
+    await expect(message).toContainText(language === 'zh' ? '没有交付字幕' : 'No subtitles were delivered');
+    await expect(message).not.toContainText(/原始字幕仍可打开|open the original subtitles/i);
+    await page.locator('#errorNotice').screenshot({ path: testInfo.outputPath('workspace-' + language + '.png') });
+    await expect(page.locator('#retryPostprocess')).toBeHidden();
+    await page.evaluate(() => window.MAWLauncher.onBackendEvent({
       type: 'error', code: 'intermediate_file_failed', detail: '[Errno 28] No space left on device', canRetry: true,
     }));
     await expect(message).toContainText(language === 'zh' ? '剩余磁盘空间' : 'free disk space');
