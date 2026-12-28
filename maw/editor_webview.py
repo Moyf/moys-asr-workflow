@@ -209,7 +209,10 @@ def _bind_project_drop(view, server, allowed_pages, guarded):
     view.WebMessageReceived += receive
 
 
-def run_editor_window(server: ThreadingHTTPServer, lang: str, *, follow_system: bool = False) -> None:
+def run_editor_window(
+    server: ThreadingHTTPServer, lang: str, *, follow_system: bool = False,
+    debug: bool = False, devtools: bool = False,
+) -> None:
     import webview
 
     gui = None
@@ -225,6 +228,7 @@ def run_editor_window(server: ThreadingHTTPServer, lang: str, *, follow_system: 
     url = f"http://127.0.0.1:{port}/?lang={preference}&maw-webview=1"
     allowed_pages = {url, f"http://127.0.0.1:{port}/?maw-webview=1"}
     webview.settings["ALLOW_DOWNLOADS"] = True
+    webview.settings["OPEN_DEVTOOLS_IN_DEBUG"] = devtools
     guarded = Event()
     window = None
 
@@ -276,9 +280,9 @@ def run_editor_window(server: ThreadingHTTPServer, lang: str, *, follow_system: 
         worker.start()
         try:
             if protected_host:
-                webview.start(gui=gui, icon=str(asset_path("assets/mose.ico")))
+                webview.start(gui=gui, icon=str(asset_path("assets/mose.ico")), debug=debug or devtools)
             else:
-                webview.start(gui=gui)
+                webview.start(gui=gui, debug=debug or devtools)
         finally:
             server.shutdown()
             worker.join()

@@ -16,7 +16,8 @@ Windows 沙箱的系统临时目录若不可写，可为**当前测试进程**�
 - `pnpm run dev` / `pnpm run dev:editor`：先构建编辑器 bundle，再启动编辑器并监听源码变化。
 - `pnpm run dev:launcher` / `pnpm run devl`：先依次构建编辑器与 Launcher 两套 bundle，全部成功后启动 Launcher，并同时运行两个 watcher；在 Launcher 中打开编辑器时无需补做首次构建。
 - `pnpm run editor` 或 `pnpm run launcher` 预构建后启动相应应用，不挂 watcher。任一必需构建失败时停止启动。开发模式下 watcher 异常退出会结束会话，避免继续使用旧产物。
-- 用 `--` 透传 Python 参数，例如 `pnpm run dev -- "project.mosp" --port 8251`。Editor 默认打开空白页，显式传入端口等参数时按 Server 自身规则处理。Launcher 默认启用调试，`pnpm run dev:launcher -- --devtools` 可在启动后打开 DevTools。
+- 用 `--` 透传 Python 参数，例如 `pnpm run dev -- "project.mosp" --port 8251`。Editor 默认打开空白页，显式传入端口等参数时按 Server 自身规则处理。
+- `pnpm run devl` 默认启用调试，从启动器打开的独立编辑器也可按 F12 打开开发者工具。用 `pnpm run devl -- --devtools` 可在两个窗口各自启动时自动打开开发者工具。透传其他参数时，需显式带上 `--debug` 或 `--devtools` 才会开启调试。
 - 关闭 Python 入口或按 Ctrl+C 会回收会话的所有 watcher。两个 watcher 都忽略双方的 bundle、构建信息、原子发布临时文件和现存目录的变更事件，避免互相触发重建；源码文件修改与删除仍会触发构建。修改构建脚本后仍需重启开发会话。
 
 ## 默认查源码，生成物按需验证

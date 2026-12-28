@@ -656,6 +656,8 @@ class LauncherApi:
         default_server_port: int | None = None,
         log_sink: LocalLogSink | None = None,
         webview_editor: bool = False,
+        editor_debug: bool = False,
+        editor_devtools: bool = False,
         task_ledger: TaskLedger | None = None,
     ) -> None:
         self.paths = paths or default_paths()
@@ -663,6 +665,8 @@ class LauncherApi:
         self.default_server_port = default_server_port
         self._log_sink = log_sink
         self._webview_editor = webview_editor
+        self._editor_debug = editor_debug
+        self._editor_devtools = editor_devtools
         self._webview_editor_lock = Lock()
         self._webview_editor_process: subprocess.Popen[bytes] | None = None
         self._task_ledger = task_ledger
@@ -2789,6 +2793,10 @@ class LauncherApi:
                     command[0] = str(pythonw)
             command.append(str(self.paths.root / "maw_gui.py"))
         command.append("--desktop-editor")
+        if self._editor_devtools:
+            command.append("--devtools")
+        elif self._editor_debug:
+            command.append("--debug")
         if normalize_ui_preference(payload.get("guiLang")) == "system":
             command.append("--follow-system-language")
         command.extend(["--lang", _gui_lang(payload)])
@@ -5631,7 +5639,10 @@ def run_app(
             log_sink.write_text(str(error), label="session")
             raise SystemExit(f"MAW Launcher 无法启动：{error}") from error
     ledger = TaskLedger(default_app_data_root() / "launcher-tasks-v1")
-    api = LauncherApi(paths=paths, default_server_port=server_port, log_sink=log_sink, webview_editor=webview_editor, task_ledger=ledger)
+    api = LauncherApi(
+        paths=paths, default_server_port=server_port, log_sink=log_sink, webview_editor=webview_editor,
+        editor_debug=debug, editor_devtools=devtools, task_ledger=ledger,
+    )
     install_stdio_tee(log_sink)
     launcher_url = paths.launcher_html.resolve().as_uri()
     title = _launcher_title(effective_config(paths.env_path).gui_lang)

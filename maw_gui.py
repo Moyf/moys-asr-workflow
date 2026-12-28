@@ -114,13 +114,13 @@ def build_parser() -> argparse.ArgumentParser:
         "-dbg",
         "--debug",
         action="store_true",
-        help="开启 Launcher 的 pywebview 调试能力",
+        help="开启启动器和独立编辑器的 WebView 调试功能",
     )
     parser.add_argument(
         "-dt",
         "--devtools",
         action="store_true",
-        help="启动 Launcher 后自动打开 DevTools（同时开启调试）",
+        help="启动器和独立编辑器启动时自动打开开发者工具",
     )
     parser.add_argument(
         "--port",
@@ -167,15 +167,16 @@ def main(argv: Sequence[str] | None = None) -> int:
                     redirect_stderr(diagnostics),
                 ):
                     try:
-                        # A system preference stays live inside the page. The
-                        # native fallback prompt needs the current locale too.
-                        if raw_argv[1:2] == ["--follow-system-language"]:
-                            from functools import partial
+                        from functools import partial
 
-                            return _run_internal_serve(
-                                raw_argv[2:], window_runner=partial(run_editor_window, follow_system=True),
-                            )
-                        return _run_internal_serve(raw_argv[1:], window_runner=run_editor_window)
+                        # Consume only window options. Keep server flags and paths after -- intact.
+                        parser = argparse.ArgumentParser(add_help=False, allow_abbrev=False, argument_default=argparse.SUPPRESS)
+                        parser.add_argument("--follow-system-language", dest="follow_system", action="store_true")
+                        parser.add_argument("--debug", action="store_true")
+                        parser.add_argument("--devtools", action="store_true")
+                        options, server_args = parser.parse_known_args(raw_argv[1:])
+                        runner = partial(run_editor_window, **vars(options))
+                        return _run_internal_serve(server_args, window_runner=runner)
                     except Exception:
                         log_sink.write_text(traceback.format_exc(), label="webview-editor")
                         raise

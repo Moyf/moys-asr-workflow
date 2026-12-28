@@ -6190,6 +6190,8 @@ class LauncherRuntimeTests(unittest.TestCase):
 
             self.assertEqual(fake_webview.settings["OPEN_DEVTOOLS_IN_DEBUG"], devtools)
             self.assertEqual(fake_webview.start.call_args.kwargs["debug"], debug or devtools)
+            self.assertEqual(launcher_api_cls.call_args.kwargs["editor_debug"], debug)
+            self.assertEqual(launcher_api_cls.call_args.kwargs["editor_devtools"], devtools)
             api_sink = launcher_api_cls.call_args.kwargs["log_sink"]
             self.assertIsInstance(api_sink, LocalLogSink)
             # 事件流与 stdout/stderr tee 必须共享同一个 sink 实例（单锁单文件）。

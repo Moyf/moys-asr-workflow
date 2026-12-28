@@ -524,7 +524,7 @@ class EditorWebviewTests(CompactContainerAssertions, unittest.TestCase):
                 self.assertTrue(kwargs['confirm_close'])
                 self.assertNotIn('js_api', kwargs)
                 self.assertEqual(kwargs['localization']['global.quitConfirmation'], 'Close the editor? Unsaved changes may be lost.')
-                view.start.assert_called_once_with(gui=None)
+                view.start.assert_called_once_with(gui=None, debug=False)
                 window.expose.assert_not_called()
                 window.evaluate_js.assert_not_called()
 
@@ -569,7 +569,28 @@ class EditorWebviewTests(CompactContainerAssertions, unittest.TestCase):
         self.assertEqual(view.create_window.call_args.args[0], "MAWE 字幕编辑器")
         icon = Path(__file__).resolve().parents[1] / "assets" / "mose.ico"
         self.assertTrue(icon.is_file())
-        view.start.assert_called_once_with(gui="edgechromium", icon=str(icon))
+        view.start.assert_called_once_with(gui="edgechromium", icon=str(icon), debug=False)
+
+    def test_editor_inherits_launcher_debug_and_auto_open_only_from_launch_flags(self) -> None:
+        with tempfile.TemporaryDirectory() as temp, mock.patch.dict(os.environ, {"MAW_APP_DATA_ROOT": temp}):
+            root = Path(temp)
+            paths = LauncherPaths(root=root, env_path=root / "unused.env", launcher_html=root / "launcher.html")
+            for debug, devtools in ((False, False), (True, False), (True, True)):
+                with self.subTest(debug=debug, devtools=devtools):
+                    api = LauncherApi(paths=paths, webview_editor=True, editor_debug=debug, editor_devtools=devtools)
+                    with mock.patch("maw.gui_web.subprocess.Popen") as popen:
+                        popen.return_value.wait.return_value = 0
+                        self.assertTrue(api.open_webview_editor({
+                            "blank": True, "guiLang": "system", "uiLocale": "en", "debug": True, "devtools": True,
+                        })["ok"])
+                        command = popen.call_args.args[0]
+                    view = SimpleNamespace(settings={}, create_window=mock.MagicMock(), start=mock.Mock())
+                    platforms = SimpleNamespace(winforms=SimpleNamespace(renderer="edgechromium"))
+                    with mock.patch.dict(sys.modules, {"webview": view, "webview.platforms": platforms}):
+                        self.assertEqual(maw_gui.main(command[command.index("--desktop-editor"):]), 0)
+                    self.assertEqual(view.start.call_args.kwargs["debug"], debug)
+                    self.assertEqual(view.settings["OPEN_DEVTOOLS_IN_DEBUG"], devtools)
+                    self.assertIn("?lang=system&maw-webview=1", view.create_window.call_args.kwargs["url"])
 
     def test_launcher_defaults_to_webview_and_preserves_browser_fallback(self) -> None:
         for argv, enabled in (([], True), (["--webview-editor"], True), (["--browser-editor"], False)):
