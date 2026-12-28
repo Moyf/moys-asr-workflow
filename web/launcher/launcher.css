@@ -5074,6 +5074,36 @@ html[data-theme="light"] .mawe-tooltip .mawe-tooltip-text {
 /* 新手引导：场景选择、转写设置和编辑器入口。 */
 #pageOnboarding .page-scroll { padding: 0 22px 28px; scrollbar-gutter: stable both-edges; }
 .guide-wrap { max-width: 790px; margin: 0 auto; }
+.guide-welcome, .guide-check {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 18px 20px;
+  background: var(--accent-tint);
+  border-radius: 14px;
+}
+.guide-welcome {
+  justify-content: space-between;
+  padding: 22px 26px;
+  border: 1px solid var(--border);
+  background: var(--bg-panel);
+  box-shadow: var(--shadow-1);
+}
+.guide-welcome p { margin: 8px 0 18px; color: var(--text-secondary); font-size: 14px; line-height: 1.6; }
+.guide-welcome button { display: inline-flex; align-items: center; gap: 10px; min-height: 40px; }
+.welcome-track { flex: none; width: 32%; margin-inline-end: 2%; color: var(--accent); }
+.guide-content:has(.guide-welcome) { padding-top: 14px; }
+@media (max-width: 620px) {
+  .welcome-track { display: none; }
+  .guide-welcome { padding: 18px; }
+}
+.guide-check { margin-top: 16px; flex-wrap: wrap; padding: 12px; font-size: 14px; }
+.guide-check .i { color: var(--accent); }
+.guide-check.missing { background: var(--bg-raised); }
+.guide-key-steps { margin: 16px 0 0; padding-left: 22px; color: var(--text-secondary); font-size: 14px; line-height: 1.6; }
+.guide-key-steps li { padding-inline-start: 4px; }
+.guide-key-steps li::marker { color: var(--accent); font-weight: 600; }
+.guide-key-steps li + li { margin-top: 8px; }
 .guide-head, .guide-actions, .guide-key > div, .guide-provider, .guide-success, .guide-kv {
   display: flex;
   align-items: center;
@@ -5203,6 +5233,9 @@ html[data-theme="light"] .mawe-tooltip .mawe-tooltip-text {
 .guide-key-row button { height: 39px; flex: none; font-size: 13px; }
 .guide-key :is(.guide-help, .inline-link) { margin-block: 0; }
 .guide-key .guide-help { margin-top: 10px; }
+#guideAdvanced { margin-top: 16px; }
+#guideAdvanced summary { cursor: pointer; color: var(--text-secondary); font-size: 13px; }
+#guideAdvanced .guide-pair { margin-top: 12px; }
 #guideStatus { min-height: 22px; margin-top: 10px; line-height: 1.55; font-size: 13px; color: var(--green); }
 #guideStatus.bad { color: var(--red); }
 .guide-actions { border-top: 1px solid var(--border-subtle); padding-top: 18px; margin-top: 22px; }

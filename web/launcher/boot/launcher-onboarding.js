@@ -52,7 +52,7 @@ function initializeLauncherOnboarding() {
     const p = cloud().find(v => v.id === providerId) || cloud()[0];
     const same = $("provider").value === p.id;
     draft = {
-      batch: draft.batch, provider: p.id,
+      batch: draft.batch, quick: draft.quick, provider: p.id,
       model: same ? $("model").value : "",
       lang: same ? $("language").value : "",
       region: $("region").value || state.config.region || "beijing",
@@ -96,14 +96,29 @@ function initializeLauncherOnboarding() {
     return `<li ${i === n ? 'aria-current="step"' : i < n ? 'class="complete"' : ""}><span>${i < n ? icon("check") : i + 1}</span>${v}</li>`;
   }).join("")}</ol>`;
   function home() {
-    return title(t("guide_start"), t("guide_intro")) +
+    const quickStart = cloud().some(p => p.id === "qwen");
+    const welcome = quickStart ? `<section class="guide-welcome">
+      <div><h1>${t("welcome_title")}</h1><p>${t("welcome_path")}</p>
+      ${primary("quick", t("welcome_cta"))}</div>
+      <svg class="welcome-track" viewBox="0 0 254 128" fill="currentColor" aria-hidden="true">
+        <path opacity=".45" stroke="currentColor" stroke-dasharray="1 11" stroke-width="6" d="M5 13h246"/>
+        <g opacity=".18"><rect x="5" y="77" width="64" height="31" rx="6"/><rect x="157" y="77" width="92" height="31" rx="6"/></g>
+        <rect x="75" y="77" width="76" height="31" rx="6"/>
+        <path d="M16 92h24m7 0h10m111 0h16m7 0h45" stroke="currentColor" stroke-width="4" stroke-linecap="round" opacity=".65"/>
+        <path d="M87 92h15m8 0h28" stroke="var(--bg-panel)" stroke-width="4" stroke-linecap="round"/>
+        ${[5,12,20,10,26,37,28,11,8,16,5,8,17,35,24,42,29,11,23,36,16,7,9,19,13,5,14,11,23,41,29,14,7,14,30,19,8,12,6,10,5].map((h,i) =>
+          `<rect x="${5+i*6}" y="${46-h/2}" width="3" height="${h}" rx="1.5" opacity="${i<18 ? 1 : .45}"/>`).join("")}
+        <path d="M106 6h14v7l-6 6v103h-2V19l-6-6z"/>
+      </svg></section>
+      <h2 id="guideTitle" tabindex="-1">${t("guide_start")}</h2>` : title(t("guide_start"), t("guide_intro"));
+    return welcome +
       `<div class="guide-heroes">${hero("asr", t("guide_transcribe"), t("guide_transcribe_hint"), t("guide_configure"))}
        ${hero("edit", t("guide_editor"), t("guide_editor_hint"), t("guide_choose_entry"))}</div>` +
       section(t("guide_more"), [
         item("align", "mic", t("guide_match"), t("guide_match_hint")),
         item("burn", "play", t("guide_burn"), t("guide_burn_hint")),
         item("translate", "language", t("guide_translate"), t("guide_translate_hint"))
-      ].join(""));
+      ].join("")) + (quickStart ? `<p class="guide-help">${t("guide_intro")}</p>` : "");
   }
   function editor() {
     return title(t("guide_open_editor"), t("guide_no_key")) +
@@ -113,6 +128,12 @@ function initializeLauncherOnboarding() {
       <div class="guide-actions">${secondary("home", t("guide_back_home"))}</div>`;
   }
   function settings() {
+    if (draft.quick) return title(t("guide_speech"), t("welcome_defaults")) +
+      `<div class="guide-panel"><div class="guide-pair">${field("guideModel", t("guide_model"))}${field("guideLanguage", t("guide_audio"))}</div>
+      <div class="guide-check" role="status" id="guideTools"></div>
+      <p class="guide-help">${t("guide_paid")}</p>
+      <p class="guide-help">${t("welcome_local")}</p>
+      ${footer("home", "key", t("guide_next"))}</div>`;
     return title(t("guide_speech"), t("guide_defaults")) +
       `<div class="guide-panel">${group(t("guide_task"), choice("single", t("guide_single"), !draft.batch) + choice("batch", t("guide_batch"), draft.batch))}
       <div class="guide-pair">${field("guideProvider", t("guide_service"))}${field("guideLanguage", t("guide_audio"))}</div>
@@ -122,31 +143,55 @@ function initializeLauncherOnboarding() {
       ${footer("home", "key", t("guide_next"))}</div>`;
   }
   function syncSettings() {
-    draft.provider = fill("guideProvider", "provider", cloud(), draft.provider);
+    if (!draft.quick) draft.provider = fill("guideProvider", "provider", cloud(), draft.provider);
     draft.model = fill("guideModel", "model", models(), draft.model);
     const options = languages();
     if (!options.some(o => !o.id)) options.unshift({ id: "", label: t("guide_auto") });
     draft.lang = fill("guideLanguage", "language", options, draft.lang);
     $("guideLanguage").disabled = selected().supportsLanguage === false;
-    $("guideModelNote").textContent = t("guide_paid");
+    if ($("guideModelNote")) $("guideModelNote").textContent = t("guide_paid");
+  }
+  async function checkTools() {
+    const box = $("guideTools");
+    if (!box) return;
+    box.textContent = "FFmpeg · ffprobe …";
+    const pick = guide.querySelector('[data-go="pick"]');
+    if (pick) pick.disabled = true;
+    let tools;
+    try { tools = await bridge("check_ffmpeg"); } catch { tools = null; }
+    if (box !== $("guideTools") || !active()) return;
+    const ready = tools?.ok && tools.found;
+    box.classList.toggle("missing", !ready);
+    box.innerHTML = ready ? icon("check") + t("welcome_tools")
+      : `<span>${t("ffmpeg_missing")} · ${t("ffmpeg_need")}</span>${secondary("tools", t("welcome_repair"))}`;
+    if (pick) pick.disabled = !ready;
   }
   function key() {
     const q = draft.provider === "qwen";
     return title(t("guide_connect_title"), t("guide_connect_hint")) +
       `<div class="guide-panel"><div class="guide-provider">${icon("mic")}<strong id="guideProviderName"></strong><span id="guideModelName"></span></div>
-      ${q ? `<div class="guide-pair">${field("guideRegion", t("guide_region"))}
-       <div><label for="guideWorkspace">${t("guide_workspace")} <small id="guideRequired"></small></label>
-       <input id="guideWorkspace" type="text" autocomplete="off" spellcheck="false" aria-describedby="guideStatus" placeholder="${t("guide_workspace_hint")}"></div></div>` : ""}
+      ${draft.quick ? `<ol class="guide-key-steps"><li>${t("welcome_account")}</li><li>${t("welcome_region")}</li><li>${t("welcome_copy")}</li></ol>` : ""}
       <div class="guide-key"><div><label for="guideKey">API Key</label><button class="inline-link" data-go="obtain">${t("guide_key_help")}</button></div>
       <div class="guide-key-row">
         <input type="password" id="guideKey" autocomplete="off" spellcheck="false" aria-describedby="guideKeyHelp guideStatus">
         <button type="button" class="ghost" data-go="get-key">${t("guide_get_key")}</button>
       </div>
       <p class="guide-help" id="guideKeyHelp"></p></div>
+      ${q ? `<details id="guideAdvanced"${draft.region === "singapore" ? " open" : ""}><summary>${t("advanced")}</summary>
+       <div class="guide-pair">${field("guideRegion", t("guide_region"))}
+       <div><label for="guideWorkspace">${t("guide_workspace")} <small id="guideRequired"></small></label>
+       <input id="guideWorkspace" type="text" autocomplete="off" spellcheck="false" aria-describedby="guideStatus" placeholder="${t("guide_workspace_hint")}"></div></div></details>` : ""}
       <div id="guideStatus" role="status" aria-live="polite"></div>
       ${footer("asr", "probe", t("guide_test"))}</div>`;
   }
   function ready() {
+    if (draft.quick) return title(t("welcome_saved"), t("welcome_output")) +
+      `<div class="guide-panel"><div class="guide-success">${icon("check")}${t("guide_verified")}</div>
+      ${row(t("guide_service_summary"), "guideProviderName")}${row(t("guide_model_summary"), "guideModelName")}
+      ${row(t("guide_audio"), "guideLanguageName")}
+      <div class="guide-check" role="status" id="guideTools"></div>
+      <p class="guide-help" id="guideResult"></p>
+      <div class="guide-actions">${secondary("finish", t("guide_go_single"))}${primary("pick", t("welcome_pick"))}</div></div>`;
     return title(t("guide_done"), t("guide_done_hint")) +
       `<div class="guide-panel"><div class="guide-success">${icon("check")}${t("guide_verified")}</div>
       ${row(t("guide_service_summary"), "guideProviderName")}${row(t("guide_model_summary"), "guideModelName")}${row(t("guide_audio"), "guideLanguageName")}
@@ -192,8 +237,9 @@ function initializeLauncherOnboarding() {
           ? t("guide_test_scope")
           : keyProbeMessage(draft.provider, draft.code);
       $("guideLanguageName").textContent = $("language").selectedOptions[0]?.textContent || t("guide_auto");
-      $("guideModeName").textContent = draft.batch ? t("guide_batch") : t("guide_single");
+      if (!draft.quick) $("guideModeName").textContent = draft.batch ? t("guide_batch") : t("guide_single");
     }
+    if ($("guideTools")) void checkTools();
     $("guideTitle").focus({ preventScroll: true });
   }
   function syncRegion() {
@@ -210,7 +256,7 @@ function initializeLauncherOnboarding() {
     box.className = "guide-dialog"; box.setAttribute("aria-labelledby", "guideHelpTitle");
     box.innerHTML = `<h2 id="guideHelpTitle">${t("guide_key_title")}</h2>
       <ol><li>${t("guide_manage_keys").replace("{provider}", "<strong></strong>")}</li>
-      <li>${draft.provider === "qwen" ? t("guide_create_in_region") : t("guide_enable_speech")}</li>
+      <li>${draft.provider === "qwen" ? t("welcome_region") : t("guide_enable_speech")}</li>
       <li>${t("guide_copy_key")}</li></ol>
       <div class="guide-actions">${secondary("close", t("guide_close"))}${primary("console", t("guide_get_key"))}</div>`;
     box.querySelector("strong").textContent = selected().keyButtonLabel || label("provider", selected());
@@ -258,6 +304,7 @@ function initializeLauncherOnboarding() {
       return status(t("guide_busy"), true);
     }
     if ($("guideWorkspace")?.required && !draft.workspace) {
+      $("guideAdvanced").open = true;
       return failField("guideWorkspace", t("guide_workspace_required"));
     }
     const apiKey = $("guideKey").value.trim() || selected().apiKey;
@@ -345,7 +392,22 @@ function initializeLauncherOnboarding() {
       return;
     }
     if (action === "skip") return leave();
-    if (action === "asr" && step === "home") startDraft($("provider").value);
+    if (action === "quick") {
+      draft = { quick: true, batch: false };
+      startDraft("qwen");
+      draft.lang = "";
+      return render("asr");
+    }
+    if (action === "tools") return openSettings("ffmpegSettingsSection", "ffmpegPath");
+    if (action === "pick") {
+      navigateTo("transcribe");
+      $("pickMedia").click();
+      return;
+    }
+    if (action === "asr" && step === "home") {
+      draft = { batch: from === "batch" };
+      startDraft($("provider").value);
+    }
     if (["home", "asr", "key", "edit"].includes(action)) return render(action);
     if (action === "single" || action === "batch") {
       draft.batch = action === "batch";
@@ -396,6 +458,7 @@ function initializeLauncherOnboarding() {
     $("helpButton").classList.toggle("active", active());
     if (active()) {
       refreshGuideLanguage();
+      if ($("guideTools")) void checkTools();
       return;
     }
     generation++;

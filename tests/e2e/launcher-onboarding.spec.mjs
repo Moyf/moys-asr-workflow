@@ -14,6 +14,7 @@ async function desktop(page, overrides = {}) {
     window.prefs = [];
     window.pywebview = { api: new Proxy({}, { get(_, method) {
       if (method === 'then') return;
+      if (method === 'check_ffmpeg') return async () => ({ ok: true, found: !window.missingTools });
       if (method === 'get_config') return async () => {
         const guiLang = localStorage.getItem('test.firstLang') || '';
         return { ...config, firstLauncherRun: !guiLang, guiLang, ...overrides };
@@ -47,6 +48,38 @@ async function desktop(page, overrides = {}) {
 
 const go = (page, action) => page.locator('#pageOnboarding [data-go="' + action + '"]').click();
 
+test('Qwen quick start checks tools and leaves the first file ready for manual start', async ({ page }, info) => {
+  await page.setViewportSize({ width: 760, height: 692 });
+  await desktop(page);
+  const welcome = page.locator('.guide-welcome');
+  expect(await welcome.evaluate(el => el.nextElementSibling.getBoundingClientRect().top - el.getBoundingClientRect().bottom)).toBeGreaterThanOrEqual(8);
+  await go(page, 'quick');
+  await expect(page.locator('#guideTools')).toContainText('ffprobe');
+  await page.screenshot({ path: info.outputPath('quick.png') });
+  await go(page, 'key');
+  await expect(page.locator('#guideRegion')).toBeHidden();
+  await expect(page.locator('#guideWorkspace')).toBeHidden();
+  expect(await page.locator('#pageOnboarding').innerText()).not.toMatch(/工作空间|北京|新加坡|地域/);
+  expect(await page.locator('#guideAdvanced').evaluate(el => el.getBoundingClientRect().top - el.previousElementSibling.getBoundingClientRect().bottom)).toBeGreaterThanOrEqual(8);
+  await page.screenshot({ path: info.outputPath('key.png') });
+  await page.evaluate(() => { window.missingTools = true; });
+  await page.locator('#guideKey').fill('fake-verified');
+  await go(page, 'probe');
+  await expect(page.locator('[data-go="tools"]')).toBeVisible();
+  await expect(page.locator('[data-go="pick"]')).toBeDisabled();
+  await go(page, 'tools');
+  await expect(page.locator('#ffmpegSettingsSection')).toBeVisible();
+  await page.evaluate(() => { window.missingTools = false; });
+  await page.locator('#settingsButton').click();
+  await expect(page.locator('[data-go="pick"]')).toBeEnabled();
+  await page.screenshot({ path: info.outputPath('verified.png') });
+  await go(page, 'pick');
+  await expect(page.locator('#mediaPath')).toHaveValue('interview.mp4');
+  await expect(page.locator('#srtPath')).toHaveValue('interview.srt');
+  await expect(page.locator('#start')).toBeEnabled();
+  expect(await page.evaluate(() => window.calls.map(c => c.providerId))).toEqual(['qwen']);
+});
+
 test('a first-run guide takes precedence and returns to the selected startup page when skipped', async ({ page }) => {
   await desktop(page, { firstLauncherRun: true, startupPage: 'workbench' });
   await expect(page.locator('#pageOnboarding')).toBeVisible();
@@ -63,6 +96,10 @@ test('first launch guides a new user without the release popup and can be skippe
   const cards = await page.locator('.guide-hero').evaluateAll(els => els.map(el => el.getBoundingClientRect().toJSON()));
   expect(cards[1].left - cards[0].right).toBeGreaterThanOrEqual(8);
   await page.screenshot({ path: info.outputPath('home.png') });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.screenshot({ path: info.outputPath('home-narrow.png') });
+  expect(await page.locator('.guide-welcome').evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+  await page.setViewportSize({ width: 1080, height: 820 });
   await go(page, 'skip');
   await expect(page.locator('#pageTranscribe')).toBeVisible();
   await page.locator('#helpButton').click();
@@ -93,7 +130,9 @@ test('ASR setup validates locally, retries failed probes and applies verified pr
   await go(page, 'console');
   expect(await page.evaluate(() => window.opened)).toContain('qianwenai.com');
   await page.keyboard.press('Escape');
+  await page.locator('#guideAdvanced summary').click();
   await page.locator('#guideRegion').selectOption('singapore');
+  await page.locator('#guideAdvanced summary').click();
   await probe.click();
   await expect(page.locator('#guideWorkspace')).toBeFocused();
   await page.locator('#guideWorkspace').fill('ws-test');
@@ -107,7 +146,7 @@ test('ASR setup validates locally, retries failed probes and applies verified pr
   await expect(page.locator('#guideStatus.bad')).toBeVisible();
   await expect(key).toBeFocused();
   await expect(page.locator('#guideStatus')).not.toContainText('unsafe service response');
-  expect(await probe.boundingBox()).toEqual(next);
+  await expect(page.locator('#guideAdvanced')).toHaveJSProperty('open', true);
   await expect(page.locator('#apiKey')).toHaveValue('');
   await page.screenshot({ path: info.outputPath('key.png') });
   await key.fill('fake-verified');

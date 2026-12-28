@@ -2070,8 +2070,7 @@ test('Qwen regional settings use a narrow advanced link and live at the bottom o
     return { gridColumnStart: style.gridColumnStart, gridColumnEnd: style.gridColumnEnd };
   })).toEqual({ gridColumnStart: '1', gridColumnEnd: '-1' });
   await expect(regionalHint.locator('button')).toHaveCount(1);
-  await expect(regionalHint.locator('button')).toHaveText('⚙️ 设置 → 大语言模型');
-  await expect(regionalHint).toContainText('配置服务地域。');
+  await expect(regionalHint.locator('button')).toHaveText('百炼高级设置');
   await expect(page.locator('#dashscopeRegionOptions')).not.toHaveAttribute('open');
   await page.locator('#openDashscopeRegionSettings').click();
   await expect(page.locator('#pageSettings')).toBeVisible();
