@@ -348,11 +348,14 @@ def build_transcribe_command(
     else:
         command = [exe, "-m", module_name]
     command.append(str(request.media_path))
-    command.extend(["--output", str(build_output_paths(request.srt_path).srt), "--json", "--no-html", "--with-waveform"])
+    # SRT-only batches still validate the intermediate project and may postprocess it.
+    command.extend(["--output", str(build_output_paths(request.srt_path).srt), "--json", "--no-html"])
+    if not request.srt_only:
+        command.append("--with-waveform")
     command.extend(["--audio-track", str(request.audio_track)])
     if request.default_audio_track is not None:
         command.extend(["--default-audio-track", str(request.default_audio_track)])
-    if request.generate_spectral:
+    if not request.srt_only and request.generate_spectral:
         command.append("--with-spectral")
     if request.debug_raw:
         command.append("--debug-raw")

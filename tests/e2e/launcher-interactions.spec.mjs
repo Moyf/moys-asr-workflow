@@ -3000,6 +3000,39 @@ test('batch mode disables manuscript matching without changing its saved single-
   await expect(match).toBeEnabled();
 });
 
+test('batch progress updates the matching row without closing or replacing a focused log', async ({ page }) => {
+  await gotoLauncher(page);
+  await page.evaluate(() => {
+    const launcher = window.MAWLauncher;
+    launcher.addBatchPaths(['first.mp4', 'second.mp4']);
+    launcher.onBackendEvent({ type: 'batch_started', total: 2 });
+    launcher.onBackendEvent({ type: 'batch_item', id: 'batch-1', status: 'done', srtPath: 'first.srt' });
+    launcher.onBackendEvent({ type: 'batch_item_log', id: 'batch-2', message: 'starting' });
+  });
+  const rows = page.locator('#batchQueue .batch-row');
+  const summary = rows.nth(1).locator('summary');
+  await summary.click();
+  await summary.focus();
+  const unchanged = await page.evaluate(() => {
+    const before = [...document.querySelectorAll('#batchQueue .batch-row')];
+    const send = window.MAWLauncher.onBackendEvent;
+    // On a partial rerun the first submitted item need not be the first visible row.
+    send({ type: 'batch_item', id: 'batch-2', index: 0, status: 'running' });
+    send({ type: 'batch_item_log', id: 'batch-2', index: 0, message: 'working' });
+    send({ type: 'batch_item_log', index: 1, message: 'finishing' });
+    send({ type: 'batch_item', id: 'batch-2', index: 0, status: 'failed', error: 'failed to write' });
+    return before.every(row => row.isConnected);
+  });
+  expect(unchanged).toBe(true);
+  await expect(summary).toBeFocused();
+  await expect(rows.nth(0)).toHaveClass(/done/);
+  await expect(rows.nth(0).getByRole('button', { name: '打开文件夹' })).toBeVisible();
+  await expect(rows.nth(1)).toHaveClass(/failed/);
+  const log = rows.nth(1).locator('details[open] pre');
+  await expect(log).toBeVisible();
+  expect(await log.textContent()).toBe('failed to write\nstarting\nworking\nfinishing');
+});
+
 test('batch start delegates output allocation and batchDone reconciles every terminal outcome', async ({ page }) => {
   // Given: three queued files and a bridge spy that leaves allocation to the batch backend.
   await gotoLauncher(page);

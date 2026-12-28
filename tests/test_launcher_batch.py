@@ -21,7 +21,7 @@ def _canonical_test_path(value: str | os.PathLike[str]) -> str:
     return os.path.normcase(os.path.realpath(os.fspath(value)))
 
 from maw.gui_web import LauncherApi, LauncherPaths  # noqa: E402
-from maw.gui_workflow import TranscriptionRequest, TranscriptionResult  # noqa: E402
+from maw.gui_workflow import TranscriptionRequest, TranscriptionResult, build_transcribe_command  # noqa: E402
 from maw.launcher_batch import BatchItem, manifest_payload, run_batch  # noqa: E402
 from maw.postprocess_pipeline import PostprocessCancelled  # noqa: E402
 
@@ -441,6 +441,37 @@ class BatchApiTests(unittest.TestCase):
                 items = run_batch.call_args.args[0]
                 self.assertEqual(items[0].request.srt_path, root / "clip.qwen-audio.srt")
             api.shutdown()
+
+    def test_srt_only_keeps_project_and_track_but_skips_waveform_and_spectrum(self) -> None:
+        request = TranscriptionRequest(
+            media_path=Path("clip.mp4"), srt_path=Path("clip.srt"), srt_only=True,
+            audio_track=1, default_audio_track=1, generate_spectral=True,
+        )
+        for provider in ("qwen", "local", "openai", "doubao", "bcut", "soniox", "tencent", "moss"):
+            with self.subTest(provider=provider):
+                command = build_transcribe_command(replace(request, provider=provider), frozen=False)
+                self.assertIn("--json", command)
+                self.assertEqual(command[command.index("--audio-track") + 1], "1")
+                self.assertEqual(command[command.index("--default-audio-track") + 1], "1")
+                self.assertNotIn("--with-waveform", command)
+                self.assertNotIn("--with-spectral", command)
+
+    def test_only_project_jobs_queue_background_frames(self) -> None:
+        request = TranscriptionRequest(
+            media_path=Path("clip.mp4"), srt_path=Path("clip.srt"), srt_only=True,
+            generate_keyframes=True, generate_thumbnails=True,
+        )
+        api = SimpleNamespace(thumbnail_queue=mock.Mock(), paths=SimpleNamespace(env_path=Path(".env")))
+        with mock.patch("maw.gui_web.run_transcription") as transcribe, \
+                mock.patch("maw.gui_web._postprocess_ffmpeg", return_value=None), \
+                mock.patch.dict(os.environ, {"MAW_MEDIA_KEYFRAMES": "1", "MAW_MEDIA_THUMBNAILS": "1"}):
+            result = LauncherApi._transcribe_with_background_thumbnails(api, request)
+            self.assertIs(result, transcribe.return_value)
+            self.assertTrue(transcribe.call_args.args[0].srt_only)
+            api.thumbnail_queue.submit.assert_not_called()
+            LauncherApi._transcribe_with_background_thumbnails(api, replace(request, srt_only=False))
+            api.thumbnail_queue.submit.assert_called_once()
+            self.assertTrue(api.thumbnail_queue.submit.call_args.kwargs["exact"])
 
     def test_start_batch_srt_only_marks_requests_without_project_artifacts(self) -> None:
         with tempfile.TemporaryDirectory() as temp:

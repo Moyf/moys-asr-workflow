@@ -18,13 +18,16 @@ export function initLauncherBatch(launcherRuntime) {
     return value.split(/[\\/]/u).pop() || value;
   }
 
+  // Backend indices can refer to a subset when retrying. Keep the visible rows keyed by stable ID.
+  const rowsById = new Map();
+
   function findItem(event) {
     const nested = event.item && typeof event.item === "object" ? event.item : {};
     const id = String(event.itemId ?? event.id ?? nested.itemId ?? nested.id ?? "");
     const index = Number(event.index ?? nested.index);
     const mediaPath = String(event.mediaPath || event.path || nested.mediaPath || nested.path || "");
-    return state.items.find((item) => id && item.id === id)
-      || state.items.find((item) => Number.isInteger(index) && item.index === index)
+    return rowsById.get(id)?.item
+      || (Number.isInteger(index) && state.items[index])
       || state.items.find((item) => mediaPath && item.mediaPath === mediaPath)
       || null;
   }
@@ -70,7 +73,7 @@ export function initLauncherBatch(launcherRuntime) {
       const message = t(key).replace("{index}", String(index)).replace("{name}", name);
       launcherRuntime.appendLog?.(message);
     }
-    renderQueue();
+    updateRow(rowsById.get(item.id));
   }
 
   function statusLabel(item) {
@@ -95,6 +98,46 @@ export function initLauncherBatch(launcherRuntime) {
     return button;
   }
 
+  function updateDetails(view, expanded = false) {
+    const { item, body } = view;
+    if (!item.detail && !item.logs.length) return;
+    if (!view.log) {
+      const details = document.createElement("details");
+      details.className = "batch-details";
+      view.summary = document.createElement("summary");
+      view.log = document.createElement("pre");
+      details.append(view.summary, view.log);
+      details.open = expanded;
+      body.append(details);
+    }
+    view.summary.textContent = item.status === "failed" ? t("batch_error_details") : t("batch_log_details");
+    view.log.textContent = [item.detail, item.rawDetail ? `[detail] ${item.rawDetail}` : "", ...item.logs].filter(Boolean).join("\n");
+  }
+
+  function updateRow(view, expanded = false) {
+    const { item, row, status, actions } = view;
+    row.className = `batch-row ${item.status}`;
+    status.className = `batch-status ${item.status}`;
+    status.textContent = statusLabel(item);
+    updateDetails(view, expanded);
+    actions.replaceChildren();
+    if (item.result?.jsonPath) actions.append(actionButton("batch_open_project", () => {
+      launcherRuntime.setJsonPath(item.result.jsonPath);
+      void launcherRuntime.openServerEditor();
+    }));
+    if (item.result?.videoPath) actions.append(actionButton("batch_open_video", () => launcherRuntime.callBackend("open_file", { path: item.result.videoPath })));
+    if (item.result?.srtPath || item.result?.jsonPath || item.result?.videoPath) {
+      const resultPath = item.result.videoPath || item.result.jsonPath || item.result.srtPath;
+      actions.append(actionButton("batch_open_folder", () => launcherRuntime.callBackend("open_containing_folder", { path: resultPath })));
+    }
+    if (!state.running) {
+      actions.append(actionButton("batch_remove", () => {
+        state.items = state.items.filter((candidate) => candidate.id !== item.id);
+        renderQueue();
+      }));
+    }
+  }
+
   function renderQueue() {
     const queue = $("batchQueue");
     const expandedDetails = new Set(
@@ -103,10 +146,10 @@ export function initLauncherBatch(launcherRuntime) {
         .filter(Boolean),
     );
     queue.replaceChildren();
+    rowsById.clear();
     state.items.forEach((item, index) => {
       item.index = index;
       const row = document.createElement("article");
-      row.className = `batch-row ${item.status}`;
       row.dataset.itemId = item.id;
       row.setAttribute("role", "listitem");
 
@@ -123,8 +166,6 @@ export function initLauncherBatch(launcherRuntime) {
       name.textContent = fileName(item.mediaPath);
       name.title = item.mediaPath;
       const status = document.createElement("span");
-      status.className = `batch-status ${item.status}`;
-      status.textContent = statusLabel(item);
       heading.append(name, status);
 
       const path = document.createElement("span");
@@ -133,35 +174,11 @@ export function initLauncherBatch(launcherRuntime) {
       path.title = item.mediaPath;
       body.append(heading, path);
 
-      if (item.detail || item.logs.length) {
-        const details = document.createElement("details");
-        details.className = "batch-details";
-        const summary = document.createElement("summary");
-        summary.textContent = item.status === "failed" ? t("batch_error_details") : t("batch_log_details");
-        const log = document.createElement("pre");
-        log.textContent = [item.detail, item.rawDetail ? `[detail] ${item.rawDetail}` : "", ...item.logs].filter(Boolean).join("\n");
-        details.append(summary, log);
-        details.open = expandedDetails.has(item.id);
-        body.append(details);
-      }
-
       const actions = document.createElement("div");
       actions.className = "batch-row-actions";
-      if (item.result?.jsonPath) actions.append(actionButton("batch_open_project", () => {
-        launcherRuntime.setJsonPath(item.result.jsonPath);
-        void launcherRuntime.openServerEditor();
-      }));
-      if (item.result?.videoPath) actions.append(actionButton("batch_open_video", () => launcherRuntime.callBackend("open_file", { path: item.result.videoPath })));
-      if (item.result?.srtPath || item.result?.jsonPath || item.result?.videoPath) {
-        const resultPath = item.result.videoPath || item.result.jsonPath || item.result.srtPath;
-        actions.append(actionButton("batch_open_folder", () => launcherRuntime.callBackend("open_containing_folder", { path: resultPath })));
-      }
-      if (!state.running) {
-        actions.append(actionButton("batch_remove", () => {
-          state.items = state.items.filter((candidate) => candidate.id !== item.id);
-          renderQueue();
-        }));
-      }
+      const view = { item, row, body, status, actions };
+      rowsById.set(item.id, view);
+      updateRow(view, expandedDetails.has(item.id));
       row.append(number, body, actions);
       queue.append(row);
     });
@@ -321,8 +338,10 @@ export function initLauncherBatch(launcherRuntime) {
       if (message) {
         item.logs.push(message);
         launcherRuntime.appendLog?.(`[${message}]`, { inline: true });
+        const view = rowsById.get(item.id);
+        if (view.log) view.log.append("\n", message);
+        else updateDetails(view);
       }
-      renderQueue();
       return;
     }
     if (event.type === "batchItem") {
