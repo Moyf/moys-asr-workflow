@@ -340,6 +340,7 @@ class WorkflowPolicyTests(CompactContainerAssertions, unittest.TestCase):
         # would be absent from a shallow CI checkout. Intentional release changes
         # must review/update this boundary explicitly.
         # a81a2b19 plus #617: refresh the website after published beta tags too.
-        # Builds, checks, publication and release permissions are unchanged.
+        # #551 shares pinned macOS tools between tests and packaging, then decodes a burned SRT.
+        # Publication and release permissions are unchanged.
         self.assertEqual(hashlib.sha256((ROOT / '.github/workflows/release.yml').read_bytes()).hexdigest(),
-                         '065229976b119af7b2c89fd162f20bae477e4bb249c0fd6f68fa1b028a7c67b1')
+                         '5df296d06b214198b3fe5ff9dd50f160e5003afdb8ebd716515ee91f139b1858')
