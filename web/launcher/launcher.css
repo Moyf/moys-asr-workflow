@@ -421,6 +421,62 @@ svg.i {
   .app-nav .help-menu { position: fixed; inset: auto auto 8px 72px; max-height: calc(100dvh - 16px); overflow-y: auto; }
 }
 
+/* In integrated windows the title bar spans both columns. Its background
+   continues the native resize strip. Leave the browser's two-column layout alone. */
+:is([data-mac-titlebar] .shell, .shell:has(.topbar.maw-frame)) {
+  --titlebar-height: 44px;
+  container: launcher-frame / size;
+  position: relative;
+  padding-top: var(--titlebar-height);
+}
+:is([data-mac-titlebar] .shell, .shell:has(.topbar.maw-frame)) .app-main { padding-top: 8px; }
+.topbar .app-initials { display: none; }
+:is([data-mac-titlebar] .topbar, .topbar.maw-frame) {
+  position: absolute;
+  inset: 0 0 auto;
+  height: var(--titlebar-height);
+  padding: 0 0 0 22px;
+  gap: 10px;
+  flex-wrap: nowrap;
+  background: var(--bg-base);
+  box-shadow: inset 0 -1px var(--border-subtle);
+}
+.topbar.maw-frame::before {
+  content: "";
+  flex: 0 0 26px;
+  height: 26px;
+  background: url("../../assets/show.webp") center / contain no-repeat;
+}
+.topbar.maw-frame .maw-caption button { height: var(--titlebar-height); }
+.topbar.maw-frame .topbar-spacer { flex: 1 1 40px; min-width: 28px; }
+[data-mac-titlebar] .shell .topbar { padding-inline: 104px 18px; }
+/* Query the actual work area, since CSS zoom does not change viewport breakpoints. */
+@container launcher-frame (max-width: 900px) {
+  .topbar.maw-frame { padding-left: 16px; gap: 8px; }
+  .topbar .version { display: none; }
+}
+@container launcher-frame (max-width: 640px) {
+  .topbar .wordmark { flex: none; }
+  .topbar .app-name { position: absolute; clip-path: inset(50%); }
+  .topbar .app-initials { display: inline; }
+  .topbar.maw-frame .maw-caption button { width: 36px; }
+  .topbar.maw-frame .topbar-spacer { min-width: 8px; }
+}
+@container launcher-frame (max-height: 510px) {
+  .app-nav { padding-block: 8px; gap: 2px; }
+  .nav-item { padding-block: 2px; gap: 2px; }
+}
+@container launcher-frame (max-height: 410px) {
+  .app-nav { overflow-y: auto; scrollbar-width: thin; }
+  .nav-item { flex-shrink: 0; }
+  .app-nav .help-menu {
+    position: fixed;
+    inset: auto auto 8px 92px;
+    max-height: calc(var(--launcher-shell-height, 100dvh) - var(--titlebar-height) - 16px);
+    overflow-y: auto;
+  }
+}
+
 body:not(.launcher-ready) .shell {
   pointer-events: none;
   user-select: none;
@@ -3785,6 +3841,18 @@ select[multiple] option {
 #themeSystem .theme-swatch i { background: #1c1c20; }
 #themeSystem .theme-swatch::after { border-top: 21px solid #ce4343; background: #f09a50; }
 
+#windowStyleField:not([hidden]) {
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 1px solid var(--border-subtle);
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+#windowStyleField label { font-size: 13px; font-weight: 600; }
+#windowStyleHint { margin-top: 8px; }
+#windowStyle { margin-left: auto; width: auto; min-width: 150px; height: 36px; }
 .settings-language-switch {
   margin-bottom: 14px;
   margin-top: 14px;

@@ -15,6 +15,13 @@
       "exportName": "initDialogDismissal"
     },
     {
+      "file": "shared/window-frame.js",
+      "kind": "transition",
+      "name": "window_frame",
+      "exportName": "mountWindowFrame",
+      "binding": "mountWindowFrame"
+    },
+    {
       "file": "launcher/theme/launcher-theme-keys.js",
       "kind": "transition",
       "name": "theme_keys",

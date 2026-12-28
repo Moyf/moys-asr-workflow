@@ -20,6 +20,56 @@ async function gotoLauncher(page, { reload = false, realTimeStartup = false } = 
   await page.waitForFunction(() => document.body.dataset.workflowReady === "true");
 }
 
+test('desktop title bar stays out of the browser and follows window and theme changes', async ({ page }) => {
+  await gotoLauncher(page);
+  await expect(page.locator('.maw-caption')).toHaveCount(0);
+  await expect(page.locator('#windowStyleField')).toBeHidden();
+  const config = await page.evaluate(() => window.MAWLauncher.config);
+  await page.addInitScript(initial => {
+    const frame = window.frameProbe = { actions: [], prefs: [], maximized: false };
+    window.pywebview = { api: new Proxy({}, { get: (_, key) => key === 'then' ? undefined : async payload => {
+      if (key === 'get_config') return { ...initial, platform: 'win32', windowStyle: 'integrated', theme: 'dark' };
+      if (key === 'window_frame') {
+        frame.actions.push(payload);
+        if (payload === 'toggle') frame.maximized = !frame.maximized;
+        return { integrated: true, maximized: frame.maximized };
+      }
+      if (key === 'save_prefs') frame.prefs.push(payload);
+      return { ok: true };
+    } }) };
+  }, config);
+  await gotoLauncher(page, { reload: true });
+  const buttons = page.locator('.maw-caption button');
+  await expect(buttons).toHaveCount(3);
+  const checkFrame = async () => {
+    const [shell, header, nav, main, first] = await Promise.all(
+      ['.shell', '.topbar', '#appNav', '.app-main', '#navWorkbench'].map(selector => page.locator(selector).boundingBox())
+    );
+    expect(header.x).toBe(shell.x);
+    expect(header.y).toBe(shell.y);
+    expect(header.width).toBeCloseTo(shell.width, 0);
+    expect(nav.y).toBeCloseTo(header.y + header.height, 0);
+    expect(main.y).toBeCloseTo(nav.y, 0);
+    expect(first.y - nav.y).toBeGreaterThanOrEqual(8);
+  };
+  await checkFrame();
+  await buttons.nth(1).click();
+  await expect(page.locator('.maw-caption')).toHaveClass(/is-maximized/);
+  await page.locator('#settingsButton').click();
+  await page.locator('#themeLight').click();
+  await expect.poll(() => page.evaluate(() => window.frameProbe.actions)).toContain('light');
+  await page.locator('#windowStyle').selectOption('native');
+  await expect.poll(() => page.evaluate(() => window.frameProbe.prefs)).toContainEqual({ windowStyle: 'native' });
+  await page.setViewportSize({ width: 760, height: 640 });
+  await page.locator('#interfaceZoom').selectOption('150');
+  await expect(buttons.nth(2)).toBeInViewport({ ratio: 0.99 });
+  await checkFrame();
+  await expect(page.locator('#settingsButton')).toBeInViewport({ ratio: 0.99 });
+  await expect(page.locator('.app-initials')).toBeVisible();
+  await buttons.nth(2).click();
+  await expect.poll(() => page.evaluate(() => window.frameProbe.actions)).toContain('close');
+});
+
 async function mockLauncherUpdateHost(page) {
   await openLauncherStorageFixture(page, launcherFixtureUrl());
   await page.waitForFunction(() => window.MAWLauncher?.config?.postprocessProviders?.length > 0);

@@ -15,6 +15,15 @@ from maw import app_paths, gui_config  # noqa: E402
 
 
 class GuiConfigTests(unittest.TestCase):
+    def test_window_style_platform_defaults_and_native_fallback(self) -> None:
+        for platform in ("win32", "darwin", "linux"):
+            with self.subTest(platform=platform), mock.patch.object(sys, "platform", platform):
+                style = gui_config.window_style
+                self.assertEqual(style(None), "integrated" if platform == "win32" else "native")
+                self.assertEqual(style("native"), "native")
+                self.assertEqual(style("invalid"), "native")
+                self.assertEqual(style("integrated"), "native" if platform == "linux" else "integrated")
+
     def test_zoom_percent_defaults_and_clamps_to_five_point_bounds(self) -> None:
         self.assertEqual(gui_config.normalize_zoom_percent(None), 100)
         self.assertEqual(gui_config.normalize_zoom_percent("NaN"), 100)

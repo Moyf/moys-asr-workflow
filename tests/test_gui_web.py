@@ -1539,6 +1539,21 @@ class GuiWebBridgeTests(CompactContainerAssertions, unittest.TestCase):
             self.assertIn("MAW_GUI_THEME=system", self.env_path.read_text(encoding="utf-8"))
             self.assertEqual(self.api.get_config()["theme"], "system")
 
+    def test_window_style_round_trip_and_trusted_frame_only(self) -> None:
+        with mock.patch.dict(os.environ, {}, clear=False):
+            os.environ.pop("MAW_GUI_WINDOW_STYLE", None)
+            self.assertEqual(self.api.get_config()["windowStyle"], "integrated" if sys.platform == "win32" else "native")
+            self.assertTrue(self.api.save_prefs({"windowStyle": "native"})["ok"])
+            self.assertFalse(self.api.save_prefs({"windowStyle": "bad"})["ok"])
+            self.assertEqual(self.api.get_config()["windowStyle"], "native")
+        self.api._frame = mock.Mock()
+        self.api._trusted_launcher_source = lambda: False
+        self.assertIsNone(self.api.window_frame("close"))
+        self.api._frame.dispatch.assert_not_called()
+        self.api._trusted_launcher_source = lambda: True
+        self.api.window_frame("light")
+        self.api._frame.dispatch.assert_called_once_with("light")
+
     def test_zoom_preference_round_trips_normalized_through_config(self) -> None:
         result = self.api.save_prefs({"zoomPercent": 115})
 
@@ -6171,7 +6186,9 @@ class _FakeEventHook:
 
 class _FakeLauncherWindow:
     def __init__(self) -> None:
-        self.events = SimpleNamespace(closing=_FakeEventHook(), shown=_FakeEventHook(), loaded=_FakeEventHook())
+        self.events = SimpleNamespace(
+            closing=_FakeEventHook(), shown=_FakeEventHook(), loaded=_FakeEventHook(), before_show=_FakeEventHook(),
+        )
         self.loaded_urls: list[str] = []
         self.original_url: str | None = None
         self.real_url: str | None = None
@@ -6267,7 +6284,6 @@ class LauncherRuntimeTests(unittest.TestCase):
             mock.patch("maw.gui_web.LauncherApi") as launcher_api_cls,
             mock.patch("maw.gui_web.install_stdio_tee"),
             mock.patch("maw.gui_web.asset_path", return_value=Path("missing.ico")),
-            mock.patch("maw.gui_web.apply_dark_title_bar"),
         ):
             run_app()
 

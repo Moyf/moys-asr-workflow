@@ -83,7 +83,8 @@ from maw.gui_config import (
     save_env,
 )
 from maw.sample_project import SampleSession, render_sample_media
-from maw.gui_platform import SUBPROCESS_LEASE, apply_dark_title_bar, asset_path, creationflags, popen_process_tree, process_group_kwargs, release_process_tree, restore_host_library_path, startupinfo, terminate_process_tree
+from maw.window_frame import WindowFrame
+from maw.gui_platform import SUBPROCESS_LEASE, asset_path, creationflags, popen_process_tree, process_group_kwargs, release_process_tree, restore_host_library_path, startupinfo, terminate_process_tree
 from maw.gui_workflow import TEST_RUN_LENGTH_LIMIT, TranscriptionCancelledError, TranscriptionProcessError, TranscriptionRequest, TranscriptionResult, _child_environment, _ffmpeg_search_path, build_alignment_serve_command, build_output_paths, build_serve_command, default_srt_path, raw_response_path, run_transcription, unique_output_path, with_test_suffix
 from maw.launcher_batch import BatchItem, run_batch
 from maw.launcher_review import OPERATIONS as REVIEW_OPERATIONS, LauncherReview, ReviewGate, ReviewInputs
@@ -697,6 +698,7 @@ class LauncherApi:
         self.server_log_file: BinaryIO | None = None
         self._native_burn_picker: Callable[[str, Path, str], BurnDestination | None] | None = None
         self._trusted_launcher_source: Callable[[], bool] | None = None
+        self._frame: WindowFrame | None = None
         self._native_burn_host: BurnHost | None = None
         self._native_burn_port: int | None = None
         self._recording_preparation = None
@@ -1026,6 +1028,7 @@ class LauncherApi:
             "lastModel": config.last_model,
             "lastLanguage": config.last_language,
             "theme": config.theme,
+            "windowStyle": config.window_style,
             "startupPage": config.startup_page,
             "notifyOnComplete": config.notify_on_complete,
             "localRuntime": local_runtime,
@@ -1170,6 +1173,11 @@ class LauncherApi:
             return {"ok": False}
         return {"ok": True, "preferences": result}
 
+    def window_frame(self, action: str):
+        if self._frame and self._is_trusted_launcher_source():
+            return self._frame.dispatch(action)
+        return None
+
     def launcher_title_locale(self, locale: str) -> None:
         language = normalize_ui_preference(locale)
         if language in UI_LOCALES:
@@ -1232,6 +1240,11 @@ class LauncherApi:
             )
         if "theme" in payload:
             updates["MAW_GUI_THEME"] = _gui_theme(str(payload.get("theme") or "")) or "system"
+        if "windowStyle" in payload:
+            style = payload["windowStyle"]
+            if style not in ("integrated", "native"):
+                return _error_result("windowStyle", "config_save_failed", "Invalid window style")
+            updates["MAW_GUI_WINDOW_STYLE"] = style
         if "startupPage" in payload:
             page = payload["startupPage"]
             if not isinstance(page, str) or page not in LAUNCHER_STARTUP_PAGES:
@@ -2846,10 +2859,10 @@ class LauncherApi:
 
     def _watch_webview_editor(self, process: subprocess.Popen[bytes], request_id: str) -> None:
         exit_code = process.wait()
-        if exit_code:
-            with self._webview_editor_lock:
-                if self._webview_editor_process is process:
-                    self._emit({"type": "webviewEditorExited", "exitCode": exit_code, "requestId": request_id})
+        # A normal close also releases the Launcher's single-editor controls.
+        with self._webview_editor_lock:
+            if self._webview_editor_process is process:
+                self._emit({"type": "webviewEditorExited", "exitCode": exit_code, "requestId": request_id})
 
     def start_sample_project(self, payload: Mapping[str, object]) -> dict[str, object]:
         # The URL lookup may synchronously dispatch to the GUI thread.
@@ -5653,7 +5666,8 @@ def run_app(
     )
     install_stdio_tee(log_sink)
     launcher_url = paths.launcher_html.resolve().as_uri()
-    title = _launcher_title(effective_config(paths.env_path).gui_lang)
+    config = effective_config(paths.env_path)
+    title = _launcher_title(config.gui_lang)
     window = webview.create_window(
         title,
         url=launcher_url,
@@ -5661,7 +5675,7 @@ def run_app(
         width=1080,
         height=880,
         min_size=(760, 640),
-        background_color="#1c1c20",
+        background_color="#f4f4f5" if config.theme == "light" else "#1c1c20",
         text_select=True,
     )
     if window is not None:
@@ -5669,8 +5683,8 @@ def run_app(
         api.window_getter = lambda: window
         api._native_burn_picker = partial(_pick_burn_target, window, api=api)
         window.events.closing += lambda: api.shutdown()
-        # 在窗口首次显示时就同步标题栏颜色，避免内容尚未绘制时露出白色原生标题栏。
-        window.events.shown += lambda: apply_dark_title_bar(title)
+        api._frame = WindowFrame(window, config.window_style, config.theme)
+        window.events.before_show += api._frame.prepare
 
         def _on_loaded() -> None:
             api.pump.start()

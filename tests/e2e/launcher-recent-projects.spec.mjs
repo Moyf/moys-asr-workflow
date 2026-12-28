@@ -82,6 +82,12 @@ async function openLauncher(page, entries = projects, webviewEditor = false) {
   await page.waitForFunction(() => window.__recentReads > 0);
 }
 
+async function closeDesktopEditor(page) {
+  await page.evaluate(() => document.dispatchEvent(new CustomEvent('maw:backend-events', {
+    detail: [{type: 'webviewEditorExited', exitCode: 0, requestId: window.__webviewOpens.at(-1).requestId}],
+  })));
+}
+
 for (const desktop of [false, true]) {
   test('default editor resumes the last opened project, preserving an explicit blank request ' + desktop, async ({page}) => {
     const last = 'D:/Demo/captions.mosp';
@@ -94,6 +100,7 @@ for (const desktop of [false, true]) {
     const request = () => page.evaluate(() => window.__webviewOpens.at(-1) || window.__browserRequest);
     await expect.poll(request).toMatchObject({jsonPath: last, mediaPath: '', rememberMedia: false});
     await expect(page.locator('#jsonPath')).toHaveValue('');
+    if (desktop) await closeDesktopEditor(page);
     if (!desktop) {
       await page.locator('#openMawe').click();
       await expect.poll(() => page.evaluate(() => window.__browserOpens.length)).toBe(2);
@@ -113,6 +120,7 @@ test('default editor opens blank when history is off, the target is unavailable,
   await page.locator('#navTranscribe').click();
   await page.locator('#openMawe').click();
   await expect.poll(() => page.evaluate(() => window.__webviewOpens[0])).toMatchObject({blank: true, jsonPath: ''});
+  await closeDesktopEditor(page);
   await page.evaluate(() => { window.__recentPrefs.lastEditedPath = 'D:/Demo/current.mosp'; });
   await page.locator('#navProjects').click();
   await page.locator('#manageHistory').click();
@@ -128,6 +136,7 @@ test('default editor opens blank when history is off, the target is unavailable,
   await page.locator('#navTranscribe').click();
   await page.locator('#openMawe').click();
   await expect.poll(() => page.evaluate(() => window.__webviewOpens[1])).toMatchObject({blank: true, jsonPath: ''});
+  await closeDesktopEditor(page);
   await page.locator('#navProjects').click();
   await page.locator('#manageHistory').click();
   await page.locator('#recordRecentProjects').check();
@@ -148,7 +157,7 @@ test('opt-in opens the selected project in desktop mode instead of starting the 
   ]);
   const requestStatus = page.locator('#projectWebviewStatus');
   await expect(requestStatus).toBeVisible();
-  await expect(requestStatus).toHaveText('已请求打开独立 WebView 编辑器。');
+  await expect(requestStatus).toHaveText('如需从启动器打开另一个工程，请先关闭当前编辑器窗口。');
   const spacing = await requestStatus.evaluate(status => ({
     above: status.getBoundingClientRect().top - status.previousElementSibling.getBoundingClientRect().bottom,
     below: status.nextElementSibling.getBoundingClientRect().top - status.getBoundingClientRect().bottom,
@@ -181,7 +190,7 @@ test('opt-in opens the selected project in desktop mode instead of starting the 
   });
   expect(gap).toBeGreaterThanOrEqual(8);
   await page.locator('footer.actions').screenshot({path:testInfo.outputPath('editor-button.png')});
-  await expect(page.locator('#status')).toContainText('已请求打开独立 WebView 编辑器');
+  await expect(page.locator('#status')).toContainText('请先关闭当前编辑器窗口');
 });
 
 test('explicitly opening a blank WebView does not request the selected project or last project', async ({page}) => {
@@ -215,6 +224,8 @@ test('a WebView startup exit stays visible even if it precedes the launch respon
   const open = page.locator('#projectOpenBlank');
   await open.click();
   await expect.poll(() => page.evaluate(() => window.__webviewOpens.length)).toBe(1);
+  await expect(open).toBeDisabled();
+  await closeDesktopEditor(page);
   await expect(open).toBeEnabled();
   await page.evaluate(() => { window.__holdWebviewRequest = true; });
   await open.click();
@@ -245,21 +256,36 @@ test('a WebView startup exit stays visible even if it precedes the launch respon
   expect(await page.evaluate(() => window.__browserOpens)).toEqual([]);
 });
 
-test('previous WebView exit survives a rejected replacement request', async ({page}) => {
+test('blank editor stays locked across launch and page changes until close, and retries after failure', async ({page}, info) => {
   await openLauncher(page, projects, true);
-  await page.locator('#projectOpenBlank').click();
-  await expect.poll(() => page.evaluate(() => window.__webviewOpens.length)).toBe(1);
-  await expect(page.locator('#projectOpenBlank')).toBeEnabled();
+  const open = page.locator('#projectOpenBlank');
   await page.evaluate(() => { window.__holdWebviewRequest = true; });
-  await page.locator('#projectOpenBlank').click();
+  await open.evaluate(button => { button.click(); button.click(); });
   await page.waitForFunction(() => typeof window.__finishWebviewRequest === 'function');
-  await page.evaluate(() => {
-    document.dispatchEvent(new CustomEvent('maw:backend-events', {
-      detail: [{type: 'webviewEditorExited', exitCode: 7, requestId: window.__webviewOpens[0].requestId}],
-    }));
-  });
+  await expect(open).toBeDisabled();
+  await expect(open).toContainText('启动中');
+  await page.evaluate(() => window.__finishWebviewRequest());
+  await expect(page.locator('#projectServerState')).toHaveText('编辑器运行中');
+  await expect(open).toBeDisabled();
+  await page.locator('#navWorkbench').click();
+  await expect(page.locator('#workbenchImportCaptions')).toBeDisabled();
+  await page.locator('#navProjects').click();
+  await expect(open).toBeDisabled();
+  await expect(page.locator('#recentProjectList .recent-project-row').first().getByRole('button', {name: '打开', exact: true})).toBeDisabled();
+  await page.locator('#pageProjects').screenshot({path: info.outputPath('editor-running.png')});
+  await open.evaluate(button => button.click());
+  expect(await page.evaluate(() => window.__webviewOpens.length)).toBe(1);
+
+  await closeDesktopEditor(page);
+  await expect(open).toBeEnabled();
+  await expect(open).toHaveText('打开空白编辑器');
+  await expect(page.locator('#projectServerState')).toHaveText('编辑器服务未启动');
+  await expect(page.locator('#errorNotice')).toBeHidden();
+  await open.click();
+  await expect.poll(() => page.evaluate(() => window.__webviewOpens.length)).toBe(2);
   await page.evaluate(() => window.__finishWebviewRequest({ok: false, code: 'webview_editor_already_open'}));
-  await expect(page.locator('#errorNotice')).toContainText('7');
+  await expect(open).toBeEnabled();
+  await expect(page.locator('#errorNotice')).toContainText('编辑器已打开');
 });
 
 test('recent project preview expands, searches all files and routes the inline drop area', async ({page}, info) => {

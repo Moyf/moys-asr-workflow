@@ -77,18 +77,20 @@ function initializeLauncherProjects() {
   $("manageHistory").addEventListener("click", () => openSettings("recentProjectsSettings", "recordRecentProjects"));
   function renderServer() {
     const running = state.serverRunning || Boolean(state.detectedServerUrl);
+    const editorBusy = state.serverStarting || state.serverStopping || Boolean(state.webviewEditorRequestId);
     const status = $("projectServerState");
     const label = document.createElement("span");
     label.textContent = state.serverStarting ? SERVER_STARTING_TEXT[state.lang]
-      : t(running ? "redesign_server_running" : "redesign_server_stopped");
+      : t(running ? "redesign_server_running" : state.webviewEditorRequestId ? "webview_editor_running" : "redesign_server_stopped");
     status.replaceChildren(label);
-    status.classList.toggle("online", running && !state.serverStarting);
+    status.classList.toggle("online", (running || Boolean(state.webviewEditorRequestId)) && !state.serverStarting);
     if (running && !state.serverStarting) {
       status.append(" · 127.0.0.1:" + currentServerPort());
       if (state.serverProjectPath) status.append(" · " + baseName(state.serverProjectPath));
     }
     for (const { path, badge, open } of visibleProjects) {
       const current = running && state.serverProjectPath === path;
+      open.disabled = editorBusy;
       badge.hidden = !current;
       open.classList.toggle("primary", current);
       open.classList.toggle("ghost", !current);
@@ -101,7 +103,10 @@ function initializeLauncherProjects() {
     $("serverMediaField").classList.toggle("project-media-idle", !selected);
     $("serverMediaField").title = selected ? "" : t("project_need_file");
     $("serverMediaPath").disabled = $("pickServerMedia").disabled = !selected;
-    $("projectOpenBlank").disabled = state.serverStarting || state.serverStopping;
+    const blank = $("projectOpenBlank");
+    blank.disabled = editorBusy;
+    blank.querySelector("span").textContent = state.serverStarting && !selected
+      ? SERVER_STARTING_TEXT[state.lang] : t("open_blank_html");
     $("projectOpenAgentEditor").hidden = selected;
     $("projectOpenSelectedAgent").hidden = !selected;
     $("projectStopServer").classList.toggle("hidden", !running);
@@ -109,12 +114,12 @@ function initializeLauncherProjects() {
     $("projectOpenEditor").classList.toggle("hidden", !running);
     $("projectOpenEditor").disabled = state.serverStarting || state.serverStopping;
     $("projectOpenAgentEditor").disabled = state.serverStarting || state.serverStopping;
-    $("projectOpenSelected").disabled = state.serverStarting || state.serverStopping || !selected;
-    $("projectOpenSelectedAgent").disabled = $("projectOpenSelected").disabled || state.serverStopping;
+    $("projectOpenSelected").disabled = editorBusy || !selected;
+    $("projectOpenSelectedAgent").disabled = state.serverStarting || state.serverStopping || !selected;
     $("projectOpenPortable").classList.toggle("hidden", state.config?.standaloneEditorSupported === false);
   }
   async function openProject(path, options) {
-    if (state.serverStarting) return;
+    if (state.serverStarting || state.serverStopping || state.webviewEditorRequestId) return;
     if (!path) manualPath = false;
     setJsonPath(path);
     await openServerEditor(options);

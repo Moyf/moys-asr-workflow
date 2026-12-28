@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import sys
 import tempfile
 import threading
 from collections.abc import Mapping
@@ -158,6 +159,7 @@ class EffectiveConfig:
     model_cache_root: str = ""
     zoom_percent: int = 100
     theme: str | None = None
+    window_style: str = "integrated" if sys.platform == "win32" else "native"
     # 任务完成后是否发送系统通知（Launcher「通用 → 完成通知」，默认关闭）。
     notify_on_complete: bool = False
     auto_check_updates: bool = True
@@ -1017,6 +1019,7 @@ def effective_config(path: Path = DEFAULT_ENV_PATH, environ: Mapping[str, str] |
         model_cache_root=pick("MAW_MODEL_CACHE_ROOT").strip(),
         zoom_percent=normalize_zoom_percent(pick("MAW_GUI_ZOOM_PERCENT", "100")),
         theme=_gui_theme(pick_optional("MAW_GUI_THEME")),
+        window_style=window_style(pick_optional("MAW_GUI_WINDOW_STYLE")),
         startup_page=startup_page if startup_page in LAUNCHER_STARTUP_PAGES else "transcribe",
         notify_on_complete=_env_bool(pick("MAW_GUI_NOTIFY_ON_COMPLETE"), default=False),
         auto_check_updates=_env_bool(pick("MAW_GUI_AUTO_CHECK_UPDATES"), default=True),
@@ -1115,6 +1118,12 @@ def _env_key(line: str) -> str | None:
 def _gui_language(value: str) -> str:
     # Unset (legacy) and explicitly selected system mode are distinct.
     return normalize_ui_preference(value) or ""
+
+
+def window_style(value: str | None) -> str:
+    if sys.platform in ("win32", "darwin") and value in ("native", "integrated"):
+        return value
+    return "integrated" if sys.platform == "win32" and not value else "native"
 
 
 def _gui_theme(value: str | None) -> str | None:

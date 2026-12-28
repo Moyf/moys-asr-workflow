@@ -32,13 +32,15 @@ function renderServerButton() {
   button.querySelector("span").textContent = state.serverStarting
     ? SERVER_STARTING_TEXT[state.lang]
     : t("open_editor");
-  button.disabled = state.serverStarting;
+  const resumeBrowser = !$("jsonPath").value.trim() && (state.serverRunning || state.detectedServerUrl);
+  button.disabled = state.serverStarting || (Boolean(state.webviewEditorRequestId) && !resumeBrowser);
   const sampleButton = $("openSampleProject");
   if (sampleButton) sampleButton.disabled = state.serverStarting || state.serverStopping;
   $("stopServer").classList.toggle("hidden", !state.serverRunning && !state.detectedServerUrl);
   $("stopServer").disabled = state.serverStarting || state.serverStopping;
   for (const id of ["workbenchOpenSample", "workbenchImportCaptions", "workbenchResumeButton"]) {
-    if ($(id)) $(id).disabled = state.serverStarting || state.serverStopping;
+    if ($(id)) $(id).disabled = state.serverStarting || state.serverStopping
+      || (id !== "workbenchOpenSample" && Boolean(state.webviewEditorRequestId));
   }
   launcherProjects?.renderServer();
 }

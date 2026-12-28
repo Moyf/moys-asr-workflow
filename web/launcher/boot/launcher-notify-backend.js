@@ -127,12 +127,12 @@ function handleBackendEvent(event) {
     return;
   }
   if (event.type === "webviewEditorExited") {
-    if (event.requestId !== webviewEditorRequestId) {
-      if (event.requestId && event.requestId === pendingPreviousWebviewRequestId) previousWebviewExit = event;
-      return;
-    }
+    if (!event.requestId || event.requestId !== state.webviewEditorRequestId) return;
+    state.webviewEditorRequestId = "";
     $("projectWebviewStatus").classList.add("hidden");
-    applyErrorResult({ code: "webview_editor_exited", detail: String(event.exitCode) });
+    renderServerButton();
+    if (event.exitCode) applyErrorResult({ code: "webview_editor_exited", detail: String(event.exitCode) });
+    else if ($("status").textContent === t("webview_editor_requested")) setStatus(t("ready"));
     return;
   }
   if (event.type === "batch_started" || event.type === "batchStarted") {

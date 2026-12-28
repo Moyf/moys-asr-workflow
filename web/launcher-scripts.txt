@@ -5,6 +5,7 @@
 shared/maw-ui-locale.js
 shared/tooltip.js
 shared/dialog-dismiss.js
+shared/window-frame.js
 launcher/i18n/launcher-strings.js
 launcher/theme/launcher-theme-keys.js
 launcher/boot/launcher-state.js

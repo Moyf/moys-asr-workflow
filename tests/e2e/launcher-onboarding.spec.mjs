@@ -20,7 +20,9 @@ async function desktop(page, overrides = {}) {
         window.lastJev = payload;
         config.jev = payload.provider === 'bailian'
           ? { ...config.jev, autoSpacing:payload.autoSpacing, provider:'bailian', model:'decision-model', hasApiKey:true, hasTypeSafeKey:false }
-          : { ...config.jev, provider:'typesafe', model: payload.model, hasApiKey: !payload.clearApiKey && !!payload.apiKey };
+          : payload.provider === 'typesafe'
+            ? { ...config.jev, provider:'typesafe', model: payload.model, hasApiKey: !payload.clearApiKey && !!payload.apiKey }
+            : { ...overrides.jev, ...payload };
         return { ok: true, jev: config.jev };
       };
       if (method === 'get_config') return async () => {
@@ -86,6 +88,28 @@ test('Qwen quick start checks tools and leaves the first file ready for manual s
   await expect(page.locator('#srtPath')).toHaveValue('interview.srt');
   await expect(page.locator('#start')).toBeEnabled();
   expect(await page.evaluate(() => window.calls.map(c => c.providerId))).toEqual(['qwen']);
+});
+
+test('Launcher smart merge keeps its reasoning level independent of chat', async ({ page }, info) => {
+  const connection = { model: 'deepseek-flash', hasApiKey: true, baseUrl: 'https://api.deepseek.com' };
+  await desktop(page, {
+    jev: { ...connection, provider: 'deepseek', reasoningMode: 'low' },
+    postprocessProviders: [{ ...connection, id: 'deepseek', label: 'DeepSeek', selected: true, reasoningMode: 'off' }],
+  });
+  await go(page, 'skip');
+  await page.locator('#settingsButton').click();
+  await page.locator('#settingsLlmTab').click();
+  await page.locator('#jev-settings summary').click();
+  await expect(page.locator('#jev-provider')).toHaveValue('deepseek');
+  await expect(page.locator('#jev-reasoning')).toHaveValue('low');
+  await page.locator('#jev-auto-spacing').check();
+  await page.locator('#jev-settings').screenshot({ path: info.outputPath('launcher-merge.png'), animations: 'disabled' });
+  await page.locator('#jev-reasoning').selectOption('high');
+  await page.locator('#jev-save').click();
+  await expect(page.locator('#jev-saved')).toBeVisible();
+  expect(await page.evaluate(() => window.lastJev)).toEqual({
+    provider: 'deepseek', autoSpacing: true, model: connection.model, reasoningMode: 'high', expectedBaseUrl: connection.baseUrl,
+  });
 });
 
 test('Launcher Bailian choice uses the saved ASR connection without forwarding drafts', async ({ page }, info) => {

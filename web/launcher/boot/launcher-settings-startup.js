@@ -100,9 +100,6 @@ function openSettings(sectionId = "", focusId = "") {
     });
   }
 }
-let webviewEditorRequestId = "";
-let previousWebviewExit = null;
-let pendingPreviousWebviewRequestId = "";
 
 function closeSettings() {
   if (activePage !== "settings") return;
@@ -143,6 +140,7 @@ async function openServerEditor({ allowBlank = false, agentPairing = false, resu
     return;
   }
   const webviewEditor = !agentPairing && state.config?.webviewEditor === true;
+  if (webviewEditor && state.webviewEditorRequestId) return;
   let confirmedSwitch = false;
   if (!webviewEditor) {
     const currentUrl = state.detectedServerUrl || `http://127.0.0.1:${$("port").value || "8350"}/?lang=${state.langPreference}`;
@@ -191,25 +189,18 @@ async function openServerEditor({ allowBlank = false, agentPairing = false, resu
       }
     }
     if (webviewEditor) {
-      // An exit event can arrive before the bridge acknowledges the launch request.
-      const previousRequestId = webviewEditorRequestId;
+      // The bridge returns on process creation. Keep the single-editor lock until exit.
       const requestId = crypto.randomUUID();
-      previousWebviewExit = null;
-      pendingPreviousWebviewRequestId = previousRequestId;
-      webviewEditorRequestId = requestId;
+      state.webviewEditorRequestId = requestId;
       setStatus(t("webview_editor_requested"));
       $("projectWebviewStatus").classList.remove("hidden");
       const result = await bridge("open_webview_editor", { ...requestedPayload, blank: !projectPath, requestId });
-      if (!result.ok) {
-        webviewEditorRequestId = previousRequestId;
+      // An early exit may have already restored the controls and reported the error.
+      if (state.webviewEditorRequestId === requestId && !result?.ok) {
+        state.webviewEditorRequestId = "";
         $("projectWebviewStatus").classList.add("hidden");
-        if (previousWebviewExit) {
-          handleBackendEvent(previousWebviewExit);
-        } else applyErrorResult(result);
+        applyErrorResult(result || { code: "server_start_failed" });
       }
-      previousWebviewExit = null;
-      pendingPreviousWebviewRequestId = "";
-      // The bridge confirms a process was started, not that a window opened.
       return;
     }
     serverStatusRequest += 1;
@@ -340,6 +331,22 @@ async function init() {
   else if (savedTheme !== "system") { state.config.theme = savedTheme; void bridge("save_prefs", { theme: savedTheme }); }
   applyTheme();
   state.config.zoomPercent = applyZoomPercent(state.config.zoomPercent);
+  if (realApi && typeof realApi.window_frame === "function" && ["win32", "darwin"].includes(state.config.platform)) {
+    if (state.config.platform === "win32") mountWindowFrame(document.querySelector(".topbar"), realApi);
+    const style = $("windowStyle");
+    style.value = state.config.windowStyle || "integrated";
+    $("windowStyleField").hidden = false;
+    style.addEventListener("change", async () => {
+      style.disabled = true;
+      const result = await bridge("save_prefs", { windowStyle: style.value });
+      style.disabled = false;
+      if (result.ok) state.config.windowStyle = style.value;
+      else {
+        style.value = state.config.windowStyle || "integrated";
+        applyErrorResult(result);
+      }
+    });
+  }
   launcherRuntime.config = state.config;
   launcherRuntime.refreshMultiRecognition = multiRecognition.refresh;
   syncHtmlMenu();

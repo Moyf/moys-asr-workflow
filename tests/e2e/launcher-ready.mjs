@@ -8,7 +8,7 @@ export async function openLauncherStorageFixture(page, fixtureUrl) {
   const files = new Map([
     'web/launcher/index.html', 'web/launcher/launcher.css', 'web/launcher/choices.css',
     'web/launcher/transcription.css', 'web/launcher/workbench.css',
-    'web/shared/jev-settings.css',
+    'web/shared/jev-settings.css', 'web/shared/window-frame.css',
     'web/shared/new-feats/startup.js', 'web/shared/new-feats/gallery.css',
     'assets/show.webp', 'assets/support-qr.png',
     'web/launcher/artwork/ready.webp', 'web/launcher/artwork/dictation-1.webp', 'web/launcher/artwork/dictation-2.webp',

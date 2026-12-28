@@ -1,0 +1,57 @@
+/* AppKit draws the traffic lights on the left. Leave room even at 80% UI zoom. */
+[data-mac-titlebar] body > h1 { padding-left: 80px; min-height: 28px; }
+
+/* The existing app header becomes the drag surface only after the host opts in. */
+.maw-frame {
+  -webkit-app-region: drag;
+  app-region: drag;
+  user-select: none;
+}
+.maw-frame :is(button, a, input, select, .maw-caption) {
+  -webkit-app-region: no-drag;
+  app-region: no-drag;
+}
+.maw-frame .maw-caption {
+  display: flex;
+  align-self: flex-start;
+  flex: none;
+  margin-left: 6px;
+}
+.maw-frame .maw-caption button {
+  display: grid;
+  place-items: center;
+  width: 46px;
+  height: 34px;
+  min-width: 0;
+  padding: 0;
+  margin: 0;
+  border: none;
+  border-radius: 0;
+  box-shadow: none;
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: default;
+}
+.maw-frame .maw-caption button:hover { background: var(--bg-raised); color: var(--text-primary); }
+.maw-frame .maw-caption .maw-close:hover { background: #c42b1c; color: white; }
+.maw-frame .maw-caption button:focus-visible { outline: 2px solid var(--accent); outline-offset: -3px; }
+.maw-caption svg { width: 16px; height: 16px; stroke: currentColor; fill: none; stroke-width: 1; }
+.maw-caption:not(.is-maximized) .maw-toggle path,
+.maw-caption.is-maximized .maw-toggle rect { display: none; }
+
+h1.maw-frame {
+  margin: -12px -12px 8px;
+  padding-left: 12px;
+  min-height: 38px;
+  align-items: center;
+  flex-wrap: nowrap;
+}
+h1.maw-frame .json-name { max-width: 36%; }
+h1.maw-frame .media-name { max-width: 35%; }
+@media (max-width: 900px) {
+  h1.maw-frame .app-version { display: none; }
+}
+@media (max-width: 680px) {
+  .maw-frame .maw-caption button { width: 36px; }
+  h1.maw-frame .media-name { max-width: 28%; }
+}
