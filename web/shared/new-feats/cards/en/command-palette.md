@@ -6,7 +6,7 @@ action: Try it
 
 Click the Search commands icon at the top of the editor to open the **command palette**.
 
-Or use the **shortcut** `Ctrl(Cmd)+K`.
+Command palette **shortcut** `Ctrl(Cmd)+K`
 
 Search for common actions in English or Chinese, or open a settings page.
 
