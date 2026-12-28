@@ -118,11 +118,36 @@ class PostprocessPipelineTests(CompactContainerAssertions, unittest.TestCase):
         with mock.patch("maw.postprocess.MAX_LLM_CUES_PER_REQUEST", 1), mock.patch(
             "maw.postprocess_pipeline.complete_subtitle_groups", side_effect=[failure, kept]
         ):
-            result = run_postprocess_pipeline(self.plan(step, retain=True), media_path=self.media, project_path=self.project,
+            result = run_postprocess_pipeline(self.plan(step, retain=False), media_path=self.media, project_path=self.project,
                 srt_path=self.srt, env_path=self.env_path, ffmpeg_path=None, cancel_event=Event(), llm_settings=settings)
         entry = json.loads((result.run_directory / "manifest.json").read_text(encoding="utf-8"))["steps"][0]
         self.assertTrue(entry["reviewRequired"])
+        self.assertTrue(result.proofread_review)
+        self.assertTrue(Path(entry["projectPath"]).is_file())
         self.assertIn("网络/服务请求失败", entry["reviewWarnings"][0])
+
+    def test_only_valid_current_proofread_review_annotations_keep_the_workspace(self) -> None:
+        settings = {"deepseek": {"apiKey": "test", "baseUrl": "https://example.test", "model": "demo", "verified": "1"}}
+        original = json.loads(self.project.read_text(encoding="utf-8"))
+        original["markers"] = {"items": [{"id": "old", "start": 0, "end": 1000, "name": "旧标记",
+                                          "review": {"status": "pending", "reason": "旧备注"}}]}
+        self.project.write_text(json.dumps(original), encoding="utf-8")
+        for kind, cue, required in [("review", "c0001", True), ("note", "c0001", False), ("review", "unknown", False)]:
+            reply = {"groups": [{"id": "c0001", "text": "错字"}, {"id": "c0002", "text": "保留"}],
+                     "annotations": [{"source_ids": [cue], "kind": kind, "message": "人名需确认"}]}
+            with self.subTest(kind=kind, cue=cue), mock.patch("maw.postprocess_pipeline.complete_subtitle_groups", return_value=reply):
+                result = run_postprocess_pipeline(self.plan({"id": "proofread", "enabled": True}, retain=False),
+                    media_path=self.media, project_path=self.project, srt_path=self.srt, env_path=self.env_path,
+                    ffmpeg_path=None, cancel_event=Event(), llm_settings=settings)
+                self.assertIs(result.proofread_review, required)
+                self.assertEqual(result.run_directory.exists(), required)
+                if required:
+                    manifest = json.loads((result.run_directory / "manifest.json").read_text(encoding="utf-8"))
+                    marked = Path(manifest["steps"][0]["projectPath"])
+                    markers = json.loads(marked.read_text(encoding="utf-8"))["markers"]["items"]
+                    self.assertTrue(any(marker.get("review") == {"status": "pending", "reason": "人名需确认"}
+                                        for marker in markers))
+                    self.assertNotIn("人名需确认", str(manifest["steps"][0]["reviewWarnings"]))
 
     def test_proofread_diagnostic_does_not_prevent_normal_cleanup(self) -> None:
         settings = {"deepseek": {"apiKey": "secret-test-token", "baseUrl": "https://example.test", "model": "demo-model", "verified": "1"}}

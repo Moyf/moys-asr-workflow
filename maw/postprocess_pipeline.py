@@ -485,6 +485,7 @@ class PipelineResult:
     media_path: Path | None = None
     skipped_steps: tuple[str, ...] = ()
     fallback_batches: int = 0
+    proofread_review: bool = False
 
 
 class PostprocessCancelled(RuntimeError):
@@ -995,6 +996,7 @@ def run_postprocess_pipeline(
         manifest["status"] = "done"
         fallback_batches = sum(s.get("boundaryStats", {}).get("fallbackBatches", 0) for s in manifest_steps)
         manifest["fallbackBatches"] = fallback_batches
+        proofread_review = any(step.get("reviewRequired") for step in manifest_steps)
         manifest["skippedSteps"] = skipped
         manifest["warnings"] = warnings
         manifest["finalProjectPath"] = str(final_project)
@@ -1035,8 +1037,9 @@ def run_postprocess_pipeline(
             current_media if current_media != media_path else None,
             tuple(skipped),
             fallback_batches,
+            proofread_review=proofread_review,
         )
-        if not bool(normalized.get("retainIntermediate")) and not skipped and not fallback_batches:
+        if not bool(normalized.get("retainIntermediate")) and not skipped and not fallback_batches and not proofread_review:
             shutil.rmtree(run_directory, ignore_errors=True)
             # 中间产物清掉后，只为这次运行而建的「后处理」根目录如果是空的也一并移除；
             # 仍有其他运行的目录或用户文件时不动（rmdir 只在空目录时成功）。
