@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import errno
-import hashlib
 import json
 import logging
 import os
@@ -90,7 +89,7 @@ from maw.gui_platform import SUBPROCESS_LEASE, asset_path, creationflags, popen_
 from maw.gui_workflow import TEST_RUN_LENGTH_LIMIT, TranscriptionCancelledError, TranscriptionProcessError, TranscriptionRequest, TranscriptionResult, _child_environment, _ffmpeg_search_path, build_alignment_serve_command, build_output_paths, build_serve_command, default_srt_path, raw_response_path, run_transcription, unique_output_path, with_test_suffix
 from maw.launcher_batch import BatchItem, run_batch
 from maw.launcher_review import OPERATIONS as REVIEW_OPERATIONS, LauncherReview, ReviewGate, ReviewInputs
-from maw.launcher_task_workflow import ManagedOutput, may_bill, plan_digest
+from maw.launcher_task_workflow import ManagedOutput, may_bill, resume_plan
 from maw.task_ledger import TASK, TaskBusy, TaskLedger, TaskReviewBilling, TaskRun, TaskUnavailable
 from maw.task_publication import PublicationCancelled, artifact_stem, directory_identity, raw_filename, result_directory
 from maw.launcher_release_feed import fetch_release_json
@@ -3877,7 +3876,7 @@ class LauncherApi:
                 raw_plan = merged.get("autoPostprocess")
                 if isinstance(raw_plan, Mapping):
                     merged["autoPostprocess"] = _batch_postprocess_plan(raw_plan)
-                request = _request_from_payload(merged, self.paths.env_path)
+                request = _request_from_payload(merged, self.paths.env_path, batch=True)
                 selected = _batch_unique_output_path(request.srt_path, reserved, request.media_path)
                 items.append(BatchItem(str(raw_item.get("id") or index), replace(request, srt_path=selected)))
                 reserved.update(_artifact_paths(selected, request.media_path))
@@ -4556,8 +4555,7 @@ class LauncherApi:
                     plan = load_postprocess_plan(self.paths.env_path)
                     if task.kind == "batch-item":
                         plan = _batch_postprocess_plan(plan)
-                    if not _matches_plan_digest(plan, saved["planDigest"]):
-                        raise TaskUnavailable("Restore the original post-processing plan before resuming.")
+                    plan = resume_plan(plan, saved["planDigest"])
                     checkpoint = Path(str(saved["runDirectory"])) if saved.get("runDirectory") else None
                     if checkpoint is not None and (checkpoint != output.work / "postprocess"
                                                    or not (checkpoint / "manifest.json").is_file()):
@@ -6016,7 +6014,7 @@ def _recognition_plan(payload, request, env_path):
     return RecognitionPlan(tuple(others), referee, words)
 
 
-def _request_from_payload(payload: Mapping[str, object], env_path: Path) -> TranscriptionRequest:
+def _request_from_payload(payload: Mapping[str, object], env_path: Path, *, batch: bool = False) -> TranscriptionRequest:
     media_text = str(payload.get("mediaPath") or "").strip()
     srt_text = str(payload.get("srtPath") or "").strip()
     media = Path(media_text).expanduser()
@@ -6320,8 +6318,10 @@ def _request_from_payload(payload: Mapping[str, object], env_path: Path) -> Tran
                     str(first_error.get("step") or ""),
                 )
             if active_auto_steps:
+                # Each batch preset's actual limits travel in the recognized project.
+                # Keep the saved plan stable for a subsequent task-ledger resume.
                 for step in candidate_plan["steps"]:
-                    if step["id"] == "resegment":
+                    if not batch and step["enabled"] and step["id"] == "resegment" and step["limitMode"] == "inherit":
                         step["asrMaxLen"] = int(max_len or 18)
                         step["asrMaxWords"] = int(max_words or 13)
                 auto_plan = candidate_plan
@@ -6477,21 +6477,6 @@ def _unique_batch_manifest_path(directory: Path) -> Path:
         candidate = directory / f"maw-batch-manifest-{counter}.json"
         counter += 1
     return candidate
-
-
-def _matches_plan_digest(plan: Mapping[str, object], expected: object) -> bool:
-    if plan_digest(plan) == expected:
-        return True
-    # Existing task records predate both switches. Never downgrade a manual task.
-    if plan.get("manualReview") or plan.get("reviewBold"):
-        return False
-    from maw.postprocess_pipeline import normalize_plan
-
-    legacy = normalize_plan(plan)
-    legacy.pop("manualReview")
-    legacy.pop("reviewBold")
-    encoded = json.dumps(legacy, sort_keys=True, ensure_ascii=False, allow_nan=False)
-    return hashlib.sha256(encoded.encode("utf-8")).hexdigest() == expected
 
 
 def _batch_postprocess_plan(plan: Mapping[str, object]) -> dict[str, object]:

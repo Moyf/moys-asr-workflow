@@ -50,8 +50,37 @@ def may_bill(request: TranscriptionRequest) -> bool:
 def plan_digest(plan: Mapping[str, object]) -> str:
     from maw.postprocess_pipeline import normalize_plan
 
-    encoded = json.dumps(normalize_plan(plan), sort_keys=True, ensure_ascii=False, allow_nan=False)
+    return _digest(normalize_plan(plan))
+
+
+def _digest(plan: Mapping[str, object]) -> str:
+    encoded = json.dumps(plan, sort_keys=True, ensure_ascii=False, allow_nan=False)
     return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
+
+
+def resume_plan(plan: Mapping[str, object], expected: object) -> dict:
+    """Keep the exact execution settings captured by this version or the two prior lab formats."""
+    from maw.postprocess_pipeline import normalize_plan
+
+    current = normalize_plan(plan)
+    if _digest(current) == expected:
+        return current
+
+    # Old plans included maxChars but neither a mode nor ASR fallback values.
+    # A zero meant unlimited, even when the current default would be inherit.
+    segment = next(s for s in current["steps"] if s["id"] == "resegment")
+    legacy_mode = "custom" if segment["maxChars"] else "unlimited"
+    old_segment = {k: v for k, v in segment.items() if k not in ("asrMaxLen", "asrMaxWords", "limitMode")}
+    legacy = {**current, "steps": [old_segment if step is segment else step for step in current["steps"]]}
+    matches = expected == _digest(legacy)
+    if not matches and not legacy["manualReview"] and not legacy["reviewBold"]:
+        del legacy["manualReview"], legacy["reviewBold"]
+        matches = expected == _digest(legacy)
+    compatible = segment["limitMode"] == legacy_mode or (legacy_mode == "unlimited" and segment["limitMode"] == "inherit")
+    if not matches or not compatible:
+        raise TaskUnavailable("Restore the original post-processing plan before resuming.")
+    segment["limitMode"] = legacy_mode
+    return current
 
 
 @dataclass(frozen=True)

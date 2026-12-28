@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import hashlib
 import json
 import tempfile
 import time
@@ -16,9 +15,10 @@ from unittest.mock import Mock, patch
 from maw import postprocess_pipeline as pipeline
 from tests.compact_assertions import CompactContainerAssertions
 
-from maw.gui_web import LauncherApi, _matches_plan_digest
+from maw.gui_web import LauncherApi
 from maw.launcher_ai_task import LauncherTask
-from maw.launcher_task_workflow import plan_digest
+from maw.launcher_task_workflow import plan_digest, resume_plan
+from maw.task_ledger import TaskUnavailable
 from maw.inline_bold import make_inline_bold, valid_inline_bold
 from maw.inline_color import valid_inline_color
 from maw.launcher_review import LauncherReview, ReviewGate, _public_view, _valid_answer
@@ -520,14 +520,36 @@ class PipelineReviewTests(CompactContainerAssertions, unittest.TestCase):
         self.assertIs(plan["reviewBold"], False)
         self.assertEqual(json.dumps(plan, sort_keys=True), json.dumps(pipeline.normalize_plan(plan), sort_keys=True))
         self.assertEqual(plan_digest({}), plan_digest(plan))
-        old = {key: value for key, value in plan.items() if key not in ("manualReview", "reviewBold")}
-        digest = hashlib.sha256(json.dumps(old, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
-        self.assertTrue(_matches_plan_digest(plan, digest))
-        self.assertFalse(_matches_plan_digest({**plan, "manualReview": True}, digest))
-        self.assertFalse(_matches_plan_digest({**plan, "reviewBold": True}, digest))
-        self.assertFalse(_matches_plan_digest(plan, plan_digest({**plan, "manualReview": True})))
+        self.assertEqual(resume_plan(plan, plan_digest(plan)), plan)
+        with self.assertRaises(TaskUnavailable):
+            resume_plan(plan, plan_digest({**plan, "manualReview": True}))
         with self.assertRaises(ValueError):
             pipeline.normalize_plan({"manualReview": "false"})
+
+    def test_resume_actual_pre_limit_task_formats(self):
+        # Historical hashes from normalize_plan at e7078eb77 and 3ab2ad4de,
+        # not a projection reconstructed by the code under test.
+        translate = {"enabled": True, "steps": [{"id": "translate", "enabled": True}]}
+        for digest in ("6a0efac1e220946b747d2391d5aa305d8b2781484a9b485d1fd3bef14cb6f524",
+                       "5cc4fb2b3351ad07fa2d7298bc004297974bde70e9d4ceb3d6e23db73615f4cf"):
+            self.assertEqual(pipeline.enabled_steps(resume_plan(translate, digest))[0]["id"], "translate")
+            for change in ({"manualReview": True}, {"reviewBold": True}, {"enabled": False}):
+                with self.assertRaises(TaskUnavailable):
+                    resume_plan({**translate, **change}, digest)
+
+        step = {"id": "resegment", "enabled": True}
+        plan = {"enabled": True, "steps": [step]}
+        digest = "ead38c5cbdd7ed4a3a676b3d26b68f6eee100854c5d65557b80959231f96078b"
+        self.assertEqual(pipeline.enabled_steps(resume_plan(plan, digest))[0]["limitMode"], "unlimited")
+        digest = "5d836d278e3e5a3de3f94502d85f9e2af7e60667ac36b96c80817010d2debf55"
+        plan["manualReview"] = True
+        step["maxChars"] = 15
+        old = resume_plan(plan, digest)
+        self.assertTrue(old["manualReview"])
+        self.assertEqual(pipeline.enabled_steps(old)[0]["limitMode"], "custom")
+        step["maxChars"] = 16
+        with self.assertRaises(TaskUnavailable):
+            resume_plan(plan, digest)
 
     def test_no_callback_refused_before_preflight(self):
         with patch.object(pipeline, "validate_plan") as validate, self.assertRaisesRegex(ValueError, "核验"):

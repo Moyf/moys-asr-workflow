@@ -5542,6 +5542,26 @@ class GuiWebBridgeTests(CompactContainerAssertions, unittest.TestCase):
         self.assertEqual(request.min_words, "2")
         self.assertEqual(request.gap_split, "800")
 
+    def test_batch_preset_keeps_stored_plan_digest_even_when_limits_differ(self) -> None:
+        from maw.launcher_task_workflow import plan_digest
+
+        media = self.root / "preset.mp3"
+        media.write_bytes(b"media")
+        for enabled, mode, count in [(False, "inherit", 0), (True, "custom", 15), (True, "inherit", 0)]:
+            plan = {"enabled": True, "steps": [
+                {"id": "translate", "enabled": True},
+                {"id": "resegment", "enabled": enabled, "limitMode": mode, "maxChars": count,
+                 "asrMaxLen": 18, "asrMaxWords": 13},
+            ]}
+            with (self.subTest(enabled=enabled, mode=mode),
+                  mock.patch("maw.postprocess_pipeline._llm_provider_error", return_value=None),
+                  mock.patch("maw.gui_web.snapshot_postprocess_llm_settings", return_value={})):
+                request = _request_from_payload({
+                    "mediaPath": str(media), "srtPath": str(self.root / "out.srt"),
+                    "apiKey": "sk-test", "maxLen": "24", "maxWords": "10", "autoPostprocess": plan,
+                }, self.env_path, batch=True)
+                self.assertEqual(plan_digest(request.postprocess_plan), plan_digest(plan))
+
     def test_request_captures_live_transcription_limits_for_automatic_resegment(self) -> None:
         media = self.root / "capture.mp3"
         media.write_bytes(b"media")
