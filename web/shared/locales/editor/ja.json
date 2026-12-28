@@ -1379,6 +1379,7 @@
   "ui.editing.word.timings": "単語タイミングの編集",
   "ui.editor.performance.diagnostics": "エディターのパフォーマンス診断",
   "ui.editor.settings": "編集設定",
+  "ui.editor.titlebar": "MAWE 字幕エディター",
   "ui.editor.tools": "エディターツール",
   "ui.edits.the.subtitle.timeline.directly.the.whole.run.is": "字幕のタイムラインを直接編集します。全実行は1つのundoステップです",
   "ui.edits.were.applied.but.project.saving.could.not.be": "編集は適用されましたが、プロジェクト保存は確認できませんでした。ダウンロード結果を確認してください。",

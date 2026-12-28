@@ -261,7 +261,7 @@ MAWE_EDITOR_BRIDGE = Object.freeze({
 });
 setOnboardingEditor(MAWE_EDITOR_BRIDGE);
 if (new URLSearchParams(window.location.search).get('maw-webview') === '1') {
-  const attachFrame = () => mountWindowFrame(document.querySelector('body > h1'), window.pywebview?.api);
+  const attachFrame = () => mountWindowFrame(document.getElementById('mawe-titlebar'), window.pywebview?.api);
   window.addEventListener('pywebviewready', attachFrame, { once: true });
   attachFrame();
   const syncNativeTitle = async () => {

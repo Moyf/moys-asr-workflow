@@ -1379,6 +1379,7 @@
   "ui.editing.word.timings": "Editing word timings",
   "ui.editor.performance.diagnostics": "Editor performance diagnostics",
   "ui.editor.settings": "Editor settings",
+  "ui.editor.titlebar": "MAWE Subtitle Editor",
   "ui.editor.tools": "Editor tools",
   "ui.edits.the.subtitle.timeline.directly.the.whole.run.is": "Edits the subtitle timeline directly; the whole run is one undo step",
   "ui.edits.were.applied.but.project.saving.could.not.be": "Edits were applied, but project saving could not be confirmed. Check the download result.",

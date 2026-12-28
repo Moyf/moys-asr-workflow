@@ -573,23 +573,67 @@ test('Ctrl+S saves and Ctrl+Shift+S invokes save as', async ({ page }) => {
   expect(getMainTrack(JSON.parse(saveAsCapture.content)).segments).toHaveLength(6);
 });
 
-test('desktop title bar requires the editor host and preserves the project controls', async ({ page }) => {
+test('desktop title bar keeps window controls above the clickable media and project row', async ({ page }, info) => {
+  await disableOnboarding(page);
   await page.addInitScript(() => {
+    window.frameActions = [];
+    let maximized = false;
     window.pywebview = { api: { window_frame: async action => {
-      window.frameAction = action;
-      return { integrated: true, maximized: false };
+      window.frameActions.push(action);
+      if (action === 'toggle') maximized = !maximized;
+      return { integrated: location.search.includes('maw-webview=1'), maximized };
     } } };
   });
+  const bar = page.locator('#mawe-titlebar');
+  const title = bar.locator('strong');
+  const version = bar.locator('.mawe-version');
+  const row = page.locator('body > h1');
   await page.goto(server.url);
+  await expect(bar).toBeHidden();
+  await expect(page.locator('#app-version')).toBeVisible();
+  const original = await page.locator('#app-version').textContent();
   await expect(page.locator('.maw-caption')).toHaveCount(0);
-  await page.goto(new URL('?maw-webview=1', server.url).href);
-  await expect(page.locator('.maw-caption button')).toHaveCount(3);
+  await page.goto(new URL('?maw-webview=1&lang=zh', server.url).href);
+  await expect(bar.locator('.maw-caption button')).toHaveCount(3);
   await page.evaluate(() => window.dispatchEvent(new Event('pywebviewready')));
   await expect(page.locator('.maw-caption')).toHaveCount(1);
-  await expect(page.locator('h1 #json-name')).toBeVisible();
-  await expect(page.locator('h1 #media-name')).toBeVisible();
-  await page.locator('.maw-close').click();
-  await expect.poll(() => page.evaluate(() => window.frameAction)).toBe('close');
+  await expect(title).toHaveText('MAWE 字幕编辑器');
+  await expect(version).toHaveText(original.match(/v[\d.]+\S*/)[0]);
+  await expect(page.locator('#app-version')).toBeHidden();
+  await expect(row.locator('#json-name')).toBeVisible();
+  await expect(row.locator('#media-name')).toBeVisible();
+  await expect(row.locator('.maw-caption')).toHaveCount(0);
+  await expect(page.locator('#editor-loading')).toBeHidden();
+  for (const [width, theme] of [[1280, 'dark'], [760, 'light']]) {
+    await page.setViewportSize({ width, height: 720 });
+    await page.evaluate(theme => { document.documentElement.dataset.theme = theme; }, theme);
+    const rect = await bar.boundingBox();
+    expect(rect).toMatchObject({ x: 0, y: 0, width });
+    expect((await row.boundingBox()).y - rect.height).toBeGreaterThanOrEqual(8);
+    const close = await bar.locator('.maw-close').boundingBox();
+    expect(close.x + close.width).toBe(width);
+    expect(close.y).toBe(0);
+    expect(close.height).toBe(rect.height);
+    expect(await bar.evaluate(el => getComputedStyle(el).webkitAppRegion)).toBe('drag');
+    expect(await row.evaluate(el => getComputedStyle(el).webkitAppRegion)).not.toBe('drag');
+    await page.evaluate(() => {
+      document.documentElement.dataset.toastPosition = 'top-right';
+      MaweHint.flashHint('Title bar clearance', 'success', { durationMs: 0 });
+    });
+    expect((await page.locator('#hint-stack').boundingBox()).y - rect.height).toBeGreaterThanOrEqual(8);
+    await page.evaluate(() => {
+      for (const card of document.querySelectorAll('#hint-stack .hint-card')) MaweHint.dismissHintCard(card, { animate: false });
+    });
+    await page.screenshot({ path: info.outputPath(theme + '.png'), clip: { x: 0, y: 0, width, height: 114 } });
+  }
+  await page.evaluate(() => MAWE_I18N.applyLanguage('en'));
+  await expect(title).toHaveText('MAWE Subtitle Editor');
+  await bar.getByRole('button', { name: 'Minimize' }).click();
+  await bar.getByRole('button', { name: 'Maximize' }).click();
+  await bar.getByRole('button', { name: 'Restore' }).click();
+  await bar.getByRole('button', { name: 'Close' }).click();
+  expect(await page.evaluate(() => window.frameActions.filter(action =>
+    ['minimize', 'toggle', 'close'].includes(action)))).toEqual(['minimize', 'toggle', 'toggle', 'close']);
 });
 
 test('WebView Ctrl+S saves and Ctrl+Shift+S invokes save as', async ({ page }) => {

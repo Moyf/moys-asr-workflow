@@ -4940,11 +4940,12 @@ dialog .dialog-heading > h3 { margin: 0; overflow-wrap: anywhere; }
   /* === 可配置位置的提示卡片（flashHint），默认顶部居中 ===
      普通提示向视口内叠放；常驻或带操作的卡片留在靠近视口边缘的一侧。
      置于非模态浮层栈（430+）之上，但保留给拖拽遮罩和加载层（500/510）。 */
+  body { --hint-inset-top: calc(16px + var(--mawe-titlebar-height, 0px)); }
   #hint-stack, #hint-stack-bottom-right {
-    position: fixed; top: 16px; left: 50%; transform: translateX(-50%); z-index: 490;
+    position: fixed; top: var(--hint-inset-top); left: 50%; transform: translateX(-50%); z-index: 490;
     display: flex; flex-direction: var(--hint-stack-flow, column); gap: 8px;
     width: max-content; max-width: min(380px, calc(100vw - 32px));
-    max-height: calc(100vh - 32px); overflow-y: auto;
+    max-height: calc(100vh - var(--hint-inset-top) - 16px); overflow-y: auto;
     pointer-events: none;
   }
   /* Both stacks and video progress are direct children of body. Bound :has()
@@ -4960,13 +4961,13 @@ dialog .dialog-heading > h3 { margin: 0; overflow-wrap: anywhere; }
   }
   #hint-stack-bottom-right {
     top: auto; bottom: var(--moy-clearance); left: auto; right: 16px; transform: none;
-    max-height: calc((100dvh - var(--moy-clearance) - 32px) / 2);
+    max-height: calc((100dvh - var(--moy-clearance) - var(--hint-inset-top) - 16px) / 2);
   }
   body:has(> #hint-stack-bottom-right > :is(.hint-card, .hint-transient:not(:empty))) #hint-stack {
-    max-height: calc((100dvh - var(--moy-clearance) - 32px) / 2);
+    max-height: calc((100dvh - var(--moy-clearance) - var(--hint-inset-top) - 16px) / 2);
   }
   html[data-toast-position="bottom-right"] body:has(> #hint-stack-bottom-right > :is(.hint-card, .hint-transient:not(:empty))) #hint-stack {
-    top: 16px; bottom: auto;
+    top: var(--hint-inset-top); bottom: auto;
   }
   body:has(> #hint-stack-bottom-right > :is(.hint-card, .hint-transient:not(:empty))) .gap-video-job {
     right: auto; left: 16px; max-width: calc(50vw - 24px);
@@ -4977,7 +4978,7 @@ dialog .dialog-heading > h3 { margin: 0; overflow-wrap: anywhere; }
   }
   @media (max-width: 700px) {
     body:has(> #hint-stack-bottom-right > :is(.hint-card, .hint-transient:not(:empty))) .gap-video-job {
-      top: 16px; bottom: auto; left: 16px; right: auto; max-width: calc(50vw - 24px);
+      top: var(--hint-inset-top); bottom: auto; left: 16px; right: auto; max-width: calc(50vw - 24px);
     }
     body:has(> #hint-stack-bottom-right > :is(.hint-card, .hint-transient:not(:empty))):has(> .gap-video-job) #hint-stack {
       left: auto; right: 16px; transform: none; width: min(380px, calc(50vw - 24px));
@@ -4988,7 +4989,7 @@ dialog .dialog-heading > h3 { margin: 0; overflow-wrap: anywhere; }
   }
   html[data-toast-position="bottom-right"] #hint-stack {
     top: auto; bottom: var(--moy-clearance); left: auto; right: 16px; transform: none;
-    max-height: calc(100dvh - var(--moy-clearance) - 16px);
+    max-height: calc(100dvh - var(--moy-clearance) - var(--hint-inset-top));
   }
   /* Both the user's bottom-right stack and forced action toasts avoid Moy.
      Keep them beside the open panel, or in a bounded top lane on small screens. */
@@ -5005,7 +5006,7 @@ dialog .dialog-heading > h3 { margin: 0; overflow-wrap: anywhere; }
     }
     body:has(> #moy-dialog:not([hidden])) > #hint-stack-bottom-right,
     html[data-toast-position="bottom-right"] body:has(> #moy-dialog:not([hidden])) > #hint-stack {
-      top: 16px; bottom: auto; max-height: 24dvh;
+      top: var(--hint-inset-top); bottom: auto; max-height: 24dvh;
     }
     body:has(> #moy-dialog:not([hidden])):has(> #hint-stack-bottom-right > :is(.hint-card, .hint-transient:not(:empty))) > #hint-stack {
       left: 16px; right: auto; transform: none; max-height: 24dvh; max-width: calc(50vw - 24px);
@@ -5600,7 +5601,7 @@ dialog .dialog-heading > h3 { margin: 0; overflow-wrap: anywhere; }
   #moy-dialog {
     position: fixed; right: 18px; bottom: var(--moy-clearance); z-index: 451;
     width: min(434px, calc(100vw - 36px)); min-width: 0; max-width: none;
-    max-height: min(840px, calc(100dvh - var(--moy-clearance) - 16px - var(--moy-top-space, 0px)));
+    max-height: min(840px, calc(100dvh - var(--moy-clearance) - var(--hint-inset-top) - var(--moy-top-space, 0px)));
     margin: 0; padding: 16px; box-sizing: border-box; color: var(--text-primary);
     transform-origin: calc(100% - var(--moy-size) / 2) bottom;
   }
