@@ -12,9 +12,11 @@ from pathlib import Path
 from typing import BinaryIO
 
 BLOCK_SIZE = 4 * 1024 * 1024
-FileRevision = tuple[int, int, int, int, int]
+# Device, file ID, size, mtime, change time and (on Windows) a journal sequence.
+FileRevision = tuple[int, int, int, int, int] | tuple[int, int, int, int, int, int]
 Progress = Callable[[int], None]
 _lock = threading.Lock()
+_publication = threading.Lock()
 # No persistent cache: neither a forged mtime nor a copied project can grant
 # trust in a file on another machine. One process retains a bounded set of
 # verified, unchanged file objects, not their names.
@@ -37,21 +39,79 @@ def _change_time(stream: BinaryIO, info: os.stat_result) -> int:
     return basic[3] if ok else 0
 
 
+def _windows_usn(handle: int) -> int:
+    """Read the file's journal sequence, or 0 if the volume cannot supply it."""
+    import ctypes
+
+    record = ctypes.create_string_buffer(4096)
+    used = ctypes.c_uint32()
+    if not ctypes.windll.kernel32.DeviceIoControl(
+        ctypes.c_void_p(handle), 0x000900EB, None, 0, record, len(record), ctypes.byref(used), None,
+    ):  # FSCTL_READ_FILE_USN_DATA, default USN_RECORD_V2
+        return 0
+    # V2 has an 8-byte header, two 8-byte file IDs, then the signed USN.
+    if (used.value < 32 or int.from_bytes(record[:4], "little") != used.value
+            or int.from_bytes(record[4:6], "little") != 2):
+        return 0
+    return max(0, int.from_bytes(record[24:32], "little", signed=True))
+
+
+def _cache_safe(path: Path, stamp: FileRevision, *, publishing: bool) -> bool:
+    if len(stamp) == 5:
+        return True
+    if not stamp[5]:
+        return False
+    import ctypes
+
+    # Windows can coalesce writes until the last handle closes, even if
+    # that handle is a reader. Publish only from a quiet file. On lookup
+    # we can share reads but must exclude writers and writable mappings.
+    # Release the probe immediately. No lock is held while hashing.
+    kernel = ctypes.windll.kernel32
+    create = kernel["CreateFileW"]
+    create.restype = ctypes.c_void_p
+    share = 0 if publishing else 1  # FILE_SHARE_READ
+    handle = create(str(path), ctypes.c_uint32(0x80000000), share, None, 3, 0, None)  # GENERIC_READ, OPEN_EXISTING
+    if not handle or handle == ctypes.c_void_p(-1).value:
+        return False
+    try:
+        return _windows_usn(handle) == stamp[5]
+    finally:
+        kernel.CloseHandle(ctypes.c_void_p(handle))
+
+
 def _revision(stream: BinaryIO) -> FileRevision:
     info = os.fstat(stream.fileno())
     if not stat.S_ISREG(info.st_mode):
         raise OSError("不是常规媒体文件")
-    return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, _change_time(stream, info)
+    stamp = info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, _change_time(stream, info)
+    if os.name == "nt":
+        import msvcrt
+        return (*stamp, _windows_usn(msvcrt.get_osfhandle(stream.fileno())))
+    return stamp
+
+
+def _open_source(path: Path) -> BinaryIO:
+    try:
+        return path.open("rb")
+    except PermissionError:
+        if os.name != "nt":
+            raise
+        # A concurrent publication can deny new opens during its short
+        # Windows probe. Wait for it to release the handle and try once.
+        with _publication:
+            return path.open("rb")
 
 
 def file_revision(path: Path) -> FileRevision:
     """Runtime identity, never persisted as portable content evidence."""
-    with path.open("rb") as stream:
+    with _open_source(path) as stream:
         return _revision(stream)
 
 
 def reliable_revision(stamp: FileRevision) -> bool:
-    device, inode, _, _, change = stamp
+    # Runtime media pins must still work on volumes without a change journal.
+    device, inode, _, _, change, *_ = stamp
     return bool(device and inode and change)
 
 
@@ -69,7 +129,7 @@ def source_fingerprint(path: Path, *, progress: Progress | None = None) -> str |
     try:
         if not path.is_file():
             return None
-        with path.open("rb") as stream:
+        with _open_source(path) as stream:
             stamp = _revision(stream)
             size = stamp[2]
             if size <= 0:
@@ -80,7 +140,8 @@ def source_fingerprint(path: Path, *, progress: Progress | None = None) -> str |
                     cached = _verified.get(stamp)
                     if cached:
                         _verified.move_to_end(stamp)
-                        return cached
+                if cached and _cache_safe(path, stamp, publishing=False):
+                    return cached
             digest = hashlib.sha256(size.to_bytes(8, "big"))
             for offset in range(0, size, BLOCK_SIZE):
                 if progress:
@@ -98,6 +159,9 @@ def source_fingerprint(path: Path, *, progress: Progress | None = None) -> str |
         return None
     result = f"content-v1:{digest.hexdigest()}"
     if cacheable:
+        with _publication:
+            if not _cache_safe(path, stamp, publishing=True):
+                return result
         with _lock:
             _verified[stamp] = result
             if len(_verified) > 128:

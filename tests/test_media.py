@@ -119,6 +119,19 @@ class MediaResolutionTests(unittest.TestCase):
             self.assertEqual(source_fingerprint(path, progress=events.append), expected)
             self.assertEqual(len(events), 4)
 
+    def test_equal_timestamps_without_a_windows_journal_cannot_authorize_other_bytes(self) -> None:
+        path = self.root / "clip.wav"
+        path.write_bytes(b"first")
+        # A Windows volume without a USN reports zero even for a valid file.
+        stamp = (*file_revision(path)[:5], 0)
+        with mock.patch("maw.media_identity._revision", return_value=stamp):
+            proof = source_fingerprint(path)
+            self.assertIsNotNone(proof)
+            path.write_bytes(b"other")
+            project = {"media": path.name, "media_metadata": {"source_fingerprint": proof}}
+            self.assertFalse(resolve_project_media(self.project, project).loadable)
+            self.assertIsNotNone(source_fingerprint(path))
+
     def test_mapped_overwrite_requires_relink_even_outside_the_sampled_regions(self) -> None:
         path = self.root / "clip.wav"
         with wave.open(str(path), "wb") as writer:
@@ -144,6 +157,19 @@ class MediaResolutionTests(unittest.TestCase):
         self.assertNotEqual(latest, changed)
         self.assertEqual(source_fingerprint(path), latest)
         self.assertEqual(resolve_project_media(self.project, project, str(path)).resolved_path, path)
+
+    def test_mapped_edits_with_a_reader_kept_open_do_not_share_a_digest(self) -> None:
+        path = self.root / "recording.wav"
+        path.write_bytes(bytes(4096))
+        with path.open("rb", buffering=0) as listener:
+            for value in (1, 2):
+                with path.open("r+b") as writer, mmap.mmap(writer.fileno(), 0) as view:
+                    view[100] = value
+                    view.flush()
+                listener.seek(100)
+                self.assertEqual(listener.read(1), bytes([value]))
+                expected = hashlib.sha256((4096).to_bytes(8, "big") + hashlib.sha256(path.read_bytes()).digest())
+                self.assertEqual(source_fingerprint(path), "content-v1:" + expected.hexdigest())
 
     def test_digest_checks_middle_and_tail_and_survives_file_copy(self) -> None:
         clip = self.root / "clip.mp4"
