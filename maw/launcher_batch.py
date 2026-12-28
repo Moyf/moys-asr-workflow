@@ -111,7 +111,10 @@ def run_batch(
             reserved.update(_artifact_paths(request.srt_path, item.request.media_path))
             item_t0 = time.perf_counter()
             result = transcribe(request, cancel_event=cancel_event)
-            if request.alignment_model and request.engine.strip().casefold() == "moss":
+            sanitized_plan = _batch_postprocess_plan(request.postprocess_plan or {})
+            has_postprocess = bool(enabled_steps(sanitized_plan))
+            # Word timings only live in the project. Plain SRT keeps the same cue times.
+            if (not request.srt_only or has_postprocess) and request.alignment_model and request.engine.strip().casefold() == "moss":
                 # MOSS writes segment-level output. Other engines already align in the child.
                 aligning = True
                 if align is None:
@@ -123,11 +126,8 @@ def run_batch(
                     raise TranscriptionCancelledError()
                 aligning = False
             transcription_elapsed = time.perf_counter() - item_t0
-            if request.postprocess_plan:
-                assert postprocess is not None
-                sanitized_plan = _batch_postprocess_plan(request.postprocess_plan)
-                if enabled_steps(sanitized_plan):
-                    pipeline_result = postprocess(
+            if has_postprocess:
+                pipeline_result = postprocess(
                     sanitized_plan,
                     media_path=request.media_path,
                     project_path=result.json_path,
@@ -138,9 +138,7 @@ def run_batch(
                     cancel_event=cancel_event,
                     llm_settings=request.postprocess_llm_settings,
                     on_event=lambda event: _emit_item_log(on_event, item, index, event),
-                    )
-                else:
-                    pipeline_result = None
+                )
             else:
                 pipeline_result = None
             final_srt = getattr(pipeline_result, "srt_path", result.srt_path)
