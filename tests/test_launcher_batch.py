@@ -445,16 +445,19 @@ class BatchApiTests(unittest.TestCase):
     def test_srt_only_keeps_project_and_track_but_skips_waveform_and_spectrum(self) -> None:
         request = TranscriptionRequest(
             media_path=Path("clip.mp4"), srt_path=Path("clip.srt"), srt_only=True,
-            audio_track=1, default_audio_track=1, generate_spectral=True,
+            audio_track=1, default_audio_track=0, generate_spectral=True,
         )
         for provider in ("qwen", "local", "openai", "doubao", "bcut", "soniox", "tencent", "moss"):
             with self.subTest(provider=provider):
                 command = build_transcribe_command(replace(request, provider=provider), frozen=False)
                 self.assertIn("--json", command)
                 self.assertEqual(command[command.index("--audio-track") + 1], "1")
-                self.assertEqual(command[command.index("--default-audio-track") + 1], "1")
+                self.assertEqual(command[command.index("--default-audio-track") + 1], "0")
                 self.assertNotIn("--with-waveform", command)
                 self.assertNotIn("--with-spectral", command)
+                regular = build_transcribe_command(replace(request, provider=provider, srt_only=False), frozen=False)
+                self.assertIn("--with-waveform", regular)
+                self.assertIn("--with-spectral", regular)
 
     def test_only_project_jobs_queue_background_frames(self) -> None:
         request = TranscriptionRequest(
