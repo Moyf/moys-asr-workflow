@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import mmap
 import os
 import struct
 import subprocess
@@ -117,6 +118,32 @@ class MediaResolutionTests(unittest.TestCase):
             events.clear()
             self.assertEqual(source_fingerprint(path, progress=events.append), expected)
             self.assertEqual(len(events), 4)
+
+    def test_mapped_overwrite_requires_relink_even_outside_the_sampled_regions(self) -> None:
+        path = self.root / "clip.wav"
+        with wave.open(str(path), "wb") as writer:
+            writer.setparams((1, 2, 48000, 0, "NONE", "not compressed"))
+            writer.writeframes(bytes(2 * BLOCK_SIZE + 116))
+        original = source_fingerprint(path)
+        self.assertIsNotNone(original)
+        project = {"media": path.name, "media_metadata": {"source_fingerprint": original}}
+        self.assertTrue(resolve_project_media(self.project, project).loadable)
+        offset = BLOCK_SIZE + 128 * 1024
+        with path.open("r+b") as writer, mmap.mmap(writer.fileno(), 0) as view:
+            view[offset] = 1
+            view.flush()
+            changed = source_fingerprint(path)
+            # More writes through the same view need not advance the file's clocks.
+            view[offset] = 2
+            view.flush()
+            latest = source_fingerprint(path)
+        self.assertFalse(resolve_project_media(self.project, project).loadable)
+        self.assertIsNotNone(changed)
+        self.assertIsNotNone(latest)
+        self.assertNotEqual(changed, original)
+        self.assertNotEqual(latest, changed)
+        self.assertEqual(source_fingerprint(path), latest)
+        self.assertEqual(resolve_project_media(self.project, project, str(path)).resolved_path, path)
 
     def test_digest_checks_middle_and_tail_and_survives_file_copy(self) -> None:
         clip = self.root / "clip.mp4"
