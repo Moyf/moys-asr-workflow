@@ -431,6 +431,9 @@ $("errorNoticeIssue").addEventListener("click", () => { void openErrorIssue(); }
 $("errorNoticeAction").addEventListener("click", () => {
   const action = $("errorNotice").dataset.action;
   if (action === "recover-project" && state.errorReport?.recoveryProject) {
+    // Even if jsonPath already equals the saved file, a prior manual media
+    // override must never become this recovery project's remembered source.
+    resetServerMediaSelection();
     setJsonPath(state.errorReport.recoveryProject);
     void openServerEditor();
   }

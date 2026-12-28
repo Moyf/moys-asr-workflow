@@ -5844,6 +5844,100 @@ class GuiWebBridgeTests(CompactContainerAssertions, unittest.TestCase):
                 for path, content in existing.items():
                     self.assertEqual(path.read_bytes(), content)
 
+    def test_retry_alignment_after_srt_write_failure_does_not_leave_orphan_or_overwrite_existing(self) -> None:
+        from contextlib import redirect_stdout
+        from io import StringIO
+        from maw import local_runtime_worker, postprocess_io
+        from maw.file_errors import FileWriteError
+        from maw.output_naming import operation_suffix
+        from maw.timestamp_alignment import TimedToken
+
+        def run_worker(command, *, on_line, **_kwargs):
+            with redirect_stdout(StringIO()) as stdout, mock.patch.object(local_runtime_worker, "configure_utf8_stdio"):
+                try:
+                    self.assertEqual(local_runtime_worker.main(command[2:]), 0)
+                except OSError as error:  # Mirror the real child failure boundary.
+                    raise LocalRuntimeError(str(error)) from error
+            for line in stdout.getvalue().splitlines():
+                on_line(line)
+
+        for managed in (False, True):
+            with self.subTest(managed=managed):
+                folder = self.root / ("managed-disk" if managed else "local-disk")
+                folder.mkdir()
+                media = folder / "clip.wav"
+                media.write_bytes(b"audio")
+                original = TranscriptionResult(folder / "raw.srt", folder / "raw.mosp", None)
+                original.srt_path.write_text("1\n00:00:00,000 --> 00:00:01,000\n你好\n", encoding="utf-8")
+                original.json_path.write_text('{"segments":[{"start":0,"end":1000,"text":"你好"}]}', encoding="utf-8")
+                # Only MOSP already exists: both new outputs must use -2,
+                # never leave the pre-existing unpaired file overwritten.
+                (folder / f"raw{operation_suffix('timestamps')}.mosp").write_bytes(b"prior result")
+                existing = {path: path.read_bytes() for path in folder.iterdir()}
+                request = TranscriptionRequest(media, original.srt_path, engine="moss", alignment_model="qwen3-forced-aligner-0.6b")
+                status = SimpleNamespace(ready=managed, python_path=sys.executable)
+                real_write = postprocess_io._atomic_write
+                failed = False
+
+                def fail_second_once(path, text):
+                    nonlocal failed
+                    if path.suffix == ".srt" and not failed:
+                        failed = True
+                        raise FileWriteError(OSError("injected SRT disk failure"))
+                    return real_write(path, text)
+
+                with (
+                    mock.patch.object(self.api, "_local_runtime_status", return_value=status),
+                    mock.patch("maw.local_runtime.managed_runtime_status", return_value=status),
+                    mock.patch("maw.local_runtime._run_process", side_effect=run_worker) as worker,
+                    mock.patch("maw.timestamp_alignment.create_alignment_backend") as backend,
+                    mock.patch("maw.timestamp_alignment._extract_audio_span"),
+                    mock.patch.object(postprocess_io, "_atomic_write", side_effect=fail_second_once),
+                    mock.patch.object(self.api.pump, "start"), mock.patch.object(self.api.pump, "flush"),
+                    mock.patch.object(self.api, "_emit") as emit,
+                    mock.patch("maw.gui_web.threading.Thread") as thread,
+                ):
+                    thread.return_value.is_alive.return_value = False
+                    backend.return_value.align.return_value = [TimedToken("你", 0, 500), TimedToken("好", 500, 1000)]
+                    self.api._finish_saved_transcription(request, original, threading.Event())
+                    failure = emit.call_args.args[0]
+                    self.assertTrue(failure["canRetry"])
+                    self.assertEqual(failure["code"], "file_write_failed")
+                    self.assertEqual(failure["originalProjectPath"], str(original.json_path))
+                    self.assertIs(self.api.result, original)
+                    self.assertEqual({path: path.read_bytes() for path in folder.iterdir()}, existing)
+                    self.assertTrue(self.api.retry_postprocess()["ok"])
+                    target = thread.call_args.kwargs
+                    target["target"](*target["args"])
+                self.assertEqual(worker.call_count, 2 if managed else 0)
+                self.assertEqual(emit.call_args.args[0]["type"], "done")
+                result = self.api.result
+                self.assertEqual(result.srt_path.stem, result.json_path.stem)
+                self.assertTrue(result.srt_path.stem.endswith("-2"))
+                self.assertEqual({path.name for path in folder.iterdir() if path not in existing},
+                                 {result.srt_path.name, result.json_path.name})
+                for path, content in existing.items():
+                    self.assertEqual(path.read_bytes(), content)
+
+    def test_partial_alignment_publication_disables_retry_but_keeps_original_project(self) -> None:
+        from maw.postprocess_io import ARTIFACT_PAIR_PARTIAL_PUBLISH
+        original = TranscriptionResult(self.root / "raw.srt", self.root / "raw.mosp", None)
+        for path in (original.srt_path, original.json_path):
+            path.write_bytes(b"original")
+        request = TranscriptionRequest(self.root / "clip.wav", original.srt_path, engine="moss", alignment_model="aligner")
+        for error in (OSError(ARTIFACT_PAIR_PARTIAL_PUBLISH), LocalRuntimeError(ARTIFACT_PAIR_PARTIAL_PUBLISH)):
+            with (
+                self.subTest(error=type(error).__name__),
+                mock.patch.object(self.api, "_align_transcription_result", side_effect=error),
+                mock.patch.object(self.api.pump, "flush"), mock.patch.object(self.api, "_emit") as emit,
+            ):
+                self.api._finish_saved_transcription(request, original, threading.Event())
+                failure = emit.call_args.args[0]
+                self.assertFalse(failure["canRetry"])
+                self.assertEqual(failure["originalProjectPath"], str(original.json_path))
+                self.assertIsNone(self.api.alignment_retry_request)
+                self.assertIs(self.api.result, original)
+
     def test_worker_keeps_asr_when_alignment_artifacts_contain_only_failed_segments(self) -> None:
         original = TranscriptionResult(self.root / "raw.srt", self.root / "raw.mosp", None)
         aligned = TranscriptionResult(self.root / "aligned.srt", self.root / "aligned.mosp", None)

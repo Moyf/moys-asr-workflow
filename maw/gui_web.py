@@ -114,7 +114,7 @@ from maw.native_burn_host import BurnDialogBusy, BurnHost
 from maw.native_burn_output import BurnDestination
 from maw.notify import send_system_notification
 from maw.postprocess import FixedProcessRequest, LlmPostprocessRequest, OutputMode, PostprocessStepError, Replacement, run_fixed_process as process_fixed_process, run_llm_postprocess as process_llm_postprocess
-from maw.postprocess_io import PostprocessFileError, read_project, read_srt
+from maw.postprocess_io import ARTIFACT_PAIR_PARTIAL_PUBLISH, PostprocessFileError, read_project, read_srt
 from maw.project_io import write_mosp
 from maw.project import ProjectValidationFailed, normalize_project
 from maw.recent_projects import load_recent_projects
@@ -3864,12 +3864,17 @@ class LauncherApi:
                     "originalSrtPath": str(result.srt_path),
                 })
             else:
-                self.alignment_retry_request = replace(request, api_key="")
+                # Once any alignment output was published, do not automatically
+                # retry or delete it. Managed runtime errors retain the marker;
+                # keep the original project available.
+                can_retry = ARTIFACT_PAIR_PARTIAL_PUBLISH not in str(error)
+                if can_retry:
+                    self.alignment_retry_request = replace(request, api_key="")
                 self._emit({
                     "type": "error",
                     "code": file_error_code(error) or "alignment_failed",
                     "failedStep": "alignment",
-                    "canRetry": True,
+                    "canRetry": can_retry,
                     "detail": str(error),
                     "originalProjectPath": str(result.json_path),
                     "originalSrtPath": str(result.srt_path),

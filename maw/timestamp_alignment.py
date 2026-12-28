@@ -578,6 +578,7 @@ def run_timestamp_alignment(
         warnings=warnings,
         output_directory=request.output_directory,
         media_path=media,
+        grouped_pair=request.skip_output_on_total_failure,
     )
     return artifact, report
 
