@@ -2003,7 +2003,7 @@ class LauncherApi:
         if not settings.matches_preview(payload):
             return _error_result("postprocessProvider", "llm_config_changed", "AI 配置已更新，请确认后重试。")
         restoring = payload.get("restoreDraft") is True
-        if restoring and (not payload.get("manualReview") or retry):
+        if ("discardDraft" in payload and not restoring) or (restoring and (not payload.get("manualReview") or retry)):
             return _error_result("manualReview", "draft_failed", "请使用原核验任务恢复草稿。")
         batch_number = 0
 
@@ -2036,13 +2036,25 @@ class LauncherApi:
                     is_cancelled=operation_state.cancel_event.is_set,
                     on_response=operation_state.observe_response,
                 )
-            return journal.complete(prompt, cues, send) if journal else send()
+            if journal is None:
+                return send()
+            previous = None
+            if restoring and operation == "proofread":
+                from maw.postprocess import PROOFREAD_INSTRUCTION
+                from maw.postprocess_annotations import ANNOTATION_PROMPT
+                # Old drafts predate merge boundaries. Replay only the exact previous
+                # request, then validate its suggestions and the full view as usual.
+                suffix = PROOFREAD_INSTRUCTION + ANNOTATION_PROMPT
+                if prompt.endswith(suffix):
+                    previous = [prompt.removesuffix(suffix) + ANNOTATION_PROMPT,
+                                [{"id": row["id"], "text": row["text"]} for row in cues]]
+            return journal.complete(prompt, cues, send, previous=previous)
 
+        journal = None
         try:
             emit_status("toolbox_status_reading")
             gate = self._toolbox_review_gate(payload, operation_state.cancel_event, operation,
                                              combo_resegment=bool(combo_options and combo_options.resegment))
-            journal = None
             if gate is not None and retry is None:
                 from maw.review_drafts import ReviewDraft
                 identity = [gate.inputs.fingerprint(), operation, combo_raw, max_chars, custom_prompt,
@@ -2052,6 +2064,13 @@ class LauncherApi:
                 journal = ReviewDraft(default_app_data_root(), identity)
                 if journal.load() and not restoring:
                     return {"ok": False, "code": "review_draft_available"}
+                if "discardDraft" in payload:
+                    if journal.revision is None or payload["discardDraft"] != journal.revision.hex():
+                        return _error_result("manualReview", "draft_failed", "这份草稿已变化，请重新检查。")
+                    if not operation_state.begin_commit():
+                        return {"ok": False, "code": "postprocess_cancelled"}
+                    journal.discard()
+                    return {"ok": True, "discarded": True}
                 if restoring:
                     journal.resume()
                 gate.review = partial(self._ai_review.wait, cancel=operation_state.cancel_event, draft=journal)
@@ -2103,15 +2122,15 @@ class LauncherApi:
                     result = replace(result, warnings=(*result.warnings, "核验已完成，本机草稿未清除。"))
             if operation_state.cancel_event.is_set():
                 return {"ok": False, "code": "postprocess_cancelled", "detail": "AI post-processing was cancelled."}
-        except (LlmClientError, PostprocessStepError) as error:
-            if error.category == "cancelled" or operation_state.cancel_event.is_set():
-                return {"ok": False, "code": "postprocess_cancelled", "detail": "AI post-processing was cancelled."}
-            result = _llm_error_result("postprocessInput", "toolbox_failed", error)
-            if operation == "combo" and isinstance(getattr(error, "stats", None), Mapping):
-                result["stats"] = dict(error.stats)
-            return result
-        except (OSError, UnicodeError, ValueError, RuntimeError) as error:
-            result = {"ok": False, "field": "postprocessInput", "code": file_error_code(error) or "toolbox_failed", "detail": str(error), "error": str(error)}
+        except (LlmClientError, PostprocessStepError, OSError, UnicodeError, ValueError, RuntimeError) as error:
+            if journal is not None and journal.incompatible:
+                return {"ok": False, "code": "review_draft_incompatible", "draftRevision": journal.revision.hex()}
+            if isinstance(error, (LlmClientError, PostprocessStepError)):
+                if error.category == "cancelled" or operation_state.cancel_event.is_set():
+                    return {"ok": False, "code": "postprocess_cancelled", "detail": "AI post-processing was cancelled."}
+                result = _llm_error_result("postprocessInput", "toolbox_failed", error)
+            else:
+                result = {"ok": False, "field": "postprocessInput", "code": file_error_code(error) or "toolbox_failed", "detail": str(error), "error": str(error)}
             if operation == "combo" and isinstance(getattr(error, "stats", None), Mapping):
                 result["stats"] = dict(error.stats)
             return result

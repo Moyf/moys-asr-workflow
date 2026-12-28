@@ -31,6 +31,14 @@ from maw.text_conversion import TextConversion, apply_text_conversion
 from maw.speaker_identity import can_merge_speaker_segments
 
 
+PROOFREAD_INSTRUCTION = (
+    "\n校对时优先逐条修正；不要为了拼出长句而合并多条字幕。"
+    "合并时 source_ids 必须列出文字涉及的全部源字幕 ID，不得吞入未声明字幕的文字。"
+    "输入条目可能带有 no_merge_before: true，表示其前方是不可跨越的合并边界。"
+    "可以参考边界两侧的语境，但禁止在同一个输出组中包含边界两侧的字幕 ID。"
+)
+
+
 @dataclass(frozen=True, slots=True)
 class Replacement:
     source: str
@@ -372,12 +380,7 @@ def _run_llm_postprocess(
         item_aware_resegment=item_aware_resegment,
     )
     if proofread:
-        system_prompt += (
-            "\n校对时优先逐条修正；不要为了拼出长句而合并多条字幕。"
-            "合并时 source_ids 必须列出文字涉及的全部源字幕 ID，不得吞入未声明字幕的文字。"
-            "输入条目可能带有 no_merge_before: true，表示其前方是不可跨越的合并边界。"
-            "可以参考边界两侧的语境，但禁止在同一个输出组中包含边界两侧的字幕 ID。"
-        )
+        system_prompt += PROOFREAD_INSTRUCTION
     system_prompt += ANNOTATION_PROMPT
     original_project = project
     reviewed_translation = strict_translation and request.review is not None

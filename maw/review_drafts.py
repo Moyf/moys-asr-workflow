@@ -68,6 +68,7 @@ class ReviewDraft:
         self.revision = None
         self.saved = None
         self.replay = False
+        self.incompatible = False
         self.calls = []
         self.cursor = 0
         self.view_key = None
@@ -121,16 +122,23 @@ class ReviewDraft:
         self.replay = True
         self.calls = self.saved["calls"]
 
-    def complete(self, prompt, cues, send):
+    def _mismatch(self):
+        # Stop even a partially replayed combo, before showing or writing a different result.
+        self.incompatible = True
+        raise RuntimeError("无法重建原核验内容，未请求模型。")
+
+    def complete(self, prompt, cues, send, *, previous=None):
         """Replay only parsed subtitle data, never HTTP headers, credentials or prompts."""
         key = _digest([prompt, cues])
         if self.replay:
             if self.cursor >= len(self.calls):
-                raise ValueError("草稿批次不匹配，未请求模型。")
+                self._mismatch()
             entry = self.calls[self.cursor]
             self.cursor += 1
-            if not isinstance(entry, dict) or entry.get("key") != key:
-                raise ValueError("草稿与本次输入不匹配，未请求模型。")
+            if not isinstance(entry, dict):
+                self._mismatch()
+            if entry.get("key") != key and (previous is None or entry.get("key") != _digest(previous)):
+                self._mismatch()
             if type(entry.get("status")) is int:
                 category = entry.get("category")
                 if category not in ("network", "provider_response", "protocol"):
@@ -154,7 +162,7 @@ class ReviewDraft:
     def attach(self, view):
         self.view_key = _digest(view)
         if self.replay and (self.cursor != len(self.calls) or self.saved.get("view") != self.view_key):
-            raise ValueError("无法重建原核验内容。")
+            self._mismatch()
 
     def update(self, view, payload):
         action = payload.get("action")

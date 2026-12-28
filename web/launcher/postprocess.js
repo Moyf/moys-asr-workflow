@@ -3273,7 +3273,19 @@ export function initLauncherPostprocess(launcherRuntime) {
           setResult(t("review_draft_kept"));
           return;
         }
-        result = await bridge("run_llm_postprocess", { ...payload, restoreDraft: true });
+        const restore = { ...payload, restoreDraft: true };
+        result = await bridge("run_llm_postprocess", restore);
+        if (result.code === "review_draft_incompatible") {
+          if (!await launcherRuntime.confirm(t("review_draft_discard"), { cancelFirst: true })) {
+            setResult(t("review_draft_kept"));
+            return;
+          }
+          result = await bridge("run_llm_postprocess", { ...restore, discardDraft: result.draftRevision });
+          if (result.ok) {
+            setResult(t("review_draft_removed"));
+            return;
+          }
+        }
       }
       cancelled = result.code === "postprocess_cancelled";
       if (result.ok) {

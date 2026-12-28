@@ -421,9 +421,11 @@ def run_batch(
         if unit.id in original or (i + 1 < len(units) and unit.start < unit.end and units[i + 1].start < units[i + 1].end and safe_positions.get(unit.id, False) and safe_boundary(left, right)):
             legal.append(unit.id)
     prompt, payload = build_request(atoms, original, legal, options, instructions=instructions, required_ends=[end for end in legal if end in required])
-    prompt += " 校对只修正明显识别错误，不增删事实。加粗仅选择少量关键词，不改变文字、颜色或字号。"
-    if options.resegment:
-        prompt += " 自然断句保持意群和原字词，不要猜造时间。" + length_instruction(maximum, measure)
+    # Keep the original character-mode request byte-for-byte for local review replay.
+    limit = (f"最大字数为 {maximum or '不限制'}（不计空白），无法安全满足时不要猜造时间。"
+             if measure == "chars" else "不要猜造时间。" + length_instruction(maximum, measure))
+    prompt += (f" 校对只修正明显识别错误，不增删事实。自然断句保持意群和原字词；{limit}"
+               " 加粗仅选择少量关键词，不改变文字、颜色或字号。")
     def send():
         if on_request is not None:
             on_request()

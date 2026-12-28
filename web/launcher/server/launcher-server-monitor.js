@@ -113,7 +113,7 @@ function appendLog(text, { inline = false } = {}) {
 function appendRuntimeLogLines(messages) {
   appendLogText(messages.map(redactSensitive).join("\n") + "\n");
 }
-function confirmAction(message) {
+function confirmAction(message, { cancelFirst = false } = {}) {
   const modal = $("batchConfirmModal");
   launcherRuntime.confirmOpener = document.activeElement;
   $("batchConfirmMessage").textContent = String(message || "");
@@ -137,7 +137,10 @@ function confirmAction(message) {
     };
   }
   modal.classList.remove("hidden");
-  $("batchConfirmYes").focus();
+  // The second click on Restore must not land on Delete in the next prompt.
+  const first = $(cancelFirst ? "batchConfirmNo" : "batchConfirmYes");
+  if (first.previousElementSibling) first.parentElement.prepend(first);
+  first.focus();
   return new Promise(resolve => { launcherRuntime.confirmResolve = resolve; });
 }
 function finishConfirm(value) {

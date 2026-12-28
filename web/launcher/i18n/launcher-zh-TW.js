@@ -25,6 +25,8 @@ STRINGS["zh-TW"] = {
   "review_draft_failed": "無法讀寫草稿，請保持視窗開啟",
   "review_draft_resume": "要還原上次建議和手動編輯嗎？不會再次請求 AI。取消將保留草稿並停止本次處理。",
   "review_draft_kept": "已保留草稿，未請求 AI。",
+  "review_draft_discard": "無法還原這份草稿。要永久刪除草稿和其中的手動修改嗎？選「否」可保留草稿。兩種選擇都不會請求 AI。",
+  "review_draft_removed": "草稿已刪除，未請求 AI。可重新開始處理。",
   "review_term_auto": "每次核驗自動比對本機詞庫",
   "review_term_hits": "符合 {count} 對",
   "review_cut_whole": "移除整句",

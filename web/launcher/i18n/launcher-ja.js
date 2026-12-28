@@ -25,6 +25,8 @@ STRINGS["ja"] = {
   "review_draft_failed": "下書きの読み書きに失敗。画面を閉じないでください。",
   "review_draft_resume": "前回の提案と編集内容を復元しますか？AI への再送信はありません。キャンセルすると下書きを残して処理を停止します。",
   "review_draft_kept": "下書きを保持しました。AI への送信はありません。",
+  "review_draft_discard": "この下書きは復元できません。手動で編集した内容も含めて完全に削除しますか？「いいえ」で保持します。どちらを選んでも AI への送信はありません。",
+  "review_draft_removed": "下書きを削除しました。AI への送信はありません。もう一度処理を開始できます。",
   "review_term_auto": "確認時に端末の用語集と自動照合",
   "review_term_hits": "{count} 組が一致",
   "review_cut_whole": "文全体を削除",
