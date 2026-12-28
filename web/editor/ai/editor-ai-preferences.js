@@ -1,3 +1,4 @@
+import { writeEditorPreference } from '../boot/editor-preferences.js';
 const keys = { internal: 'mawe.ai.review.internal', external: 'mawe.ai.review.external' };
 const listeners = new Set();
 const failedWrites = new Set();
@@ -17,6 +18,6 @@ export function aiReviewEnabled(source) {
 
 export function setAiReviewEnabled(source, value) {
   if (!Object.hasOwn(keys, source) || typeof value !== 'boolean') return false;
-  try { localStorage.setItem(keys[source], String(value)); failedWrites.delete(source); aiReviewEnabled(source); return true; }
+  try { writeEditorPreference(keys[source], String(value)); failedWrites.delete(source); aiReviewEnabled(source); return true; }
   catch { failedWrites.add(source); aiReviewEnabled(source); return false; }
 }

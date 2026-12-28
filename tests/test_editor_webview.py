@@ -17,6 +17,7 @@ import maw_gui
 from maw.editor_webview import EditorAlreadyOpenError, _bind_project_drop, _CloseController, editor_instance, run_editor_window
 from maw.gui_web import LauncherApi, LauncherPaths
 from maw.launcher_recent import RecentProjects
+from maw.window_frame import WindowFrame
 from tests.compact_assertions import CompactContainerAssertions
 from tests.test_local_editor_server import server_editor
 
@@ -63,6 +64,25 @@ class EditorWebviewTests(CompactContainerAssertions, unittest.TestCase):
         self.assertEqual(json.loads(post.call_args.args[0]), {
             "type": "mawe-project-drop", "name": project.name, "ticket": "once",
         })
+        post.reset_mock()
+        with tempfile.TemporaryDirectory() as tmp:
+            local = Path(tmp) / "原片 1.MOV"
+            local.write_bytes(b"video")
+            files[:] = [CoreWebView2File(local)]
+            guarded.clear()
+            dispatch(view, args)
+            guarded.set()
+            args.Source = other
+            dispatch(view, args)
+            args.Source = url
+            post.assert_not_called()
+            dispatch(view, args)
+            post.assert_called_once()
+            self.assertEqual(json.loads(post.call_args.args[0]), {
+                "type": "mawe-media-file", "path": str(local), "name": local.name,
+                "size": 5, "lastModified": local.stat().st_mtime_ns // 1_000_000,
+            })
+            server.stage_project_drop.assert_called_once_with(project, media)
 
     def test_recovery_http_rejects_cross_origin_bad_token_and_client_paths(self) -> None:
         with tempfile.TemporaryDirectory() as directory, mock.patch.dict(os.environ, {"MAW_APP_DATA_ROOT": directory}):
@@ -181,6 +201,26 @@ class EditorWebviewTests(CompactContainerAssertions, unittest.TestCase):
                         server.set_auto_open_last_project(False)
                     self.assertEqual(path.read_bytes(), source)
 
+    def test_webview_preferences_survive_restart_without_accepting_unknown_keys(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "settings.json"
+            blank = server_editor.load_blank_project(None)
+            with server_editor.EditorServer(("127.0.0.1", 0), blank, settings_path=path) as first:
+                first.set_ai_preferences({"aiEnabled": True})
+                first.set_ai_preferences({"aiAssistant": True})
+                first.set_webview_preferences({"mawe.language": "ja", "mawe.ai.review.internal": "false"})
+                first.set_webview_preferences({"moy.asr.editor.shortcuts.v1": '{"play":["F2"]}'})
+                for patch in [{"requestToken": "private"}, {"unknown": "x"}, {"mawe.language": False}]:
+                    with self.assertRaises(ValueError):
+                        first.set_webview_preferences(patch)
+                with self.assertRaises(ValueError):
+                    first.set_ai_preferences({"aiEnabled": "false"})
+            saved = server_editor.read_server_settings(path)
+            self.assertEqual(saved.ai_preferences, {"aiEnabled": True, "aiAssistant": True})
+            self.assertEqual(saved.webview_preferences, {
+                "mawe.language": "ja", "mawe.ai.review.internal": "false", "moy.asr.editor.shortcuts.v1": '{"play":["F2"]}',
+            })
+
     def test_two_servers_update_only_their_own_settings_fields(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -294,6 +334,7 @@ class EditorWebviewTests(CompactContainerAssertions, unittest.TestCase):
             browser.assert_not_called()
 
         kwargs = view.create_window.call_args.kwargs
+        self.assertEqual((kwargs["width"], kwargs["height"]), (1920, 1080))
         self.assertTrue(kwargs["confirm_close"])
         self.assertNotIn("js_api", kwargs)
         if sys.platform == "win32":
@@ -361,7 +402,23 @@ class EditorWebviewTests(CompactContainerAssertions, unittest.TestCase):
             self.assertTrue(attest())
             window.get_current_url.return_value = 'http://127.0.0.1:1234/untrusted'
             self.assertFalse(attest())
+            pick = window.expose.call_args.args[3]
+            self.assertIsNone(pick("draft.mosp"))
+            window.create_file_dialog.assert_not_called()
+            with mock.patch("maw.window_frame.WindowFrame.dispatch") as dispatch:
+                self.assertIsNone(window.expose.call_args.args[2]("close"))
+                dispatch.assert_not_called()
             window.get_current_url.return_value = 'http://127.0.0.1:1234/?maw-webview=1'
+            view.FileDialog = SimpleNamespace(SAVE=30)
+            window.create_file_dialog.return_value = None
+            self.assertIsNone(pick("../draft.mosp"))
+            self.assertEqual(window.create_file_dialog.call_args.kwargs["save_filename"], "Untitled.mosp")
+            server.stage_draft_save.assert_not_called()
+            target = Path(tempfile.gettempdir()) / "draft.mosp"
+            window.create_file_dialog.return_value = (str(target),)
+            server.stage_draft_save.return_value = "ticket"
+            self.assertEqual(pick("draft.mosp"), {"name": target.name, "path": str(target), "ticket": "ticket"})
+            server.stage_draft_save.assert_called_once_with(target)
             docs = "https://moyf.github.io/moys-asr-workflow/docs/"
             with mock.patch("webbrowser.open") as external:
                 link = SimpleNamespace(Uri=docs, Cancel=False)
@@ -510,6 +567,38 @@ class EditorWebviewTests(CompactContainerAssertions, unittest.TestCase):
                 run_editor_window(mock.Mock(), "en")
         view.create_window.assert_not_called()
         view.start.assert_not_called()
+
+    def test_mac_integrated_frame_preserves_standard_buttons(self) -> None:
+        window = mock.MagicMock()
+        loaded = window.events.loaded
+        window.native.styleMask.return_value = 7
+        appkit = SimpleNamespace(NSFullSizeContentViewWindowMask=8, NSWindowTitleHidden=1)
+        with mock.patch.dict(sys.modules, {"AppKit": appkit}), mock.patch.object(sys, "platform", "darwin"):
+            WindowFrame(window, "integrated").prepare()
+        window.native.setStyleMask_.assert_called_once_with(15)
+        window.native.setTitlebarAppearsTransparent_.assert_called_once_with(True)
+        window.native.standardWindowButton_.assert_not_called()
+        loaded.__iadd__.call_args.args[0]()
+        self.assertIn("macTitlebar", window.evaluate_js.call_args.args[0])
+
+    def test_frame_waits_for_webview_support_and_restores_native_on_reload(self) -> None:
+        window = mock.MagicMock()
+        view = window.native.webview
+        initialized = view.CoreWebView2InitializationCompleted
+        loading = view.CoreWebView2.ContentLoading
+        frame = WindowFrame(window, "integrated")
+        with mock.patch.object(sys, "platform", "win32"):
+            frame.prepare()
+            self.assertFalse(frame._drag_ready)
+            ready = initialized.__iadd__.call_args.args[0]
+            ready(view, SimpleNamespace(IsSuccess=True))
+            self.assertTrue(view.CoreWebView2.Settings.IsNonClientRegionSupportEnabled)
+            self.assertTrue(frame._drag_ready)
+            restore = mock.Mock()
+            frame._restore = restore
+            loading.__iadd__.call_args.args[0](None, None)
+            restore.assert_called_once()
+            self.assertIsNone(frame._restore)
 
     def test_non_windows_keeps_original_native_confirmation_without_close_api(self) -> None:
         for platform in ('darwin', 'linux'):
@@ -732,6 +821,17 @@ class EditorWebviewTests(CompactContainerAssertions, unittest.TestCase):
                 maw_gui.main(["--desktop-editor", "--blank"])
             log, = (Path(directory) / "logs").glob("maw-*.log")
             self.assertIn("native WebView unavailable", log.read_text(encoding="utf-8"))
+
+    def test_launcher_reports_normal_editor_close_to_reenable_open(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            api = LauncherApi(paths=LauncherPaths(root, root / ".env", root / "launcher.html"), webview_editor=True)
+            process = mock.Mock()
+            process.wait.return_value = 0
+            api._webview_editor_process = process
+            with mock.patch.object(api, "_emit") as emit:
+                api._watch_webview_editor(process, "current")
+                emit.assert_called_once_with({"type": "webviewEditorExited", "exitCode": 0, "requestId": "current"})
 
     def test_launcher_reports_nonzero_editor_exit_asynchronously(self) -> None:
         release_editor = threading.Event()

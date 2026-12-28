@@ -1,3 +1,4 @@
+import { writeEditorPreference } from '../boot/editor-preferences.js';
 import { MaweShortcuts } from '../cues/editor-shortcuts.js';
 import { MAWE_I18N } from '../../shared/editor-i18n.js';
 import { MaweCueElements } from '../cues/editor-cue-elements.js';
@@ -438,7 +439,7 @@ if (MaweDom.helpPanel) {
     MaweHelpPanel.helpPanelSizeSaveTimer = setTimeout(() => {
       const rect = MaweDom.helpPanel.getBoundingClientRect();
       try {
-        localStorage.setItem(MaweDom.HELP_PANEL_SIZE_KEY, JSON.stringify({
+        writeEditorPreference(MaweDom.HELP_PANEL_SIZE_KEY, JSON.stringify({
           width: Math.round(rect.width), height: Math.round(rect.height),
         }));
       } catch (_) {

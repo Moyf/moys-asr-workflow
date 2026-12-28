@@ -17,8 +17,39 @@ export function initMaweProjectMediaInputs() {
 
 
   let currentMediaBlobUrl = null;
+  let nativeMediaPath = '';
+  let pathQueue = Promise.resolve('');
 
-    // 跟踪 blob URL，便于切换时 revoke 防泄漏
+  // pywebview 的 FilesDropped 消息没有请求 ID。串行接收原生回复，
+  // 并核对文件元数据，避免换片时串用同名文件的路径。
+  function requestNativeMediaPath(file, signal) {
+    const host = window.chrome?.webview;
+    if (!host?.postMessageWithAdditionalObjects) return Promise.resolve('');
+    pathQueue = pathQueue.then(() => {
+      if (signal.aborted) return '';
+      return new Promise(resolve => {
+        function finish(path) {
+          clearTimeout(timer);
+          host.removeEventListener('message', receive);
+          resolve(path);
+        }
+        function receive({ data }) {
+          if (data?.type !== 'mawe-media-file' || data.name !== file.name || data.size !== file.size
+              || !Number.isFinite(data.lastModified) || Math.abs(data.lastModified - file.lastModified) > 1) return;
+          if (typeof data.path === 'string' && data.path.split(/[\\/]/).at(-1) === file.name) finish(data.path);
+        }
+        const timer = setTimeout(() => finish(''), 2000);
+        host.addEventListener('message', receive);
+        try {
+          host.postMessageWithAdditionalObjects('FilesDropped', [file]);
+        } catch {
+          finish('');
+        }
+      });
+    }).catch(() => '');
+    return pathQueue;
+  }
+
   let pendingProjectMediaSelection = null;
 
 
@@ -42,7 +73,16 @@ export function initMaweProjectMediaInputs() {
     loadSrtFileInput,
     loadLrcFileInput,
     get currentMediaBlobUrl() { return currentMediaBlobUrl; },
-    set currentMediaBlobUrl(v) { currentMediaBlobUrl = v; },
+    set currentMediaBlobUrl(v) {
+      currentMediaBlobUrl = v;
+      nativeMediaPath = '';
+    },
+    get nativeMediaPath() { return nativeMediaPath; },
+    commitMedia(url, path) {
+      currentMediaBlobUrl = url;
+      nativeMediaPath = path;
+    },
+    requestNativeMediaPath,
     get pendingProjectMediaSelection() { return pendingProjectMediaSelection; },
     set pendingProjectMediaSelection(v) { pendingProjectMediaSelection = v; },
     closeProjectMediaModal,

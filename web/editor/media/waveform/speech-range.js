@@ -1,3 +1,4 @@
+import { writeEditorPreference } from '../../boot/editor-preferences.js';
 // A range belongs to the current source and never changes the project on its own.
 const modeKey = 'mawe.waveform.dragMode.v1';
 let dragMode = 'move';
@@ -56,7 +57,7 @@ export function wireSpeechRange() {
   try { sync(localStorage.getItem(modeKey)); } catch { sync('move'); }
   controls.forEach(control => control.addEventListener('change', () => {
     sync(control.value);
-    try { localStorage.setItem(modeKey, dragMode); } catch { /* Session only. */ }
+    try { writeEditorPreference(modeKey, dragMode); } catch { /* Session only. */ }
   }));
   document.getElementById('speech-range-clear')?.addEventListener('click', clearSpeechRange);
   document.addEventListener('keydown', event => {

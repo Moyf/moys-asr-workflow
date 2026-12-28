@@ -71,15 +71,10 @@ async function expectAppliedUnsaved(page, english = false) {
   await expect(warning(page)).toContainText(english ? 'Edits were applied, but the project was not saved' : '编辑已应用，但工程未保存');
   expect(await state(page)).toMatchObject({ text: draftText, dirty: true, applies: 1, draft: null, inFlight: false });
 }
-async function mockSaveAsPrompt(page, outcome) {
-  await page.evaluate(outcome => {
-    window.showSaveFilePicker = undefined;
-    window.__saveAsPrompts = 0;
-    window.prompt = () => {
-      window.__saveAsPrompts += 1;
-      return outcome === 'cancelled' ? null : 'saved-as.mosp';
-    };
-  }, outcome);
+async function answerSaveAs(page, outcome) {
+  const input = page.locator('#project-filename');
+  if (outcome !== 'cancelled') await input.fill('saved-as.mosp');
+  await input.press(outcome === 'cancelled' ? 'Escape' : 'Enter');
 }
 
 for (const [key, single] of [['Control+s', false], ['Meta+s', true]]) {
@@ -97,7 +92,7 @@ for (const [key, single] of [['Control+s', false], ['Meta+s', true]]) {
 for (const failure of ['invalid-report', 'cannot-apply', 'exception', 'stale', 'stale-items', 'stale-style']) {
   test(`blocks save on ${failure}, warns and keeps the draft`, async ({ page }) => {
     const payloads = await routeSave(page);
-    await mockSaveAsPrompt(page, 'saved');
+    await page.evaluate(() => { window.showSaveFilePicker = undefined; });
     await editDraft(page, { english: true });
     await page.evaluate(failure => {
       if (failure.startsWith('stale')) {
@@ -122,7 +117,7 @@ for (const failure of ['invalid-report', 'cannot-apply', 'exception', 'stale', '
     await expect(modal(page)).toHaveClass(/show/);
     await expect(page.locator('#timed-text-edit-rows textarea').first()).toHaveValue(draftText);
     expect(payloads).toEqual([]);
-    expect(await page.evaluate(() => window.__saveAsPrompts)).toBe(0);
+    await expect(page.locator('#editor-project-save-as')).toHaveCount(0);
     expect(await state(page)).toMatchObject({ text: failure === 'stale' ? 'External edit' : 'Original first', draft: draftText, applies: 0 });
     expect(await page.evaluate(() => window.__saveKeys)).toEqual([true]);
     await page.screenshot({ path: test.info().outputPath(`${failure}.png`) });
@@ -145,9 +140,10 @@ test('server save failure keeps applied edits dirty; retry does not apply again'
 for (const outcome of ['saved', 'failed', 'cancelled']) {
   test(`save-as ${outcome} reports its result and preserves the applied state`, async ({ page }) => {
     const payloads = await routeSave(page, outcome === 'failed' ? 500 : 200);
-    await mockSaveAsPrompt(page, outcome);
+    await page.evaluate(() => { window.showSaveFilePicker = undefined; });
     await editDraft(page, { english: outcome === 'cancelled' });
     await page.keyboard.press('Control+Shift+s');
+    await answerSaveAs(page, outcome);
     if (outcome === 'saved') {
       await expect.poll(() => state(page)).toMatchObject({ dirty: false, applies: 1, draft: null, inFlight: false });
       expect(payloads.map(firstText)).toEqual([draftText]);
@@ -157,8 +153,8 @@ for (const outcome of ['saved', 'failed', 'cancelled']) {
       await expectAppliedUnsaved(page, outcome === 'cancelled');
       expect(payloads.map(firstText)).toEqual(outcome === 'cancelled' ? [] : [draftText]);
       const retry = await routeSave(page);
-      await mockSaveAsPrompt(page, 'saved');
       await page.keyboard.press('Control+Shift+s');
+      await answerSaveAs(page, 'saved');
       await expect.poll(() => state(page)).toMatchObject({ dirty: false, applies: 1, draft: null });
       expect(retry.map(firstText)).toEqual([draftText]);
     }
@@ -167,7 +163,7 @@ for (const outcome of ['saved', 'failed', 'cancelled']) {
 
 test('saving unbound modal edits records a draft without claiming the project was saved', async ({ page }) => {
   const payloads = await routeSave(page);
-  await page.evaluate(() => MaweProjectLoad.detachServerProjectSaving());
+  await page.evaluate(() => { window.showSaveFilePicker = undefined; MaweProjectLoad.detachServerProjectSaving(); });
   await editDraft(page);
   await page.keyboard.press('Control+s');
   await expectAppliedUnsaved(page);
@@ -399,11 +395,11 @@ test('a pending project load warns and preserves the draft until retry', async (
 
 
 test('unchanged draft save cancellation reports no save without claiming edits applied', async ({ page }) => {
-  await mockSaveAsPrompt(page, 'cancelled');
+  await page.evaluate(() => { window.showSaveFilePicker = undefined; });
   await page.locator('#timed-text-edit-btn').click();
   await expect(page.locator('#timed-text-edit-rows textarea').first()).toBeFocused();
   await page.keyboard.press('Control+Shift+s');
-  await expect.poll(() => page.evaluate(() => window.__saveAsPrompts)).toBe(1);
+  await answerSaveAs(page, 'cancelled');
   await expect(warning(page)).toContainText('工程未保存');
   await expect(warning(page)).not.toContainText('编辑已应用');
   await expect(modal(page)).toHaveClass(/show/);
@@ -425,11 +421,12 @@ test('stale draft warning tells users to copy their retained work before reopeni
 
 
 test('English unchanged save failure clearly reports the project was not saved', async ({ page }) => {
-  await mockSaveAsPrompt(page, 'cancelled');
+  await page.evaluate(() => { window.showSaveFilePicker = undefined; });
   await page.evaluate(() => MAWE_I18N.applyLanguage('en'));
   await page.locator('#timed-text-edit-btn').click();
   await expect(page.locator('#timed-text-edit-rows textarea').first()).toBeFocused();
   await page.keyboard.press('Control+Shift+s');
+  await answerSaveAs(page, 'cancelled');
   await expect(warning(page)).toContainText('The project was not saved');
   await expect(warning(page)).not.toContainText('Edits were applied');
   await expect(modal(page)).toHaveClass(/show/);

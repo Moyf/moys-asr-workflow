@@ -266,6 +266,11 @@ interface MaweCommandsApi {
 }
 
 interface Window {
+  pywebview?: { api?: {
+    editor_pick_draft_save?: (suggested: string) => Promise<null | { error: true } | {
+      name: string; path: string; ticket: string;
+    }>;
+  } };
   showSaveFilePicker?: (options?: object) => Promise<FileSystemFileHandle>;
   queryLocalFonts?: () => Promise<Array<{ family: string; postscriptName: string; fullName: string; style: string }>>;
   webkitAudioContext?: typeof AudioContext;

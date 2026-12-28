@@ -164,10 +164,11 @@ test('a stale WebView tab may export a copy but never overwrites a newer server 
   await edit(page, 'newer on disk');
   expect(await save(page)).toBe(true);
   expect(await save(stale)).toBe(false);
-  await stale.evaluate(() => { window.prompt = () => 'from-stale.mosp'; });
   const download = stale.waitForEvent('download');
   stale.once('dialog', dialog => dialog.accept());
   await stale.locator('.hint-save-conflict .hint-project-action').click();
+  await stale.locator('#project-filename').fill('from-stale.mosp');
+  await stale.locator('#project-filename').press('Enter');
   const path = await (await download).path();
   expect(getMainTrack(JSON.parse(readFileSync(path, 'utf8'))).segments[0].text).toBe('keep my changes');
   expect(await dirty(stale)).toBe(true);

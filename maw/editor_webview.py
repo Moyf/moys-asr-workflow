@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
-import sys
 import json
+import stat
+import sys
 import time
 import uuid
 import webbrowser
@@ -15,7 +16,9 @@ from threading import Event, Lock, Thread
 
 from maw.file_mutex import file_mutex
 from maw.gui_platform import asset_path
+from maw.media import MEDIA_EXTENSIONS
 from maw.ui_locale import UI_LOCALES, normalize_ui_preference, ui_message
+from maw.window_frame import editor_frame
 
 # Destinations of the Editor About links. Never forward arbitrary navigation
 # or query parameters to the OS and never load an external page in this window.
@@ -196,7 +199,18 @@ def _bind_project_drop(view, server, allowed_pages, guarded):
             files = list(args.get_AdditionalObjects() or ())
             if len(files) not in (1, 2) or any(type(item).__name__ != "CoreWebView2File" for item in files):
                 return
-            project = Path(files[0].Path)
+            first = Path(files[0].Path)
+            if len(files) == 1 and first.is_absolute() and first.suffix.lower() in MEDIA_EXTENSIONS:
+                # The file picker and drop handler both send the original File.
+                # Only return its path to this editor, without rebinding the project.
+                info = first.stat()
+                if stat.S_ISREG(info.st_mode):
+                    view.CoreWebView2.PostWebMessageAsJson(json.dumps({
+                        "type": "mawe-media-file", "path": str(first), "name": first.name,
+                        "size": info.st_size, "lastModified": info.st_mtime_ns // 1_000_000,
+                    }))
+                return
+            project = first
             media = Path(files[1].Path) if len(files) == 2 else None
             ticket = server.stage_project_drop(project, media)
             view.CoreWebView2.PostWebMessageAsJson(json.dumps({
@@ -253,8 +267,8 @@ def run_editor_window(
         window = webview.create_window(
             _editor_title(lang),
             url=url,
-            width=1280,
-            height=860,
+            width=1920,
+            height=1080,
             min_size=(760, 540),
             text_select=True,
             confirm_close=True,
@@ -288,6 +302,10 @@ def run_editor_window(
             worker.join()
 
     if not protected_host:
+        if sys.platform == "darwin":
+            mac_frame = editor_frame(window)
+            if mac_frame.style == "integrated":
+                window.events.before_show += mac_frame.prepare
         serve_window()
         return
     def editor_close_available():
@@ -301,10 +319,37 @@ def run_editor_window(
         if language in UI_LOCALES and editor_close_available():
             window.set_title(_editor_title(language))
 
+    frame = editor_frame(window)
+
+    def window_frame(action):
+        if editor_close_available():
+            return frame.dispatch(action)
+        return None
+
+    def editor_pick_draft_save(suggested):
+        if not editor_close_available():
+            return None
+        # The page may suggest a basename, never a path or a directory.
+        if (not isinstance(suggested, str) or len(suggested) > 180 or not suggested.lower().endswith(".mosp")
+                or any(ch in suggested for ch in '\\/:*?"<>|\0') or not suggested[:-5].strip()):
+            suggested = "Untitled.mosp"
+        try:
+            selected = window.create_file_dialog(webview.FileDialog.SAVE, save_filename=suggested,
+                                                 file_types=("MAW Project (*.mosp)",))
+            if not selected or not editor_close_available():
+                return None
+            target = Path(selected[0])
+            if not target.suffix:
+                target = target.with_suffix(".mosp")
+            ticket = server.stage_draft_save(target)
+            return {"name": target.name, "path": str(target), "ticket": ticket}
+        except Exception:
+            return {"error": True}
+
     # Individually exposed functions avoid giving pywebview an object whose
     # arbitrary dotted attributes can be resolved by the JS API dispatcher.
     try:
-        window.expose(editor_close_available, editor_title_locale)
+        window.expose(editor_close_available, editor_title_locale, window_frame, editor_pick_draft_save)
     except Exception:
         restore_settings()
         serve_window()
@@ -339,6 +384,7 @@ def run_editor_window(
         except (AttributeError, TypeError):
             # The navigation guard and close confirmation work independently.
             pass
+        frame.prepare()
 
     window.events.before_show += configure_navigation
     def closing():

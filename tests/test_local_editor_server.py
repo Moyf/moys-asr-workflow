@@ -1543,7 +1543,8 @@ class LocalEditorServerTests(CompactContainerAssertions, unittest.TestCase):
         self.assertIn('"autoLoadedMediaName": "clip.mp3"', page)
         self.assertIn('"recentProjectsUrl": "/api/recent-projects/open"', page)
         self.assertIn('"attachUrl": "/api/project/attach", "settingsUrl": "/api/settings", ', page)
-        self.assertIn('"settingsUrl": "/api/settings", "recentProjects": [{"path": "', page)
+        self.assertIn(f'"aiPreferences": {json.dumps(settings.ai_preferences, ensure_ascii=False)}', page)
+        self.assertIn('"recentProjects": [{"path": "', page)
         self.assertIn('"name": "clip.json"}]', page)
         self.assertIn(f'"recentProjectsLimit": {server_editor.MAX_RECENT_PROJECTS}, ', page)
         self.assertIn('"assStylesUrl": "/api/ass-styles", "textProcessingPresetsUrl": "/api/text-processing-presets", "assFrameUrl": "/api/ass-frame", "assFontAliasesUrl": "/api/ass-font-aliases", "assFontCoverageUrl": "/api/ass-font-coverage", "autoOpenLastProject": true, "savedWorkspaces": {}, ', page)
@@ -3377,6 +3378,65 @@ class LocalEditorServerTests(CompactContainerAssertions, unittest.TestCase):
             saved = json.loads(chosen.read_text(encoding="utf-8"))
             self.assertEqual(get_main_track(saved)["segments"][0]["text"], "保存回原工程")
             self.assertEqual(other.read_bytes(), original)
+
+    def test_native_draft_save_grants_one_new_file_then_binds_it(self) -> None:
+        data = make_project([{"start": 0, "end": 900, "text": "草稿"}])
+        target = self.root / "新工程.mosp"
+        existing = self.root / "已有.mosp"
+        existing.write_bytes(b"original")
+        with server_editor.EditorServer(
+            ("127.0.0.1", 0), server_editor.load_blank_project(str(self.stickers)),
+            settings_path=self.root / "settings.json", no_waveform=True,
+        ) as server:
+            intent = {"switchPageId": "draft", "switchGeneration": 1}
+            server.advance_project_switch(intent)
+            binding = {**server.project_binding_payload(), **intent, "saveRequestId": "draft:1",
+                       "contentRevision": None, "draftSaveTicket": str(target)}
+            with self.assertRaises(server_editor.SaveProjectError):
+                server.save_project(data, target.name, create_new=True, binding=binding)
+            binding["draftSaveTicket"] = server.stage_draft_save(existing)
+            with self.assertRaises(server_editor.SaveProjectError):
+                server.save_project(data, existing.name, create_new=True, binding=binding)
+            self.assertEqual(existing.read_bytes(), b"original")
+            binding["draftSaveTicket"] = server.stage_draft_save(target)
+            for name in ("other.mosp", target.name):  # rejected choice consumes the ticket
+                with self.assertRaises(server_editor.SaveProjectError):
+                    server.save_project(data, name, create_new=True, binding=binding)
+            self.assertIsNone(server.project.json_path)
+            self.assertFalse(target.exists())
+            self.assertFalse(server.settings.recent_projects)
+
+            binding["draftSaveTicket"] = server.stage_draft_save(target)
+            receipt = {}
+            server.save_project(data, target.name, create_new=True, binding=binding, binding_result=receipt)
+            self.assertEqual(server.confirm_project_save(binding), receipt)
+            self.assertEqual(server.project.json_path, target)
+            self.assertEqual(server.settings.recent_projects[0].path, target)
+            edited = json.loads(json.dumps(server.project.data))
+            get_main_track(edited)["segments"][0]["text"] = "写回"
+            server.save_project(edited, binding=receipt)
+            self.assertEqual(get_main_track(json.loads(target.read_bytes()))["segments"][0]["text"], "写回")
+
+    def test_native_media_path_survives_draft_save_and_reopen(self) -> None:
+        data = make_project([{"start": 0, "end": 900, "text": "草稿"}],
+                            project_fields={"media": str(self.media), "speakers": [],
+                                            "media_metadata": {"source_fingerprint": server_editor.source_fingerprint(self.media)}})
+        target = self.root / "新工程.mosp"
+        with server_editor.EditorServer(
+            ("127.0.0.1", 0), server_editor.load_blank_project(str(self.stickers)),
+            settings_path=self.root / "settings.json", no_waveform=True,
+        ) as server:
+            intent = {"switchPageId": "draft", "switchGeneration": 1}
+            server.advance_project_switch(intent)
+            binding = {**server.project_binding_payload(), **intent, "saveRequestId": "draft:1",
+                       "contentRevision": None, "draftSaveTicket": server.stage_draft_save(target),
+                       "preserveAbsoluteMedia": True}
+            server.save_project(data, target.name, create_new=True, binding=binding)
+            self.assertIsNone(server.project.media_path)
+        self.assertEqual(json.loads(target.read_bytes())["media"], str(self.media))
+        reopened = server_editor.load_project(target, None, str(self.stickers), no_waveform=True, peaks_per_second=100)
+        self.assertEqual(reopened.source_media_path, self.media.resolve())
+        self.assertEqual(reopened.data["media"], str(self.media))
 
     def test_desktop_drop_with_missing_media_is_recent_before_save_and_can_reopen(self) -> None:
         path = self.root / "offline.mosp"

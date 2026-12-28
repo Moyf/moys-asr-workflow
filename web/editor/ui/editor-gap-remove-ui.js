@@ -1,3 +1,4 @@
+import { writeEditorPreference } from '../boot/editor-preferences.js';
 import { MawePreviewAudio } from '../media/editor-preview-audio.js';
 import { editorDialogs } from '../../shared/editor-dialogs.js';
 import { AsrGapRemoveCore } from '../../shared/gap-remove-core.js';
@@ -643,7 +644,7 @@ export function initMaweGapRemoveUi() {
     MaweDom.gapRemoveAdvancedToggle.setAttribute('aria-expanded', open ? 'true' : 'false');
     if (persist) {
       try {
-        localStorage.setItem(MaweGapRemoveData.GAP_REMOVE_ADVANCED_OPEN_KEY, open ? '1' : '0');
+        writeEditorPreference(MaweGapRemoveData.GAP_REMOVE_ADVANCED_OPEN_KEY, open ? '1' : '0');
       } catch (_) {
         // file:// 隐私模式下 localStorage 可能被拒；折叠状态仅本次会话生效。
       }
@@ -676,7 +677,7 @@ export function initMaweGapRemoveUi() {
     MaweDom.gapRemoveDisableToggle.setAttribute('aria-expanded', open ? 'true' : 'false');
     if (persist) {
       try {
-        localStorage.setItem(MaweGapRemoveData.GAP_REMOVE_DISABLE_OPEN_KEY, open ? '1' : '0');
+        writeEditorPreference(MaweGapRemoveData.GAP_REMOVE_DISABLE_OPEN_KEY, open ? '1' : '0');
       } catch (_) {
         // file:// 隐私模式下 localStorage 可能被拒；折叠状态仅本次会话生效。
       }
@@ -718,7 +719,7 @@ export function initMaweGapRemoveUi() {
     MaweDom.gapRemovePanel.style.right = 'auto';
     if (persist) {
       try {
-        localStorage.setItem(MaweDom.GAP_REMOVE_PANEL_POSITION_KEY, JSON.stringify({ left: nextLeft, top: nextTop }));
+        writeEditorPreference(MaweDom.GAP_REMOVE_PANEL_POSITION_KEY, JSON.stringify({ left: nextLeft, top: nextTop }));
       } catch (_) {
         // file:// 隐私模式可能拒绝 localStorage；拖动本身仍保持可用。
       }

@@ -1,3 +1,4 @@
+import { MaweHost } from '../boot/editor-host.js';
 import { MaweBoot } from '../boot/editor-boot.js';
 import { MaweSelection } from '../cues/editor-selection.js';
 import { getCurrentCuePanelTarget } from '../cues/editor-cue-panel.js';
@@ -157,10 +158,8 @@ export function initMaweCommandPalette(fileActions) {
   const list = document.getElementById('command-palette-results');
   const empty = document.getElementById('command-palette-empty');
   const translate = (text, language) => MAWE_I18N?.translateText(text, language) ?? text;
-  let storage;
-  try { storage = window.localStorage; } catch { /* Storage is optional. */ }
   const registry = createCommandRegistry({
-    storage,
+    storage: MaweHost.storage,
     translate: text => translate(text, 'en'),
     localeAliases: text => {
       const current = MAWE_I18N?.language;

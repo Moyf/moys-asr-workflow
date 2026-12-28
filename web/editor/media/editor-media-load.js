@@ -113,7 +113,10 @@ async function loadMediaFile(file) {
   }
 
   if (!isCurrent()) return false;
-  const fingerprint = await whileCurrent(sourceFingerprint(file, request.signal), request.signal).catch(() => null);
+  const [fingerprint, nativePath] = await Promise.all([
+    whileCurrent(sourceFingerprint(file, request.signal), request.signal).catch(() => null),
+    whileCurrent(MaweProjectMediaInputs.requestNativeMediaPath(file, request.signal), request.signal).catch(() => ''),
+  ]);
   if (!isCurrent()) return false;
   // Re-read the current DOM after every asynchronous preparation step. The
   // commit below is synchronous and must never target a detached player.
@@ -191,13 +194,13 @@ async function loadMediaFile(file) {
 
   // 释放旧 blob URL（不会影响 file:// 加载的原始媒体——那不是 blob URL）
   if (MaweProjectMediaInputs.currentMediaBlobUrl) URL.revokeObjectURL(MaweProjectMediaInputs.currentMediaBlobUrl);
-  MaweProjectMediaInputs.currentMediaBlobUrl = url;
+  MaweProjectMediaInputs.commitMedia(url, nativePath);
   committed = true;
 
   // 更新标题区媒体名 + FILENAME_BASE（用文件名去扩展名作为导出基名）
   const stem = file.name.replace(/\.[^.]+$/, '');
   MaweBoot.FILENAME_BASE = stem;
-  MaweBoot.DATA.media = file.name;
+  MaweBoot.DATA.media = nativePath || file.name;
   MaweBurnVideoExport?.invalidateBinding();
   MaweGapRemovedMediaExport?.updateButton();
   MaweBoot.DATA.media_time_reference = mediaTimeReference;

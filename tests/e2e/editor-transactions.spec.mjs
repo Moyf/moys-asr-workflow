@@ -236,8 +236,7 @@ for (const saveAs of [false, true]) {
       await hold;
     });
     await page.evaluate(saveAs => {
-      window.prompt = () => 'written.mosp';
-      window.__transactionWrite = saveAs ? MaweProjectSave.saveProjectAsToFile()
+      window.__transactionWrite = saveAs ? MaweProjectSave.saveProjectAsToFile({ promptForFilename: () => 'written.mosp' })
         : MaweProjectSave.saveCurrentProject({ silent: true });
     }, saveAs);
     await expect.poll(() => content).toBeTruthy();

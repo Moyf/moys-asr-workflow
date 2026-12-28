@@ -1,3 +1,4 @@
+import { writeEditorPreference } from '../boot/editor-preferences.js';
 import { editorDialogs } from '../../shared/editor-dialogs.js';
 import { MaweBoot } from '../boot/editor-boot.js';
 import { alignSelectedExtensionSubtitleRanges } from '../cues/editor-binding-align.js';
@@ -49,7 +50,7 @@ if (MaweDom.editorSettingsPanel) {
     MaweSettingsPanels.editorSettingsPanelSizeSaveTimer = setTimeout(() => {
       const rect = MaweDom.editorSettingsPanel.getBoundingClientRect();
       try {
-        localStorage.setItem(MaweDom.EDITOR_SETTINGS_WINDOW_SIZE_KEY, JSON.stringify({
+        writeEditorPreference(MaweDom.EDITOR_SETTINGS_WINDOW_SIZE_KEY, JSON.stringify({
           width: Math.round(rect.width), height: Math.round(rect.height),
         }));
       } catch (_) {

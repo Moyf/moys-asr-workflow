@@ -152,8 +152,9 @@ for (const saveAs of [false, true]) {
       }));
       saved.push({ project, ...atWrite });
     });
-    await page.evaluate(() => { window.prompt = () => 'saved.mosp'; });
     await page.keyboard.press(saveAs ? 'Control+Shift+s' : 'Control+s');
+    if (saveAs) await page.locator('#project-filename').fill('saved.mosp');
+    if (saveAs) await page.locator('#project-filename').press('Enter');
     await expect.poll(() => saved.length).toBe(1);
     expect(saved[0].dragActive).toBe(false);
     expect(saved[0].undoLength).toBe(historyBefore + 1);

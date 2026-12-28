@@ -573,6 +573,25 @@ test('Ctrl+S saves and Ctrl+Shift+S invokes save as', async ({ page }) => {
   expect(getMainTrack(JSON.parse(saveAsCapture.content)).segments).toHaveLength(6);
 });
 
+test('desktop title bar requires the editor host and preserves the project controls', async ({ page }) => {
+  await page.addInitScript(() => {
+    window.pywebview = { api: { window_frame: async action => {
+      window.frameAction = action;
+      return { integrated: true, maximized: false };
+    } } };
+  });
+  await page.goto(server.url);
+  await expect(page.locator('.maw-caption')).toHaveCount(0);
+  await page.goto(new URL('?maw-webview=1', server.url).href);
+  await expect(page.locator('.maw-caption button')).toHaveCount(3);
+  await page.evaluate(() => window.dispatchEvent(new Event('pywebviewready')));
+  await expect(page.locator('.maw-caption')).toHaveCount(1);
+  await expect(page.locator('h1 #json-name')).toBeVisible();
+  await expect(page.locator('h1 #media-name')).toBeVisible();
+  await page.locator('.maw-close').click();
+  await expect.poll(() => page.evaluate(() => window.frameAction)).toBe('close');
+});
+
 test('WebView Ctrl+S saves and Ctrl+Shift+S invokes save as', async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem('mawe.language', 'en'));
   await page.goto(new URL('?maw-webview=1', server.url).href);
@@ -591,8 +610,8 @@ test('WebView Ctrl+S saves and Ctrl+Shift+S invokes save as', async ({ page }) =
     write = route.request().postDataJSON();
     await route.fulfill({ json: saveReceipt(write, 'project.mosp') });
   });
-  await page.evaluate(() => { window.prompt = (_message, suggested) => suggested; });
   await page.keyboard.press('Control+Shift+s');
+  await page.locator('#project-filename').press('Enter');
   await expect(page.locator('#json-name')).toHaveText('project_copy.mosp');
   expect(write).toMatchObject({ filename: 'project_copy.mosp', createNew: true });
   expect(getMainTrack(write.project).segments).toHaveLength(6);

@@ -1,8 +1,11 @@
+import { flushEditorPreferences } from './editor-preferences.js';
+import { MaweAiSettings } from '../ai/editor-ai-settings.js';
+import { mountWindowFrame } from '../../shared/window-frame.js';
 import { MaweCueListAnchor } from '../cues/editor-cue-list-anchor.js';
 import { renderAll } from '../cues/editor-cue-panel.js';
 import { MaweSelection } from '../cues/editor-selection.js';
 import { MaweJsonRepair } from '../io/editor-json-repair.js';
-import { MaweProjectSave } from '../io/editor-project-save.js';
+import { MaweProjectSave, promptProjectFilename } from '../io/editor-project-save.js';
 import { MaweServerConnection } from '../io/editor-server-connection.js';
 import { MaweServerSave } from '../io/editor-server-save.js';
 import { MaweWaveformInit } from '../media/editor-waveform-init.js';
@@ -105,44 +108,9 @@ async function waitForCloseInternal(operation, action, en) {
   }
 }
 
-async function promptWindowCloseFilename(operation, message, suggested, en) {
-  if (operation.cancelled) return null;
-  const dialog = document.createElement('dialog');
-  operation.dialog = dialog;
-  dialog.id = 'editor-window-close-save-as';
-  dialog.className = 'modal';
-  const label = document.createElement('label');
-  label.textContent = message;
-  label.style.display = 'block';
-  const input = document.createElement('input');
-  input.value = suggested;
-  input.autofocus = true;
-  input.style.display = 'block';
-  input.style.marginTop = '8px';
-  label.append(input);
-  const actions = document.createElement('div');
-  actions.className = 'actions';
-  actions.style.gap = '8px';
-  actions.style.marginTop = '12px';
-  const cancel = document.createElement('button');
-  cancel.textContent = en ? 'Cancel' : '取消';
-  cancel.addEventListener('click', () => dialog.close('cancel'));
-  const save = document.createElement('button');
-  save.textContent = en ? 'Save' : '保存';
-  save.addEventListener('click', () => dialog.close('save'));
-  actions.append(cancel, save);
-  dialog.append(label, actions);
-  document.body.append(dialog);
-  const closed = new Promise(resolve => dialog.addEventListener('close', resolve, { once: true }));
-  try {
-    dialog.showModal();
-    await closed;
-    return !operation.cancelled && dialog.returnValue === 'save' ? input.value : null;
-  } finally {
-    dialog.remove();
-    if (operation.dialog === dialog) operation.dialog = null;
-  }
-}
+document.addEventListener('mawe:preference-error', () => {
+  MaweHint.flashHint(MAWE_I18N.translateText('未能保存编辑器偏好，重启后部分设置可能丢失。'), 'warning');
+});
 
 async function requestWindowClose(id = Symbol('local close')) {
   if (cancelledWindowCloseIds.has(id)) return false;
@@ -172,6 +140,7 @@ async function requestWindowClose(id = Symbol('local close')) {
       MaweHint.flashHint(en ? 'Save or resolve changes to the style library first.' : '请先保存样式库或处理样式冲突。', 'warning');
       return false;
     }
+    await Promise.all([flushEditorPreferences(), MaweAiSettings.flushPreferences()]);
     if (operation.cancelled || busy()) return false;
     if (MaweServerSave.hasUnsavedProjectChanges()) {
       dialog = document.createElement('dialog');
@@ -214,7 +183,7 @@ async function requestWindowClose(id = Symbol('local close')) {
           shouldContinue: () => !operation.cancelled,
           waitForUser: action => waitForCloseUser(operation, action),
           promptForFilename: (message, suggested) => waitForCloseUser(operation,
-            () => promptWindowCloseFilename(operation, message, suggested, en)) }), en) !== true
+            () => promptProjectFilename(message, suggested, operation)) }), en) !== true
             || operation.cancelled
             || MaweServerSave.hasUnsavedProjectChanges()) return false;
       } else if (choice !== 'discard') return false;
@@ -292,6 +261,9 @@ MAWE_EDITOR_BRIDGE = Object.freeze({
 });
 setOnboardingEditor(MAWE_EDITOR_BRIDGE);
 if (new URLSearchParams(window.location.search).get('maw-webview') === '1') {
+  const attachFrame = () => mountWindowFrame(document.querySelector('body > h1'), window.pywebview?.api);
+  window.addEventListener('pywebviewready', attachFrame, { once: true });
+  attachFrame();
   const syncNativeTitle = async () => {
     try {
       await window.pywebview?.api?.editor_title_locale?.(document.documentElement.lang);
@@ -303,6 +275,7 @@ if (new URLSearchParams(window.location.search).get('maw-webview') === '1') {
   const enableNativeClose = async () => {
     try {
       if (await window.pywebview?.api?.editor_close_available?.() !== true) return;
+      MaweServerSave.configureServerSaveControls();
       window.MAWE_WINDOW_CLOSE = Object.freeze({
         request: requestWindowClose,
         cancel: cancelWindowClose,

@@ -53,8 +53,11 @@ export function initRecoveryDrafts(serialize, hasPendingInput) {
     setText(button, text('恢复草稿', 'Recovery drafts'));
     setText(title, button.textContent);
     setText(policy, text(...disclosure));
-    setText(bannerPolicy, text('修改会自动存为本地草稿（未加密）。要保存为文件，请点「导出工程」。',
-      'Edits are saved as local drafts in plain text. Use Export Project to save a file.'));
+    setText(bannerPolicy, MaweServerSave.canPickDraftFile()
+      ? text('草稿自动保存在本机（未加密）。点「保存工程」选择保存位置。',
+        'Drafts are saved locally in plain text. Choose Save Project to pick a location.')
+      : text('修改会自动存为本地草稿（未加密）。要保存为文件，请点「导出工程」。',
+        'Edits are saved as local drafts in plain text. Use Export Project to save a file.'));
     setText(close, text('关闭', 'Close'));
     if (session?.epoch !== MaweState.projectEpoch) {
       clearTimeout(timer);
@@ -245,7 +248,7 @@ export function initRecoveryDrafts(serialize, hasPendingInput) {
           { repaired: true, recovered: true, requiresMigrationSaveAs: legacy });
         refresh();
         session.acknowledged = MaweState.getProjectDirtyEpoch();
-        session.message = legacy
+        session.message = legacy && !MaweServerSave.canPickDraftFile()
           ? ['草稿已恢复。导出时会在 MAW 用户数据目录新建 v2 工程。',
             'Draft restored. Export Project creates a new v2 file in the MAW user data directory.']
           : ['草稿已恢复，原工程未改动。', 'Draft restored. The original project is unchanged.'];

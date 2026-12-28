@@ -127,6 +127,63 @@ test('unbound edits recover across real server ports as an isolated copy', async
   }
 });
 
+test('Save prompts for a draft destination, keeps cancelled edits and reuses the chosen file', async ({ page }) => {
+  const directory = makeTempDir('draft-save');
+  const fixture = join(directory, 'original.mosp');
+  const source = JSON.stringify(createUtilsModule().makeProject([{ start: 0, end: 900, text: 'original' }]));
+  writeFileSync(fixture, source);
+  let server;
+  try {
+    server = await startBlankServer(await findFreePort(), join(directory, 'settings'), { production: true });
+    await disableOnboarding(page);
+    await page.addInitScript(() => {
+      window.pickers = 0;
+      window.writes = [];
+      let stored = new Blob([]);
+      window.showSaveFilePicker = async () => {
+        if (++window.pickers === 1) throw new DOMException('cancelled', 'AbortError');
+        return {
+          name: 'selected.mosp', getFile: async () => stored,
+          createWritable: async () => {
+            let staged;
+            return {
+              write: async blob => { staged = blob; },
+              close: async () => {
+                stored = staged;
+                window.writes.push(JSON.parse(await stored.text()).tracks[0].segments[0].text);
+              },
+            };
+          },
+        };
+      };
+    });
+    await page.goto(new URL('?lang=en', server.url).href);
+    await page.locator('#open-project-file').setInputFiles(fixture);
+    const edit = async text => {
+      await page.locator('.cue[data-idx="0"]').click();
+      await page.locator('#cue-panel-text').fill(text);
+      await page.locator('#cue-panel-text').press('Tab');
+    };
+    await edit('first');
+    await expect(page.locator('#recovery-draft-status')).toHaveText('Draft saved');
+    expect(await page.evaluate(() => window.pickers)).toBe(0);
+    await page.locator('#save-project').click();
+    await expect.poll(() => page.evaluate(() => window.pickers)).toBe(1);
+    await expect(page.locator('#recovery-draft-banner')).toBeVisible();
+    await page.keyboard.press('Control+s');
+    await expect(page.locator('#json-name')).toContainText('selected.mosp');
+    await expect(page.locator('#recovery-draft-banner')).toBeHidden();
+    await edit('second');
+    await page.keyboard.press('Control+s');
+    await expect.poll(() => page.evaluate(() => window.writes)).toEqual(['first', 'second']);
+    expect(await page.evaluate(() => window.pickers)).toBe(2);
+    expect(readFileSync(fixture, 'utf8')).toBe(source);
+  } finally {
+    await server?.stop();
+    cleanupTempDir(directory);
+  }
+});
+
 test('recovery stops after a failed protection snapshot and keeps the latest edits on retry', async ({ page }) => {
   const directory = makeTempDir('recovery-protect-edits');
   const settings = join(directory, 'settings');
@@ -136,6 +193,7 @@ test('recovery stops after a failed protection snapshot and keeps the latest edi
   try {
     server = await startBlankServer(await findFreePort(), settings, { production: true });
     await disableOnboarding(page);
+    await page.addInitScript(() => { window.showSaveFilePicker = undefined; });
     await page.goto(new URL('?lang=en', server.url).href);
     await page.locator('#open-project-file').setInputFiles(fixture);
     const cue = page.locator('.cue[data-idx="0"]');
@@ -254,7 +312,7 @@ test('an unbound legacy project and its recovered copy publish separate v2 files
   }
 });
 
-test('browser exports a bound legacy copy and keeps migration for explicit save', async ({ page }) => {
+test('browser exports a bound legacy copy and keeps migration for explicit save', async ({ page }, info) => {
   const directory = makeTempDir('v2-browser-export');
   const original = join(directory, 'original.mosp');
   const migrated = join(directory, 'original_v2.mosp');
@@ -311,12 +369,20 @@ test('browser exports a bound legacy copy and keeps migration for explicit save'
 
     await cue.click();
     await panel.fill('edit for migration');
-    const migrationPrompt = page.waitForEvent('dialog');
-    const save = page.locator('#save-project').click();
-    const dialog = await migrationPrompt;
-    expect(dialog.defaultValue()).toBe('original_v2.mosp');
-    await dialog.accept(dialog.defaultValue());
-    await save;
+    await page.locator('#save-project').click();
+    const dialog = page.locator('#editor-project-save-as');
+    const input = dialog.locator('input');
+    await expect(input).toHaveValue('original_v2.mosp');
+    await expect(input).toBeFocused();
+    expect(await input.evaluate(input => input.value.slice(input.selectionStart, input.selectionEnd))).toBe('original_v2');
+    await dialog.screenshot({ path: info.outputPath('save-as.png') });
+    await page.evaluate(() => {
+      document.documentElement.dataset.theme = 'light';
+      MAWE_I18N.applyLanguage('zh');
+    });
+    await expect(dialog.locator('h3')).toHaveText('另存为新工程');
+    await dialog.screenshot({ path: info.outputPath('save-as-zh.png') });
+    await input.press('Enter');
     await expect(name).toHaveText('original_v2.mosp');
     expect(JSON.parse(readFileSync(migrated, 'utf8')).tracks[0].segments[0].text).toBe('edit for migration');
 
@@ -355,20 +421,23 @@ test('WebView saves a bound legacy project to a new sibling without a file picke
 
     await page.evaluate(() => {
       AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments[0].text = 'retained edit';
-      window.prompt = () => null;
     });
-    expect(await page.evaluate(() => MaweProjectSave.exportProjectToFile())).toBe(false);
-    await page.evaluate(() => { window.prompt = () => 'original.mosp'; });
-    expect(await page.evaluate(() => MaweProjectSave.exportProjectToFile())).toBe(false);
+    const exportAs = async filename => {
+      const pending = page.evaluate(() => MaweProjectSave.exportProjectToFile());
+      const input = page.locator('#project-filename');
+      if (filename) await input.fill(filename);
+      await input.press(filename ? 'Enter' : 'Escape');
+      return pending;
+    };
+    expect(await exportAs(null)).toBe(false);
+    expect(await exportAs('original.mosp')).toBe(false);
     expect(readFileSync(projectPath, 'utf8')).toBe(legacy);
-    await page.evaluate(() => { window.prompt = () => 'new.mosp'; });
-    expect(await page.evaluate(() => MaweProjectSave.exportProjectToFile())).toBe(false);
+    expect(await exportAs('new.mosp')).toBe(false);
     expect(readFileSync(target, 'utf8')).toBe('existing');
 
     const recentNames = page.locator('#recent-projects-list .recent-project-name');
     await expect(recentNames).toHaveText(['original.mosp']);
-    await page.evaluate(() => { window.prompt = () => 'saved.mosp'; });
-    expect(await page.evaluate(() => MaweProjectSave.exportProjectToFile())).toBe(true);
+    expect(await exportAs('saved.mosp')).toBe(true);
     const saved = join(directory, 'saved.mosp');
     await page.locator('#recent-projects-toggle').click();
     await expect(recentNames).toHaveText(['saved.mosp', 'original.mosp']);
@@ -404,13 +473,11 @@ test('a browser sibling stays server-bound and its stale autosave preserves anot
     await page.waitForFunction(() => Boolean(window.MaweProjectSave));
     expect(await page.evaluate(() => {
       window.showSaveFilePicker = () => { throw Error('A bound editor must never take a file handle'); };
-      window.prompt = () => 'original.mosp';
-      return MaweProjectSave.saveProjectAsToFile();
+      return MaweProjectSave.saveProjectAsToFile({ promptForFilename: () => 'original.mosp' });
     })).toBe(false);
     expect(readFileSync(original, 'utf8')).toBe(source);
     expect(await page.evaluate(() => {
-      window.prompt = () => 'sibling.mosp';
-      return MaweProjectSave.saveProjectAsToFile();
+      return MaweProjectSave.saveProjectAsToFile({ promptForFilename: () => 'sibling.mosp' });
     })).toBe(true);
 
     second = await startServer(sibling, null, await findFreePort());
@@ -598,26 +665,23 @@ for (const schema of ['moy.asr.project.v1', 'moy.asr.project.v1.5', 'moy.asr.pro
       await page.evaluate(() => {
         window.migrationPickerCalls = 0;
         window.showSaveFilePicker = () => { window.migrationPickerCalls++; throw Error('Must not use the picker'); };
-        window.prompt = () => null;
       });
 
       expect(await page.evaluate(() => MaweProjectSave.saveCurrentProject({ silent: true }))).toBe(false);
       expect(await page.evaluate(() => MaweServerSave.requiresMigrationSaveAs)).toBe(true);
       expect(readFileSync(projectPath)).toEqual(sourceBytes);
 
-      expect(await page.evaluate(() => MaweProjectSave.saveCurrentProject())).toBe(false);
+      expect(await page.evaluate(() => MaweProjectSave.saveCurrentProject({ promptForFilename: () => null }))).toBe(false);
       expect(readFileSync(projectPath)).toEqual(sourceBytes);
 
       const existing = join(directory, 'existing.mosp');
       writeFileSync(existing, 'already saved');
-      await page.evaluate(() => { window.prompt = () => 'existing.mosp'; });
-      expect(await page.evaluate(() => MaweProjectSave.saveCurrentProject())).toBe(false);
+      expect(await page.evaluate(() => MaweProjectSave.saveCurrentProject({ promptForFilename: () => 'existing.mosp' }))).toBe(false);
       expect(readFileSync(existing, 'utf8')).toBe('already saved');
       expect(await page.evaluate(() => MaweServerSave.requiresMigrationSaveAs)).toBe(true);
 
       const destination = join(directory, 'legacy_v2.mosp');
-      await page.evaluate(() => { window.prompt = (_message, filename) => filename; });
-      expect(await page.evaluate(() => MaweProjectSave.saveCurrentProject())).toBe(true);
+      expect(await page.evaluate(() => MaweProjectSave.saveCurrentProject({ promptForFilename: (_message, filename) => filename }))).toBe(true);
       const saved = JSON.parse(readFileSync(destination, 'utf8'));
       expect(saved.schema).toBe('moy.asr.project.v2');
       expect(saved.tracks.find(track => track.role === 'main').segments[0].text).toBe('原字幕');

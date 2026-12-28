@@ -46,6 +46,14 @@ export function initMaweServerSave() {
 
 
 
+  function canPickDraftFile({ nativeOnly = false } = {}) {
+    if (MaweBoot.SERVER_CONFIG?.sampleSession) return false;
+    if (new URLSearchParams(window.location?.search).get('maw-webview') === '1') {
+      return typeof window.pywebview?.api?.editor_pick_draft_save === 'function';
+    }
+    return !nativeOnly && MaweHost.files.hasSavePicker();
+  }
+
   function projectSaveTargetEnabled() {
     return !MaweState.projectLoadPending && (serverProjectSavingEnabled() || projectFileHandle !== null);
   }
@@ -309,7 +317,7 @@ export function initMaweServerSave() {
 
   function configureServerSaveControls() {
     const hasServer = !!(MaweBoot.SERVER_CONFIG && MaweBoot.SERVER_CONFIG.saveUrl);
-    const draftOnly = Boolean(MaweBoot.SERVER_CONFIG?.recoveryDraftUrl && projectCheckpointed
+    const draftOnly = Boolean(MaweBoot.SERVER_CONFIG?.recoveryDraftUrl && (projectCheckpointed || canPickDraftFile({ nativeOnly: true }))
       && !projectFileHandle && !serverProjectSavingEnabled() && !MaweState.projectLoadPending);
     const enabled = draftOnly || projectSaveTargetEnabled();
     if (MaweDom.saveProjectDropdown) MaweDom.saveProjectDropdown.hidden = !(hasServer || projectFileHandle !== null);
@@ -319,7 +327,9 @@ export function initMaweServerSave() {
       if (!enabled) button.title = '当前服务器未绑定工程；请先导出 .mosp，再重新打开该文件';
     });
     if (MaweDom.saveProjectButton && enabled) {
-      MaweDom.saveProjectButton.title = draftOnly ? '记录恢复草稿；工程文件不会被覆盖' : requiresMigrationSaveAs
+      MaweDom.saveProjectButton.title = draftOnly
+        ? (canPickDraftFile() ? '选择位置并保存为新工程（{mod}+S）' : '记录恢复草稿；工程文件不会被覆盖')
+        : requiresMigrationSaveAs
         ? '旧工程需要另存为 v2，原文件将保留（{mod}+S）'
         : '保存回当前工程文件（{mod}+S）';
     }
@@ -508,7 +518,7 @@ export function initMaweServerSave() {
     });
   }
 
-  function queueServerProjectSwitch(url, payload, isCurrent, droppedFiles = null) {
+  function queueServerProjectSwitch(url, payload, isCurrent, droppedFiles = null, saveDraft = null) {
     const intent = serverSwitchIntent || notifyProjectSwitch();
     const task = serverSwitchQueue.then(async () => {
       if (!isCurrent()) return null;
@@ -533,9 +543,15 @@ export function initMaweServerSave() {
         payload = { ...payload, dropTicket };
       }
       serverBindingUnknown = true;
+      const request = { ...payload, ...serverBinding, ...intent.payload };
+      if (saveDraft) {
+        const receipt = await saveDraft(request, isCurrent);
+        if (receipt.ok) adoptServerProjectBinding(receipt);
+        return receipt;
+      }
       const response = await MaweHost.server.fetch(url, {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ...payload, ...serverBinding, ...intent.payload }),
+        body: JSON.stringify(request),
       });
       const result = await response.json().catch(() => ({}));
       if (response.ok && result.ok) {
@@ -779,6 +795,8 @@ export function initMaweServerSave() {
     set projectFileHandle(v) { projectFileHandle = v; },
     serverProjectSavingEnabled,
     projectSaveTargetEnabled,
+    canPickDraftFile,
+    queueDraftSave: (request, current, save) => queueServerProjectSwitch(null, request, current, null, save),
     parseProjectValidationTarget,
     validationPreviewText,
     projectSegmentOverlap,

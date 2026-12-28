@@ -26,6 +26,51 @@ export let MaweProjectSave;
 import { MawePreviewAudio } from '../media/editor-preview-audio.js';
 import { initRecoveryDrafts } from './editor-recovery-drafts.js';
 import { MAWE_I18N } from '../../shared/editor-i18n.js';
+// Save As for a server-bound project only accepts a sibling filename.
+export async function promptProjectFilename(message, suggested, operation = null) {
+  if (operation?.cancelled || document.querySelector('.project-filename-dialog[open]')) return null;
+  const tr = text => MAWE_I18N?.translateText?.(text) || text;
+  const dialog = document.createElement('dialog');
+  if (operation) operation.dialog = dialog;
+  dialog.id = operation ? 'editor-window-close-save-as' : 'editor-project-save-as';
+  dialog.className = 'modal project-filename-dialog';
+  dialog.setAttribute('aria-labelledby', 'project-filename-title');
+  dialog.innerHTML = `
+    <form method="dialog">
+      <h3 id="project-filename-title"></h3>
+      <label for="project-filename"></label>
+      <input id="project-filename" type="text" autocomplete="off" spellcheck="false"
+        aria-describedby="project-filename-hint" required autofocus>
+      <p class="modal-hint" id="project-filename-hint"></p>
+      <div class="actions">
+        <button type="button" class="cancel"></button>
+        <button type="submit" class="primary" value="save"></button>
+      </div>
+    </form>`;
+  dialog.querySelector('h3').textContent = tr('另存为新工程');
+  dialog.querySelector('label').textContent = tr('工程文件名');
+  dialog.querySelector('p').textContent = message;
+  const input = dialog.querySelector('input');
+  input.value = suggested;
+  const cancel = dialog.querySelector('button.cancel');
+  cancel.textContent = tr('取消');
+  cancel.addEventListener('click', () => dialog.close('cancel'));
+  const save = /** @type {HTMLButtonElement} */ (dialog.querySelector('button.primary'));
+  save.textContent = tr('保存');
+  input.addEventListener('input', () => { save.disabled = !input.value.trim(); });
+  document.body.append(dialog);
+  const closed = new Promise(resolve => dialog.addEventListener('close', resolve, { once: true }));
+  try {
+    dialog.showModal();
+    input.setSelectionRange(0, suggested.replace(/\.mosp$/i, '').length);
+    await closed;
+    return !operation?.cancelled && dialog.returnValue === 'save' ? input.value : null;
+  } finally {
+    dialog.remove();
+    if (operation?.dialog === dialog) operation.dialog = null;
+  }
+}
+
 export function initMaweProjectSave() {
 let recoveryDrafts;
 function inlineEditHasUncommittedText() {
@@ -135,14 +180,13 @@ try {
 }
 }
 
-// 完整媒体路径仅由受信任 localhost 启动页下发。浏览器工程内容、播放器
-// URL 与 File 可能是过期值，或本就不应把本机路径重新暴露给页面。
+// 完整路径只认受信任的启动页或 WebView2 为当前媒体返回的路径。
 function mediaCopyTarget() {
-const mediaEl = document.getElementById('media-name');
 const reference = String(MaweBoot.DATA?.media || '');
 const config = MaweBoot.SERVER_CONFIG;
-const path = boundProjectPath() && !MaweProjectMediaInputs?.currentMediaBlobUrl
-  && typeof config?.autoLoadedMediaPath === 'string' ? config.autoLoadedMediaPath : '';
+const path = MaweProjectMediaInputs?.currentMediaBlobUrl
+  ? MaweProjectMediaInputs.nativeMediaPath || ''
+  : boundProjectPath() && typeof config?.autoLoadedMediaPath === 'string' ? config.autoLoadedMediaPath : '';
 const filename = (path || reference).split(/[\\/]/u).at(-1) || '';
 if (!filename) return null;
 return { filename, path };
@@ -330,7 +374,7 @@ function batchDirtyIndicatorUpdates(edit, editedMainCueIndex) {
     }
   }
 
-  async function saveProjectToServer({ silent = false, backupOnly = false, filename = null, closing = false } = {}) {
+  async function saveProjectToServer({ silent = false, backupOnly = false, filename = null, closing = false, draft = null } = {}) {
     if (MaweBoot.SERVER_CONFIG?.sampleSession) {
       if (!silent && !backupOnly) MaweHint.flashHint('示例工程不会保存，请使用另存为保留修改', 'warning');
       return false;
@@ -346,7 +390,7 @@ function batchDirtyIndicatorUpdates(edit, editedMainCueIndex) {
       && contentEpoch === MaweState.projectEpoch && generation === MaweState.projectLoadGeneration;
     if (MaweState.projectLoadPending) return false;
     if (backupOnly && (MaweServerSave.projectFileHandle || !MaweSettings.EDITOR_SETTINGS.projectBackupEnabled)) return false;
-    if (!MaweServerSave.serverProjectSavingEnabled()) {
+    if (!draft && !MaweServerSave.serverProjectSavingEnabled()) {
       if (!silent) MaweHint.flashHint('当前服务器未绑定工程；请先导出 .mosp，再重新打开该文件', 'invalid');
       return false;
     }
@@ -365,16 +409,21 @@ const contentFingerprint = backupOnly ? undefined : MaweState.projectCheckpoint(
 MaweServerSave.projectSaveInFlight = true;
 try {
       const config = MaweBoot.SERVER_CONFIG;
-      const result = await requestServerSave({
+      const request = {
         project, filename, createNew: Boolean(filename),
+        preserveAbsoluteMedia: !!MaweProjectMediaInputs.nativeMediaPath && project.media === MaweProjectMediaInputs.nativeMediaPath,
         bindingGeneration: config.bindingGeneration, sourceMediaId: config.sourceMediaId,
         contentRevision: config.contentRevision,
         saveRequestId: config.projectSwitchPageId && !backupOnly ? config.projectSwitchPageId + ':' + (++saveSequence) : undefined,
         backupOnly,
         backupLimit: !filename && MaweSettings.EDITOR_SETTINGS.projectBackupEnabled && (backupOnly || !silent)
           ? MaweSettings.EDITOR_SETTINGS.projectBackupLimit : null,
-      }, current);
-      if (!current()) return false;
+      };
+      const result = draft
+        ? await MaweServerSave.queueDraftSave({ ...request, contentRevision: null,
+          draftSaveTicket: draft.ticket, requestToken: config.requestToken }, current, requestServerSave)
+        : await requestServerSave(request, current);
+      if (!current() || !result) return false;
       if (result.code === 'revision_conflict') {
         showSaveBlock('工程文件已更改');
         // Another tab may have advanced even the server binding. A local download
@@ -394,7 +443,14 @@ try {
       }
       if (!backupOnly) {
         if (result.previousBinding) {
-          if (result.createdNew && !result.sourceDetached) {
+          if (draft) {
+            // Only the native dialog can supply this path. The old server project
+            // may be unrelated to the draft and must not donate media permissions.
+            Object.assign(config, { canSave: true, projectFilePath: draft.path,
+              bindingGeneration: result.bindingGeneration, sourceMediaId: result.sourceMediaId,
+              thumbnailBinding: '', thumbnailBaseReady: false, thumbnailAutoPending: false });
+            MaweServerSave.projectCheckpointed = true;
+          } else if (result.createdNew && !result.sourceDetached) {
             MaweServerSave.adoptServerProjectBinding(result);
             Object.assign(config, { bindingGeneration: result.bindingGeneration, sourceMediaId: result.sourceMediaId,
               thumbnailBinding: result.thumbnailBinding, thumbnailBaseReady: result.thumbnailBaseReady,
@@ -408,8 +464,7 @@ try {
           if (config.projectFilePath) {
             const path = config.projectFilePath.replace(/[^\\/]+$/, () => result.filename);
             config.projectFilePath = path;
-            // Save As creates a sibling. Reuse the trusted directory already on
-            // this page, without exposing any local paths in the save receipt.
+            // The trusted picker or existing sibling directory owns the path.
             if (Array.isArray(config.recentProjects) && !result.warnings?.includes('recent_projects_failed')) {
               const others = config.recentProjects.filter(project => project.path !== path);
               config.recentProjects = [{ name: result.filename, path }, ...others].slice(0, config.recentProjectsLimit);
@@ -514,7 +569,11 @@ return markProjectSaved(handle.name, null, { silent, contentFingerprint, epoch: 
     if (MaweServerSave.projectSaveInFlight || MaweServerSave.projectCheckpointInFlight) return false;
     if (recoveryDrafts && !MaweServerSave.projectFileHandle && !MaweServerSave.serverProjectSavingEnabled()
         && (!MaweServerSave.requiresMigrationSaveAs || useRecoveryCopy())) {
-      if (!silent) await recoveryDrafts.capture({ flush: true });
+      if (silent) return false;
+      if (MaweServerSave.canPickDraftFile()) {
+        return saveProjectAsToFile({ requireConfirmedWrite, promptForFilename, closing, shouldContinue, waitForUser });
+      }
+      await recoveryDrafts.capture({ flush: true });
       return false;
     }
     if (MaweServerSave.requiresMigrationSaveAs) {
@@ -682,14 +741,33 @@ return markProjectSaved(handle.name, null, { silent, contentFingerprint, epoch: 
       warnWebviewMigration();
       return false;
     }
-    if (useRecoveryCopy() && !MaweServerSave.serverProjectSavingEnabled()) return downloadProjectCopy({ requireConfirmedWrite });
+    if (useRecoveryCopy() && !MaweServerSave.serverProjectSavingEnabled()) {
+      if (!MaweServerSave.canPickDraftFile()) return downloadProjectCopy({ requireConfirmedWrite });
+      MaweServerSave.projectSaveInFlight = true;
+      let draft;
+      try {
+        draft = await waitForUser(() => window.pywebview.api.editor_pick_draft_save(projectCopyName()));
+        if (!draft || !current()) return false;
+        if ('error' in draft || !draft.ticket || !draft.name || !draft.path) throw new Error('请选择新的 .mosp 工程文件');
+      } catch (error) {
+        if (current()) MaweServerSave.showProjectSaveError(translatedEditorText('写入失败，工程未保存。'), error);
+        return false;
+      } finally {
+        MaweServerSave.projectSaveInFlight = false;
+      }
+      return saveProjectToServer({ filename: draft.name, draft, closing });
+    }
     if (useRecoveryCopy()) {
-      const message = MAWE_I18N?.language === 'en'
-        ? 'Create a new project next to the original. Enter an unused .mosp filename:'
-        : '在原工程旁创建新工程。请输入未使用的 .mosp 文件名：';
+      const message = translatedEditorText('新工程会保存在原工程所在的文件夹，不会覆盖已有文件。');
       const suffix = MaweServerSave.requiresMigrationSaveAs ? '_v2' : '_copy';
       const suggested = `${MaweBoot.FILENAME_BASE}${suffix}.mosp`;
-      const filename = (promptForFilename ? await promptForFilename(message, suggested) : editorDialogs.prompt(message, suggested))?.trim();
+      let filename;
+      MaweServerSave.projectSaveInFlight = true;
+      try {
+        filename = (await (promptForFilename || promptProjectFilename)(message, suggested))?.trim();
+      } finally {
+        MaweServerSave.projectSaveInFlight = false;
+      }
       if (!filename || !current()) return false;
       return saveProjectToServer({ filename, closing });
     }

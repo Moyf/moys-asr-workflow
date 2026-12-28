@@ -1,3 +1,4 @@
+import { writeEditorPreference } from '../boot/editor-preferences.js';
 import { releaseClosedUiFocus } from '../cues/editor-keyboard-targets.js';
 import { MaweBoot } from '../boot/editor-boot.js';
 import { MaweHost } from '../boot/editor-host.js';
@@ -132,7 +133,7 @@ export function initMaweSettingsPanels() {
     if (focus) tab.focus();
     tab.dispatchEvent(new Event('mawe:settings-tab-activated'));
     try {
-      localStorage.setItem(project ? projectTabKey : MaweDom.EDITOR_SETTINGS_WINDOW_TAB_KEY, tab.dataset.settingsTab || '');
+      writeEditorPreference(project ? projectTabKey : MaweDom.EDITOR_SETTINGS_WINDOW_TAB_KEY, tab.dataset.settingsTab || '');
     } catch (_) {
       // file:// 隐私模式可能拒绝 localStorage；切换标签页本身不受影响。
     }

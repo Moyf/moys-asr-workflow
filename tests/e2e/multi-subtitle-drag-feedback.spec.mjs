@@ -469,7 +469,6 @@ for (const dragDuringWrite of [false, true]) {
     await load(page);
     await page.evaluate(() => {
       MaweSettings.updateEditorSettings({ autoSaveProject: false });
-      window.prompt = () => 'shift-saved.mosp';
     });
     let saved;
     let release;
@@ -478,7 +477,11 @@ for (const dragDuringWrite of [false, true]) {
       saved = project;
       await held;
     });
-    const save = () => page.keyboard.press('ControlOrMeta+Shift+s');
+    const save = async () => {
+      await page.keyboard.press('ControlOrMeta+Shift+s');
+      await page.locator('#project-filename').fill('shift-saved.mosp');
+      await page.locator('#project-filename').press('Enter');
+    };
     if (dragDuringWrite) {
       await save();
       await expect.poll(() => saved).toBeTruthy();

@@ -95,7 +95,6 @@ test('Server startup: legacy source stays untouched while repairs are saved to a
     try {
       await page.goto(bound.url);
       await page.waitForFunction(() => typeof window.MaweProjectSave?.saveProjectToServer === 'function');
-      await page.evaluate(() => { window.prompt = (_message, suggested) => suggested; });
       const state = await readState(page);
       expect(state.highlighted, label).toBe(false);
       expect(state.end, label).toBe(200);
@@ -103,7 +102,7 @@ test('Server startup: legacy source stays untouched while repairs are saved to a
       expect(importPaths(state.changes), label).toEqual(expect.arrayContaining(['$.segments', '$.tracks']));
       await expectMigrationPending(page);
       expect(readFileSync(project, 'utf8')).toBe(raw);
-      expect(await page.evaluate(() => MaweProjectSave.saveCurrentProject())).toBe(true);
+      expect(await page.evaluate(() => MaweProjectSave.saveCurrentProject({ promptForFilename: (_, name) => name }))).toBe(true);
       expect(await dirty(page)).toBe(false);
       const result = JSON.parse(readFileSync(join(temp, `${label}_v2.mosp`), 'utf8'));
       expect(result.schema).toBe('moy.asr.project.v2');

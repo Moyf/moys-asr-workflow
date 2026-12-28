@@ -1,3 +1,4 @@
+import { initEditorPreferences } from './editor-preferences.js';
 import { initMaweTooltip } from '../../shared/tooltip.js';
 import { initDialogDismissal } from '../../shared/dialog-dismiss.js';
 import { initMaweAiPreview } from '../ai/editor-ai-preview.js';
@@ -138,7 +139,7 @@ function initializeEditorRuntime() {
   initMaweState();
   initMaweViewUpdates();
   initMaweCommands();
-  initEditorHost();
+  initEditorHost(initEditorPreferences(MaweBoot.SERVER_CONFIG));
   initEditorUtils({
     getNavigator: () => MaweHost.runtime.getNavigator(),
     getProject: () => MaweBoot.DATA,

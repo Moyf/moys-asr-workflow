@@ -978,11 +978,11 @@ test('Shift+Space on a native dialog surface does not start background playback'
   await expect(dialog).toBeHidden();
 });
 
-async function tabToShortcutControl(page, selector) {
+async function tabToShortcutControl(page, selector, key = 'Tab') {
   const target = page.locator(selector);
   for (let i = 0; i < 220; i += 1) {
     if (await target.evaluate(el => el === document.activeElement)) return i;
-    await page.keyboard.press('Tab');
+    await page.keyboard.press(key);
   }
   throw new Error(`Keyboard focus did not reach ${selector}`);
 }
@@ -1021,18 +1021,20 @@ test('word selection does not steal keyboard shortcut recording or key search', 
   await expect(page.locator('#shortcuts-status')).toContainText('快捷键已保存');
   await expect(page.locator(splitKey)).toHaveText('B');
   const editKey = '[data-shortcut-id="edit"][data-shortcut-control="key"]';
-  await tabToShortcutControl(page, editKey);
+  const addKey = '[data-shortcut-id="edit"][data-shortcut-control="add"]';
+  await expect(page.locator(editKey)).toBeDisabled();
+  await tabToShortcutControl(page, addKey);
   await page.keyboard.press('Space');
-  await expect(page.locator(editKey)).toHaveText('请按键…');
-  await page.keyboard.press('Enter');
+  await expect(page.locator(addKey)).toHaveText('请按键…');
+  await page.keyboard.press('F3');
   await expect(page.locator('#shortcuts-status')).toContainText('快捷键已保存');
-  await expect(page.locator(editKey)).toHaveText('Enter');
-  await tabToShortcutControl(page, splitKey);
+  await expect(page.locator(editKey)).toHaveText(['Enter', 'F3']);
+  await tabToShortcutControl(page, splitKey, 'Shift+Tab');
   await page.keyboard.press('Space');
   await page.keyboard.press('Escape');
   await expect(page.locator('#shortcuts-status')).toContainText('已取消录入');
   expect(await page.locator('.waveform-word-block.selected').count()).toBeGreaterThanOrEqual(2);
-  await tabToShortcutControl(page, '#shortcuts-key-search');
+  await tabToShortcutControl(page, '#shortcuts-key-search', 'Shift+Tab');
   await page.keyboard.press('Space');
   await expect(page.locator('#shortcuts-key-search')).toHaveText('请按键…');
   await page.keyboard.press('c');

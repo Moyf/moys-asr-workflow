@@ -837,11 +837,6 @@ test('WebView Save As is recent only after a successful write, not after cancell
   await page.goto(new URL('?maw-webview=1', server.url).href);
   await page.evaluate(() => {
     MaweBoot.SERVER_CONFIG.canSave = true;
-    window.saveAsPrompts = 0;
-    window.prompt = () => {
-      window.saveAsPrompts++;
-      return null;
-    };
   });
 
   const entry = page.locator('#command-palette-open');
@@ -856,7 +851,7 @@ test('WebView Save As is recent only after a successful write, not after cancell
   };
 
   await runSaveAs();
-  expect(await page.evaluate(() => window.saveAsPrompts)).toBe(1);
+  await page.locator('#project-filename').press('Escape');
   await entry.click();
   await expect(saveAs).toBeVisible();
   await expect(recentSaveAs).toHaveCount(0);
@@ -864,8 +859,9 @@ test('WebView Save As is recent only after a successful write, not after cancell
 
   let savedProject;
   await mockBoundProjectWrite(page, ({ project }) => { savedProject = project; });
-  await page.evaluate(() => { window.prompt = () => 'palette-save.mosp'; });
   await runSaveAs();
+  await page.locator('#project-filename').fill('palette-save.mosp');
+  await page.locator('#project-filename').press('Enter');
   await expect(page.locator('#json-name')).toHaveText('palette-save.mosp');
   expect(savedProject).toBeTruthy();
   await entry.click();

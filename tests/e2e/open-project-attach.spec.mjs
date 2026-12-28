@@ -189,11 +189,6 @@ test('dropping a legacy project lets the blank server take over after ID normali
   const original = readFileSync(projectPath);
   await page.addInitScript(() => {
     window.showSaveFilePicker = undefined;
-    window.migrationFileName = null;
-    window.prompt = (_message, suggestedName) => {
-      window.migrationFileName = suggestedName;
-      return suggestedName;
-    };
   });
   await page.goto(server.url);
   const reload = page.waitForEvent('load');
@@ -233,9 +228,10 @@ test('dropping a legacy project lets the blank server take over after ID normali
   expect(await page.evaluate(() => MaweProjectSave.saveCurrentProject({ silent: true }))).toBe(false);
   expect(readFileSync(projectPath)).toEqual(original);
   await page.keyboard.press('Control+s');
+  await expect(page.locator('#project-filename')).toHaveValue('project_v2.mosp');
+  await page.locator('#project-filename').press('Enter');
   await expect.poll(() => page.evaluate(() => MaweServerSave.requiresMigrationSaveAs)).toBe(false);
   await expect(page.locator('#recent-projects-list .recent-project-name')).toHaveText(['project_v2.mosp', 'project.json']);
-  expect(await page.evaluate(() => window.migrationFileName)).toBe('project_v2.mosp');
   const content = readFileSync(join(tempDir, 'project_v2.mosp'), 'utf8');
   await testInfo.attach('migrated-project', { body: content, contentType: 'application/json' });
   const migrated = JSON.parse(content);

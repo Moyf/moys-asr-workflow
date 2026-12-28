@@ -226,7 +226,7 @@ def render_editor_page(**context: str) -> str:
     """Render the modular web sources back into one portable HTML file."""
     replacements = {
         "__EDITOR_CSS__": "\n".join(
-            read_web_asset(name).rstrip() for name in ("editor.css", "shared/jev-settings.css", "shared/new-feats/gallery.css")
+            read_web_asset(name).rstrip() for name in ("editor.css", "shared/window-frame.css", "shared/jev-settings.css", "shared/new-feats/gallery.css")
         ),
         "__WAVEFORM_CSS__": read_web_asset("waveform.css").rstrip(),
         "__EDITOR_SCRIPTS_JS__": build_editor_scripts(),
@@ -239,6 +239,7 @@ def render_editor_page(**context: str) -> str:
         "__STICKERS_JSON__": context["stickers_json"],
         "__STICKER_ROOT_JSON__": context["sticker_root_json"],
         "__STICKER_URL_PREFIX_JSON__": context.get("sticker_url_prefix_json", '""'),
+        "__WEBVIEW_PREFERENCES_JSON__": context.get("webview_preferences_json", "null"),
         "__SERVER_CONFIG_JSON__": context.get("server_config_json", "null"),
         "__EDITOR_LOADING_HIDDEN__": context.get("editor_loading_hidden", " hidden"),
         "__NINJA_SFX_BASE_URL_JSON__": context.get("ninja_sfx_base_url_json", '"web/sfx/"'),

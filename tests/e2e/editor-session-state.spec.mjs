@@ -48,8 +48,7 @@ for (const saveAs of [false, true]) {
     });
     const result = await page.evaluate(async saveAs => {
       const originalMedia = MaweBoot.DATA.media;
-      window.prompt = () => 'relocated.mosp';
-      if (saveAs) await MaweProjectSave.saveProjectAsToFile();
+      if (saveAs) await MaweProjectSave.saveProjectAsToFile({ promptForFilename: () => 'relocated.mosp' });
       else await MaweProjectSave.saveCurrentProject({ silent: true });
       const clean = !MaweServerSave.hasUnsavedProjectChanges();
       MaweBoot.DATA.media = 'another.wav';

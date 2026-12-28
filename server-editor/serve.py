@@ -281,6 +281,33 @@ class RecentProject:
         return payload
 
 
+# Only personal editor preferences are portable between local WebView origins.
+# Project history, media, recovery data, API keys and authorization stay in their own stores.
+WEBVIEW_PREFERENCE_KEYS = frozenset({
+    "mawe.language", "moy.asr.editor.settings.v1", "moy.asr.editor.shortcuts.v1",
+    "mawe-command-palette-recents", "moy.asr.editor.ai.prompts.v1",
+    "mawe.ai.assistant.mode", "mawe.ai.review.internal", "mawe.ai.review.external", "mawe.burnVideoEncoding",
+    "moy.asr.editor.sticker-root.v1", "mawe-filmstrip-mode", "mawe-filmstrip-decode",
+    "moy.asr.waveform.settings.v1", "mawe.waveform.dragMode.v1",
+    "moy.asr.editor.settings.window.v1", "moy.asr.editor.settings.window_size.v1",
+    "moy.asr.editor.settings.window_tab.v1", "moy.asr.project.settings.tab.v1",
+    "moy.asr.project.settings.position.v1", "moy.asr.gap_remove.advanced_open.v1",
+    "moy.asr.gap_remove.disable_open.v1", "moy.asr.gap_remove.panel.v1",
+    "moy.asr.help.panel.v1", "moy.asr.help.panel.size.v1", "moy.asr.markers.panel.v1",
+    "moy.asr.auto_merge.panel.v2", "moy.asr.subtitle_extend.panel.v1",
+    "moy.asr.editor.text-cut-panel.v1", "moy.asr.ass_style.window.v1",
+    "moy.asr.ass_frame.window.v1", "moy.asr.editor.textTimingPanelPosition.v1",
+    "mawe.audioProcessingPanelPosition",
+})
+
+
+def _webview_preferences(data: object) -> dict[str, str]:
+    if not isinstance(data, dict):
+        return {}
+    return {key: value for key, value in data.items()
+            if key in WEBVIEW_PREFERENCE_KEYS and isinstance(value, str) and len(value) <= 256 * 1024}
+
+
 @dataclass(frozen=True)
 class ServerSettings:
     auto_open_last_project: bool = True
@@ -289,6 +316,8 @@ class ServerSettings:
     preset_workspaces: dict[str, dict[str, object]] = field(default_factory=dict)
     active_workspace_name: str = ""
     onboarding_status: str = ""
+    ai_preferences: dict[str, bool] = field(default_factory=dict)
+    webview_preferences: dict[str, str] = field(default_factory=dict)
 
 
 class SaveProjectError(ValueError):
@@ -407,7 +436,13 @@ def read_server_settings(path: Path, *, for_update: bool = False) -> ServerSetti
                 preset_workspaces[name] = copy.deepcopy(workspace)
     active_workspace_name = payload.get("active_workspace_name")
     onboarding_status = payload.get("onboarding_status")
+    ai_preferences = payload.get("ai_preferences")
+    if not isinstance(ai_preferences, dict):
+        ai_preferences = {}
     return ServerSettings(
+        webview_preferences=_webview_preferences(payload.get("webview_preferences")),
+        ai_preferences={name: ai_preferences[name] for name in ("aiEnabled", "aiAssistant")
+                        if isinstance(ai_preferences.get(name), bool)},
         auto_open_last_project=payload.get("auto_open_last_project") is not False,
         recent_projects=tuple(projects),
         saved_workspaces=saved_workspaces,
@@ -432,6 +467,8 @@ def write_server_settings(path: Path, settings: ServerSettings) -> None:
         "preset_workspaces": settings.preset_workspaces,
         "active_workspace_name": settings.active_workspace_name,
         "onboarding_status": settings.onboarding_status,
+        "ai_preferences": settings.ai_preferences,
+        "webview_preferences": settings.webview_preferences,
     }
     fd, temp_name = tempfile.mkstemp(prefix=f".{path.stem}.", suffix=".tmp", dir=path.parent)
     try:
@@ -1794,8 +1831,10 @@ def load_project(
             raise MediaConversionError(f"{error}（源文件：{source_media_path}）") from error
         pins.append((media_path, file_revision(media_path)))
         print(f"[media] 已为浏览器准备播放缓存: {media_path}")
-    # 运行态和落盘都以工程目录为媒体相对路径基准，显式 -m 也不例外。
-    data["media"] = rebase_project_media({}, json_path, media_path=source_media_path)["media"]
+    # Keep a verified absolute reference across subsequent edits. Rebase
+    # legacy, relocated and relative references against the project directory.
+    if not (evidence and evidence == identity and media_value == str(source_media_path)):
+        data["media"] = rebase_project_media({}, json_path, media_path=source_media_path)["media"]
     if (resolution.requested_path != source_media_path
             or (explicit_media and data["media"] != media_value)
             or _verified_cache_options(data)):
@@ -1967,6 +2006,7 @@ def build_server_page(
     agent_bridge: bool = False,
     protocol_links: bool = False,
     sticker_revision: str = "",
+    webview: bool = False,
 ) -> bytes:
     """Render with current web/ assets on every page request to prevent UI drift.
 
@@ -2048,6 +2088,9 @@ def build_server_page(
         sticker_url_prefix_json=json.dumps("/stickers", ensure_ascii=False),
         ninja_sfx_base_url_json=json.dumps("/sfx/", ensure_ascii=False),
         editor_loading_hidden="" if startup_status.get("status") == "loading" else " hidden",
+        webview_preferences_json=json.dumps({
+            key: settings.webview_preferences.get(key) for key in sorted(WEBVIEW_PREFERENCE_KEYS)
+        } if webview else None, ensure_ascii=False),
         server_config_json=json.dumps({
             "saveUrl": "/api/project",
             "recoveryDraftUrl": "/api/project/recovery",
@@ -2124,6 +2167,7 @@ def build_server_page(
             "recentProjectsUrl": "/api/recent-projects/open",
             "attachUrl": "/api/project/attach",
             "settingsUrl": "/api/settings",
+            "aiPreferences": settings.ai_preferences,
             "recentProjects": [item.to_json() for item in settings.recent_projects],
             "recentProjectsLimit": MAX_RECENT_PROJECTS,
             "assStylesUrl": "/api/ass-styles",
@@ -2242,8 +2286,9 @@ class EditorServer(ThreadingHTTPServer):
         # Same-page intent ordering is independent of the published binding.
         self.project_switch_generations: dict[str, int] = {}
         self._project_drop: tuple[str, Path, Path | None] | None = None
+        self._draft_save: tuple[str, Path] | None = None
         self.binding_generation = 1
-        self.last_save_receipt: tuple[str, str, dict] | None = None
+        self.last_save_receipt: tuple[str, str | None, dict] | None = None
         self.project_write_generation = 0
         self.source_media_id = secrets.token_urlsafe(24)
         self.preview_audio = PreviewAudioManager()
@@ -2352,6 +2397,7 @@ class EditorServer(ThreadingHTTPServer):
         self.project = project
         self.binding_generation += 1
         self._project_drop = None
+        self._draft_save = None
         self.last_save_receipt = None
         self.source_media_id = secrets.token_urlsafe(24)
         self.preview_audio.bind((self.binding_generation, self.source_media_id))
@@ -2823,6 +2869,21 @@ class EditorServer(ThreadingHTTPServer):
                 raise ValueError("工作区不存在")
             self.settings = replace(self.settings, active_workspace_name=name)
 
+    def set_webview_preferences(self, patch: object) -> None:
+        accepted = _webview_preferences(patch)
+        if not accepted or accepted != patch:
+            raise ValueError("编辑器偏好设置不正确")
+        with self.settings_lock, self._edit_settings_locked():
+            self.settings = replace(self.settings, webview_preferences={**self.settings.webview_preferences, **accepted})
+
+    def set_ai_preferences(self, patch: object) -> None:
+        if not isinstance(patch, dict) or not patch or any(
+            name not in ("aiEnabled", "aiAssistant") or not isinstance(value, bool) for name, value in patch.items()
+        ):
+            raise ValueError("AI 开关设置不正确")
+        with self.settings_lock, self._edit_settings_locked():
+            self.settings = replace(self.settings, ai_preferences={**self.settings.ai_preferences, **patch})
+
     def set_onboarding_status(self, status: str) -> None:
         if not isinstance(status, str) or status not in ONBOARDING_STATUSES:
             raise ValueError("新手引导状态不正确")
@@ -2910,6 +2971,16 @@ class EditorServer(ThreadingHTTPServer):
                 })
         self.start_deferred_reapeaks_load()
         return project
+
+    def stage_draft_save(self, path: Path) -> str:
+        """Only the native Save dialog grants a single create-only destination."""
+        if not path.is_absolute() or path.suffix.lower() != ".mosp":
+            raise SaveProjectError("请选择新的 .mosp 工程文件")
+        safe_project_filename(path.parent, path.name)
+        ticket = secrets.token_urlsafe(24)
+        with self.settings_lock:
+            self._draft_save = (ticket, path)
+        return ticket
 
     def stage_project_drop(self, path: Path, media: Path | None) -> str:
         """Only the desktop host can register paths. A newer drop replaces the pending one."""
@@ -3034,22 +3105,37 @@ class EditorServer(ThreadingHTTPServer):
                 generation = self.binding_generation
                 previous_source = self.source_media_id
                 try:
-                    revision = self.project.disk_revision
-                    if binding is not None and self.project.json_path is not None and (
+                    draft_target = None
+                    if binding is not None and "draftSaveTicket" in binding:
+                        pending = self._draft_save
+                        if not pending or pending[0] != binding["draftSaveTicket"]:
+                            raise SaveProjectError("请重新选择工程保存位置")
+                        self._draft_save = None
+                        self._check_project_switch_locked(binding)
+                        if (not create_new or filename != pending[1].name or backup_only or backup_limit is not None
+                                or not binding.get("saveRequestId") or binding.get("contentRevision") is not None):
+                            raise SaveProjectError("草稿需保存为新工程")
+                        draft_target = pending[1]
+                    revision = self.project.disk_revision if draft_target is None else None
+                    if binding is not None and draft_target is None and self.project.json_path is not None and (
                             revision is None or binding.get("contentRevision") != revision.token):
                         raise ProjectRevisionConflict()
                     request_id = binding.get("saveRequestId") if binding is not None else None
                     if request_id is not None and (not isinstance(request_id, str) or not 1 <= len(request_id) <= 128):
                         raise SaveProjectError("保存标识无效")
                     warnings = []
-                    if create_new and (not filename or not self.project.json_path or
+                    if create_new and draft_target is None and (not filename or not self.project.json_path or
                                        safe_project_filename(self.project.json_path.parent, filename) == self.project.json_path):
                         raise SaveProjectError("另存为需要新的文件名")
-                    result = self._save_project_locked(project_data, filename, backup_limit=backup_limit,
-                                                       backup_only=backup_only, warnings=warnings)
+                    result = self._save_project_locked(
+                        project_data, filename, backup_limit=backup_limit, backup_only=backup_only,
+                        warnings=warnings, draft_target=draft_target,
+                        preserve_absolute_media=binding is not None and binding.get("preserveAbsoluteMedia") is True,
+                    )
                     # A sibling Save As or a browser media replacement can change the
                     # binding. Only the exact initiating request can adopt its receipt.
-                    rebound = (not backup_only and request_id and revision and self.binding_generation == generation + 1
+                    rebound = (not backup_only and request_id and (revision or draft_target)
+                               and self.binding_generation == generation + 1
                                and (create_new or (filename is None and self.project.media_path is None)))
                     if binding_result is not None:
                         target, backup = result
@@ -3058,7 +3144,7 @@ class EditorServer(ThreadingHTTPServer):
                             binding_result["createdNew"] = create_new
                             binding_result["previousBinding"] = {
                                 "bindingGeneration": generation, "sourceMediaId": previous_source,
-                                "contentRevision": revision.token,
+                                "contentRevision": revision.token if revision else None,
                             }
                         binding_result.update(self._project_binding_payload_locked())
                         binding_result.update(ok=True, committed=not backup_only, warnings=warnings,
@@ -3068,8 +3154,8 @@ class EditorServer(ThreadingHTTPServer):
                     # Keep only the last confirmed receipt, never the project body.
                     if not backup_only and (generation == self.binding_generation or rebound):
                         self.last_save_receipt = (
-                            (request_id, revision.token, binding_result.copy())
-                            if request_id and binding_result and revision else None
+                            (request_id, revision.token if revision else None, binding_result.copy())
+                            if request_id and binding_result and (revision or draft_target) else None
                         )
                     return result
                 finally:
@@ -3100,10 +3186,15 @@ class EditorServer(ThreadingHTTPServer):
             return receipt[2].copy()
 
     def _save_project_locked(self, project_data: dict, filename: str | None, *, backup_limit: int | None,
-                             backup_only: bool, warnings: list[str]) -> tuple[Path, Path | None]:
+                             backup_only: bool, warnings: list[str], draft_target: Path | None = None,
+                             preserve_absolute_media: bool = False) -> tuple[Path, Path | None]:
         if self.sample_path is not None and self.project.json_path is not None and self.project.json_path.resolve() == self.sample_path:
             raise SaveProjectError("示例工程不会保存，请使用另存为保留修改")
-        if not self.project.json_path:
+        # A detached draft must never inherit the previous project's paths, media or caches.
+        base = self.project if draft_target is None else ServerProject(
+            {}, None, None, self.project.sticker_root, self.project.stickers,
+        )
+        if draft_target is None and not base.json_path:
             raise SaveProjectError("当前服务器没有绑定工程文件；请先导出 .mosp 工程，再重新打开该文件")
         if backup_limit is not None and (type(backup_limit) is not int or not 1 <= backup_limit <= 1000):
             raise SaveProjectError("最大保存版本数必须为 1–1000 的整数")
@@ -3111,25 +3202,34 @@ class EditorServer(ThreadingHTTPServer):
             raise SaveProjectError("备份必须使用当前绑定工程与有效的版本数")
         if not isinstance(project_data, dict):
             raise SaveProjectError("工程必须是 JSON 对象")
-        if (self.project.source_schema == PROJECT_SCHEMA and not self.project.requires_identity_upgrade
-                and isinstance(self.project.data.get("speakers"), list) and not isinstance(project_data.get("speakers"), list)):
+        if (base.source_schema == PROJECT_SCHEMA and not base.requires_identity_upgrade
+                and isinstance(base.data.get("speakers"), list) and not isinstance(project_data.get("speakers"), list)):
             raise SaveProjectError("$.speakers: 保存请求缺少工程身份表，请使用支持说话人身份的编辑器重新打开工程")
         try:
             normalized_project = normalize_project(project_data)
         except ProjectValidationFailed as error:
             raise SaveProjectError(str(error)) from error
 
-        source = self.project.json_path
-        target = safe_project_filename(source.parent, filename) if filename is not None else source
+        source = base.json_path
+        if draft_target is not None:
+            target = draft_target
+        else:
+            assert source is not None
+            target = safe_project_filename(source.parent, filename) if filename is not None else source
         new_target = target != source
-        requires_migration = self.project.requires_migration_save_as
+        requires_migration = base.requires_migration_save_as
         if requires_migration and (not new_target or backup_only):
             raise SaveProjectError("旧格式工程需要另存为新的 v2 工程文件，原文件不会被覆盖")
-        expected = self.project.disk_revision
-        if expected is None:
+        expected = base.disk_revision
+        if draft_target is None and expected is None:
             raise ProjectRevisionConflict()
-        normalized_project = rebase_project_media(normalized_project, target, source_project_path=source)
-        keep_source = self.project.retain_source_for_save(normalized_project)
+        # This only affects serialization. A path in a save request never grants
+        # permission to read or serve a new source in the current editor.
+        media = normalized_project.get("media")
+        keep_absolute = preserve_absolute_media or media == base.data.get("media")
+        if not (keep_absolute and isinstance(media, str) and Path(media).is_absolute()):
+            normalized_project = rebase_project_media(normalized_project, target, source_project_path=source)
+        keep_source = base.retain_source_for_save(normalized_project)
         content = serialize_project_snapshot(normalized_project)
         with project_write_lock(target):
             if backup_only:
@@ -3137,7 +3237,7 @@ class EditorServer(ThreadingHTTPServer):
                 return target, write_backup_content(target, content, backup_limit)
 
             # The serialized snapshot excludes runtime caches. Restore them only in memory.
-            _restore_runtime_inline_caches(self.project.data, normalized_project)
+            _restore_runtime_inline_caches(base.data, normalized_project)
             try:
                 published = publish_project(target, content.encode("utf-8"), None if new_target else expected)
             except FileExistsError as error:
@@ -3145,7 +3245,7 @@ class EditorServer(ThreadingHTTPServer):
             self.project_write_generation += 1
             # The commit point has passed. Publish the exact receipt and runtime
             # state before optional version history or recent-project I/O.
-            saved_project = replace(self.project, data=normalized_project, json_path=target,
+            saved_project = replace(base, data=normalized_project, json_path=target,
                                     disk_revision=published.revision, import_changes=(),
                                     source_schema=PROJECT_SCHEMA, requires_identity_upgrade=False,
                                     requires_cue_style_upgrade=False)
@@ -4286,6 +4386,11 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
             if filename is not None and not isinstance(filename, str):
                 raise SaveProjectError("文件名格式不正确")
             create_new = request.get("createNew") is True
+            if "draftSaveTicket" in request:
+                try:
+                    self._check_request_token(request)
+                except PermissionError as error:
+                    return reject(HTTPStatus.FORBIDDEN, "invalid_token", str(error))
             if create_new and not filename:
                 raise SaveProjectError("另存为需要新的文件名")
             binding_result = {}
@@ -5367,6 +5472,9 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
         try:
             request = self.read_json_request()
             applied = self._apply_settings_request(request)
+        except PermissionError as error:
+            self.send_json(HTTPStatus.FORBIDDEN, {"ok": False, "error": str(error)})
+            return
         except (UnicodeDecodeError, json.JSONDecodeError, ValueError, OSError) as error:
             self.send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": str(error)})
             return
@@ -5612,6 +5720,14 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
 
     def _apply_settings_request(self, request: dict[str, object]) -> bool:
         """Apply at most one settings action; returns False when nothing was requested."""
+        if "webviewPreferences" in request:
+            self._check_request_token(request)
+            self.editor_server.set_webview_preferences(request["webviewPreferences"])
+            return True
+        if "aiPreferences" in request:
+            self._check_request_token(request)
+            self.editor_server.set_ai_preferences(request["aiPreferences"])
+            return True
         enabled = request.get("autoOpenLastProject")
         if enabled is not None:
             if not isinstance(enabled, bool):
@@ -5802,6 +5918,7 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
                 project_binding=project_binding,
                 agent_bridge=self.editor_server.agent_bridge.enabled,
                 sticker_revision=sticker_revision,
+                webview=parse_qs(url.query).get("maw-webview") == ["1"],
                 native_burn=self.editor_server.native_burn is not None,
                 sample_session=bool(project.json_path is not None and self.editor_server.sample_path is not None
                                     and project.json_path.resolve() == self.editor_server.sample_path),

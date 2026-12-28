@@ -230,8 +230,9 @@ test('real conflicting writers preserve the stale editor on close', async ({ pag
     expect(await page.evaluate(() => window.closeResult)).toBe(false);
     expect(await page.evaluate(() => MaweServerSave.hasUnsavedProjectChanges())).toBe(true);
     expect(readFileSync(path, 'utf8')).toBe(newest);
-    await page.evaluate(() => { window.prompt = () => 'kept-copy.mosp'; });
     await page.locator('.hint-save-conflict .hint-project-action').first().click();
+    await page.locator('#project-filename').fill('kept-copy.mosp');
+    await page.locator('#project-filename').press('Enter');
     await expect(page.locator('#json-name')).toHaveText('kept-copy.mosp');
     await expect(page.locator('.hint-save-conflict')).toHaveCount(0);
     const copy = join(temp, 'kept-copy.mosp');
