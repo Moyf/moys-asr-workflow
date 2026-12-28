@@ -3224,6 +3224,7 @@ class LauncherApi:
                 cancel_event=cancel_event,
                 on_event=self._emit,
                 transcribe=self._transcribe_with_background_thumbnails,
+                align=self._align_transcription_result,
                 env_path=self.paths.env_path,
                 ffmpeg_path=_postprocess_ffmpeg(self.paths.env_path),
                 ocr_runtime_root=self._ocr_runtime_status().path,
