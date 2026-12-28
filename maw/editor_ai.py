@@ -770,11 +770,13 @@ class AiTaskManager:
         env_path: Path,
         *,
         runners: Mapping[str, TaskRunner] | None = None,
+        usage_path: Path | None = None,
         history_limit: int = MAX_TASK_HISTORY,
         ttl_seconds: float = TASK_TTL_SECONDS,
     ) -> None:
         self.env_path = env_path
         self.runners = dict(runners if runners is not None else TASK_RUNNERS)
+        self.usage_path = usage_path
         self.history_limit = history_limit
         self.ttl_seconds = ttl_seconds
         self._lock = threading.Lock()
@@ -891,7 +893,10 @@ class AiTaskManager:
                 task.updated_at = time.time()
 
         try:
-            result = runner(self.env_path, task.payload, report, event.is_set)
+            from maw.editor_ai_usage import TrackUsage
+
+            with TrackUsage(self.usage_path, task.kind):
+                result = runner(self.env_path, task.payload, report, event.is_set)
         except LlmClientError as error:
             with self._lock:
                 if task.status != TASK_STATUS_CANCELLED:

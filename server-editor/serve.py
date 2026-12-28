@@ -2333,7 +2333,7 @@ class EditorServer(ThreadingHTTPServer):
 
         with self.settings_lock:
             if self._ai_tasks is None:
-                self._ai_tasks = AiTaskManager(DEFAULT_ENV_PATH)
+                self._ai_tasks = AiTaskManager(DEFAULT_ENV_PATH, usage_path=default_app_data_root() / "editor-ai-usage.sqlite3")
             return self._ai_tasks
 
     def shutdown(self) -> None:
@@ -5868,6 +5868,16 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
             from maw.editor_ai import read_settings
 
             self.send_json(HTTPStatus.OK, read_settings(DEFAULT_ENV_PATH))
+            return
+        if path == "/api/ai/usage":
+            import sqlite3
+            from maw.editor_ai_usage import read_usage
+
+            try:
+                calls = read_usage(default_app_data_root() / "editor-ai-usage.sqlite3")
+                self.send_json(HTTPStatus.OK, {"ok": True, "calls": calls})
+            except (sqlite3.Error, OSError):
+                self.send_json(HTTPStatus.SERVICE_UNAVAILABLE, {"ok": False})
             return
         if path == "/api/ai/tasks":
             self.send_json(HTTPStatus.OK, self.editor_server.ai_tasks.snapshot())

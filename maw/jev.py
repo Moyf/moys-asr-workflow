@@ -11,7 +11,7 @@ from pathlib import Path
 
 import requests
 
-from maw import postprocess_llm as llm
+from maw import editor_ai_usage, postprocess_llm as llm
 from maw.asr_errors import api_key_error_code
 from maw.gui_config import load_env, save_env
 
@@ -155,6 +155,8 @@ def _llm_choice(config, key, left, right, cancel):
     ], **params}
     if stream:
         body.update(stream=True, incremental_output=True)
+        if editor_ai_usage.tracking() and llm.connection_service(settings.base_url) == "qwen":
+            body["stream_options"] = {"include_usage": True}
     headers = llm._request_headers(settings, streaming=stream)
     if not key:
         headers.pop("Authorization", None)
@@ -163,6 +165,8 @@ def _llm_choice(config, key, left, right, cancel):
         if response.status_code != 200:
             raise ValueError("LLM")
         data = llm._read_stream_response(response, lambda *_: None, settings=settings, is_cancelled=cancel) if stream else response.json()
+        if isinstance(data, dict):
+            editor_ai_usage.record_usage(settings, data.get("usage"))
         return llm._response_content(data).strip().lower()
 
 
@@ -213,7 +217,10 @@ def run_spacing(path, payload, report, cancel):
                     raise PermissionError
                 if response.status_code != 200:
                     raise ValueError
-                result = response.json()["answers"]["spacing"]["choice"]
+                data = response.json()
+                if isinstance(data, dict):
+                    editor_ai_usage.record_usage(llm.LlmSettings(config["provider"], "", "", model), data.get("usage"))
+                result = data["answers"]["spacing"]["choice"]
     except PermissionError:
         if automatic and not cancel():
             return {"useLocal": True}

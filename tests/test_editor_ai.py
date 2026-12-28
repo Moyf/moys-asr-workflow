@@ -130,6 +130,53 @@ class _EditorAiTaskTestBase(unittest.TestCase):
 
 
 class EditorAiTaskManagerTests(_EditorAiTaskTestBase):
+    def test_usage_counts_completion_responses_across_tasks_without_project_data(self) -> None:
+        from maw import editor_ai_usage, postprocess_llm as llm
+
+        path = self.env_path.parent / "calls.sqlite3"
+        settings = llm.LlmSettings("deepseek", "", "https://api.deepseek.com", "deepseek-flash")
+        response = mock.Mock()
+        usage = {"prompt_tokens": 2800, "completion_tokens": 900, "prompt_cache_hit_tokens": 500}
+        response.response.json.return_value = {"usage": usage, "secret": "private text"}
+        response.response.iter_lines.return_value = [
+            b'data: {"choices":[{"delta":{"content":"test"}}]}',
+            b'data: {"choices":[],"usage":{"prompt_tokens":2,"completion_tokens":3}}', b'data: [DONE]']
+
+        def run(_path, _payload, _report, cancel):
+            with mock.patch.object(llm, "_post_completion_request", return_value=response):
+                for callback in (None, mock.Mock()):
+                    llm._request_completion_once(settings, "private text", [], on_delta=callback, is_cancelled=cancel)
+            return {}
+
+        manager = editor_ai.AiTaskManager(self.env_path, runners={"ai-chat": run}, usage_path=path)
+        task = manager.submit("ai-chat", {})
+        self.assertTrue(manager.wait_until_idle())
+        self.assertEqual(manager.snapshot(task["id"])["status"], "done")
+        editor_ai_usage.record_usage(settings, usage)  # no active editor task
+        calls = editor_ai_usage.read_usage(path)
+        self.assertEqual([item["total"] for item in calls], [5, 3700])
+        self.assertAlmostEqual(calls[1]["low"], 0.00591)
+        self.assertAlmostEqual(calls[1]["high"], 0.01182)
+        self.assertNotIn("private text", json.dumps(calls))
+        self.assertNotIn("https:", json.dumps(calls))
+
+    def test_usage_missing_totals_and_non_official_hosts_are_not_free(self) -> None:
+        from maw import editor_ai_usage, postprocess_llm as llm
+
+        path = self.env_path.parent / "calls.sqlite3"
+        with editor_ai_usage.TrackUsage(path, "ai-proofread"), mock.patch.object(editor_ai_usage, "_LIMIT", 3):
+            qwen = llm.LlmSettings("qwen", "", "https://dashscope.aliyuncs.com/compatible-mode/v1", "qwen-plus")
+            editor_ai_usage.record_usage(qwen, None)
+            editor_ai_usage.record_usage(qwen, {"prompt_tokens": 1000, "completion_tokens": 100})
+            editor_ai_usage.record_usage(qwen, {"prompt_tokens": -1, "completion_tokens": False})
+            editor_ai_usage.record_usage(llm.LlmSettings("custom", "", "https://example.invalid", "deepseek-flash"),
+                                         {"input_tokens": 5, "output_tokens": 7})
+        custom, missing, official = editor_ai_usage.read_usage(path)
+        self.assertIsNone(missing["total"])
+        self.assertEqual(custom["total"], 12)
+        self.assertIsNone(custom["low"])
+        self.assertAlmostEqual(official["low"], 0.001)
+
     def test_submit_unknown_kind_is_rejected(self) -> None:
         manager = editor_ai.AiTaskManager(self.env_path)
         with self.assertRaises(editor_ai.AiTaskError):
@@ -228,6 +275,14 @@ class EditorAiHandlerTests(_EditorAiTaskTestBase):
         handler.read_json_request = mock.Mock(return_value=request)
         return handler
 
+    def test_usage_get_reads_local_calls_without_creating_a_database(self) -> None:
+        handler = self._handler({})
+        handler.path = "/api/ai/usage"
+        with mock.patch.object(server_editor, "default_app_data_root", return_value=self.env_path.parent):
+            handler.handle_request(include_body=True)
+        handler.send_json.assert_called_once_with(200, {"ok": True, "calls": []})
+        self.assertFalse((self.env_path.parent / "editor-ai-usage.sqlite3").exists())
+
     def test_task_poll_sends_only_one_response(self) -> None:
         handler = self._handler({})
         handler.path = "/api/ai/tasks"
@@ -302,7 +357,7 @@ class EditorAiHandlerTests(_EditorAiTaskTestBase):
             manager.assert_not_called()
             self.assertIs(server.ai_tasks, manager.return_value)
             self.assertIs(server.ai_tasks, manager.return_value)
-            manager.assert_called_once_with(self.env_path)
+            manager.assert_called_once_with(self.env_path, usage_path=server_editor.default_app_data_root() / "editor-ai-usage.sqlite3")
 
     def test_start_ai_task_requires_token_and_kind(self) -> None:
         handler = self._handler({"requestToken": "wrong", "kind": "test-connection"})

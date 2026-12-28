@@ -18,6 +18,7 @@ from urllib.parse import urlparse
 import requests
 from requests.exceptions import HTTPError, JSONDecodeError, RequestException
 
+from maw import editor_ai_usage
 from maw.asr_errors import api_key_error_code
 from maw.project_preview import JsonValue
 
@@ -489,6 +490,8 @@ def _request_completion_once(
     streaming = on_delta is not None
     if streaming:
         payload["stream"] = True
+        if editor_ai_usage.tracking() and connection_service(endpoint) in {"deepseek", "openai", "qwen"}:
+            payload["stream_options"] = {"include_usage": True}
         if _provider_family(settings) == "qwen":
             # DashScope can otherwise repeat the full accumulated content in
             # every chunk, which is not useful for a live text area.
@@ -584,6 +587,7 @@ def _request_completion_once(
         ) from error
     if not isinstance(body, dict):
         raise LlmClientError("LLM response must be a JSON object")
+    editor_ai_usage.record_usage(settings, body.get("usage"))
     return body
 
 
@@ -1175,6 +1179,7 @@ def _read_stream_response(
         raise AssertionError("stream callback is required for an SSE response")
     content_parts: list[str] = []
     reasoning_parts: list[str] = []
+    usage = None
     # Read raw bytes and let _iter_sse_data decode as UTF-8 explicitly.
     # With decode_unicode=True, requests falls back to ISO-8859-1 for
     # text/event-stream responses without an explicit charset, which mangles
@@ -1192,6 +1197,8 @@ def _read_stream_response(
             ) from error
         if not isinstance(chunk, dict):
             continue
+        if isinstance(chunk.get("usage"), dict):
+            usage = chunk["usage"]
         error = chunk.get("error")
         if isinstance(error, dict):
             diagnostic = _bound_diagnostic(
@@ -1222,6 +1229,7 @@ def _read_stream_response(
             content_parts.append(content)
             on_delta("content", content)
     return {
+        **({"usage": usage} if usage is not None else {}),
         "choices": [
             {
                 "message": {
