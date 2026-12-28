@@ -450,7 +450,7 @@ try {
               bindingGeneration: result.bindingGeneration, sourceMediaId: result.sourceMediaId,
               thumbnailBinding: '', thumbnailBaseReady: false, thumbnailAutoPending: false });
             MaweServerSave.projectCheckpointed = true;
-          } else if (result.createdNew && !result.sourceDetached) {
+          } else if (result.sourceDetached === false) {
             MaweServerSave.adoptServerProjectBinding(result);
             Object.assign(config, { bindingGeneration: result.bindingGeneration, sourceMediaId: result.sourceMediaId,
               thumbnailBinding: result.thumbnailBinding, thumbnailBaseReady: result.thumbnailBaseReady,
@@ -611,8 +611,7 @@ return markProjectSaved(handle.name, null, { silent, contentFingerprint, epoch: 
 
   async function prepareSampleMedia(current) {
     const config = MaweBoot.SERVER_CONFIG;
-    if (!config?.sampleSession || (MaweProjectMediaInputs.currentMediaBlobUrl
-        && MaweProjectMediaInputs.currentMediaBlobUrl !== config.importedMediaUrl)) return;
+    if (!config?.sampleSession || MaweProjectMediaInputs.currentMediaBlobUrl) return;
     const controller = new AbortController();
     let timer;
     const timeout = new Promise((_, reject) => {
@@ -677,15 +676,18 @@ return markProjectSaved(handle.name, null, { silent, contentFingerprint, epoch: 
         }
         if (!current()) return false;
         await prepareSampleMedia(current);
-        const json = buildProjectJsonForSave({ forFileExport: true });
-        if (json === null) return false;
         if (handle) {
           await MaweHost.files.writeBlob(handle, () => {
             if (!current()) throw new DOMException('工程已切换', 'AbortError');
-            return new Blob([json], { type: 'application/json;charset=utf-8' });
+            prepareGesturesForSave(false);
+            flushInlineEditsForSave();
+            return new Blob([MaweJsonRepair.buildJson({ forFileExport: true })], { type: 'application/json;charset=utf-8' });
           }, { projectMode: 'new' });
           return current();
         }
+        flushInlineEditsForSave();
+        const json = buildProjectJsonForSave({ forFileExport: true });
+        if (json === null) return false;
         return await MaweExportTimeline.downloadFile(json, `${MaweBoot.FILENAME_BASE}.mosp`, 'application/json', {
           desc: 'MOSE 工程文件', types: { 'application/json': ['.mosp', '.json'] }
         }, { usePicker: false });

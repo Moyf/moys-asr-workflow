@@ -441,10 +441,25 @@ export function initEditorI18n(startupStatus = 'ready') {
     }
     match = /^合并\s+(\d+)\s+条字幕$/.exec(text);
     if (match) return msg('feedback.merge.0.subtitles', match[1]);
+    const plural = count => lang === EN && count !== '1' ? 's' : '';
+    match = /^已移动 (\d+) 条字幕$/.exec(text);
+    if (match) return msg('feedback.moved.cues', match[1], plural(match[1]));
+    match = /^已分配表情包「(.+)」$/.exec(text);
+    if (match) return msg('feedback.sticker.assigned', match[1]);
+    match = /^ASS 样式 · (\d+) 条(?:，跳过 (\d+) 条)?$/.exec(text);
+    if (match) return msg('feedback.ass.batch.label', match[1], match[2] ? msg('feedback.ass.batch.skip', match[2]) : '');
+    match = /^已修改 (\d+) 条字幕的 ASS (样式|位置|大小)(?:，跳过 (\d+) 条)?$/.exec(text);
+    if (match) {
+      const field = { 样式: 'feedback.ass.style', 位置: 'feedback.ass.position', 大小: 'feedback.ass.scale' }[match[2]];
+      return msg('feedback.ass.batch.updated', match[1], msg(field), plural(match[1]), match[3] ? msg('feedback.ass.batch.skip', match[3]) : '');
+    }
+    match = /^已清除 (\d+) 条字幕的颜色$/.exec(text);
+    if (match) return msg('feedback.color.cleared', match[1], plural(match[1]));
+    match = /^已(禁用|启用) (\d+) 条$/.exec(text);
+    if (match) return msg(match[1] === '禁用' ? 'feedback.cues.disabled' : 'feedback.cues.enabled', match[2], plural(match[2]));
     match = /^已合并\s+(\d+)\s+条副字幕(，原绑定已解除)?$/.exec(text);
     if (match) return msg('feedback.merged.0.secondary.subtitle.1.2', match[1], match[1] === '1' ? '' : (lang === EN ? 's' : ''), match[2] ? msg('feedback.previous.bindings.were.removed') : '');
     match = /^已合并\s+(\d+)\s+条(?:，(.+))?$/.exec(text);
-    const plural = count => lang === EN && count !== '1' ? 's' : '';
     const deletionImpact = part => {
       const deletion = /^删除\s*(\d+)\s*条副字幕(并解除相关绑定)?$/.exec(part);
       return deletion ? msg('feedback.deleted.0.secondary.subtitle.1.2', deletion[1], plural(deletion[1]),

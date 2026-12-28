@@ -691,12 +691,14 @@ export function initMaweTextProcess() {
         if (trackId) extensionChanged = true;
       }
       if (extensionChanged) MaweMultiSubtitleCore.markMultiSubtitleDirty();
-      command.commit({ cueList: true, waveform: 'overlay', preview: 'update' });
-      MaweHistory.updateUndoRedoButtons();
-      MaweHint.flashHint(affected
-        ? '已应用文本处理：' + changes.length + ' 条字幕，' + affected + ' 条字词时间码未能完整保留'
-        : '已应用文本处理：' + changes.length + ' 条字幕', affected ? 'warning' : 'success');
-    });
+      command.commit({ cueList: true, waveform: 'overlay', preview: 'update' }, {
+        text: affected
+          ? '已应用文本处理：' + changes.length + ' 条字幕，' + affected + ' 条字词时间码未能完整保留'
+          : '已应用文本处理：' + changes.length + ' 条字幕',
+        type: affected ? 'warning' : 'success',
+        undo: changes.length > 1,
+      });
+    }, { captureView: true });
   }
 
   $('text-process-btn').addEventListener('click', () => openTextProcessModal());
@@ -978,6 +980,16 @@ export function initMaweTextProcess() {
 
   // 换轨可能带来同 ID 的字幕；只接受仍在叠加轨内的右键目标对象。
   function resolveWrapCharTargets(scope) {
+    if (scope?.kind === 'selection') {
+      const overlay = getOverlayTrack();
+      const mainSet = new Set(AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments);
+      const overlaySet = new Set(overlay?.segments);
+      if (scope.main.some(item => !mainSet.has(item)) || scope.overlay.some(item => !overlaySet.has(item))) return [];
+      return [
+        ...scope.main.map(segment => ({ segment, overlay: null })),
+        ...scope.overlay.map(segment => ({ segment, overlay })),
+      ];
+    }
     if (scope?.kind === 'overlay') {
       const overlay = getOverlayTrack();
       const { segment } = scope;
@@ -1000,7 +1012,7 @@ export function initMaweTextProcess() {
     if (MaweInlineEdit.editingState) finishEdit(true);
     const targets = resolveWrapCharTargets(scope);
     if (!targets.length) {
-      if (scope?.kind === 'overlay') MaweHint.flashHint('请先选择要处理的字幕', 'invalid');
+      if (scope?.kind === 'overlay' || scope?.kind === 'selection') MaweHint.flashHint('请先选择要处理的字幕', 'invalid');
       return;
     }
     const { wrapCharsAroundText } = AsrEditorUtils;
@@ -1041,7 +1053,7 @@ export function initMaweTextProcess() {
   function openWrapCharsModal(scope) {
     if (MaweState.projectLoadPending) return;
     if (MaweInlineEdit.editingState) finishEdit(true);
-    const targets = scope?.kind === 'overlay'
+    const targets = scope?.kind === 'overlay' || scope?.kind === 'selection'
       ? scope
       : [...(Array.isArray(scope) ? scope : MaweSelection.selectedIdxs)];
     if (!resolveWrapCharTargets(targets).length) {

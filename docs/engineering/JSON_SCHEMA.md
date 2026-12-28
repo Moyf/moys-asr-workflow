@@ -130,6 +130,7 @@ v1.5 是历史输入，使用顶层 `segments`、`overlay_track`、`multi_subtit
   "language": "en",
   "language_source": "detected",
   "split_mode": "word",
+  "asr_limits": {"max_len": 18, "max_words": 13},
   "timestamp_granularity": "word",
   "model": "...",
   "preserve_punctuation": true,
@@ -177,6 +178,7 @@ v1.5 是历史输入，使用顶层 `segments`、`overlay_track`、`multi_subtit
 | `language_source` | `string` | 否 | 语言来源：`detected`（模型返回）、`hint`（用户提示）、`inferred`（从文字脚本推断）或 `unknown`（未知）。中文翻译预过滤仅信任前两种来源，并在全文有假名或谚文时停用 |
 | `preserve_punctuation` | `boolean` | 否 | 历史兼容字段，继续读取与保存；文稿驱动对齐仍写入 `true`。当前 MAWE 打开所有工程均保留标点，不论此字段为 `true`、`false` 或缺省，都不自动改写字幕与 items 原文；用户主动编辑 / 文本处理仍有效。此字段是 v1 的可选扩展，不改变整数毫秒契约 |
 | `split_mode` | `string` | 否 | 切句计量方式：`continuous`（字符型，如中文）或 `word`（单词型，如英文） |
+| `asr_limits` | `object` | 否 | 转写时的长度设置。存在时含正整数 `max_len`（正文字数，不计空白与标点）和 `max_words`（单词数）。AI 重新断句默认复用，不随自定义断句上限改变。旧工程可省略 |
 | `timed_text_edit_view` | `string` | 否 | 纯文本编辑视图：`rows`（逐条，默认）或 `single`（整体）。默认 `rows` 保存时省略；切换视图计入工程修改，切回保存值恢复干净；非法类型或枚举在导入边界拒绝。当前字幕含换行而不能整体编辑时，仅在界面暂用逐条视图，不覆盖工程偏好 |
 | `timestamp_granularity` | `string` | 否 | 时间码粒度：`char`、`word`、`segment` 或 `unknown`。只有整段 start/end 的模型使用 `segment`；这类工程的字幕段可以没有 `items`，超长段可能已按标点（连续语言）或单词数（单词型）二次拆分，段内时间是插值近似值（不携带 `items` 冒充词级精度） |
 | `model` | `string` | 否 | ASR 模型名，如 `qwen3-asr`。仅用于显示 |
@@ -194,9 +196,13 @@ v1.5 是历史输入，使用顶层 `segments`、`overlay_track`、`multi_subtit
 
 `media_metadata.source_fingerprint` 是可选的原片全内容摘要：`content-v1:` 加 64 个小写十六进制字符。按顺序将每 4 MiB（尾块按实际长度）的 SHA-256 原始 32 字节结果，接在文件大小（8 字节无符号大端）之后，再计算一次 SHA-256。浏览器与本机算法相同，所有原片字节都参与，播放代理和试听轨不参与。`sample-v1` 等历史抽样结果不能作为自动重连的凭据。
 
-工程 `media` 始终指原片。优先解析工程相对路径；有摘要时，即使原路径仍存在也须核对。旧工程未记摘要时仍可用明确且存在的原路径，但不能自动认领同名候选。原路径失效后，只有同扩展名且全内容相符的本地候选可自动重连。浏览器换片时若无法计算摘要，`media_metadata.source_confirmation_required: true` 使旧关联失效，需手动重连。打开不会自动修改磁盘文件；保存或明确记住关联时记录新证据，旧格式无须提前升级。
+工程 `media` 指向实际用于处理和导出的源媒体。优先解析工程相对路径；有摘要时，即使原路径仍存在也须核对。旧工程未记摘要时仍可用明确且存在的原路径，但不能自动认领同名候选。原路径失效后，只有同扩展名且全内容相符的本地候选可自动重连。浏览器换片时若无法计算摘要，`media_metadata.source_confirmation_required: true` 使旧关联失效，需手动重连。打开不会自动修改磁盘文件；保存或明确记住关联时记录新证据，旧格式无须提前升级。
 
-Launcher 只预检大文件，Editor 后台逐块核对，关闭服务或切换请求可取消未完成的读取。本机仅在本进程内对未变的文件对象复用核对结果；对象、大小、修改时间或系统变更时间变化时失效。不能确认变更时间时不复用。FLV 播放缓存分别核对原片和代理摘要；试听轨、试听波形与缓存地址不写入工程，不改 `selected_audio_track`、静音扫描或导出选轨规则。
+1.x 浏览器拖入的文件可能只有文件名和 `browser_media_reference` 抽样记录。2.0 打开这样的工程时会请用户重新确认原片，即使目录里有同名媒体也不自动关联。确认后以完整内容指纹替代旧记录，取消、失败或仅打开时不覆盖原工程。旧工程首次保存 v2 时仍须另存。
+
+变码率 MP3 成功转换后，工程目录中的 M4A 是新工程保存的音频源。文件引用、内容摘要和运行时校验信息都指向同一个 M4A，处理音轨为 0。原 MP3 保留。需要首次另存的旧工程若显式记住重连，只记住用户选择的原 MP3，另存时才把 M4A 引用写入新工程。
+
+Launcher 只预检大文件，Editor 后台逐块核对，关闭服务或切换请求可取消未完成的读取。本机只在同一进程内复用未变文件的核对结果。文件对象、大小、修改时间或系统变更时间变化时，原结果失效。无法确认变更时间时不复用。Windows 还要核对文件的更新序列号（USN）。有写入者、可写映射或无法取得有效序列号时，重新读取文件，不复用之前的摘要。FLV 播放缓存分别核对原片和代理摘要；试听轨、试听波形与缓存地址不写入工程，不改 `selected_audio_track`、静音扫描或导出选轨规则。
 
 换源或重定位后 `media_metadata.cache_policy: "content-v1"` 表示不要读写仅按原路径和时间认领的旧波形、频谱与响度缓存。清理旧内联数据，按核对后的原片、处理轨和采样密度重新提取并在进程内有限复用；旧 `.mopeaks`、`.quapeaks` 和 `.ReaPeaks` 留在原处。缺少已核对的缓存时，对齐工具不自行开始 FFmpeg 扫描。
 
@@ -344,6 +350,7 @@ Launcher 只预检大文件，Editor 后台逐块核对，关闭服务或切换�
   "schema": "moy.asr.editor.workspace.v1",
   "preset": "custom",
   "selectedPreset": "cinema",
+  "hiddenModules": ["cues"],
   "waveformMode": "basic",
   "waveformSettings": { "visibleSeconds": 20, "secondsPerRow": 10, "rowHeight": 120, "waveformScale": 1, "waveformScaleAuto": true, "side": "left", "disabledDisplay": "dim", "showGroupBadges": true, "dragPlayhead": true },
   "editorDisplay": { "cueListShowIndex": true, "cueListShowTime": true, "cueListShowSticker": false, "cueListShowCharcount": true, "cueEditorShowNavigation": false, "cueEditorShowTimeActions": true, "cueEditorShowSticker": false },
@@ -380,6 +387,7 @@ Launcher 只预检大文件，Editor 后台逐块核对，关闭服务或切换�
 
 - `preset` 是**渲染器**，决定这份窗口布局如何绘制：`classic`（标准堆叠网格）、`wave-right`（右侧整列波形网格）或 `custom`（由 `tree` 渲染；「字幕列表编辑」「大荧幕布局」与用户自定义工作区都走这条路）。未知值回退到 `wave-right`。
 - `selectedPreset` 记录用户最后在**工作区下拉框**选择的项：内置工作区为 `classic` / `wave-right` / `three-fold` / `cinema`（大荧幕布局），本机命名工作区为 `saved:<名称>`。它与 `tree` 一起保存，使内部以 `custom` 渲染的工作区在重开工程后仍显示用户所见的名称。
+- `hiddenModules` 可选，列出隐藏的分区 ID，可取 `player`、`panel`、`cues`、`wave`。缺省为空数组。忽略未知值和重复值，若全部隐藏则恢复全部显示。布局树仍保留所有分区。隐藏时临时按 `custom` 布局渲染，保留原预设，显示全部分区后恢复。主动编辑布局或拖动自定义分隔条时才保存为自定义布局。
 - `waveformMode` 可为 `multi`（多行）或 `basic`（单行）。工作区中存在该字段时随恢复一并切换；缺失时保持当前浏览器设置。
 - `waveformSettings` 保存波形区数值与显示偏好：基础模式窗口长度、多行每行长度及高度、振幅、振幅是否仍由响度自动决定、左右侧、禁用字幕显示、分组徽章与拖动播放头。字段缺失时保持浏览器本机设置。
 - `waveformScaleAuto` 决定编辑器要不要用媒体响度统计给波形定垂直缩放：**缺失按 `true` 处理**，让老工程升级后也能吃到自动缩放；只有用户在波形设置里手动调过振幅才写 `false`，此后不再覆盖他调的值。它必须落在这个**工程内**的 workspace 块里而不是浏览器偏好：`waveformScale` 的活跃值同时存在 `localStorage`，是跨工程共享的，所以"等于默认值"和"哨兵值"都无法判断*本*工程是否已定过振幅。
@@ -856,7 +864,7 @@ v2 工程可在根字段 `styles` 保存 ASS 样式快照，轨道的 `style.sty
 - `scale` 是整体缩放倍率，范围 `0.10–5.00`，归一化到两位小数；`1.00` 是默认值并省略。它统一缩放字体、句内相对字号、字距、描边、阴影和字号动画目标。只设置 `scale` 不创建 `pos`，字幕继续参与全局自动排布、避碰与整体适配。
 - `pos` 存储当前 ASS `PlayResX / PlayResY` 画布坐标，必须同时包含有限数字 `x` 和 `y`；允许历史工程中的小数、负值与画布外位置。编辑器显示坐标为整数，新输入、方向键微调和拖动保存时四舍五入到整数；读取旧小数或只改大小时不自动改写坐标。显式 `pos` 优先于方案 `move` 与自动排布，该句导出为固定 `\pos` 事件，不参与自动组平移或避碰。
 - 逐句不保存 `an`；文字块附着点由该句有效 ASS 样式的 alignment 规定，拖动、缩放、预览与导出始终共用该锚点。震动叠加时保存基准坐标，不包含瞬时抖动偏移。
-- 重置大小只清除 `scale`，重置定位只清除 `pos`；未设置位置时隐藏定位控件，副字幕与叠加字幕选中后仍显示倍率入口。选择或原地点选不写位置覆盖。
+- 重置大小只清除 `scale`，重置定位只清除 `pos`。批量操作逐条更新当前轨目标字幕的覆盖，不新增批量字段。选择或原地点选不写位置覆盖。
 - 不存在或空对象表示样式默认；规范化与保存不写空对象。非数字、非有限或超范围的倍率、非法坐标、缺少任一坐标或逐句 `an` 被拒绝。普通预览和 SRT 不消费该字段。
 - 拆分（包括复制/渐进拆分）两端各自深拷贝原覆盖；合并取时间顺序中最左句的完整覆盖，左句没有覆盖时合并结果也没有覆盖。复制/历史记录不得共享嵌套 `pos` 对象。主副/主叠换轨保留元数据，各轨均应用逐句定位与缩放。
 

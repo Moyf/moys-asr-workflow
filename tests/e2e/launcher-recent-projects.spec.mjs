@@ -359,6 +359,15 @@ test('recent project preview expands, searches all files and routes the inline d
   await expect.poll(() => page.evaluate(() => window.__recentUpdates.at(-1))).toEqual({action: 'remove', path: projects[1].path});
 });
 
+test('legacy sample badge remains visible and changes language', async ({page}, testInfo) => {
+  await openLauncher(page, [{path: 'D:/Demo/sample.mosp', name: 'sample.mosp', isSample: true}]);
+  const row = page.locator('#recentProjectList .recent-project-row');
+  await expect(row).toContainText('示例');
+  await row.screenshot({path: testInfo.outputPath('legacy-sample-badge.png')});
+  await page.locator('#interfaceLanguage').selectOption('en', { force: true });
+  await expect(row).toContainText('Sample');
+});
+
 test('recent projects select paths, check media and translate missing badges', async ({page}, testInfo) => {
   await openLauncher(page);
   const rows = page.locator('#recentProjectList .recent-project-row');

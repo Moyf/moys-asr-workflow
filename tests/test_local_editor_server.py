@@ -10,6 +10,7 @@ import http.client
 import io
 import json
 import os
+import socket
 import struct
 import subprocess
 import sys
@@ -879,6 +880,14 @@ class LocalEditorServerTests(CompactContainerAssertions, unittest.TestCase):
             self.assertEqual(len(list(backup.parent.glob('*.mosp-bak'))), 2)
             self.assertEqual([p.path for p in server.settings.recent_projects], [target])
             self.assertIs(server_editor.remember_project(server.settings, backup), server.settings)
+
+    def test_editor_listens_without_reverse_dns(self) -> None:
+        with mock.patch("socket.getfqdn", side_effect=AssertionError("unexpected reverse DNS")):
+            with server_editor.EditorServer(("127.0.0.1", 0), _blank_project()) as server:
+                self.assertEqual(server.server_name, "127.0.0.1")
+                self.assertEqual(server.server_port, server.socket.getsockname()[1])
+                with socket.create_connection(("127.0.0.1", server.server_port), timeout=2):
+                    pass
 
     def setUp(self) -> None:
         self.temp_dir = tempfile.TemporaryDirectory()
@@ -2482,6 +2491,160 @@ class LocalEditorServerTests(CompactContainerAssertions, unittest.TestCase):
                 self.assertEqual(result["loudness"], loudness_payload)
             finally:
                 release_loader.set()
+                server.shutdown()
+                thread.join(timeout=2)
+
+    def test_mp3_upgrade_remembers_only_the_explicit_source_until_save_as(self) -> None:
+        converted = self.root / "converted.m4a"
+        converted.write_bytes(b"converted")
+        early_v2 = normalize_project(make_project([], project_fields={"media": self.media.name}))
+        early_v2.pop("speakers", None)
+        for raw in ({"media": self.media.name, "segments": []}, early_v2):
+            with self.subTest(schema=raw.get("schema")), mock.patch.object(
+                server_editor, "project_mp3_m4a", return_value=converted,
+            ):
+                self.project_path.write_text(json.dumps(raw), encoding="utf-8")
+                before = self.project_path.read_bytes()
+                project = server_editor.load_project(
+                    self.project_path, str(self.media), str(self.stickers),
+                    no_waveform=True, peaks_per_second=100, remember_media=True,
+                )
+                self.assertEqual(project.data["media"], converted.name)
+                self.assertEqual(project.data["media_metadata"]["source_fingerprint"], source_fingerprint(converted))
+                self.assertEqual(project.media_revisions, ((converted, server_editor.file_revision(converted)),))
+                self.assertEqual(self.project_path.read_bytes(), before)
+                server_editor.load_project(
+                    self.project_path, str(self.other_media), str(self.stickers),
+                    no_waveform=True, peaks_per_second=100, remember_media=True,
+                )
+                remembered = json.loads(self.project_path.read_text(encoding="utf-8"))
+                self.assertEqual(remembered, {
+                    **raw, "media": self.other_media.name,
+                    "media_metadata": {"source_fingerprint": source_fingerprint(self.other_media), "cache_policy": "content-v1"},
+                })
+                self.assertNotEqual(remembered["media_metadata"]["source_fingerprint"], source_fingerprint(converted))
+
+    def test_converted_audio_range_is_served_as_mp4_even_with_a_wrong_system_mime(self) -> None:
+        audio = self.root / "converted.m4a"
+        audio.write_bytes(b"converted")
+        with mock.patch.object(server_editor, "project_mp3_m4a", return_value=audio):
+            project = server_editor.load_project(
+                self.project_path, None, str(self.stickers), no_waveform=True, peaks_per_second=100,
+            )
+        with server_editor.EditorServer(("127.0.0.1", 0), project, no_waveform=True) as server:
+            thread = threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True)
+            thread.start()
+            try:
+                url = f"http://127.0.0.1:{server.server_address[1]}/media"
+                request = urllib.request.Request(url, headers={"Range": "bytes=2-5"})
+                with mock.patch.object(server_editor.mimetypes, "guess_type", return_value=("audio/x-m4a-latm", None)):
+                    with urllib.request.urlopen(request, timeout=5) as response:
+                        self.assertEqual(response.status, 206)
+                        self.assertEqual(response.headers["Content-Type"], "audio/mp4")
+                        self.assertEqual(response.read(), b"nver")
+            finally:
+                server.shutdown()
+                thread.join(timeout=2)
+
+    def test_mp3_conversion_failure_keeps_the_existing_project(self) -> None:
+        original = self.project_path.read_bytes()
+        with mock.patch.object(server_editor, "project_mp3_m4a", side_effect=server_editor.MediaConversionError("no space")):
+            project = server_editor.load_project(
+                self.project_path, None, str(self.stickers), no_waveform=True, peaks_per_second=100,
+            )
+        self.assertEqual(project.mp3_conversion, "failed")
+        self.assertEqual(project.media_path, self.media)
+        self.assertEqual(project.data["media"], self.media.name)
+        self.assertEqual(self.project_path.read_bytes(), original)
+
+    def test_mp3_rebind_returns_new_generation_when_auxiliary_writes_fail(self) -> None:
+        self.project_path.write_text(json.dumps(normalize_project(make_project([], project_fields={"media": self.media.name}))), encoding="utf-8")
+        project = server_editor.load_project(
+            self.project_path, None, str(self.stickers), no_waveform=True, peaks_per_second=100,
+        )
+        audio = self.root / "new.m4a"
+        audio.write_bytes(b"converted")
+        with server_editor.EditorServer(("127.0.0.1", 0), project, no_waveform=True) as server:
+            server.mp3_imports[audio.name] = (audio, server_editor._mp3_import_proof(audio))
+            server.settings_path = self.root / "settings.json"
+            old = {**server.project_binding_payload(), "saveRequestId": "page:1"}
+            result = {}
+            data = {**project.data, "media": audio.name}
+            with mock.patch.object(server, "persist_settings", side_effect=OSError()), \
+                    mock.patch.object(server_editor, "write_backup_content", side_effect=OSError()):
+                server.save_project(data, binding=old, binding_result=result, backup_limit=3)
+            self.assertEqual(result["warnings"], ["backup_failed", "recent_projects_failed"])
+            self.assertFalse(result["sourceDetached"])
+            self.assertEqual(result["previousBinding"]["sourceMediaId"], old["sourceMediaId"])
+            self.assertNotEqual(result["bindingGeneration"], old["bindingGeneration"])
+            self.assertEqual(server.project.media_path, audio)
+            saved = json.loads(self.project_path.read_text(encoding="utf-8"))
+            self.assertEqual(Path(saved["media"]).name, audio.name)
+            self.assertEqual(saved["media_metadata"], {
+                "source_fingerprint": source_fingerprint(audio), "selected_audio_track": 0, "cache_policy": "content-v1",
+            })
+            server.save_project(saved, binding=result)
+            self.assertEqual(server.project.media_path, audio)
+            server.project.require_current_media()
+            audio.write_bytes(b"replaced media")
+            with self.assertRaises(server_editor.ProjectBindingChangedError):
+                server.project.require_current_media()
+
+    def test_changed_mp3_output_does_not_supplant_a_bound_source(self) -> None:
+        self.project_path.write_text(json.dumps(normalize_project(make_project([], project_fields={"media": self.media.name}))), encoding="utf-8")
+        before = self.project_path.read_bytes()
+        project = server_editor.load_project(
+            self.project_path, None, str(self.stickers), no_waveform=True, peaks_per_second=100,
+        )
+        audio = self.root / "converted.m4a"
+        audio.write_bytes(b"converted")
+        with server_editor.EditorServer(("127.0.0.1", 0), project, no_waveform=True) as server:
+            server.mp3_imports[audio.name] = (audio, server_editor._mp3_import_proof(audio))
+            old = server.project_binding_payload()
+            audio.write_bytes(b"different audio")
+            with self.assertRaisesRegex(server_editor.SaveProjectError, "M4A 已变更"):
+                server.save_project({**project.data, "media": audio.name}, binding=old)
+            self.assertEqual(self.project_path.read_bytes(), before)
+            self.assertEqual(server.project_binding_payload(), old)
+            self.assertEqual(server.project.media_path, self.media)
+
+    def test_rejected_attachment_does_not_convert_mp3(self) -> None:
+        project = server_editor.load_blank_project(str(self.stickers))
+        with server_editor.EditorServer(("127.0.0.1", 0), project) as server, \
+                mock.patch.object(server_editor, "project_mp3_m4a") as convert:
+            with self.assertRaisesRegex(server_editor.AttachProjectError, "内容不一致"):
+                server.attach_project(self.project_path.name, {
+                    "media": str(self.media), "segments": [{"start": 0, "end": 500, "text": "other"}],
+                })
+            for metadata in ({"source_fingerprint": source_fingerprint(self.other_media)}, {"selected_audio_track": 1}):
+                with self.assertRaisesRegex(server_editor.AttachProjectError, "原片或处理音轨不同"):
+                    server.attach_project(self.project_path.name, {
+                        "media": str(self.media), "segments": [], "media_metadata": metadata,
+                    })
+            convert.assert_not_called()
+
+    def test_mp3_import_requires_local_origin_token_and_vbr_bytes(self) -> None:
+        project = server_editor.load_blank_project(str(self.stickers))
+        with server_editor.EditorServer(("127.0.0.1", 0), project) as server:
+            thread = threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True)
+            thread.start()
+            origin = f"http://127.0.0.1:{server.server_address[1]}"
+            try:
+                with mock.patch.object(server_editor, "encode_mp3_m4a") as encode:
+                    for site, token, status in [(origin, "", 403), ("https://example.invalid", server.request_token, 403),
+                                                (origin, server.request_token, 400)]:
+                        connection = http.client.HTTPConnection(*server.server_address, timeout=5)
+                        try:
+                            # The server rejects forbidden requests before reading the body.
+                            body = None if status == 403 else b"not an MP3"
+                            connection.request("POST", "/api/media/mp3-m4a", body, {
+                                "Origin": site, "X-MAW-Request-Token": token,
+                            })
+                            self.assertEqual(connection.getresponse().status, status)
+                        finally:
+                            connection.close()
+                    encode.assert_not_called()
+            finally:
                 server.shutdown()
                 thread.join(timeout=2)
 

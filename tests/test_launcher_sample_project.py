@@ -23,6 +23,19 @@ class LauncherSampleProjectTests(unittest.TestCase):
         self.api = LauncherApi(paths=paths)
         self.api._trusted_launcher_source = lambda: True
 
+    def test_recent_project_results_mark_legacy_samples(self) -> None:
+        legacy = self.app_data / "sample-projects" / "maw-sample-old" / "sample.mosp"
+        ordinary = self.app_data / "other" / "sample.mosp"
+        entries = [{"path": str(legacy)}, {"path": str(ordinary)}]
+        with (
+            mock.patch("maw.gui_web.default_app_data_root", return_value=self.app_data),
+            mock.patch.object(self.api.launcher_recent_projects, "get", return_value={"ok": True, "entries": entries}),
+            mock.patch.object(self.api.launcher_recent_projects, "update", return_value={"ok": True, "entries": entries}),
+        ):
+            for result in (self.api.get_recent_projects(), self.api.update_recent_projects({})):
+                self.assertTrue(result["entries"][0]["isSample"])
+                self.assertNotIn("isSample", result["entries"][1])
+
     def test_opens_temporary_copy_with_builtin_media_and_cleans_up(self) -> None:
         original = (SAMPLE / "sample.mosp").read_bytes()
         legacy = self.app_data / "sample-projects" / "maw-sample-old" / "sample.mosp"

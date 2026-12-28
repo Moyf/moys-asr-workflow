@@ -15,6 +15,7 @@ import tempfile
 import tomllib
 import unittest
 import zipfile
+from unittest import mock
 from pathlib import Path
 
 from tests.launcher_sources import launcher_sources_text
@@ -140,6 +141,31 @@ class PackagingContractTests(CompactContainerAssertions, unittest.TestCase):
         self.assertIn((str(ROOT / "assets" / "sample-project" / "sample.mosp"), "assets/sample-project"), data_files)
         for source, _destination in data_files:
             self.assertTrue(Path(source).exists(), f"Missing packaged source: {Path(source).relative_to(ROOT)}")
+
+    def test_bundled_supporter_snapshot_loads_from_spec_resources_without_network(self) -> None:
+        from maw.supporters import SupporterDirectory
+
+        tree = ast.parse(read_text("scripts/packaging/MAW.spec"))
+        assignment = next(node for node in tree.body if isinstance(node, ast.Assign)
+                          and any(isinstance(target, ast.Name) and target.id == "datas" for target in node.targets))
+        data_files = eval(compile(ast.Expression(assignment.value), "MAW.spec datas", "eval"),
+                          {"ROOT": ROOT, "str": str})
+        entries = [(source, destination) for source, destination in data_files if destination == "supporters"]
+        self.assertEqual(entries, [(str(ROOT / "supporters" / "supporters.json"), "supporters")])
+        with tempfile.TemporaryDirectory() as temporary:
+            package = Path(temporary) / "_internal"
+            for source, destination in entries:
+                target = package / destination / Path(source).name
+                target.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(source, target)
+            before = target.read_bytes()
+            with mock.patch.object(sys, "_MEIPASS", str(package), create=True), mock.patch("maw.supporters._download") as download:
+                directory = SupporterDirectory(Path(temporary) / "cache")
+            download.assert_not_called()
+            self.assertEqual(directory.snapshot()["source"], "bundled")
+            self.assertEqual(len(directory.snapshot()["supporters"]), len(json.loads(before)["supporters"]))
+            self.assertTrue(all("amount" not in row for row in directory.snapshot()["supporters"]))
+            self.assertEqual(target.read_bytes(), before)
 
     def test_local_html_asset_references_are_covered_by_packaged_datas(self) -> None:
         """Given packaged HTML pages reference repository assets by relative path, When the spec datas are read, Then every local reference ships in the bundle.
@@ -296,6 +322,7 @@ class PackagingContractTests(CompactContainerAssertions, unittest.TestCase):
         self.assertIn('"maw.console"', spec)
         self.assertIn("pyinstaller_utf8.py", spec)
         self.assertIn("maw.gui_web", spec)
+        self.assertIn('"maw.webview_startup"', spec)
         self.assertIn("maw.cli", spec)
         self.assertIn("maw.script_alignment", spec)
         self.assertNotIn('collect_all("rapidocr")', spec)

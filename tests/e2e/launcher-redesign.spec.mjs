@@ -620,7 +620,7 @@ test('tool-specific shared inputs and output modes match the prototype', async (
   await expect(page.locator('#toolboxInputDropZone')).toBeHidden();
   await expect(page.locator('#toolboxOutputField')).toBeHidden();
   await page.locator('#toolboxAlignmentTab').click();
-  await expect(page.locator('#toolboxUtilityMediaDropZone')).toBeHidden();
+  await expect(page.locator('#toolboxAlignmentInputs #toolboxUtilityMediaDropZone')).toBeVisible();
   await expect(page.locator('#toolboxAlignmentProjectDropZone')).toBeVisible();
   await page.locator('#toolboxTimestampsTab').click();
   await expect(page.locator('#toolboxTimestampsPanel #toolboxInputDropZone')).toBeVisible();
@@ -1047,6 +1047,7 @@ test('transcription stages omit audio thumbnails, handle local ASR, language and
   await expect(panel).not.toContainText('缩略图');
   await expect(panel).not.toContainText('后处理');
   await send({ type: 'transcription_stage', runId: 'local', stage: 'align' });
+  await expect(page.locator('#status')).not.toContainText('转写已保存');
   await expect(panel.locator('[aria-current="step"] span:visible')).toHaveText('时间码对齐');
   await page.locator('#settingsButton').click();
   await page.locator('#interfaceLanguage').selectOption('en');

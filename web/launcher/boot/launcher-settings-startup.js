@@ -5,6 +5,7 @@ function selectSettingsTab(tabName) {
   const tab = tabs.find((item) => item.dataset.settingsTab === tabName);
   if (!tab) return;
   activeSettingsTab = tabName;
+  if (tabName === "about") showSupporters();
   if (tabName === "models" && state.config && !state.localPreparing) {
     alignmentRuntimeTarget = false;
     void refreshLocalModels();
@@ -183,7 +184,7 @@ async function openServerEditor({ allowBlank = false, agentPairing = false, resu
         expandServer();
         return fail("jsonPath", errText(mediaState.code, mediaState.detail));
       }
-      if (!mediaState.canEditWithoutMedia && mediaState.status !== "verification_needed" && !mediaState.mediaExists && !requestedPayload.mediaPath) {
+      if (!mediaState.canEditWithoutMedia && mediaState.status !== "verification_needed" && (!mediaState.hasMedia || !mediaState.mediaExists) && !requestedPayload.mediaPath) {
         expandServer("serverMediaPath");
         return fail("serverMediaPath", errText("server_media_missing", ""));
       }

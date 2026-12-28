@@ -1,10 +1,11 @@
-import { features, latestFeatures, listFeatures, recommendFeature, sameReleaseSeries } from './registry.js';
+import { features, featureReleaseSeries, latestFeatures, listFeatures, recommendFeature, releaseSeries, sameReleaseSeries } from './registry.js';
 import { newFeatureStrings } from './copy.js';
 import { renderFeatureDemo } from './demos.js';
 import { dismissCoachMark, showCoachMark } from './coach-mark.js';
 
 const ARCHIVE_PAGE_SIZE = 6;
 const DETAIL_DOT_LIMIT = 6;
+const SERIES_FILTER = 'series:';
 
 export function featureBrowserStorage(surface) {
   const key = `maw.new-features.${surface}.v1`;
@@ -109,6 +110,7 @@ export function mountGallery({ surface, version, runtimeVersion, entry, shortcut
   let current = null;
   let playback = [];
   let archivePage = null;
+  let pageSize = ARCHIVE_PAGE_SIZE;
   let archiveFilter = 'all';
   let returnFocus = null;
   let issue = '';
@@ -142,6 +144,10 @@ export function mountGallery({ surface, version, runtimeVersion, entry, shortcut
 
   function archiveCards(cards = list()) {
     if (archiveFilter === 'current') return cards.filter(card => sameReleaseSeries(card.sinceVersion, runtimeVersion));
+    if (archiveFilter.startsWith(SERIES_FILTER)) {
+      const series = archiveFilter.slice(SERIES_FILTER.length);
+      return cards.filter(card => releaseSeries(card.sinceVersion) === series);
+    }
     if (archiveFilter === 'read' || archiveFilter === 'unread') {
       return cards.filter(card => isUnread(card.id) === (archiveFilter === 'unread'));
     }
@@ -260,24 +266,29 @@ export function mountGallery({ surface, version, runtimeVersion, entry, shortcut
     returnFocus = null;
   }
 
-  function open(card = null, { keepFocus = false, dotShift = 0 } = {}) {
+  function open(card = null, { keepFocus = false, dotShift = 0, anchorIndex } = {}) {
     dismissCoachMark();
     if (!dialog.open) returnFocus = document.activeElement;
     current = card;
     if (issue === 'unavailable' || issue === 'restartEmpty') issue = '';
-    render({ keepFocus, dotShift });
-    if (!dialog.open) dialog.showModal();
+    render({ keepFocus, dotShift, anchorIndex });
+    if (!dialog.open) {
+      dialog.showModal();
+      if (!card && anchorIndex !== undefined) fitArchive(anchorIndex);
+    }
     if (!keepFocus) focusTitle();
   }
 
   function showArchive() {
-    if (archivePage !== null && current) {
-      const index = archiveCards().indexOf(current);
-      if (index >= 0) archivePage = Math.floor(index / ARCHIVE_PAGE_SIZE);
-    }
+    // A reader may page through details before ever opening the archive.
+    // Refit from six rows even if the window grew while the list was closed.
+    const index = current ? archiveCards().indexOf(current) : -1;
+    const anchorIndex = index >= 0 ? index : (archivePage ?? 0) * pageSize;
+    pageSize = ARCHIVE_PAGE_SIZE;
+    archivePage = Math.floor(anchorIndex / pageSize);
     remember(true);
     playback = [];
-    open();
+    open(null, { anchorIndex });
   }
 
   function startPlayback(cards, first = cards[0]) {
@@ -331,11 +342,11 @@ export function mountGallery({ surface, version, runtimeVersion, entry, shortcut
     render({ keepFocus: true });
   }
 
-  function render({ keepFocus = false, dotShift = 0 } = {}) {
+  function render({ keepFocus = false, dotShift = 0, anchorIndex, focusSource } = {}) {
     const labels = copy();
     const card = current;
     dialog.dataset.card = card?.id ?? '';
-    const previousFocus = keepFocus ? document.activeElement : null;
+    const previousFocus = keepFocus ? (focusSource ?? document.activeElement) : null;
     const title = el('h2', '', card ? labels[card.copy][0] : labels.all);
     title.id = 'maw-feature-title';
     title.tabIndex = -1;
@@ -409,27 +420,42 @@ export function mountGallery({ surface, version, runtimeVersion, entry, shortcut
     } else {
       dialog.removeAttribute('aria-describedby');
       const availableCards = list();
+      const series = featureReleaseSeries(availableCards);
+      if (archiveFilter.startsWith(SERIES_FILTER) && !series.includes(archiveFilter.slice(SERIES_FILTER.length))) {
+        archiveFilter = 'all';
+        archivePage = 0;
+      }
       const cards = archiveCards(availableCards);
       pagedArchive = availableCards.length > ARCHIVE_PAGE_SIZE;
-      const pageCount = Math.ceil(cards.length / ARCHIVE_PAGE_SIZE);
+      const pageCount = Math.ceil(cards.length / pageSize);
       archivePage = Math.max(0, Math.min(archivePage ?? 0, pageCount - 1));
-      const start = archivePage * ARCHIVE_PAGE_SIZE;
+      const start = archivePage * pageSize;
       const filter = el('select', '');
       filter.dataset.featureControl = 'filter';
-      for (const [value, label] of [['all', labels.archiveAll], ['unread', labels.archiveUnread],
-        ['read', labels.archiveRead], ['current', labels.archiveCurrent]]) {
-        const option = el('option', '', label);
-        option.value = value;
-        option.disabled = !preferences && (value === 'read' || value === 'unread');
-        filter.append(option);
+      const option = (value, label) => {
+        const item = el('option', '', label);
+        item.value = value;
+        item.disabled = !preferences && (value === 'read' || value === 'unread');
+        return item;
+      };
+      filter.append(option('all', labels.archiveAll));
+      if (series.length) {
+        const group = el('optgroup', '', ...series.map(value => option(SERIES_FILTER + value, value)));
+        group.label = labels.archiveSeries;
+        filter.append(group);
       }
+      filter.append(option('unread', labels.archiveUnread), option('read', labels.archiveRead),
+        option('current', labels.archiveCurrent));
       filter.value = archiveFilter;
       filter.addEventListener('change', () => {
         archiveFilter = filter.value;
         archivePage = 0;
-        render({ keepFocus: true });
+        render({ keepFocus: true, anchorIndex: 0 });
       });
-      const rows = cards.slice(start, start + ARCHIVE_PAGE_SIZE).map(item => {
+      // Only measure on entry, filtering and resize. A partial last page
+      // cannot tell us how many cards will fit on the preceding pages.
+      const visible = pagedArchive && anchorIndex !== undefined ? cards : cards.slice(start, start + pageSize);
+      const rows = visible.map(item => {
         const row = button('', () => {
           const eligible = archiveCards();
           if (eligible.includes(item)) startPlayback(eligible, item);
@@ -485,6 +511,7 @@ export function mountGallery({ surface, version, runtimeVersion, entry, shortcut
       main, footer);
     dialog.replaceChildren(...(card && mascot ? [mascot, frame] : [frame]));
     refreshDialogState();
+    if (!card && dialog.open && anchorIndex !== undefined && fitArchive(anchorIndex, previousFocus)) return;
     if (keepFocus) {
       const nextFocus = [...dialog.querySelectorAll('[data-feature-control]')]
         .find(node => node.dataset.featureControl === previousFocus?.dataset.featureControl);
@@ -496,6 +523,31 @@ export function mountGallery({ surface, version, runtimeVersion, entry, shortcut
       }
     }
   }
+
+  // Use the tallest row, including wrapped titles and badges, to keep
+  // pagination stable in both directions. The measurement render is synchronous.
+  function fitArchive(anchorIndex, focusSource = document.activeElement) {
+    const content = dialog.querySelector('.maw-feature-paged-archive .maw-feature-content');
+    const list = content?.querySelector('.maw-feature-list');
+    if (!list?.children.length) return false;
+    const gap = parseFloat(getComputedStyle(list).rowGap) || 0;
+    const rowHeight = Array.from(list.children).reduce((max, row) => Math.max(max, row.getBoundingClientRect().height), 0);
+    const available = list.getBoundingClientRect().height + content.clientHeight - content.scrollHeight;
+    const capacity = Math.floor((available + gap + 0.5) / (rowHeight + gap || 1));
+    pageSize = Math.min(ARCHIVE_PAGE_SIZE, Math.max(1, capacity));
+    archivePage = Math.floor(anchorIndex / pageSize);
+    render({ keepFocus: true, focusSource });
+    return true;
+  }
+  window.addEventListener('resize', () => {
+    if (!dialog.open || current || !dialog.querySelector('.maw-feature-paged-archive')) return;
+    const focusedId = document.activeElement?.dataset.featureRow;
+    const index = focusedId ? archiveCards().findIndex(card => card.id === focusedId) : -1;
+    const anchorIndex = index >= 0 ? index : archivePage * pageSize;
+    pageSize = ARCHIVE_PAGE_SIZE;
+    archivePage = Math.floor(anchorIndex / pageSize);
+    render({ keepFocus: true, anchorIndex });
+  });
 
   async function openFromEntry(event) {
     const trigger = event.currentTarget;
@@ -516,7 +568,7 @@ export function mountGallery({ surface, version, runtimeVersion, entry, shortcut
   shortcut?.addEventListener('click', openFromEntry);
   const updateLanguage = () => {
     if (surface === 'launcher') entry.textContent = copy().title;
-    if (dialog.open) render({ keepFocus: true });
+    if (dialog.open) render({ keepFocus: true, anchorIndex: current ? undefined : archivePage * pageSize });
     else refreshDialogState();
   };
   if (languageEvent) document.addEventListener(languageEvent, updateLanguage);

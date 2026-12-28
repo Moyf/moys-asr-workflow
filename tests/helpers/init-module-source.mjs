@@ -61,10 +61,10 @@ export function initModuleSource(relativeWebPath, { isolate = true } = {}) {
       else if (target === 'editor-ass-preview-refresh') {
         shims.push(`var ${localName} = (...args) => window.MaweAssPreviewRefresh.${name}(...args);`);
       }
-      else if (target !== 'overlay-track' && name !== 'AsrEditorUtils' && !/^Mawe[A-Z]/.test(name)) {
+      else if (!['overlay-track', 'editor-merge-separator'].includes(target) && name !== 'AsrEditorUtils' && !/^Mawe[A-Z]/.test(name)) {
         shims.push(`var ${localName} = () => { throw new Error('No facade shim for ${name} (from ${target}.js)'); };`);
       }
-      // 纯模块（overlay-track）不生成垫片：测试桩环境按 classic 时代语义
+      // 纯模块（overlay-track、editor-merge-separator）不生成垫片：测试桩环境按 classic 时代语义
       // 直接提供同名全局（context 直查），生产环境走静态 import。
     }
   }

@@ -1,11 +1,13 @@
+import { appendSubtitleRoleActions } from '../cues/selected-subtitle-roles.js';
+import { caretInfoFromPoint } from '../cues/editor-inline-edit.js';
 import { MaweAi } from '../ai/editor-wiring-ai.js';
 import { openAgentTask } from '../io/editor-agent-bridge.js';
 import { MAWE_I18N } from '../../shared/editor-i18n.js';
 import { MaweBoot } from '../boot/editor-boot.js';
 import { addExtensionAtWaveformTime, addCueAtWaveformTime } from '../cues/editor-add-cue.js';
-import { unbindSelectedSubtitlePair, alignExtensionToMainTimeRange, bindSelectedSubtitlePair, beginPendingExtensionBinding } from '../cues/editor-binding-align.js';
+import { unbindSelectedSubtitlePair, alignmentIndices, menuAlignmentAction, bindSelectedSubtitlePair, beginPendingExtensionBinding } from '../cues/editor-binding-align.js';
 import { MaweCueElements } from '../cues/editor-cue-elements.js';
-import { commitCuePanelEdit, setCuePanelTarget, renderAll, focusCuePanelText } from '../cues/editor-cue-panel.js';
+import { commitCuePanelEdit, setCuePanelTarget, focusCuePanelText } from '../cues/editor-cue-panel.js';
 import { mergeSubtitlesFromUser } from '../cues/editor-merge-adjacent.js';
 import { MaweSegmentOps } from '../cues/editor-segment-ops.js';
 import { MaweSelection } from '../cues/editor-selection.js';
@@ -67,6 +69,37 @@ export function initMaweContextMenus() {
 
 
 
+  // 右键菜单不是模态框。执行前确认目标仍是原轨原行，避免把旧下标用到新选区。
+  function trackMenuScope(kind, track, indices) {
+    const overlay = kind === 'overlay';
+    const selected = [...MaweState.selection.indices(kind)];
+    const linked = new Set(overlay ? [] : selected.filter(i => MaweState.selection.isPassiveExtension(i)));
+    const cues = indices.map(i => track.segments[i]);
+    const disabled = cues.map(cue => Boolean(cue.disabled));
+    const guard = fn => () => {
+      const currentTrack = overlay ? getOverlayTrack() : MaweMultiSubtitleCore.getActiveExtensionTrack();
+      const current = MaweState.selection.indices(kind);
+      if (track !== currentTrack || !(overlay ? track.enabled : MaweMultiSubtitleCore.multiSubtitleVisible())
+          || current.size !== selected.length || selected.some(i => !current.has(i)
+            || (!overlay && linked.has(i) !== MaweState.selection.isPassiveExtension(i)))
+          || indices.some((i, k) => track.segments[i] !== cues[k] || MaweSelection.isHiddenDisabled(i, track)
+            || Boolean(cues[k].disabled) !== disabled[k])) {
+        MaweHint.flashHint('字幕或选区已变更，请重新打开菜单', 'warning');
+        return;
+      }
+      fn();
+    };
+    // 同主轨：全禁用才显示“启用”。混合选区只写入实际发生变化的行。
+    const enable = disabled.every(Boolean);
+    const changed = indices.filter((_, k) => disabled[k] === enable);
+    const batch = indices.length > 1;
+    const statusLabel = overlay
+      ? (batch ? (enable ? '启用选中的叠加字幕' : '禁用选中的叠加字幕') : (enable ? '启用此条' : '禁用此条'))
+      : (batch ? (enable ? '启用选中的副字幕' : '禁用选中的副字幕') : (enable ? '启用副字幕' : '禁用副字幕'));
+    const toggle = guard(() => MaweStickerPicker.toggleDisabled(changed, overlay ? 'overlay' : track));
+    return { batch, guard, statusLabel, toggle };
+  }
+
   let updateWaveformGapItem;
   window.addEventListener('keydown', event => updateWaveformGapItem?.(event));
   window.addEventListener('keyup', event => updateWaveformGapItem?.(event));
@@ -91,7 +124,7 @@ export function initMaweContextMenus() {
   MaweDom.ctxmenu.innerHTML = '';
   // 空白波形按鼠标实际落入的 lane 决定创建轨道；但拆分动作按时间点上
   // 实际存在的两条轨道分别展示，避免用户为了拆副字幕必须先点到副轨空白。
-  const effectiveTrack = track === 'extension' ? 'extension' : 'main';
+  const effectiveTrack = track === 'extension' && MaweMultiSubtitleCore.multiSubtitleVisible() ? 'extension' : 'main';
   function addItem(label, kbd, fn, disabled = false) {
     const it = document.createElement('div');
     it.className = `item${disabled ? ' disabled' : ''}`;
@@ -342,6 +375,33 @@ export function initMaweContextMenus() {
   document.addEventListener('mawe:languagechange', refreshSpeakerContextLanguage);
 
 
+  function addSplitMergeSubmenu(kind, index, { timeMs = null, textOffset = null, track = null } = {}) {
+    const { wrapper, list } = createContextSubmenu('拆分后合并', 'split-merge-submenu');
+    const segments = kind === 'main' ? AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments : track?.segments;
+    for (const [direction, label] of [
+      ['previous', '左半句合并至上一条'],
+      ['next', '右半句合并至下一条'],
+    ]) {
+      const item = document.createElement('button');
+      item.type = 'button';
+      item.className = 'item';
+      item.textContent = label;
+      const target = MaweSplitCore.splitMergeTarget(kind, segments, index, direction, track);
+      if (target.reason) {
+        item.setAttribute('aria-disabled', 'true');
+        item.classList.add('disabled');
+        item.title = target.reason;
+      } else {
+        item.addEventListener('click', () => {
+          MaweDom.ctxmenu.classList.remove('show');
+          MaweSplitCore.openSplitThenMerge(kind, index, direction, { timeMs, textOffset, track });
+        });
+      }
+      list.appendChild(item);
+    }
+    MaweDom.ctxmenu.appendChild(wrapper);
+  }
+
   // 「左右添加字符」子菜单：数据驱动预设 + 自定义输入。插入一律双符号形式；
   // 「单双符号」设置只影响识别/解析，不影响这里插入的内容。
   // ASS 特殊文本格式预设仅在当前工程启用 ASS 字幕模式时展示。
@@ -353,6 +413,19 @@ export function initMaweContextMenus() {
     return (AsrEditorUtils.WRAP_CHAR_PRESETS || []).filter(preset => !preset.ass || assMode);
   }
   function addWrapCharsSubmenu(targets, container = MaweDom.ctxmenu) {
+    // Store the objects, not their positions. A project switch while the
+    // custom dialog is open must not write to a replacement at the same index.
+    const selected = MaweState.selection.indices('overlay');
+    const overlay = getOverlayTrack()?.segments || [];
+    const fromOverlay = targets?.kind === 'overlay';
+    if (selected.size && (!fromOverlay || selected.has(overlay.indexOf(targets.segment)))) {
+      const main = AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments;
+      targets = {
+        kind: 'selection',
+        main: (fromOverlay ? MaweSelection.activeMainIndices() : targets).map(i => main[i]),
+        overlay: [...selected].map(i => overlay[i]),
+      };
+    }
     const wrapPresets = visibleWrapCharPresets();
     const { wrapper: row, list } = createContextSubmenu('左右添加字符');
     const addListSep = () => {
@@ -412,13 +485,13 @@ export function initMaweContextMenus() {
   function showContextMenu(x, y, idx, waveformTimeMs = null, { splitTextMode = null } = {}) {
   ctxLastClickX = x; ctxLastClickY = y;
   MaweDom.ctxmenu.innerHTML = '';
-  // 当前条不在选中里 → 立刻选中（但不改变多选）
-  const isMulti = MaweSelection.selectedIdxs.size > 1 && MaweSelection.selectedIdxs.has(idx);
-  if (!isMulti && (!MaweSelection.selectedIdxs.has(idx) || MaweSelection.selectedIdxs.size !== 1)) {
-    MaweSelection.selectOnly(idx);
+  const passive = MaweState.selection.isPassiveMain(idx);
+  if (passive || !MaweSelection.selectedIdxs.has(idx)) {
+    MaweSelection.selectOnly(idx, !passive);
     MaweSelection.lastClickedIdx = idx;
   }
-  const targetIdxs = isMulti ? [...MaweSelection.selectedIdxs] : [idx];
+  const targetIdxs = MaweSelection.activeMainIndices();
+  const isMulti = targetIdxs.length > 1;
   const { wrapper: advanced, list: advancedList } = createContextSubmenu('高级操作', 'word-timing-advanced');
   advancedList.classList.add('word-timing-advanced-list');
   const convertWords = document.createElement('button');
@@ -485,6 +558,7 @@ export function initMaweContextMenus() {
 
   // 颜色子菜单：22px 圆点，五列排列；九色时第二行居中错位。
   function addColorSubmenu(targets) {
+    const overlay = [...MaweState.selection.indices('overlay')];
     const row = document.createElement('div');
     row.className = 'item';
     row.style.cssText = 'cursor:default;display:block;';
@@ -515,7 +589,7 @@ export function initMaweContextMenus() {
       sw.addEventListener('click', (e) => {
         e.stopPropagation();
         MaweDom.ctxmenu.classList.remove('show');
-        MaweStickerPicker.assignColor(targets, c.name);
+        MaweStickerPicker.assignColor(targets, c.name, overlay);
       });
       if (speakerMode) {
         sw.dataset.speakerProjectContent = '';
@@ -528,8 +602,9 @@ export function initMaweContextMenus() {
     // 「清除颜色」项：仅当选中范围内有颜色时显示
     const hasColorInRange = targets.some(i =>
       AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments[i].color_group_id);
-    if (MaweBoot.DATA.annotation_mode === 'color' && hasColorInRange) {
-      addItem('清除颜色', '0', () => MaweStickerPicker.clearColorOnTargets(targets), { danger: true });
+    const overlayHasColor = overlay.some(i => getOverlayTrack()?.segments[i]?.color_group_id);
+    if (MaweBoot.DATA.annotation_mode === 'color' && (hasColorInRange || overlayHasColor)) {
+      addItem('清除颜色', '0', () => MaweStickerPicker.clearColorOnTargets(targets, overlay), { danger: true });
     }
   }
 
@@ -557,6 +632,12 @@ export function initMaweContextMenus() {
     addItem(splitLabel, splitKbd, () => splitFromContextMenu(
       idx, x, y, waveformTimeMs, { splitTextMode },
     ));
+    if (!splitTextMode) {
+      const textEl = MaweCoreState.container.querySelector(`.cue[data-idx="${idx}"] .text`);
+      const textOffset = !Number.isFinite(waveformTimeMs) && textEl
+        ? caretInfoFromPoint(textEl, x, y)?.offset ?? null : null;
+      addSplitMergeSubmenu('main', idx, { timeMs: waveformTimeMs, textOffset });
+    }
     // 仅「仅选中」模式提供「跳转并播放」——其它两种单击行为本身就会跳转。
     if (MaweSettings.EDITOR_SETTINGS.clickBehavior === 'select-only') {
       addItem('跳转并播放', '', () => {
@@ -574,10 +655,8 @@ export function initMaweContextMenus() {
     const stickersEnabled = MaweSettings.EDITOR_SETTINGS.stickersEnabled !== false;
     if (stickersEnabled) addItem('分配表情包…', 'T', () => MaweStickerPicker.openStickerPicker([idx], false));
     if (stickersEnabled && (AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments[idx].sticker_group_id)) {
-      addItem('删除表情包', '', () => {
+      addItem('移除表情包', '', () => {
         MaweStickerPicker.removeStickerCascade(idx);
-        renderAll();
-        MaweHint.flashHint('已删除', 'success');
       }, { danger: true });
     }
     addColorSubmenu(targetIdxs);
@@ -594,7 +673,7 @@ export function initMaweContextMenus() {
       () => MaweStickerPicker.toggleDisabled([idx])
     );
     addDeleteItem();
-    if (MaweMultiSubtitleCore.bindingForMainIndex(idx)) {
+    if (MaweMultiSubtitleCore.multiSubtitleVisible() && MaweMultiSubtitleCore.bindingForMainIndex(idx)) {
       addItem('解绑', 'Shift+G', () => {
         MaweSelection.selectOnly(idx);
         unbindSelectedSubtitlePair();
@@ -638,6 +717,8 @@ export function initMaweContextMenus() {
     addAdvancedOverlayConvert(targetIdxs);
   }
 
+  appendSubtitleRoleActions(targetIdxs, MaweSelection.activeExtensionIndices(),
+    MaweMultiSubtitleCore.getActiveExtensionTrack(), 'main', addSep);
   if (MaweWordTiming.enabled) advancedList.appendChild(convertWords);
   if (MaweAi?.serverAvailable?.() && MaweAi.canFillTiming?.(targetIdxs)) {
     const align = document.createElement('button');
@@ -678,9 +759,9 @@ export function initMaweContextMenus() {
 
   function showExtensionContextMenu(x, y, index, timeMs = null, track = MaweMultiSubtitleCore.getActiveExtensionTrack()) {
     const segment = track?.segments?.[index];
-    if (!segment) return;
+    if (!segment || !MaweMultiSubtitleCore.multiSubtitleVisible() || MaweSelection.isHiddenDisabled(index, track)) return;
     MaweDom.ctxmenu.innerHTML = '';
-    const addItem = (label, fn, danger = false, disabled = false, kbd = '') => {
+    const addItem = (label, fn, danger = false, disabled = false, kbd = '', reason = '请先解绑当前副字幕') => {
       const item = document.createElement('div');
       item.className = `item${danger ? ' danger' : ''}${disabled ? ' disabled' : ''}`;
       const text = document.createElement('span');
@@ -692,7 +773,8 @@ export function initMaweContextMenus() {
       item.appendChild(key);
       if (disabled) {
         item.setAttribute('aria-disabled', 'true');
-        item.title = '请先解绑当前副字幕';
+        item.title = reason;
+        item.setAttribute('aria-description', MAWE_I18N?.translateText?.(reason) || reason);
       } else item.addEventListener('click', () => {
         MaweDom.ctxmenu.classList.remove('show');
         fn();
@@ -701,29 +783,41 @@ export function initMaweContextMenus() {
     };
     const binding = MaweMultiSubtitleCore.bindingForExtensionIndex(index, track);
     addItem('在鼠标位置拆分', () => MaweSplitCore.openExtensionSplitModal(index, timeMs, track), false, false, MaweShortcuts.splitVariantLabel('b'));
-    const extensionSelectionOnly = MaweSelection.selectedExtensionIdxs.size > 1
-      && MaweSelection.selectedExtensionIdxs.has(index);
-    addSpeakerSubmenu(track, extensionSelectionOnly ? [...MaweSelection.selectedExtensionIdxs] : [index], segment, 'extension');
-    addItem(
+    // 被动联选只提示绑定关系。明确右键该行时，只处理点中的一条。
+    const active = MaweSelection.activeExtensionIndices();
+    const deleteIndices = active.includes(index) ? active.sort((a, b) => a - b) : [index];
+    const scope = trackMenuScope('extension', track, deleteIndices);
+    addSpeakerSubmenu(track, deleteIndices, segment, 'extension');
+    if (!scope.batch) addSplitMergeSubmenu('extension', index, { timeMs, track });
+    const contiguous = scope.batch && deleteIndices.every((value, i) => value === deleteIndices[0] + i);
+    const addScopedItem = (label, fn, ...options) => addItem(label, scope.guard(fn), ...options);
+    addScopedItem(
       '合并副字幕块',
-      () => mergeSubtitlesFromUser([...MaweSelection.selectedExtensionIdxs], { kind: 'extension', track }),
+      () => mergeSubtitlesFromUser(deleteIndices, { kind: 'extension', track }),
       false,
-      !extensionSelectionOnly,
+      !contiguous,
       'C',
+      scope.batch ? '选中的副字幕必须连续' : '请选择至少两个副字幕块',
     );
-    addItem(
-      segment.disabled ? '启用副字幕' : '禁用副字幕',
-      () => MaweStickerPicker.toggleDisabled([index], track),
-      false,
-      false,
-      altClickHint(),
-    );
-    const deleteIndices = extensionSelectionOnly ? [...MaweSelection.selectedExtensionIdxs] : [index];
-    addItem(MAWE_I18N?.language === 'en' ? 'Send to external AI…' : '交给外部 AI…', () =>
+    addItem(scope.statusLabel, scope.toggle, false, false, scope.batch ? '' : altClickHint());
+    addScopedItem(MAWE_I18N?.language === 'en' ? 'Send to external AI…' : '交给外部 AI…', () =>
       openAgentTask(deleteIndices.map(i => ({ track_id: track.id, segment_id: track.segments[i].id }))));
-    addItem(deleteIndices.length > 1 ? `删除 ${deleteIndices.length} 条副字幕` : '删除副字幕',
+    addScopedItem(deleteIndices.length > 1 ? `删除 ${deleteIndices.length} 条副字幕` : '删除副字幕',
       () => MaweSegmentOps.deleteExtensionSegments(deleteIndices, track), true, false, 'Delete');
-    if (binding) addItem('对齐主字幕时间范围', () => alignExtensionToMainTimeRange(index, track), false, false, 'H');
+    appendSubtitleRoleActions(active.includes(index) ? MaweSelection.activeMainIndices() : [],
+      deleteIndices, track, 'extension', () => {
+        const sep = document.createElement('div');
+        sep.className = 'sep';
+        MaweDom.ctxmenu.appendChild(sep);
+      });
+    const alignIndices = alignmentIndices(index);
+    if (alignIndices.some(i => MaweMultiSubtitleCore.bindingForExtensionIndex(i, track))) {
+      const batch = alignIndices.length > 1;
+      const alignLabel = MAWE_I18N.language === 'en'
+        ? (batch ? 'Align selected secondary subtitles to primary' : 'Align to primary subtitle')
+        : (batch ? '将选中的副字幕对齐到主字幕' : '对齐主字幕时间范围');
+      addItem(alignLabel, menuAlignmentAction(alignIndices, track), false, false, 'H');
+    }
     if (binding) addItem('解绑', () => {
       MaweSelection.selectOnlyExtension(index);
       unbindSelectedSubtitlePair();
@@ -798,7 +892,9 @@ export function initMaweContextMenus() {
     showContextMenu,
     addSpeakerSubmenu,
     showExtensionContextMenu,
+    trackMenuScope,
     showGapContextMenu,
+    addSplitMergeSubmenu,
     // AI 等模块需要在字幕菜单里追加自己的子菜单时复用同一套交互
     // （hover 展开、互斥、越界修正）。
     createContextSubmenu,
@@ -834,7 +930,11 @@ export function showOverlayContextMenu(x, y, index) {
     sep.className = 'sep';
     MaweDom.ctxmenu.appendChild(sep);
   };
-  addItem('编辑文本', () => {
+  const selectedOverlay = MaweState.selection.indices('overlay');
+  const speakerTargets = selectedOverlay.has(index) ? [...selectedOverlay] : [index];
+  const scope = MaweContextMenus.trackMenuScope('overlay', overlay, speakerTargets);
+  const activeMain = selectedOverlay.has(index) ? MaweSelection.activeMainIndices() : [];
+  addItem(scope.batch ? '编辑此条文本' : '编辑文本', () => {
     setCuePanelTarget('overlay', index);
     // 与波形双击一致：弹出快速编辑气泡（从字幕列表菜单打开时先滚动定位）；
     // 气泡无法锚定时回退聚焦字幕面板文本框。
@@ -854,20 +954,24 @@ export function showOverlayContextMenu(x, y, index) {
   }
   // 试听：只播放该叠加字幕自身的时间范围，到终点自动暂停。
   addItem('试听', () => MaweMediaPlayback.auditionRange(segment.start, segment.end));
+  MaweContextMenus.addSplitMergeSubmenu('overlay', index, { track: overlay });
   addItem('拆分此叠加字幕', () => MaweSplitCore.openOverlaySplitModal(index, null));
-  addItem('转为主字幕', () => convertOverlayCueToMain(index), { disabled: mainOccupied });
+  addItem(scope.batch ? '仅将此条转为主字幕' : '转为主字幕', () => convertOverlayCueToMain(index), { disabled: mainOccupied });
   addSep();
   // 组 2：外观（表情包与颜色），交互与主字幕菜单对齐（1~5 快捷键同源）。
   // 表情包功能总开关关闭时隐藏分配入口，工程数据保留。
   const stickersEnabled = MaweSettings.EDITOR_SETTINGS.stickersEnabled !== false;
-  if (stickersEnabled) addItem('分配表情包…', () => MaweStickerPicker.openStickerPicker([index], false, { overlay: true }));
-  if (stickersEnabled && (segment.sticker_group_id)) {
-    addItem('删除表情包', () => clearOverlaySticker(index));
+  if (stickersEnabled) {
+    const grouped = segment.sticker_group_id && overlay.segments.some(cue =>
+      cue !== segment && cue.sticker_group_id === segment.sticker_group_id);
+    const label = grouped ? '更换此组表情包…' : (scope.batch ? '仅为此条分配表情包…' : '分配表情包…');
+    addItem(label, scope.guard(() => MaweStickerPicker.openStickerPicker([index], false, { overlay: true })));
+    if (segment.sticker_group_id) {
+      addItem(scope.batch ? '仅移除此条表情包' : '移除表情包', scope.guard(() => clearOverlaySticker(index)));
+    }
   }
-  const selectedOverlay = MaweState.selection.indices('overlay');
-  const speakerTargets = selectedOverlay.has(index) ? [...selectedOverlay] : [index];
-  addItem(MAWE_I18N?.language === 'en' ? 'Send to external AI…' : '交给外部 AI…', () =>
-    openAgentTask(speakerTargets.map(i => ({ track_id: overlay.id, segment_id: overlay.segments[i].id }))));
+  addItem(MAWE_I18N?.language === 'en' ? 'Send to external AI…' : '交给外部 AI…', scope.guard(() =>
+    openAgentTask(speakerTargets.map(i => ({ track_id: overlay.id, segment_id: overlay.segments[i].id })))));
   MaweContextMenus.addWrapCharsSubmenu({ kind: 'overlay', segment });
   addSep();
   MaweContextMenus.addSpeakerSubmenu(overlay, speakerTargets, segment, 'overlay');
@@ -901,12 +1005,14 @@ export function showOverlayContextMenu(x, y, index) {
     swatch.addEventListener('click', (e) => {
       e.stopPropagation();
       MaweDom.ctxmenu.classList.remove('show');
-      if (MaweBoot.DATA.annotation_mode === 'speaker') {
-        const refs = speakerTargets.filter(i => overlay.segments[i])
-          .map(i => ({ track_id: overlay.id, segment_id: overlay.segments[i].id }));
-        MaweSpeakerLabels.assignShortcut(refs, colorIndex + 1);
-      }
-      else assignOverlayColor([index], c.name);
+      scope.guard(() => {
+        if (MaweBoot.DATA.annotation_mode === 'speaker') {
+          const refs = speakerTargets.filter(i => overlay.segments[i])
+            .map(i => ({ track_id: overlay.id, segment_id: overlay.segments[i].id }));
+          MaweSpeakerLabels.assignShortcut(refs, colorIndex + 1);
+        } else if (activeMain.length) MaweStickerPicker.assignColor(activeMain, c.name, speakerTargets);
+        else assignOverlayColor(speakerTargets, c.name);
+      })();
     });
     if (speakerMode) {
       swatch.dataset.speakerProjectContent = '';
@@ -916,17 +1022,18 @@ export function showOverlayContextMenu(x, y, index) {
   });
   colorRow.appendChild(swatches);
   MaweDom.ctxmenu.appendChild(colorRow);
-  if (MaweBoot.DATA.annotation_mode === 'color' && segment.color_group_id) {
-    addItem('清除颜色', () => clearOverlayColorOnTargets([index]), { danger: true });
+  if (MaweBoot.DATA.annotation_mode === 'color' && (speakerTargets.some(i => overlay.segments[i]?.color_group_id)
+      || activeMain.some(i => AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments[i]?.color_group_id))) {
+    addItem('清除颜色', scope.guard(() => activeMain.length
+      ? MaweStickerPicker.clearColorOnTargets(activeMain, speakerTargets)
+      : clearOverlayColorOnTargets(speakerTargets)), { danger: true });
   }
   addSep();
   // 组 3：状态与删除（Alt+点击波形块亦可切换，此处为菜单入口）
-  addItem(
-    segment.disabled ? '启用此条' : '禁用此条',
-    () => MaweStickerPicker.toggleDisabled([index], 'overlay'),
-  );
+  addItem(scope.statusLabel, scope.toggle);
   addSep();
-  addItem('删除此叠加字幕', () => deleteOverlayCues([index]), { danger: true });
+  const deleteLabel = scope.batch ? '删除选中的叠加字幕' : '删除此叠加字幕';
+  addItem(deleteLabel, scope.guard(() => deleteOverlayCues(speakerTargets)), { danger: true });
   MaweDom.ctxmenu.classList.add('show');
   const rect = MaweDom.ctxmenu.getBoundingClientRect();
   let nx = x, ny = y;

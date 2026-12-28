@@ -83,6 +83,9 @@ class PunctuationDefaultsContractTests(unittest.TestCase):
                 saved = save_postprocess_plan(env_path, raw)
                 loaded = load_postprocess_plan(env_path)
                 for plan in (saved, loaded):
+                    resegment = next(step for step in plan["steps"] if step["id"] == "resegment")
+                    self.assertEqual((resegment["limitMode"], resegment["asrMaxLen"], resegment["asrMaxWords"]),
+                                     ("inherit", 27, 8))
                     match = next(step for step in plan["steps"] if step["id"] == "match")
                     self.assertEqual(match["extraSplitPunctuation"], split)
                     self.assertEqual(match["preservePunctuation"], preserve)

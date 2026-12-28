@@ -10,7 +10,8 @@ import { MaweDisplaySettings } from '../ui/editor-display-settings.js';
 import { MaweDom } from '../ui/editor-dom.js';
 import { MaweHint } from '../ui/editor-hint.js';
 import { MaweSelection } from './editor-selection.js';
-import { commitCuePanelEdit } from './editor-cue-panel.js';
+import { MaweState } from '../state/editor-state.js';
+import { commitCuePanelEdit, getCurrentCuePanelTarget } from './editor-cue-panel.js';
 export let MaweWordTiming;
 import { MAWE_I18N } from '../../shared/editor-i18n.js';
 import { clearSelection as clearCueSelection, selectOnly } from './editor-selection.js';
@@ -20,7 +21,7 @@ import { AsrEditorUtils } from '../../shared/editor-utils.js';
 
 // 字词时间码：字词对齐数据与行渲染。
 export function initMaweWordTiming() {
-  let enabled = false, selection = null, conversionTarget = null;
+  let enabled = false, selection = null, conversionTarget = null, modeRevision = 0;
   const ui = (zh, en) => MAWE_I18N?.language === 'en' ? en : (MAWE_I18N?.translateText?.(zh) ?? zh);
   const dialog = () => /** @type {HTMLDialogElement} */ (document.getElementById('word-conversion-dialog'));
   const refresh = () => MaweCoreState.waveformEditor?.refreshCueOverlay();
@@ -39,6 +40,7 @@ export function initMaweWordTiming() {
     return selection?.segment === segment ? selection.indices : new Set();
   }
   function setEnabled(value) {
+    modeRevision++;
     MaweCoreState.waveformEditor?.cancelWordDrag();
     enabled = Boolean(value);
     clearSelection();
@@ -50,6 +52,34 @@ export function initMaweWordTiming() {
     const rendered = MaweDisplaySettings?.syncWordTimingWaveformSettings?.(enabled);
     if (!rendered) refresh();
   }
+  function setEnabledByUser(value, event) {
+    const wave = MaweCoreState.waveformEditor;
+    const target = value && !enabled && event.isTrusted
+      ? getCurrentCuePanelTarget() : null;
+    setEnabled(value);
+    if (!wave || target?.kind !== 'main' || wave.isSegmentHiddenForDisplay(target.segment)) return;
+    const revision = modeRevision;
+    window.requestAnimationFrame(() => {
+      const current = getCurrentCuePanelTarget();
+      if (revision !== modeRevision || !enabled || MaweCoreState.waveformEditor !== wave
+          || current?.kind !== 'main' || current.segment !== target.segment || current.index !== target.index
+          || !MaweState.selection.indices('main').has(target.index)
+          || wave.isSegmentHiddenForDisplay(target.segment)
+          || AsrEditorUtils.getWordTimingEntries(target.segment, clock()).length) return;
+      const viewport = wave.scroll.getBoundingClientRect();
+      const matchingBlock = [...wave.content.querySelectorAll(
+        `.waveform-cue-block[data-track="main"][data-idx="${target.index}"]`,
+      )].some(block => {
+        if (!block.getClientRects().length || window.getComputedStyle(block).visibility !== 'visible') return false;
+        const rect = block.getBoundingClientRect();
+        return rect.right > Math.max(0, viewport.left) && rect.left < Math.min(window.innerWidth, viewport.right)
+          && rect.bottom > Math.max(0, viewport.top) && rect.top < Math.min(window.innerHeight, viewport.bottom);
+      });
+      if (matchingBlock) MaweHint.flashContextHintOnce('word-timing-missing-on-cue',
+        '这句没有可显示的字词时间码，仍可调整整句。');
+    });
+  }
+
   // 波形工具栏的「字词」按钮与项目设置镜像开关由模板可选提供；不存在时零开销。
   function syncQuickToggle() {
     const quick = document.getElementById('word-timing-quick-toggle');
@@ -99,7 +129,16 @@ export function initMaweWordTiming() {
   function syncTextChange(segment, previousText, { quietMismatch = false } = {}) {
     if (!segment || typeof segment.text !== 'string') return;
     const result = AsrEditorUtils.planWordTimingTextSync(segment, previousText);
-    if (!result) return;
+    if (!result) {
+      if (!quietMismatch && previousText !== segment.text && Array.isArray(segment.items) && segment.items.length
+          && !AsrEditorUtils.wordCharRanges(segment.text, segment.items)) {
+        MaweHint.flashHint(ui(
+          '句文本与字词无法对应，已保留原字词时间码；请在字幕列表核对。',
+          'The sentence and timed words do not match. Original word timings were kept; review the subtitle in the list.',
+        ), 'warning');
+      }
+      return;
+    }
     if (result.items) {
       segment.items = result.items;
       if (selection?.segment === segment) selection.items = result.items;
@@ -114,8 +153,8 @@ export function initMaweWordTiming() {
       ), 'success');
     } else if (result.warn && !quietMismatch) {
       MaweHint.flashHint(ui(
-        `字词时间码未同步：[${result.before} -> ${result.after}] 不是等长替换`,
-        `Timed text not synced: [${result.before} -> ${result.after}] is not an equal-length replacement`,
+        `字词无法可靠对应改动 [${result.before} -> ${result.after}]，已保留原字词时间码；请在字幕列表核对。`,
+        `Timed words cannot be reliably mapped to [${result.before} -> ${result.after}]. Original timings were kept; review the subtitle in the list.`,
       ), 'warning');
     }
   }
@@ -245,8 +284,8 @@ export function initMaweWordTiming() {
     conversionTarget = null;
   }
   function bind() {
-    document.getElementById('word-timing-toggle')?.addEventListener('change', event => setEnabled(/** @type {HTMLInputElement} */ (event.target).checked));
-    document.getElementById('word-timing-quick-toggle')?.addEventListener('click', () => setEnabled(!enabled));
+    document.getElementById('word-timing-toggle')?.addEventListener('change', event => setEnabledByUser(/** @type {HTMLInputElement} */ (event.target).checked, event));
+    document.getElementById('word-timing-quick-toggle')?.addEventListener('click', event => setEnabledByUser(!enabled, event));
     // Q：全局切换字词时间码（与波形设置/工具栏按钮互为镜像）。
     document.addEventListener('keydown', (event) => {
       if (event.key !== 'q' && event.key !== 'Q') return;
@@ -260,7 +299,7 @@ export function initMaweWordTiming() {
       if (!document.getElementById('word-timing-quick-toggle')
         && !document.getElementById('word-timing-toggle')) return;
       event.preventDefault();
-      setEnabled(!enabled);
+      setEnabledByUser(!enabled, event);
     });
     document.getElementById('word-conversion-cancel')?.addEventListener('click', () => dialog().close());
     document.getElementById('word-conversion-confirm')?.addEventListener('click', confirmConversion);
@@ -334,10 +373,11 @@ export function initMaweWordTiming() {
   document.addEventListener('pointerdown', event => {
     if (!/** @type {Element} */ (event.target).closest?.('.waveform-word-block, .waveform-word-boundary, #ctxmenu') && !MaweCoreState.waveformEditor?.wordDrag) clearSelection();
   }, true);
-  MaweWordTiming = Object.freeze({ get enabled() { return enabled; }, setEnabled, reset, bind,
+  MaweWordTiming = Object.freeze({ get enabled() { return enabled; }, setEnabled, setEnabledByUser, reset, bind,
     select, getSelection, clearSelection, previewItems, merge, showMenu, openConversion, syncTextChange });
 }
 
+export function setEnabledByUser(...args) { return MaweWordTiming.setEnabledByUser(...args); }
 export function setEnabled(...args) { return MaweWordTiming.setEnabled(...args); }
 export function reset(...args) { return MaweWordTiming.reset(...args); }
 export function bind(...args) { return MaweWordTiming.bind(...args); }

@@ -1,4 +1,5 @@
 import { writeEditorPreference } from '../boot/editor-preferences.js';
+import { MaweSelection } from '../cues/editor-selection.js';
 import { editorDialogs } from '../../shared/editor-dialogs.js';
 import { MaweBoot } from '../boot/editor-boot.js';
 import { alignSelectedExtensionSubtitleRanges } from '../cues/editor-binding-align.js';
@@ -102,6 +103,7 @@ getMaweDomPanels().overlayTrackToggle?.addEventListener('change', () => {
     if (!overlay) return;
     if (next) MaweAssManagerWiring?.initializeProjectStyles?.();
     overlay.enabled = next;
+    if (!next) MaweSelection.pruneHiddenSelections();
     overlay._dirty = true;
     command.commit({ cueList: true, waveform: 'full' });
   });
@@ -175,6 +177,13 @@ const quickEditSplitFocusNextToggle = document.getElementById('quick-edit-split-
 if (quickEditSplitFocusNextToggle) quickEditSplitFocusNextToggle.checked = MaweSettings.EDITOR_SETTINGS.quickEditSplitFocusNext;
 const quickEditAfterMergeToggle = document.getElementById('quick-edit-after-merge');
 if (quickEditAfterMergeToggle) quickEditAfterMergeToggle.checked = MaweSettings.EDITOR_SETTINGS.quickEditAfterMerge;
+const mergeIdenticalCaptions = /** @type {HTMLInputElement|null} */ (document.getElementById("merge-identical-captions"));
+if (mergeIdenticalCaptions) {
+  mergeIdenticalCaptions.checked = MaweSettings.EDITOR_SETTINGS.mergeIdenticalCaptions !== false;
+  mergeIdenticalCaptions.addEventListener("change", () => {
+    MaweSettings.updateEditorSettings({ mergeIdenticalCaptions: mergeIdenticalCaptions.checked });
+  });
+}
 if (MaweDom.multiSubtitleSplitAutoSubmit) MaweDom.multiSubtitleSplitAutoSubmit.checked = MaweSettings.EDITOR_SETTINGS.splitAutoSubmit;
 MaweDisplaySettings.applyPlatformKeyLabels();
 refreshSplitKeyHelp();
@@ -229,6 +238,9 @@ if (MaweDom.timelineTimecodeSeparatorInput) {
 if (MaweDom.autoSnapAdjacentCuesToggle) {
   MaweDom.autoSnapAdjacentCuesToggle.checked = MaweSettings.EDITOR_SETTINGS.autoSnapAdjacentCues;
 }
+if (MaweDom.allowCueDragOverlapToggle) {
+  MaweDom.allowCueDragOverlapToggle.checked = MaweSettings.EDITOR_SETTINGS.allowCueDragOverlap;
+}
 if (MaweDom.adjacentBoundaryModeSelect) MaweDom.adjacentBoundaryModeSelect.value = MaweSettings.EDITOR_SETTINGS.adjacentBoundaryMode;
 MaweTimeline.refreshAdjacentBoundaryModeUi();
 if (MaweDom.cueEditorCancelOnEscapeToggle) {
@@ -258,6 +270,7 @@ MaweDom.multiSubtitleToggle?.addEventListener('change', () => {
     const track = next ? MaweMultiSubtitleCore.ensureEmptyExtensionTrack(multi)
       : MaweMultiSubtitleCore.getActiveExtensionTrack();
     if (track) track.enabled = next;
+    if (!next) MaweSelection.pruneHiddenSelections();
     multi._dirty = true;
     // 开关会改变波形是否需要副字幕 lane，因此这里才执行完整波形重建。
     command.commit({ cueList: true, waveform: 'full', preview: 'refresh' });

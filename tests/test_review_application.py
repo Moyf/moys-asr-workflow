@@ -22,6 +22,10 @@ from maw.project_tracks import get_main_track, get_tracks_by_role, make_project
 def groups(_prompt, batch):
     return {"groups": [{"source_ids": [row["id"]], "text": "候选42"} for row in batch]}
 
+def punctuate(_prompt, batch):
+    return {"groups": [{"source_ids": [row["id"]], "text": row["text"] + "。"} for row in batch]}
+
+
 
 def accept(view):
     return {"action": "apply", "decisions": [
@@ -59,7 +63,7 @@ class ReviewApplicationTests(unittest.TestCase):
 
         def model(prompt, batch):
             order.append("model")
-            return groups(prompt, batch)
+            return punctuate(prompt, batch)
 
         def review(view):
             order.append("review")
@@ -81,7 +85,7 @@ class ReviewApplicationTests(unittest.TestCase):
         for path in (result.srt_path, result.comparison_path):
             content = path.read_text(encoding="utf-8-sig")
             self.assertIn("人工定稿", content)
-            self.assertNotIn("候选42", content)
+            self.assertNotIn("乙。", content)
 
     def test_cancel_disconnect_or_stale_snapshot_leave_no_artifacts(self):
         def changed(view):
@@ -99,7 +103,7 @@ class ReviewApplicationTests(unittest.TestCase):
         ):
             with self.subTest(operation=operation, error=error):
                 self.write("甲", "乙")
-                model = Mock(side_effect=groups if operation != "resegment" else lambda *_: {"draft": "[c0002]"})
+                model = Mock(side_effect=punctuate if operation != "resegment" else lambda *_: {"draft": "[c0002]"})
                 commit = Mock(return_value=True)
                 with self.assertRaises(error) as caught:
                     run_llm_postprocess(self.request(operation, review, generate_comparison=True),
@@ -366,7 +370,7 @@ class ReviewApplicationTests(unittest.TestCase):
         def model(prompt, batch):
             if batch[0]["id"] == "c0001":
                 raise LlmClientError("offline", category="network")
-            return groups(prompt, batch)
+            return punctuate(prompt, batch)
 
         def review(view):
             self.assertEqual([g["locked"] for g in view["groups"]], [True, False])
@@ -375,8 +379,25 @@ class ReviewApplicationTests(unittest.TestCase):
         with patch("maw.postprocess.MAX_LLM_CUES_PER_REQUEST", 1):
             result = run_llm_postprocess(self.request("proofread", review), complete=model)
         rows = get_main_track(read_project(result.project_path))["segments"]
-        self.assertEqual([(r["id"], r["text"]) for r in rows], [("c0002", "甲"), ("c0001", "候选42")])
+        self.assertEqual([(r["id"], r["text"]) for r in rows], [("c0002", "甲"), ("c0001", "乙。")])
         self.assertEqual(result.ai_receipt["results"][0]["reason"], "not_processed")
+
+    def test_review_keeps_drifted_row_locked_and_accepts_verified_sibling(self):
+        def model(prompt, batch):
+            answer = punctuate(prompt, batch)
+            if batch[0]["id"] == "c0001":
+                answer["groups"][0]["text"] = "乙"
+            return answer
+
+        def review(view):
+            self.assertEqual([g["locked"] for g in view["groups"]], [True, False])
+            return {"action": "apply", "decisions": [{"id": "g2", "choice": "accept"}]}
+
+        complete = Mock(side_effect=model)
+        result = run_llm_postprocess(self.request("proofread", review), complete=complete)
+        self.assertEqual(complete.call_count, 3)  # Initial pair followed by one retry per row.
+        rows = get_main_track(read_project(result.project_path))["segments"]
+        self.assertEqual([(r["id"], r["text"]) for r in rows], [("c0002", "甲"), ("c0001", "乙。")])
 
     def test_reviewed_backfill_keeps_style_and_markers(self):
         self.write("123", "你好1")
@@ -444,12 +465,12 @@ class ReviewApplicationTests(unittest.TestCase):
             {"text": "原文", "colors": []},
         ]}]}
         request = LlmPostprocessRequest(self.source, None, OutputMode.SRT, "proofread", "", review=lambda _: answer)
-        result = run_llm_postprocess(request, complete=groups)
+        result = run_llm_postprocess(request, complete=punctuate)
         self.assertEqual(result.ai_receipt["appliedCount"], 1)
         self.assertNotIn("inline_color", get_main_track(read_project(result.project_path))["segments"][0])
         self.assertTrue(any("MOSP" in warning for warning in result.warnings))
         answer["decisions"][0]["rows"][0]["text"] = "人工定稿"
-        changed = run_llm_postprocess(request, complete=groups)
+        changed = run_llm_postprocess(request, complete=punctuate)
         row = get_main_track(read_project(changed.project_path))["segments"][0]
         self.assertEqual(row["text"], "人工定稿")
         self.assertNotIn("inline_color", row)
@@ -471,7 +492,7 @@ class ReviewApplicationTests(unittest.TestCase):
 
         def model(prompt, batch):
             change()
-            return groups(prompt, batch)
+            return punctuate(prompt, batch)
 
         review = Mock(side_effect=accept)
         with self.assertRaises(SourceChangedError):
@@ -479,7 +500,7 @@ class ReviewApplicationTests(unittest.TestCase):
         review.assert_not_called()
         self.write("甲", "乙")
         with self.assertRaises(SourceChangedError):
-            run_llm_postprocess(self.request("proofread", review), complete=groups, begin_commit=change)
+            run_llm_postprocess(self.request("proofread", review), complete=punctuate, begin_commit=change)
         review.assert_called_once()
         self.assertEqual(list(self.root.iterdir()), [self.source])
 

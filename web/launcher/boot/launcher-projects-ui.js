@@ -159,6 +159,12 @@ function initializeLauncherProjects() {
       const title = document.createElement("div");
       title.className = "recent-project-title";
       title.append(name);
+      if (entry.isSample) {
+        const sample = document.createElement("span");
+        sample.className = "recent-project-active";
+        sample.textContent = t("recent_project_sample_badge");
+        title.append(sample);
+      }
       meta.append(title, detail);
       const actions = document.createElement("div"); actions.className = "recent-project-actions";
       if (entry.exists) {

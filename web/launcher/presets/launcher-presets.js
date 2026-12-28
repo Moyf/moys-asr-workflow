@@ -131,6 +131,7 @@ function applyAsrPreset(options) {
   const segmentationSnapshot = segmentationPrefsPayload();
   savePrefsDebounced(segmentationSnapshot);
   Object.assign(state.config, segmentationSnapshot);
+  launcherRuntime?.onSegmentationSettingsChanged?.();
 }
 function activePromptContext() {
   return $("openaiPrompt").value;

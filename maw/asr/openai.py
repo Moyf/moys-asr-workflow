@@ -829,6 +829,7 @@ def main() -> None:
                 'model': args.model,
             },
             project_fields={
+                "asr_limits": {"max_len": args.max_len, "max_words": args.max_words},
                 'media': str(input_path),
             },
         )

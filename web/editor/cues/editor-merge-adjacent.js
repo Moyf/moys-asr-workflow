@@ -15,10 +15,14 @@ export function mergeSubtitlesFromUser(indices, { kind = 'main', track = null, d
   const waveform = MaweSettings.EDITOR_SETTINGS.quickEditAfterMerge ? MaweCoreState.waveformEditor : null;
   // Close any older popup before replacing its cue, whose ID the merge can reuse.
   if (waveform?.cueQuickEdit) waveform.closeCueQuickEdit();
-  const onMerged = waveform && ((index, segment, caretOffset) => {
+  const onMerged = waveform && ((index, segment, caretOffset, seam) => {
     if (waveform !== MaweCoreState.waveformEditor || waveform.options.getSegments(kind)?.[index] !== segment) return;
-    if (!waveform.firstVisibleCueBlock(kind, index)) waveform.revealTime(segment.start, true, { behavior: 'auto' });
-    waveform.openCueQuickEditAtIndex(kind, index, null, caretOffset);
+    if (!waveform.firstVisibleCueBlock(kind, index, seam)) {
+      // An end at the row boundary belongs to the row just before it.
+      const reveal = seam?.edge === 'end' ? Math.max(0, seam.time - 1) : seam?.time ?? segment.start;
+      waveform.revealTime(reveal, true, { behavior: 'instant' });
+    }
+    waveform.openCueQuickEditAtIndex(kind, index, null, caretOffset, seam);
   });
   if (kind === 'extension') return mergeExtensionSegments(indices, track, onMerged, sourceIndex);
   if (kind === 'overlay') {

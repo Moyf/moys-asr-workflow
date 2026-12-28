@@ -1,3 +1,4 @@
+import { MaweServerSave } from '../io/editor-server-save.js';
 import { MawePreviewAudio } from './editor-preview-audio.js';
 import { bindProjectPlaybackPosition, syncProjectPlaybackPrivacy } from './editor-project-playhead.js';
 import { MaweBoot } from '../boot/editor-boot.js';
@@ -414,7 +415,15 @@ function bindAutoLoadedMediaReady(mediaElement, mediaName) {
   if (!mediaElement || !mediaName) return;
   const notify = () => {
     if (mediaElement !== MaweCoreState.player) return;
-    MaweHint.flashMediaSuccessHint(MaweProjectSave.translatedEditorText(`已加载媒体：${mediaName}`));
+    const conversion = MaweBoot.SERVER_CONFIG?.mp3Conversion;
+    if (conversion === 'failed') {
+      MaweHint.flashHint(MaweProjectSave.translatedEditorText('MP3 转 M4A 失败，仍使用原音频，跳转可能不准。请检查 FFmpeg 和磁盘空间。'), 'warning');
+    } else if (conversion === 'converted') {
+      MaweServerSave.projectImportDirty = true;
+      MaweHint.flashMediaSuccessHint(MaweProjectSave.translatedEditorText('MP3 已转为 M4A，保存工程后将使用 M4A。'));
+    } else {
+      MaweHint.flashMediaSuccessHint(MaweProjectSave.translatedEditorText(`已加载媒体：${mediaName}`));
+    }
   };
   if (mediaElement.readyState >= 1) queueMicrotask(notify);
   else mediaElement.addEventListener('loadedmetadata', notify, { once: true });

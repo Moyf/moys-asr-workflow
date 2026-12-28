@@ -121,7 +121,7 @@ document.addEventListener('keydown', (e) => {
       MawePlaybackLoop.update();
       MaweCoreState.waveformEditor?.updatePlayback();
       MaweMediaPlayback.syncMediaControls();
-      MaweHint.flashHint('已停止');
+      MaweHint.flashHint('已停止播放');
       return;
     }
     if (!MaweMediaPlayback.hasLoadedMedia()) {
@@ -306,12 +306,12 @@ document.addEventListener('keydown', (e) => {
   if (MaweDom.stickerPreviewModal.classList.contains('show')) return;
   if (MaweDom.projectMediaModal.classList.contains('show')) return;
   if (MaweDom.ctxmenu.classList.contains('show')) return;
-  if (MaweSelection.selectedIdxs.size === 0 && MaweSelection.selectedExtensionIdxs.size === 0) return;
+  if (!MaweSelection.selectedIdxs.size && !MaweSelection.selectedExtensionIdxs.size && !MaweState.selection.indices('overlay').size) return;
   e.preventDefault();
   MaweSelection.clearSelection();
 });
 
-// T：给选中字幕分配表情包。单选直接分配本条，多选统一分配（与右键菜单一致）。
+// T：按原有优先级给主动选中的叠加或主字幕分配表情包。右键叠加轨可单独指定一条。
 document.addEventListener('keydown', (e) => {
   e = MaweShortcuts.resolveEvent(e);
   if (e.key !== 't' && e.key !== 'T') return;
@@ -329,15 +329,15 @@ document.addEventListener('keydown', (e) => {
   if (MaweDom.projectMediaModal.classList.contains('show')) return;
   if (MaweDom.ctxmenu.classList.contains('show')) return;
   if (e.ctrlKey || e.altKey || e.metaKey || e.shiftKey) return;
-  if (MaweSelection.selectedIdxs.size === 0 && MaweState.selection.indices('overlay').size === 0) return;
-  e.preventDefault();
-  if (MaweState.selection.indices('overlay').size > 0) {
-    const overlayIdxs = [...MaweState.selection.indices('overlay')].sort((x, y) => x - y);
-    MaweStickerPicker.openStickerPicker(overlayIdxs, overlayIdxs.length > 1, { overlay: true });
+  if (MaweSettings.EDITOR_SETTINGS.stickersEnabled === false) return;
+  const overlay = MaweState.selection.indices('overlay').size > 0;
+  const idxs = overlay ? [...MaweState.selection.indices('overlay')] : MaweSelection.activeMainIndices();
+  if (!idxs.length) {
+    if (MaweSelection.selectedExtensionIdxs.size) MaweHint.flashHint('请直接选中主字幕或叠加字幕，再分配表情包', 'warning');
     return;
   }
-  const idxs = [...MaweSelection.selectedIdxs].sort((x, y) => x - y);
-  MaweStickerPicker.openStickerPicker(idxs, idxs.length > 1);
+  e.preventDefault();
+  MaweStickerPicker.openStickerPicker(idxs.sort((a, b) => a - b), idxs.length > 1, { overlay });
 });
 
 // 数字键使用当前工程的五/九色槽位；用途决定分配身份或普通分类色。
@@ -372,10 +372,15 @@ document.addEventListener('keydown', (e) => {
   const indices = [...MaweState.selection.indices(kind)].sort((a, b) => a - b);
   if (!track) return;
   e.preventDefault();
-  if (kind === 'overlay') {
+  const main = MaweSelection.activeMainIndices();
+  const overlay = [...MaweState.selection.indices('overlay')];
+  if (kind !== 'extension' && main.length && overlay.length && MaweBoot.DATA.annotation_mode !== 'speaker') {
+    if (slot) MaweStickerPicker.assignColor(main, color.name, overlay);
+    else MaweStickerPicker.clearColorOnTargets(main, overlay);
+  } else if (kind === 'overlay') {
     if (slot) assignOverlayColor(indices, color.name);
     else clearOverlayColorOnTargets(indices);
-  } else MaweStickerPicker.assignTrackColor(track, indices, color?.name ?? null);
+  } else MaweStickerPicker.assignTrackColor(track, kind === 'main' ? main : MaweSelection.activeExtensionIndices(), color?.name ?? null);
 });
 
 // Enter：弹出最后点击的主/副/叠加字幕的快速编辑气泡（光标置于句尾）。
@@ -453,10 +458,10 @@ document.addEventListener('keydown', (e) => {
     && (currentTarget?.kind === 'extension' || MaweSelection.selectedIdxs.size === 0)
   ) {
     const track = currentTarget?.kind === 'extension' ? currentTarget.track : MaweMultiSubtitleCore.getActiveExtensionTrack();
-    mergeSubtitlesFromUser([...MaweSelection.selectedExtensionIdxs], { kind: 'extension', track });
+    mergeSubtitlesFromUser(MaweSelection.activeExtensionIndices(), { kind: 'extension', track });
     return;
   }
-  mergeSubtitlesFromUser([...MaweSelection.selectedIdxs]);
+  mergeSubtitlesFromUser(MaweSelection.activeMainIndices());
 });
 
 
@@ -490,22 +495,16 @@ document.addEventListener('keydown', (e) => {
   if (MaweDom.projectMediaModal.classList.contains('show')) return;
   if (MaweDom.ctxmenu.classList.contains('show')) return;
   if (e.ctrlKey || e.altKey || e.metaKey) return;
-  if (MaweSelection.selectedIdxs.size === 0 && MaweSelection.selectedExtensionIdxs.size > 0) {
-    e.preventDefault();
-    e.stopPropagation();
-    MaweSegmentOps.deleteExtensionSegments([...MaweSelection.selectedExtensionIdxs]);
-    return;
-  }
-  if (MaweSelection.selectedIdxs.size === 0 && MaweSelection.selectedExtensionIdxs.size === 0 && MaweState.selection.indices('overlay').size > 0) {
-    e.preventDefault();
-    e.stopPropagation();
-    deleteOverlayCues([...MaweState.selection.indices('overlay')]);
-    return;
-  }
-  if (MaweSelection.selectedIdxs.size === 0) return;
+  MaweSelection.pruneHiddenSelections();
+  const main = [...MaweSelection.selectedIdxs];
+  const extension = [...MaweSelection.selectedExtensionIdxs];
+  const overlay = [...MaweState.selection.indices('overlay')];
+  if (!main.length && !extension.length && !overlay.length) return;
   e.preventDefault();
   e.stopPropagation();
-  MaweSegmentOps.deleteSegments([...MaweSelection.selectedIdxs], [...MaweSelection.selectedExtensionIdxs]);
+  if (main.length) MaweSegmentOps.deleteSegments(main, extension, overlay);
+  else if (extension.length) MaweSegmentOps.deleteExtensionSegments(extension, undefined, overlay);
+  else deleteOverlayCues(overlay);
 });
 
 // 波形工具切换：V=选择（默认），R=剃刀，Esc=切回选择。与 J/K/L 一样只在

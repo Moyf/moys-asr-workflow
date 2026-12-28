@@ -56,9 +56,10 @@ $("retryPostprocess").addEventListener("click", async () => {
   if (launcherResumeTask) return resumeLauncherTask(launcherResumeTask);
   // Only older backends without ledger ids own an in-memory retry context.
   if (launcherTaskIds.has("transcription")) return;
+  const recoveryProject = state.errorReport?.recoveryProject;
   hideErrorNotice();
   $("retryPostprocess").classList.add("hidden");
-  await submitLauncherTask(undefined, () => bridge("retry_postprocess"));
+  await submitLauncherTask(undefined, () => bridge("retry_postprocess"), undefined, { recoveryProject });
 });
 $("openMawe").addEventListener("click", () => { void openServerEditor({ resumeLast: true }); });
 $("openSampleProject")?.addEventListener("click", openSampleProject); $("stopServer").addEventListener("click", stopEditorServer); $("openFolder").addEventListener("click", () => bridge("open_output_folder")); $("openLogFolder").addEventListener("click", () => bridge("open_log_folder"));

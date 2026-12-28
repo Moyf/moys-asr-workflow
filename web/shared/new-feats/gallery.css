@@ -172,7 +172,6 @@
   color: var(--feature-text);
   background: var(--green-soft, color-mix(in srgb, var(--green) 14%, transparent));
   border-color: var(--green);
-  box-shadow: inset 3px 0 var(--green);
 }
 .maw-feature-dialog .maw-feature-restart {
   font-size: 12px;
@@ -304,10 +303,22 @@
 .maw-feature-footer-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
 .maw-feature-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .maw-feature-footer-controls:has(.maw-feature-detail-pager) { display: grid; }
+.maw-feature-paged-archive .maw-feature-row > span:first-child {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 10px;
+}
+.maw-feature-paged-archive .maw-feature-row .maw-feature-version { margin: 0; }
+@media (max-height: 540px) {
+  .maw-feature-paged-archive { gap: 8px; padding: 10px 14px; }
+  .maw-feature-paged-archive .maw-feature-footer { padding-block-start: 8px; }
+  .maw-feature-paged-archive .maw-feature-description { display: none; }
+}
 .maw-feature-paged-archive {
   /* Keep the six-row overview and its final partial page the same size. */
   box-sizing: border-box;
-  block-size: min(42.5rem, calc(100dvh - 26px));
+  block-size: min(37rem, calc(100dvh - 26px));
   grid-template-rows: auto minmax(0, 1fr) auto;
 }
 .maw-feature-paged-archive .maw-feature-content {

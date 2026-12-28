@@ -18,6 +18,7 @@ function fixture(clickBehavior, { pauseOnSeek = false } = {}) {
     MaweCoreState: { waveformEditor: { revealTime: (...args) => calls.reveal.push(args) }, player: { paused: true } },
     MawePlaybackLoop: { suppressCueListAutoScroll: false },
     MaweJklPlayback: { jklReversePlaying: false },
+    captureBoundSelectionHint: () => null, // The fixture has no second track.
     selectCueByClick: index => calls.select.push(index),
     seekFromWaveform(time, options) {
       calls.seek.push({ time, mouseClick: options.mouseClick });

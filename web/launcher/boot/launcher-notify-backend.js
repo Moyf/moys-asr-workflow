@@ -19,8 +19,9 @@ function rememberBatchNotificationEvent(event) {
   const notification = state.batchNotification;
   if (!notification) return;
   const nested = event.item && typeof event.item === "object" ? event.item : {};
-  const status = event.status || nested.status || "";
-  if (!["done", "partial", "failed", "cancelled", "skipped"].includes(status)) return;
+  const fileStatus = event.status || nested.status || "";
+  if (!["done", "partial", "failed", "cancelled", "skipped"].includes(fileStatus)) return;
+  const status = fileStatus === "done" && (event.postprocessStatus || nested.postprocessStatus) === "partial" ? "partial" : fileStatus;
   const key = String(event.itemId ?? event.id ?? nested.itemId ?? nested.id ?? (event.index ?? nested.index ?? ""));
   if (!key) return;
   const previous = notification.statuses.get(key);
@@ -45,8 +46,10 @@ function notifyBatchComplete(event) {
   const outcomes = Array.isArray(event.outcomes) ? event.outcomes : [];
   let { done, partial, failed } = counts;
   if (outcomes.length) {
-    done = outcomes.filter(item => item?.status === "done").length;
-    partial = outcomes.filter(item => item?.status === "partial").length;
+    const completed = outcomes.filter(item => item?.status === "done");
+    const postprocessPartial = completed.filter(item => (item.postprocessStatus || item.postprocess_status) === "partial").length;
+    done = completed.length - postprocessPartial;
+    partial = outcomes.filter(item => item?.status === "partial").length + postprocessPartial;
     failed = outcomes.filter(item => item?.status === "failed").length;
   }
   if (event.status === "failed" || event.status === "partial") {
@@ -104,6 +107,11 @@ function handleBackendEvents(events) {
   flushRuntimeUpdates();
 }
 
+function recoveryStepLabel(step) {
+  if (step === "alignment") return t("recovery_alignment");
+  return ["match", "cleanup", "replace", "proofread", "resegment", "ocr", "translate", "burn"].includes(step)
+    ? t("auto_step_" + step) : "";
+}
 function handleBackendEvent(event) {
   if (["ai_review", "ai_review_ready", "aiReviewReady"].includes(event.type)) {
     void launcherRuntime.reviewWorkbench?.poll();
@@ -148,7 +156,11 @@ function handleBackendEvent(event) {
   if (event.type === "log") appendLog(event.message);
   if (event.type === "postprocess_status") launcherRuntime?.onPostprocessStatus?.(event);
   if (event.type === "postprocess_stream") launcherRuntime?.onPostprocessStream?.(event);
-  if (event.type === "postprocess_pipeline") launcherRuntime?.onPostprocessPipeline?.(event);
+  if (event.type === "postprocess_pipeline") {
+    launcherRuntime?.onPostprocessPipeline?.(event);
+    const step = recoveryStepLabel(event.step);
+    if (state.running && event.stage === "step_start" && step) setStatus(t("recovery_running_step").replace("{step}", step));
+  }
   if (event.type === "media_tool_log") launcherRuntime?.onMediaToolLog?.(event);
   if (event.type === "modelProgress") {
     if (!state.localPreparing) return;
@@ -354,15 +366,19 @@ function handleBackendEvent(event) {
   }
   if (event.type === "error") {
     if (event.taskId) void refreshLauncherTasks();
+    const step = recoveryStepLabel(event.failedStep);
     // Downloads can fail while a separate transcription still owns the Stop button.
     if (!downloadKind) {
       launcherResumeTask = event.canRetry ? event.taskId || "" : "";
       notifySingleFailure(event);
       setRunning(false);
-      $("retryPostprocess")?.classList.toggle("hidden", !event.canRetry);
+      const retry = $("retryPostprocess");
+      retry.dataset.i18n = event.failedStep === "alignment" ? "retry_alignment" : "retry_postprocess";
+      retry.textContent = t(retry.dataset.i18n);
+      retry.classList.toggle("hidden", !event.canRetry);
       if (launcherWorkflow?.taskMatchesSelection() !== false) {
         if (event.originalSrtPath) $("srtPath").value = String(event.originalSrtPath);
-        if (event.originalProjectPath) $("jsonPath").value = String(event.originalProjectPath);
+        if (event.originalProjectPath) setJsonPath(String(event.originalProjectPath));
         if (event.originalSrtPath || event.originalProjectPath) $("openFolder")?.classList.remove("hidden");
       }
     }
@@ -379,6 +395,9 @@ function handleBackendEvent(event) {
     if (diagnostics) appendLog("[diagnostics] " + diagnostics);
     showErrorNotice(message, event.code || "", detail, diagnostics, event.errorContext, {
       localRuntimeInstall: event.code === "local_runtime_install_failed",
+      recoveryProject: String(event.originalProjectPath || ""),
+      failedStep: step,
+      completedSteps: Array.isArray(event.completedSteps) ? event.completedSteps.map(recoveryStepLabel).filter(Boolean) : [],
       downloadKind, downloadTarget: failedTarget,
     });
     renderLocalModelStatus();
@@ -459,6 +478,13 @@ $("errorNoticeIssue").addEventListener("click", () => { void openErrorIssue(); }
 $("errorNoticeAction").addEventListener("click", () => {
   const action = $("errorNotice").dataset.action;
   if (action === "log-folder") void bridge("open_log_folder");
+  if (action === "recover-project" && state.errorReport?.recoveryProject) {
+    // Even if jsonPath already equals the saved file, a prior manual media
+    // override must never become this recovery project's remembered source.
+    resetServerMediaSelection();
+    setJsonPath(state.errorReport.recoveryProject);
+    void openServerEditor();
+  }
   if (action === "download-retry") { retryDownload(state.errorReport); return; }
   if (action === "ffmpeg-settings") openSettings("ffmpegSettingsSection", "ffmpegPath");
   if (action === "api-key") {

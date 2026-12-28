@@ -26,7 +26,7 @@ from maw.gui_workflow import (
 )
 from maw.output_naming import format_elapsed
 from maw.postprocess_pipeline import (
-    _REVIEW_STEPS, PostprocessCancelled, PostprocessPipelineError, enabled_steps, review_requires_project,
+    _REVIEW_STEPS, PipelineResult, PostprocessCancelled, PostprocessPipelineError, enabled_steps, review_requires_project,
 )
 from maw.task_publication import PublicationCancelled
 
@@ -215,6 +215,16 @@ def run_batch(
                     "htmlPath": str(final_html or ""),
                     "videoPath": str(final_video or ""),
                 }
+            skipped = list(pipeline_result.skipped_steps) if isinstance(pipeline_result, PipelineResult) else []
+            fallback = pipeline_result.fallback_batches if isinstance(pipeline_result, PipelineResult) else 0
+            if isinstance(pipeline_result, PipelineResult) and pipeline_result.resegment_summary:
+                outcome["resegmentSummary"] = pipeline_result.resegment_summary
+            if skipped or fallback:
+                outcome.update(postprocessStatus="partial", skippedSteps=skipped, fallbackBatches=fallback)
+                detail = f"跳过步骤 {', '.join(skipped)}" if skipped else ""
+                if fallback:
+                    detail += f" 断句 {fallback} 批改用本地规则"
+                _emit_item_log(on_event, item, index, {"message": f"[后处理] 部分完成，{detail.strip()}，请复核。"})
         except (TranscriptionCancelledError, PostprocessCancelled, PublicationCancelled):
             outcome = {"id": item.item_id, "status": "cancelled", "index": index}
             cancel_event.set()
@@ -256,6 +266,8 @@ def run_batch(
                 record(remaining_index, remaining_outcome)
             break
     status = "cancelled" if cancel_event.is_set() else "done"
+    if any(outcome.get("postprocessStatus") == "partial" for outcome in outcomes):
+        manifest["postprocessStatus"] = "partial"
     if task is not None:
         status = ("cancelled" if counts["cancelled"]
                   else "partial" if counts["partial"] or (counts["failed"] and counts["done"])
@@ -283,8 +295,11 @@ def run_batch(
             return {"status": status, "manifestPath": "", "outcomes": outcomes}
         task.update("complete", state="succeeded" if status == "done" else status,
                     details={"manifestPath": str(manifest_path), **counts}, resumable=False)
-    _emit(on_event, {"type": "batch_done", "status": status, "outcomes": outcomes, "manifestPath": str(manifest_path)})
-    return {"status": status, "manifestPath": str(manifest_path), "outcomes": outcomes}
+    summary = {"status": status, "manifestPath": str(manifest_path), "outcomes": outcomes}
+    if "postprocessStatus" in manifest:
+        summary["postprocessStatus"] = manifest["postprocessStatus"]
+    _emit(on_event, {"type": "batch_done", **summary})
+    return summary
 
 
 def _batch_postprocess_plan(plan: Mapping[str, object]) -> dict[str, object]:
@@ -370,7 +385,30 @@ def _item_progress(
 
 
 def _emit_item_log(on_event: BatchEvent | None, item: BatchItem, index: int, event: Mapping[str, object]) -> None:
-    message = str(event.get("message") or event.get("detail") or event.get("step") or "").strip()
+    step = event.get("step")
+    message = str(event.get("message") or event.get("detail") or step or "").strip()
+    if event.get("stage") == "step_skipped":
+        message = f"[后处理] {step} 失败，已跳过并沿用上一步结果，详见失败记录。"
+    elif step == "resegment":
+        position = f"{event.get('current')}/{event.get('total')}"
+        if event.get("stage") == "step_start":
+            message = "[重新断句] 开始"
+        elif event.get("stage") == "step_done":
+            stats = event.get("boundaryStats") or {}
+            message = (f"[重新断句] 共 {stats.get('totalBatches', 0)} 批，调用 {stats.get('requests', 0)} 次，"
+                       f"本地处理 {stats.get('localBatches', 0)} 批，复用 {stats.get('restoredBatches', 0)} 批，"
+                       f"回退本地 {stats.get('fallbackBatches', 0)} 批。")
+        elif event.get("fallback"):
+            reason = "网络请求失败" if event.get("network") else "断点校验失败"
+            if event.get("stopped"):
+                reason = "已停止新请求"
+            message = f"[重新断句] {position} {reason}，改用本地规则，待复核。"
+        elif event.get("wait"):
+            message = f"[重新断句] {position} 网络异常，{event['wait']} 秒后重试。"
+        elif event.get("attempt"):
+            message = f"[重新断句] {position} 第 {event['attempt']} 次尝试"
+        else:
+            return
     if message:
         _emit(on_event, {"type": "batch_item_log", "id": item.item_id, "index": index, "message": message})
 

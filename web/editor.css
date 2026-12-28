@@ -79,6 +79,9 @@ dialog .dialog-heading > h3 { margin: 0; overflow-wrap: anywhere; }
   white-space: nowrap;
 }
 
+#mp3-m4a-dialog { width: min(440px, 90vw); min-width: 0; margin: auto; color: var(--text-primary); line-height: 1.6; }
+#mp3-m4a-dialog:not([open]) { display: none; }
+#mp3-m4a-dialog::backdrop { background: #0007; }
 .word-conversion-dialog {
   width: min(560px, calc(100vw - 32px)); min-width: 0; max-width: none;
   box-sizing: border-box; overflow: auto;
@@ -1941,6 +1944,7 @@ dialog .dialog-heading > h3 { margin: 0; overflow-wrap: anywhere; }
   .editor-settings-toggle-group > .editor-settings-hint {
     flex: 0 0 100%; margin-top: 2px;
   }
+  .editor-settings-toggle-group:has(#merge-forge-hint) { row-gap: 8px; }
   .ninja-toggle-group {
     display: flex; flex-wrap: wrap; align-items: center;
     flex: 0 0 100%; gap: 3px 12px;
@@ -3637,8 +3641,9 @@ dialog .dialog-heading > h3 { margin: 0; overflow-wrap: anywhere; }
     display: flex; align-items: center; gap: 6px; margin: 0; color: var(--text-muted);
     cursor: pointer; user-select: none; white-space: nowrap;
   }
+  .modal .multi-subtitle-split-auto-submit[hidden] { display: none; }
   .multi-subtitle-split-auto-submit input { margin: 0; accent-color: var(--accent); }
-  .multi-subtitle-split-footer .actions { margin-top: 0; flex-wrap: wrap; }
+  .multi-subtitle-split-footer .actions { margin-top: 0; margin-inline-start: auto; flex-wrap: wrap; }
   .multi-subtitle-split-key-hints {
     display: flex; align-items: center; flex-wrap: wrap; gap: 6px 14px;
     margin-top: 12px; color: var(--text-muted); font-size: 11px;
@@ -3765,6 +3770,7 @@ dialog .dialog-heading > h3 { margin: 0; overflow-wrap: anywhere; }
   .multi-cue-column.disabled .text { color: var(--text-muted); }
   .multi-cue-empty { color: var(--text-faint); font-style: italic; }
   .cue.multi-dual-cue { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; align-items: center; }
+  .cue.multi-dual-cue.hidden { display: none; }
   .cue.multi-dual-cue .multi-cue-column { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .cue.multi-dual-cue .multi-cue-column-header {
     display: flex; align-items: flex-start; gap: 6px; min-width: 0;
@@ -4947,6 +4953,10 @@ dialog .dialog-heading > h3 { margin: 0; overflow-wrap: anywhere; }
     width: max-content; max-width: min(380px, calc(100vw - 32px));
     max-height: calc(100vh - var(--hint-inset-top) - 16px); overflow-y: auto;
     pointer-events: none;
+    filter: drop-shadow(0 3px 5px rgb(0 0 0 / 24%));
+  }
+  [data-theme="light"] :is(#hint-stack, #hint-stack-bottom-right) {
+    filter: drop-shadow(0 3px 5px rgb(15 23 35 / 14%));
   }
   /* Both stacks and video progress are direct children of body. Bound :has()
      to those layers so opening a modal doesn't scan the entire cue list.
@@ -5051,7 +5061,6 @@ dialog .dialog-heading > h3 { margin: 0; overflow-wrap: anywhere; }
     font-size: 14px; line-height: 20px; overflow-wrap: anywhere;
     border: 1px solid var(--border);
     border-radius: var(--radius-lg);
-    box-shadow: var(--shadow-3);
     animation: hint-fade-in .2s cubic-bezier(.2,.8,.2,1);
     pointer-events: auto;
   }
@@ -5824,6 +5833,7 @@ dialog .dialog-heading > h3 { margin: 0; overflow-wrap: anywhere; }
   .modal .preview,
   :is(.text-process-modal, .text-process-step-scroll, .text-preset-import-preview),
   .settings-panel,
+  .font-combobox-options,
   .editor-settings-pages,
   .editor-settings-nav,
   .multi-subtitle-import-preview,
@@ -5846,6 +5856,7 @@ dialog .dialog-heading > h3 { margin: 0; overflow-wrap: anywhere; }
   .modal .preview::-webkit-scrollbar,
   :is(.text-process-modal, .text-process-step-scroll, .text-preset-import-preview)::-webkit-scrollbar,
   .settings-panel::-webkit-scrollbar,
+  .font-combobox-options::-webkit-scrollbar,
   .multi-subtitle-import-preview::-webkit-scrollbar,
   .gap-remove-list::-webkit-scrollbar,
   .gap-remove-panel-body::-webkit-scrollbar,
@@ -5863,6 +5874,7 @@ dialog .dialog-heading > h3 { margin: 0; overflow-wrap: anywhere; }
   .modal .preview::-webkit-scrollbar-track,
   :is(.text-process-modal, .text-process-step-scroll, .text-preset-import-preview)::-webkit-scrollbar-track,
   .settings-panel::-webkit-scrollbar-track,
+  .font-combobox-options::-webkit-scrollbar-track,
   .multi-subtitle-import-preview::-webkit-scrollbar-track,
   .gap-remove-list::-webkit-scrollbar-track,
   .gap-remove-panel-body::-webkit-scrollbar-track,
@@ -5880,6 +5892,7 @@ dialog .dialog-heading > h3 { margin: 0; overflow-wrap: anywhere; }
   .modal .preview::-webkit-scrollbar-thumb,
   :is(.text-process-modal, .text-process-step-scroll, .text-preset-import-preview)::-webkit-scrollbar-thumb,
   .settings-panel::-webkit-scrollbar-thumb,
+  .font-combobox-options::-webkit-scrollbar-thumb,
   .multi-subtitle-import-preview::-webkit-scrollbar-thumb,
   .gap-remove-list::-webkit-scrollbar-thumb,
   .gap-remove-panel-body::-webkit-scrollbar-thumb,
@@ -5900,6 +5913,7 @@ dialog .dialog-heading > h3 { margin: 0; overflow-wrap: anywhere; }
   .modal .preview::-webkit-scrollbar-thumb:hover,
   :is(.text-process-modal, .text-process-step-scroll, .text-preset-import-preview)::-webkit-scrollbar-thumb:hover,
   .settings-panel::-webkit-scrollbar-thumb:hover,
+  .font-combobox-options::-webkit-scrollbar-thumb:hover,
   .multi-subtitle-import-preview::-webkit-scrollbar-thumb:hover,
   .gap-remove-list::-webkit-scrollbar-thumb:hover,
   .gap-remove-panel-body::-webkit-scrollbar-thumb:hover,
@@ -5911,6 +5925,7 @@ dialog .dialog-heading > h3 { margin: 0; overflow-wrap: anywhere; }
   .ass-frame-window-body::-webkit-scrollbar-thumb:hover,
   .ass-frame-image-wrap.ass-frame-native::-webkit-scrollbar-thumb:hover { background: var(--scroll-thumb-hover); background-clip: padding-box; }
 
+  .font-combobox-options::-webkit-scrollbar-button,
   :is(.text-process-modal, .text-process-step-scroll, .text-preset-import-preview)::-webkit-scrollbar-button { display: none; }
 
 /* === 标记与区段管理窗 —— 复用 .gap-remove-panel 家族样式，只补充自有差异 ===

@@ -183,7 +183,7 @@ function createLauncherPostprocessUI({ steps, checkboxes, tools, panels, label, 
     currentStep = id;
     selectTool(tools[id]);
     if (["cleanup", "proofread", "resegment", "translate"].includes(id)) {
-      switchOperation(id === "cleanup" ? "ai_cleanup" : id === "translate" ? `translate_${$("autoTranslateTarget").value}` : id);
+      switchOperation(id === "cleanup" ? "ai_cleanup" : id === "translate" ? ($("autoTranslateTarget").value === "en" ? "translate_en" : "translate_zh") : id);
     }
     movedPanel = $(panels[tools[id]]);
     panelHome = movedPanel.parentElement;
@@ -284,14 +284,15 @@ function createLauncherPostprocessUI({ steps, checkboxes, tools, panels, label, 
         // 标题旁只放当前工具的短说明。切换工具或进入转写抽屉时归还原说明。
         for (const [tool, { hint, full }] of panelHints) {
           const inline = !currentStep && tool === currentTool;
+          const description = tool === "llm" && currentOperation === "resegment" ? "resegment_hint" : full;
           if (inline) {
             if (hint.previousElementSibling !== toolHeading) toolHeading.after(hint);
             hint.dataset.i18n = ai ? `ai_hint_${id}` : `tool_hint_${tool}`;
-            hint.dataset.title = tr(full);
+            hint.dataset.title = tr(description);
           } else if (hint.parentElement !== $(panels[tool])) {
             if (tool === "llm") titleRow.after(hint);
             else $(panels[tool]).prepend(hint);
-            hint.dataset.i18n = full;
+            hint.dataset.i18n = description;
             delete hint.dataset.title;
           } else continue;
           hint.textContent = tr(hint.dataset.i18n);
@@ -313,7 +314,14 @@ function createLauncherPostprocessUI({ steps, checkboxes, tools, panels, label, 
     pinToggle.checked = pins.has(id);
     $("toolboxPanel").classList.toggle("ocr-active", currentTool === "ocr");
     $("toolboxLlmTitle").textContent = currentOperation === "combo" ? tr("toolbox_combo") : currentOperation === "custom" ? tr("toolbox_custom") : label(({ ai_cleanup: "cleanup", translate_zh: "translate", translate_en: "translate" }[currentOperation] || currentOperation));
-    $("toolboxTranslateTarget").value = $("autoTranslateTarget").value;
+    const target = $("toolboxTranslateTarget");
+    const unavailable = $("autoTranslateTarget").querySelector("[data-unsupported]");
+    const previous = target.querySelector("[data-unsupported]");
+    if (previous?.value !== unavailable?.value) {
+      previous?.remove();
+      if (unavailable) target.add(unavailable.cloneNode(true));
+    }
+    target.value = $("autoTranslateTarget").value;
     summary.textContent = tr("redesign_builtin_prompt");
     footer.dataset.title = pinToggle.dataset.title = tr("auto_visibility_hint");
     pinToggle.setAttribute("aria-description", footer.dataset.title);

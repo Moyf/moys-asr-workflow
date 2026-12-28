@@ -98,16 +98,27 @@ class _Job:
         return result
 
 
-def _media_duration(path: Path, ffprobe: Path) -> float | None:
+def _preview_format(source: PreviewAudioSource, ffprobe: Path) -> tuple[str, float | None]:
+    suffix = ".mp4" if source.is_video else ".m4a"
     try:
         result = subprocess.run(
-            [str(ffprobe), "-v", "error", "-show_entries", "format=duration", "-of", "json", str(path)],
+            [str(ffprobe), "-v", "error", "-select_streams", "V:0",
+             "-show_entries", "format=duration:stream=codec_name", "-of", "json", str(source.player)],
             capture_output=True, timeout=10, check=True, startupinfo=startupinfo(), creationflags=creationflags(),
         )
-        duration = float(json.loads(result.stdout)["format"]["duration"])
-        return duration if duration > 0 and math.isfinite(duration) else None
-    except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError):
-        return None
+        info = json.loads(result.stdout)
+    except (OSError, subprocess.SubprocessError, ValueError):
+        info = {}
+    # Match the first non-cover video selected by -map 0:V:0. MP4 cannot
+    # carry VP8, even when the player can decode the original picture.
+    codec = next((stream.get("codec_name") for stream in info.get("streams", [])), None)
+    if source.is_video and (codec == "vp8" or (not codec and source.player.suffix.lower() == ".webm")):
+        suffix = ".webm"
+    try:
+        duration = float(info["format"]["duration"])
+    except (ValueError, KeyError, TypeError):
+        return suffix, None
+    return suffix, duration if duration > 0 and math.isfinite(duration) else None
 
 
 def _command(job: _Job, ffmpeg: Path, output: Path, duration: float | None) -> list[str]:
@@ -129,9 +140,13 @@ def _command(job: _Job, ffmpeg: Path, output: Path, duration: float | None) -> l
         audio_filter += f",apad=whole_dur={duration:.6f}"
     args.extend((
         "-map", f"{int(separate_audio)}:a:{job.track}", "-map_metadata", "-1", "-map_chapters", "-1",
-        "-c:a", "aac", "-b:a", "160k", "-af", audio_filter,
-        "-disposition:a:0", "default", "-movflags", "+faststart", str(output),
+        "-b:a", "160k", "-af", audio_filter, "-disposition:a:0", "default",
     ))
+    if output.suffix == ".webm":
+        args.extend(("-c:a", "libopus", "-ar", "48000"))
+    else:
+        args.extend(("-c:a", "aac", "-movflags", "+faststart"))
+    args.append(str(output))
     return args
 
 
@@ -270,8 +285,9 @@ class PreviewAudioManager:
                 if limit <= 0:
                     raise PreviewAudioCapacity("已达到预览缓存空间上限。重新打开工程后可继续。")
                 job.directory = tempfile.TemporaryDirectory(prefix="maw-preview-audio-")
-                output = Path(job.directory.name) / ("preview.mp4" if job.source.is_video else "preview.m4a")
-            duration = _media_duration(job.source.player, ffprobe)
+                directory = Path(job.directory.name)
+            suffix, duration = _preview_format(job.source, ffprobe)
+            output = directory / ("preview" + suffix)
             if job.cancelled.is_set():
                 return
             oversize = False

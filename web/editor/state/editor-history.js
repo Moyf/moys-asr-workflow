@@ -31,6 +31,7 @@ import { MaweViewUpdates } from './editor-view-updates.js';
 import { getMaweDomPanels } from '../ui/editor-dom-panels.js';
 export let MaweHistory;
 import { getOverlayTrack } from '../cues/overlay-track.js';
+import { isNewExtensionDraft, markNewExtensionDraft } from '../cues/editor-search.js';
 import { afterExternalMarkersChange } from '../markers/editor-marker-editing.js';
 import { AsrEditorUtils } from '../../shared/editor-utils.js';
 import { SPEAKER_PROJECT_FIELDS } from '../../shared/utils/speaker-identity.js';
@@ -103,6 +104,10 @@ export function initMaweHistory() {
     );
     if (textTiming) record.textTiming = textTiming;
     record.projectChanges = { projectImportDirty: MaweState.changes.projectImportDirty };
+    // 草稿身份只属于这份历史记录，不能进入工程快照或保存指纹。
+    record.extensionDrafts = AsrEditorUtils.getTracksByRole(MaweBoot.DATA, 'secondary')
+      .map(track => ({ trackId: track.id, ids: track.segments.filter(isNewExtensionDraft).map(segment => segment.id) }))
+      .filter(entry => entry.ids.length);
     return record;
   }
 
@@ -389,18 +394,10 @@ export function initMaweHistory() {
     : panelTrack.role === 'secondary' ? 'extension' : panelTrack.role;
   MaweCuePanelState.currentCuePanelTrackId = panelIndex >= 0 && panelTrack.role === 'secondary' ? panelTrack.id : null;
   MaweCuePanelState.currentCuePanelIdx = panelIndex;
-  MaweDom.selCountEl.textContent = String(
-    MaweSelection.selectedIdxs.size + MaweSelection.selectedExtensionIdxs.size + MaweState.selection.indices('overlay').size,
-  );
-  MaweSelection.selectedIdxs.forEach((index) => {
-    MaweCoreState.container.querySelector(`.cue[data-idx="${index}"]`)?.classList.add('selected');
-  });
-  MaweState.selection.indices('overlay').forEach((index) => {
-    MaweCoreState.container.querySelector(`.cue[data-overlay-idx="${index}"]`)?.classList.add('selected');
-  });
-  MaweSelection.updateMultiSelectionClasses();
-  MaweCoreState.waveformEditor?.updateSelection();
+  // Restore the fields before pruning. Retargeting commits the old panel and
+  // must never write the empty pre-Undo inputs into a restored hidden cue.
   renderCurrentCuePanel();
+  MaweSelection.pruneHiddenSelections();
 }
 
 
@@ -480,6 +477,13 @@ export function initMaweHistory() {
   MaweState.restoreSessionHighlights();
   if (record.projectChanges) Object.assign(MaweState.changes, record.projectChanges);
   MaweMultiSubtitleCore.normalizeMultiSubtitleState();
+  for (const { trackId, ids } of record.extensionDrafts || []) {
+    const drafts = new Set(ids);
+    const track = MaweMultiSubtitleCore.getExtensionTrack(trackId);
+    for (const segment of track?.segments || []) {
+      if (drafts.has(segment.id)) markNewExtensionDraft(segment);
+    }
+  }
   MaweState.restoreSessionHighlights();
   MaweState.reconcileSegmentsDirty();
   // 历史恢复会改变下标身份；丢弃旧面板绑定，避免 clearSelection() 把旧面板
@@ -575,9 +579,13 @@ export function initMaweHistory() {
   });
   MaweState.observeProjectLoad(() => undoNotice.refresh());
 
-  function notifyDeleted(record, count, message) {
-    const undoAction = count > 1 && record?.kind === 'segments' ? undoNotice.issue(record) : null;
-    MaweHint.flashHint(message, 'success', undoAction ? { undoAction } : {});
+  function notifyChange(record, { text, type = 'success', undo = false }) {
+    const undoAction = undo && record?.kind === 'segments' ? undoNotice.issue(record) : null;
+    MaweHint.flashHint(text, type, undoAction ? { undoAction } : {});
+  }
+
+  function notifyDeleted(record, count, text) {
+    notifyChange(record, { text, undo: count > 1 });
   }
 
   function performUndo() {
@@ -634,6 +642,7 @@ export function initMaweHistory() {
   }
   return MaweDom.textProcessModal.classList.contains('show')
       || document.getElementById('wrap-chars-modal')?.classList.contains('show')
+      || MaweDom.multiSubtitleSplitModal?.classList.contains('show')
       || MaweDom.timedTextEditModal.classList.contains('show')
       || MaweDom.stickerModal.classList.contains('show')
       || MaweDom.stickerPreviewModal.classList.contains('show')
@@ -678,6 +687,10 @@ export function initMaweHistory() {
     applyHistoryRecord,
     performUndo,
     performRedo,
+    createMergeSeparatorUndo: (record, apply) => (
+      record?.kind === 'segments' && typeof apply === 'function' ? undoNotice.issue(record, apply) : null
+    ),
+    notifyChange,
     notifyDeleted,
     issueToastUndo: undoNotice.issue,
     historyGuarded,

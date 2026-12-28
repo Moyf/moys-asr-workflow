@@ -97,6 +97,11 @@ async function mockLauncherUpdateHost(page) {
        if (payload.url.startsWith('https://api.github.com/') && state.rateLimit) return { ok: false, code: 'github_rate_limit' };
        if (payload.url.startsWith('https://api.github.com/') && state.forbidden) return { ok: false, code: 'github_unavailable' };
       if (state.offline) return { ok: false };
+      if (payload.url.includes('api.github.com') && state.betaBlocked)
+        return new Promise(resolve => { state.resumeBeta = () => resolve({ ok: true, data: [{ tag_name: 'v9.99.0-beta.1', draft: false, prerelease: true, published_at: '2026-12-05T12:00:00Z', body: 'Late beta' }] }); });
+      if (payload.url === releases + 'index.json' && state.stableBlocked)
+        return new Promise(resolve => { state.resumeStable = () => resolve({ ok: true, data: { schema_version: 1, latest_stable: '9.99.0', releases: [{ version: '9.99.0' }] } }); });
+      if (payload.url === releases + 'index.json' && state.stableOffline) return { ok: false };
       if (payload.url === releases + 'index.json') return { ok: true, data: {
         schema_version: 1, latest_stable: state.latest, releases: [{ version: state.latest, date: '2026-11-25', downloads: [
           { platform: 'windows', arch: 'x64', variant: 'lite', size_bytes: 100, url: github + `download/v${state.latest}/MAW-lite-Windows-x64-v${state.latest}.zip` },
@@ -181,17 +186,52 @@ test('Launcher persists update settings, checks Beta only after opt-in, and hand
   await page.locator('#launcherCheckUpdates').click();
   await expect(page.locator('#launcherUpdateStatus')).toContainText(/失败|无法|重试/);
   await page.evaluate(() => { window.testUpdateHost.offline = false; });
-  await page.evaluate(() => { window.testUpdateHost.rateLimit = true; });
+  await page.evaluate(() => { window.testUpdateHost.rateLimit = true; window.testUpdateHost.latest = '1.12.1'; });
   await page.locator('#launcherCheckUpdates').click();
   await expect(page.locator('#launcherUpdateStatus')).toHaveText('GitHub 请求次数已达上限，请稍后重试。');
   await page.evaluate(() => { window.testUpdateHost.rateLimit = false; });
   await page.evaluate(() => { window.testUpdateHost.forbidden = true; });
   await page.locator('#launcherCheckUpdates').click();
   await expect(page.locator('#launcherUpdateStatus')).toHaveText('无法读取 GitHub 发布信息，请稍后重试。');
-  await page.evaluate(() => { window.testUpdateHost.forbidden = false; });
+  await page.evaluate(() => { window.testUpdateHost.forbidden = false; window.testUpdateHost.latest = '1.13.0'; });
   await page.locator('#launcherIncludeBeta').uncheck();
   await page.locator('#launcherCheckUpdates').click();
   await expect(badge).toContainText('1.13.0');
+});
+
+test('Launcher keeps a known upgrade on channel timeout, ignores late results and reports incomplete checks', async ({ page }, info) => {
+  await page.clock.install();
+  await mockLauncherUpdateHost(page);
+  await page.locator('#settingsButton').click();
+  await page.locator('#launcherIncludeBeta').check();
+  await page.evaluate(() => { window.testUpdateHost.betaBlocked = true; });
+  const check = page.locator('#launcherCheckUpdates');
+  const dialog = page.locator('#launcherUpdateDialog');
+  await check.click();
+  await expect.poll(() => page.evaluate(() => typeof window.testUpdateHost.resumeBeta)).toBe('function');
+  await page.clock.fastForward(15_100);
+  await expect(dialog).toContainText('1.13.0');
+  await expect(dialog).toContainText('未能检查 Beta 版');
+  await dialog.screenshot({ path: info.outputPath('update-partial.png') });
+  await page.locator('#launcherUpdateLater').click();
+  await page.evaluate(() => {
+    window.testUpdateHost.betaBlocked = false;
+    window.testUpdateHost.stableBlocked = true;
+  });
+  await check.click();
+  await expect.poll(() => page.evaluate(() => typeof window.testUpdateHost.resumeStable)).toBe('function');
+  await page.clock.fastForward(15_100);
+  await expect(dialog).toContainText('未能检查正式版');
+  await page.evaluate(() => { window.testUpdateHost.resumeBeta(); window.testUpdateHost.resumeStable(); });
+  await expect(dialog).not.toContainText('9.99.0');
+  await expect(dialog).toContainText('1.14.0-beta.1');
+  await page.locator('#launcherUpdateLater').click();
+  await page.evaluate(() => { window.testUpdateHost.stableBlocked = false; window.testUpdateHost.stableOffline = true; });
+  await page.locator('#launcherIncludeBeta').uncheck();
+  await check.click();
+  await expect(page.locator('#launcherUpdateStatus')).toContainText('无法检查更新');
+  await expect(dialog).not.toBeVisible();
+  await expect(page.locator('#launcherUpdateBadge')).toBeHidden();
 });
 
 async function openLauncher(page, options) {
@@ -623,6 +663,39 @@ test('cancelling a manually restarted download retires its obsolete retry card',
   await page.evaluate(() => window.MAWLauncher.onBackendEvent({ type: 'localRuntimeCancelled' }));
   await expect(page.locator('#errorNotice')).toBeHidden();
   expect(await page.evaluate(() => window.__installCalls.length)).toBe(2);
+});
+
+test('alignment model shortcut keeps the active download cancellable when another model is selected', async ({ page }) => {
+  await mockLocalRuntimeBackend(page);
+  const [downloading, other] = await page.evaluate(() => {
+    const models = window.MAWLauncher.config.alignmentModels;
+    models.forEach((model, i) => Object.assign(model, {
+      runtimeAvailable: true, installed: i !== 0, status: i ? 'installed' : 'missing',
+    }));
+    return models.map(model => model.id);
+  });
+  const shortcut = page.locator('#openAlignmentModelSettings');
+  const action = page.locator('#prepareAlignmentModel');
+  const selected = page.locator('#localAlignmentModelList [aria-pressed=true]');
+  await page.locator('#navToolbox').click();
+  await page.locator('#toolboxTimestampsTab').click();
+  await page.locator('#toolboxTimestampModel').selectOption(downloading);
+  await shortcut.click();
+  await action.click();
+  await expect(action).toHaveText('取消下载');
+  await page.locator('#navToolbox').click();
+  await page.locator('#toolboxTimestampModel').selectOption(other);
+  await shortcut.click();
+  await expect(selected).toHaveAttribute('data-model-id', downloading);
+  await expect(action).toBeVisible();
+  await action.click();
+  await expect(action).toHaveText('正在取消……');
+  await expect(action).toBeDisabled();
+  await page.evaluate(() => window.MAWLauncher.onBackendEvent({ type: 'alignmentPrepareCancelled' }));
+  await page.locator('#navToolbox').click();
+  await expect(page.locator('#toolboxTimestampModel')).toHaveValue(other);
+  await shortcut.click();
+  await expect(selected).toHaveAttribute('data-model-id', other);
 });
 
 test('alignment download and OCR install both expose Cancel in place until their own acknowledgement', async ({ page }) => {
@@ -1355,6 +1428,27 @@ test('waveform tool sends the selected and container-default audio tracks', asyn
   });
 });
 
+test('unsupported translation target survives loading until a language is selected', async ({ page }) => {
+  await gotoLauncher(page);
+  const config = await page.evaluate(() => window.MAWLauncher.config);
+  config.postprocessProviders.forEach(provider => Object.assign(provider, { verified: true, hasApiKey: true, hasBaseUrl: true, hasModel: true }));
+  config.postprocessAutoPlan = { enabled: true, steps: [{ id: 'translate', enabled: true, target: 'ja' }] };
+  await page.addInitScript(initial => {
+    window.pywebview = { api: new Proxy({}, { get: (_, method) => method === 'then' ? undefined :
+      async () => method === 'get_config' ? initial : { ok: true } }) };
+  }, config);
+  await gotoLauncher(page, { reload: true });
+  await page.locator('#configureAutoTranslate').click();
+  const target = page.locator('#toolboxTranslateTarget');
+  await expect(target).toHaveValue('ja');
+  const current = () => page.evaluate(() => window.MAWLauncher.getAutoPostprocessPayload().steps.find(s => s.id === 'translate').target);
+  expect(await current()).toBe('ja');
+  await expect(target).toBeVisible();
+  await expect(target.locator('option:checked')).toBeDisabled();
+  await target.selectOption('en');
+  expect(await current()).toBe('en');
+});
+
 test('translation merge option follows manual and automatic translation controls', async ({ page }) => {
   await openLauncher(page);
   await page.locator('#interfaceLanguage').selectOption('zh', { force: true });
@@ -1906,6 +2000,27 @@ test('resuming a different task with the same filename leaves the selected media
   await expect(page.locator('#transcriptionArtwork')).toHaveAttribute('data-state', 'ready');
   await expect(page.locator('#workflowStages')).toBeHidden();
   await expect(page.locator('#status')).toHaveText('部分完成');
+});
+
+
+test('batch notifications distinguish partial post-processing with and without final outcomes', async ({ page }) => {
+  await gotoLauncher(page);
+  await page.locator('#interfaceLanguage').selectOption('zh', { force: true });
+  await page.evaluate(() => {
+    window.MAWLauncher.config.notifyOnComplete = true;
+    window.__mockNotifications = [];
+    const emit = window.MAWLauncher.onBackendEvent;
+    const item = { id: 'batch-1', status: 'done', postprocessStatus: 'partial' };
+    emit({ type: 'batch_started', total: 2 });
+    emit({ type: 'batch_done', status: 'done', outcomes: [item, { id: 'batch-2', status: 'done' }] });
+    emit({ type: 'batch_started', total: 2 });
+    emit({ type: 'batch_item', ...item });
+    emit({ type: 'batch_done', status: 'failed' });
+  });
+  await expect.poll(() => page.evaluate(() => window.__mockNotifications)).toEqual([
+    { title: '部分完成', message: '批量处理：成功 1 个，部分完成 1 个，失败 0 个。' },
+    { title: '批量转写失败', message: '批量处理：成功 0 个，部分完成 1 个，失败 1 个。' },
+  ]);
 });
 
 test('cancelling a transcription stays quiet', async ({ page }) => {
@@ -2832,6 +2947,80 @@ test('provider HTTP failures keep retry guidance and original transcription disc
   await expect(page.locator('#jsonPath')).toHaveValue('D:\\Demo\\clip.mosp');
 });
 
+test('recover saved subtitles and resume only the failed stage without a new ASR request', async ({ page }, info) => {
+  await page.addInitScript(() => localStorage.setItem('maw.new-features.launcher.v1',
+    JSON.stringify({ enabled: false, seen: [], recent: '' })));
+  await gotoLauncher(page);
+  const config = await page.evaluate(() => window.MAWLauncher.config);
+  await page.addInitScript((initial) => {
+    window.recoveryCalls = [];
+    window.pywebview = { api: new Proxy({}, { get: (_, method) => method === 'then' ? undefined : async payload => {
+      window.recoveryCalls.push({ method, payload });
+      if (method === 'retry_postprocess' && window.projectRemoved) {
+        return { ok: false, code: 'json_not_found', canRetry: false };
+      }
+      if (method === 'get_config') return initial;
+      if (method === 'check_server_media') return { ok: true, hasMedia: true, mediaExists: true };
+      return { ok: true };
+    } }) };
+  }, config);
+  await page.reload();
+  await page.waitForFunction(() => document.body.classList.contains('launcher-ready'));
+  const saved = 'C:/media/saved.mosp';
+  const send = event => page.evaluate(data => window.MAWLauncher.onBackendEvent(data), event);
+  await send({ type: 'dropMedia', path: 'C:/media/saved.wav' });
+  await page.locator('#recognitionExpand').click();
+  await page.locator('#apiKey').fill('test-key');
+  await page.locator('#start').click();
+  await expect(page.locator('#stop')).toBeVisible();
+  await send({ type: 'transcription_stage', runId: 'moss', stage: 'prepare', local: true, align: 'after_write', postprocess: true });
+  await send({ type: 'transcription_stage', runId: 'moss', stage: 'align' });
+  await expect(page.locator('#status')).toContainText('转写已保存');
+  await page.evaluate(path => {
+    window.MAWLauncher.setJsonPath(path); // Same project path: setJsonPath alone will not reset.
+    document.querySelector('#serverMediaPath').value = 'C:/media/unrelated.mp4';
+    document.querySelector('#serverRememberMedia').checked = true;
+    window.MAWLauncher.onBackendEvent({ type: 'error', code: 'alignment_failed', failedStep: 'alignment',
+      detail: 'model unavailable', canRetry: true, originalSrtPath: 'C:/media/saved.srt', originalProjectPath: path });
+  }, saved);
+  await expect(page.locator('#errorNoticeTitle')).toHaveText('转写已保存');
+  await expect(page.locator('#errorNoticeMessage')).toContainText('中断于：字词对齐');
+  await expect(page.locator('#retryPostprocess')).toHaveText('从字词对齐继续');
+  await page.setViewportSize({ width: 760, height: 820 });
+  await page.locator('#errorNotice').scrollIntoViewIfNeeded();
+  await page.screenshot({ path: info.outputPath('recovery.png') });
+  const gap = await page.locator('#retryPostprocess').evaluate(el =>
+    el.getBoundingClientRect().left - document.querySelector('#openFolder').getBoundingClientRect().right);
+  expect(gap).toBeGreaterThanOrEqual(8);
+  await expect(page.locator('#retryPostprocess')).toBeInViewport({ ratio: 1 });
+  await page.getByRole('button', { name: '打开已保存的字幕工程' }).click();
+  await expect.poll(() => page.evaluate(() => window.recoveryCalls.filter(({method}) => method === 'start_server')
+    .map(call => [call.payload.jsonPath, call.payload.mediaPath]))).toEqual([[saved, '']]);
+  await expect(page.locator('#serverMediaPath')).toHaveValue('');
+  await page.locator('#retryPostprocess').click();
+  await expect.poll(() => page.evaluate(() => window.recoveryCalls.filter(c => c.method === 'start_transcription' || c.method === 'retry_postprocess').map(c => c.method))).toEqual(['start_transcription', 'retry_postprocess']);
+  await expect(page.locator('#taskProgress [aria-current="step"]')).toHaveText('时间码对齐');
+  await page.evaluate(() => window.MAWLauncher.onBackendEvent({ type: 'postprocess_pipeline', stage: 'step_start', step: 'translate' }));
+  await expect(page.locator('#status')).toContainText('正在执行：翻译');
+  await page.evaluate(path => window.MAWLauncher.onBackendEvent({ type: 'error', code: 'postprocess_provider_response',
+    detail: 'test', canRetry: true, originalProjectPath: path, failedStep: 'translate', completedSteps: ['replace'] }), saved);
+  await expect(page.locator('#errorNoticeMessage')).toContainText('已完成：固定替换 · 中断于：翻译');
+  await expect(page.locator('#retryPostprocess')).toHaveText('从失败步骤继续');
+  await page.evaluate(path => {
+    window.projectRemoved = true;
+    window.MAWLauncher.onBackendEvent({ type: 'error', code: 'alignment_failed', failedStep: 'alignment',
+      canRetry: true, originalProjectPath: path });
+  }, saved);
+  await page.locator('#retryPostprocess').click();
+  await expect(page.locator('#errorNoticeMessage')).toContainText('工程文件不存在');
+  await expect(page.locator('#errorNoticeTitle')).not.toHaveText('转写已保存');
+  await expect(page.getByRole('button', { name: '打开已保存的字幕工程' })).toHaveCount(0);
+  await expect(page.locator('#retryPostprocess')).toBeHidden();
+  await page.evaluate(() => window.MAWLauncher.onBackendEvent({ type: 'error', code: 'asr_network_error' }));
+  await expect(page.getByRole('button', { name: '打开已保存的字幕工程' })).toHaveCount(0);
+  await expect(page.locator('#retryPostprocess')).toBeHidden();
+});
+
 test('error notice and status remain above the fixed footer at desktop and narrow widths', async ({ page }) => {
   const measure = () => page.evaluate(() => {
     const box = (selector) => {
@@ -3274,6 +3463,24 @@ test('server media accepts a dropped file even when batch mode is selected', asy
   await expect(page.locator('.batch-row')).toHaveCount(0);
 });
 
+test('choosing another project resets the media opt-in', async ({ page }, testInfo) => {
+  await gotoLauncher(page);
+  await page.locator('#navProjects').click();
+  await page.locator('#projectChoose').click();
+  await page.locator('#jsonPath').fill('D:\\Demo\\previous.mosp');
+  await page.locator('#jsonPath').press('Tab');
+  await expect(page.locator('#serverMediaField')).toBeHidden();
+  await page.locator('#serverMediaField').evaluate(element => element.classList.remove('hidden'));
+  await page.locator('#serverRememberMedia').check();
+  const spacing = await page.locator('[for=serverRememberMedia]').evaluate(label =>
+    label.getBoundingClientRect().top - document.getElementById('serverMediaHint').getBoundingClientRect().bottom);
+  expect(spacing).toBeGreaterThanOrEqual(8);
+  await page.locator('#serverMediaField').screenshot({ path: testInfo.outputPath('server-media-field.png') });
+  await page.locator('#pickJson').click();
+  await expect(page.locator('#jsonPath')).toHaveValue('D:\\Demo\\project.json');
+  await expect(page.locator('#serverRememberMedia')).not.toBeChecked();
+  await expect(page.locator('#serverMediaField')).toBeHidden();
+});
 test('artifact context menu exposes exactly three actions and closes on every required path', async ({ page }) => {
   await openLauncher(page);
   await runReplacement(page);
@@ -3561,7 +3768,7 @@ test('batch start delegates output allocation and batchDone reconciles every ter
     type: 'batch_done',
     status: 'cancelled',
     outcomes: [
-      { id: 'batch-1', status: 'done', result: { srt_path: 'D:\\Demo\\first.srt', json_path: 'D:\\Demo\\first.mosp' } },
+      { id: 'batch-1', status: 'done', postprocessStatus: 'partial', result: { srt_path: 'D:\\Demo\\first.srt', json_path: 'D:\\Demo\\first.mosp' } },
       { id: 'batch-2', status: 'cancelled', error: 'Cancelled before start' },
     ],
   }));
@@ -3588,6 +3795,7 @@ test('batch start delegates output allocation and batchDone reconciles every ter
   const rows = page.locator('.batch-row');
   await expect(rows).toHaveCount(3);
   await expect(rows.nth(0)).toHaveClass(/done/);
+  await expect(rows.nth(0).locator('.batch-status')).toHaveText('后处理部分完成');
   await expect(rows.nth(1)).toHaveClass(/cancelled/);
   await expect(rows.nth(2)).toHaveClass(/cancelled/);
   await expect(rows.nth(2).locator('.batch-status')).toHaveText('已取消');
@@ -3615,12 +3823,13 @@ test('batchDone fails rows that never reported when the batch was not cancelled'
   await page.evaluate(() => window.MAWLauncher.onBackendEvent({
     type: 'batchDone',
     status: 'done',
-    outcomes: [{ id: 'batch-1', status: 'done', srtPath: 'D:\\Demo\\first.srt', jsonPath: 'D:\\Demo\\first.mosp' }],
+    outcomes: [{ id: 'batch-1', status: 'done', postprocessStatus: 'partial', srtPath: 'D:\\Demo\\first.srt', jsonPath: 'D:\\Demo\\first.mosp' }],
   }));
 
   // Then: the unreported row cannot remain queued and explains its failure.
   const rows = page.locator('.batch-row');
   await expect(rows).toHaveCount(2);
+  await expect(page.locator('#status')).toContainText('成功 0 个，部分完成 1 个，失败 1 个');
   await expect(rows.nth(0)).toHaveClass(/done/);
   await expect(rows.nth(1)).toHaveClass(/failed/);
   await expect(rows.nth(1).locator('.batch-status')).toHaveText('失败');

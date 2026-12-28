@@ -23,7 +23,7 @@ export function createScopedUndoNotice({ top, revision, scope, fingerprint, bloc
 
   function issue(record, applyAction = apply) {
     const project = scope();
-    if (!record || !project || top() !== record) return null;
+    if (!record || !project || top() !== record || typeof applyAction !== 'function') return null;
     expire();
     const state = { record, scope: project, revision: revision(), fingerprint: fingerprint(), expired: null };
     current = state;
@@ -47,4 +47,26 @@ export function createScopedUndoNotice({ top, revision, scope, fingerprint, bloc
   }
 
   return Object.freeze({ issue, refresh });
+}
+
+// Count actual shifts by stable cue ID; shortened/removed followers are reported separately.
+export function countShiftedCues(before, after, { frameMode = false } = {}) {
+  const tracks = project => new Map((project?.tracks || []).map(track => [track.id, track.segments]));
+  let count = 0;
+  const previous = tracks(before);
+  for (const [name, cues] of tracks(after)) {
+    const earlier = new Map((previous.get(name) || []).map(cue => [cue.id, cue]));
+    for (const cue of cues) {
+      const original = cue?.id && earlier.get(cue.id);
+      if (!original) continue;
+      // Millisecond projects also carry rounded shadow frame positions.
+      const hasFrames = frameMode && [cue.start_frame, cue.end_frame, original.start_frame, original.end_frame].every(Number.isSafeInteger);
+      const [start, end] = hasFrames ? ['start_frame', 'end_frame'] : ['start', 'end'];
+      const delta = cue[start] - original[start];
+      const endDelta = cue[end] - original[end];
+      const epsilon = hasFrames ? 0 : 1e-6;
+      if (Number.isFinite(delta) && Math.abs(delta) > epsilon && Math.abs(endDelta - delta) <= epsilon) count++;
+    }
+  }
+  return count;
 }

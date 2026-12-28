@@ -45,10 +45,12 @@ function prepareSaveFields({ forFileExport = false } = {}) {
   showTimingRepairs(repairCurrentProjectTimings(timingReport), timingReport);
   MaweTimeline.syncProjectTimebaseAndBindingOffsets(MaweBoot.DATA, { preferFrames: false });
   const out = currentProjectContent();
-  if (forFileExport && !MaweProjectMediaInputs.currentMediaBlobUrl
+  if (forFileExport && (!MaweProjectMediaInputs.currentMediaBlobUrl
+      || MaweProjectMediaInputs.currentMediaBlobUrl === MaweBoot.SERVER_CONFIG?.importedMediaUrl)
       && MaweBoot.SERVER_CONFIG?.autoLoadedMediaPath) {
-    out.media = MaweBoot.SERVER_CONFIG.sampleSession && MaweBoot.SERVER_CONFIG.sampleExportMedia
-      ? MaweBoot.SERVER_CONFIG.sampleExportMedia : MaweBoot.SERVER_CONFIG.autoLoadedMediaPath;
+    const config = MaweBoot.SERVER_CONFIG;
+    out.media = !MaweProjectMediaInputs.currentMediaBlobUrl && config.sampleSession && config.sampleExportMedia
+      ? config.sampleExportMedia : config.autoLoadedMediaPath;
   }
   return out;
 }

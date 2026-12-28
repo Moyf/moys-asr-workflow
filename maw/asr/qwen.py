@@ -1632,6 +1632,7 @@ def main():
                 'model': args.model if is_funasr_model(args.model) else 'qwen-audio-3.1-asr-api' if is_qwen_audio_31_model(args.model) else 'qwen-audio-asr-api' if is_qwen_audio_model(args.model) else 'qwen3-asr-api',
             },
             project_fields={
+                "asr_limits": {"max_len": args.max_len, "max_words": args.max_words},
                 'media': str(input_path),
             },
         )

@@ -5,6 +5,7 @@ from __future__ import annotations
 import errno
 import hashlib
 import json
+import logging
 import os
 import platform
 import sqlite3
@@ -35,6 +36,7 @@ from send2trash import send2trash
 from maw.project_tracks import get_main_track, make_project
 from maw.editor_entry_policy import RETIREMENT_MESSAGE, standalone_editor_supported
 from maw.app_paths import DEFAULT_EDITOR_PORT, EDITOR_SERVICE, application_directory, default_app_data_root, default_server_settings_path
+from maw.supporters import SupporterDirectory
 from maw.web_build import BundlePreflightError, ensure_bundle
 from maw.asr_presets import (
     MAX_NAME_LENGTH,
@@ -125,12 +127,12 @@ from maw.local_models import (
 from maw.local_prepare_plan import model_prepare_plan, usable_cached_main, vad_path
 from maw.script_match_review import ScriptMatchReview, ScriptMatchReviewApi
 from maw.tool_windows import open_comparison_window, timestamp_compare_payload, transcript_compare_payload
-from maw.media import MediaStatus, probe_audio_tracks, resolve_project_media
+from maw.media import MediaStatus, probe_audio_tracks, project_mp3_m4a, requires_source_confirmation, resolve_project_media
 from maw.native_burn_host import BurnDialogBusy, BurnHost
 from maw.native_burn_output import BurnDestination
 from maw.notify import send_system_notification
 from maw.postprocess import FixedProcessRequest, LlmPostprocessRequest, OutputMode, PostprocessStepError, Replacement, run_fixed_process as process_fixed_process, run_llm_postprocess as process_llm_postprocess
-from maw.postprocess_io import PostprocessFileError, SourceChangedError, read_project, read_srt
+from maw.postprocess_io import ARTIFACT_PAIR_PARTIAL_PUBLISH, PostprocessFileError, SourceChangedError, read_project, read_srt
 from maw.project_io import write_mosp
 from maw.project import ProjectValidationFailed, normalize_project
 from maw.project_boundary import prepare_project
@@ -169,6 +171,7 @@ from maw.postprocess_pipeline import (
 )
 from maw.postprocess_pipeline import PostprocessPipelineError
 from maw.timestamp_alignment import (
+    TimestampAlignmentCancelled,
     TimestampAlignmentError,
     TimestampAlignmentRequest,
     run_timestamp_alignment as process_timestamp_alignment,
@@ -672,6 +675,8 @@ class LauncherApi:
         self._webview_editor_lock = Lock()
         self._webview_editor_process: subprocess.Popen[bytes] | None = None
         self._task_ledger = task_ledger
+        self._supporter_directory: SupporterDirectory | None = None
+        self._supporter_directory_lock = Lock()
         self.cancel_event: Event | None = None
         self.worker: threading.Thread | None = None
         self.batch_worker: threading.Thread | None = None
@@ -719,6 +724,7 @@ class LauncherApi:
         self.media_tool_cancel_event: Event | None = None
         self.result: TranscriptionResult | None = None
         self._managed_result: Mapping[str, str] | None = None
+        self.alignment_retry_request: TranscriptionRequest | None = None
         self.postprocess_retry_context: dict[str, object] | None = None
         self.postprocess_workspace_directory: Path | None = None
         self._workspace_identity: tuple[int, int] | None = None
@@ -1615,6 +1621,10 @@ class LauncherApi:
         self._emit_postprocess_status("toolbox_status_reading")
         temporary = None
         try:
+            if not script_mode and project_path and media_path and payload.get("mediaPathAuto") is True:
+                project = read_project(project_path)
+                if requires_source_confirmation(project):
+                    media_path = None
             self._emit_postprocess_status("toolbox_status_aligning")
             alignment_mode = str(payload.get("alignmentMode") or "fill")
             # 字词时间码只存在于工程 items；SRT 没有字词字段，产出内容与
@@ -1954,11 +1964,12 @@ class LauncherApi:
     def _execute_llm(self, payload, operation_state, retry=None):
         preset = preset_by_id(str(payload.get("providerId") or "deepseek"))
         operation = str(payload.get("operation") or "proofread")
-        from maw.postprocess_resegment import complete_boundaries, normalize_max_chars
+        from maw.postprocess_resegment import complete_boundaries, fallback_limit, limit_mode, normalize_max_chars
         try:
             combo_raw = payload.get("comboOptions")
             use_maximum = operation == "resegment" or (operation == "combo" and isinstance(combo_raw, dict) and combo_raw.get("resegment") is True)
             max_chars = normalize_max_chars(payload.get("maxChars")) if use_maximum else 0
+            mode = limit_mode(payload.get("limitMode"), max_chars) if operation == "resegment" else ""
         except ValueError as error:
             return _error_result("postprocessResegmentMaxChars", "invalid_max_chars", str(error))
         combo_options = None
@@ -2037,6 +2048,8 @@ class LauncherApi:
                 from maw.review_drafts import ReviewDraft
                 identity = [gate.inputs.fingerprint(), operation, combo_raw, max_chars, custom_prompt,
                             payload.get("taskPrompt"), payload.get("skipTargetLanguage", True)]
+                if operation == "resegment":
+                    identity.extend([mode, payload.get("asrMaxLen"), payload.get("asrMaxWords")])
                 journal = ReviewDraft(default_app_data_root(), identity)
                 if journal.load() and not restoring:
                     return {"ok": False, "code": "review_draft_available"}
@@ -2065,6 +2078,11 @@ class LauncherApi:
                     skip_target_language=payload.get("skipTargetLanguage") is not False,
                     generate_comparison=bool(payload.get("generateComparison")),
                     max_chars=max_chars,
+                    limit_mode=mode,
+                    asr_max_len=fallback_limit(payload.get("asrMaxLen"), 18),
+                    asr_max_words=fallback_limit(payload.get("asrMaxWords"), 13),
+                    boundary_profile=(settings.provider_id, settings.model, settings.base_url, settings.reasoning_mode)
+                    if operation == "resegment" else (),
                     **({"review": gate} if gate is not None else {}),
                 )
             if operation == "combo":
@@ -2740,6 +2758,18 @@ class LauncherApi:
         starred = payload == {} and self._is_trusted_launcher_source() and star_maw()
         return {"starred": True if starred else None}
 
+    def _get_supporter_directory(self) -> SupporterDirectory:
+        with self._supporter_directory_lock:
+            if self._supporter_directory is None:
+                self._supporter_directory = SupporterDirectory()
+            return self._supporter_directory
+
+    def get_supporters(self, payload: Mapping[str, object] | None = None) -> dict[str, object]:
+        directory = self._get_supporter_directory()
+        if payload and payload.get("refresh") is True:
+            directory.refresh(automatic=payload.get("automatic") is True)
+        return directory.snapshot()
+
     def open_url(self, payload: Mapping[str, object]) -> dict[str, object]:
         url = str(payload.get("url") or "").strip()
         if not url.startswith(("https://", "http://")):
@@ -2771,12 +2801,20 @@ class LauncherApi:
             return {"ok": False, "error": f"File does not exist: {path}"}
         return _open_existing_path(path)
 
+    def _mark_sample_projects(self, result: dict[str, object]) -> dict[str, object]:
+        sample_root = (default_app_data_root() / "sample-projects").resolve()
+        for project in result.get("entries", []):
+            path = Path(str(project["path"]))
+            if path.parent.parent == sample_root and path.match("maw-sample-?*/sample.mosp"):
+                project["isSample"] = True
+        return result
+
     def get_recent_projects(self, _payload: Mapping[str, object] | None = None) -> dict[str, object]:
-        return self.launcher_recent_projects.get()
+        return self._mark_sample_projects(self.launcher_recent_projects.get())
 
     def update_recent_projects(self, payload: Mapping[str, object]) -> dict[str, object]:
         try:
-            return self.launcher_recent_projects.update(dict(payload))
+            return self._mark_sample_projects(self.launcher_recent_projects.update(dict(payload)))
         except (OSError, ValueError) as error:
             return _error_result("recentProjectStatus", "recent_projects_failed", str(error))
 
@@ -3145,7 +3183,7 @@ class LauncherApi:
                 str(project_path),
             )
         try:
-            read_project(project_path)
+            project = read_project(project_path)
         except (OSError, UnicodeError, ValueError) as error:
             return _error_result("toolboxAlignmentProjectPath", "alignment_project_invalid", str(error))
 
@@ -3158,6 +3196,8 @@ class LauncherApi:
             return _error_result(script_field, "alignment_script_missing", str(error))
 
         media_path = _optional_path(payload.get("mediaPath"))
+        if payload.get("mediaPathAuto") is True and requires_source_confirmation(project):
+            media_path = None
         if media_path is not None:
             media_path = media_path.expanduser()
             if not media_path.is_file() or media_path.suffix.lower() not in MEDIA_EXTS:
@@ -3748,6 +3788,8 @@ class LauncherApi:
                 return self._background_error(error)
             self.result = None
             self._managed_result = None
+            self.alignment_retry_request = None
+            self.postprocess_retry_context = None
             self.postprocess_workspace_directory = None
             self._workspace_identity = None
             self.postprocess_translation_srt_path = None
@@ -3953,10 +3995,12 @@ class LauncherApi:
 
         output_seed = unique_output_path(media_path.with_suffix(".waveform.srt"))
         project_path = output_seed.with_suffix(".mosp")
-        project = make_project([], project_fields={"media": str(media_path)})
+        original_media = media_path
         try:
             ffmpeg_tools = _postprocess_ffmpeg_tools(self.paths.env_path)
             ffmpeg_path = ffmpeg_tools.ffmpeg
+            media_path = project_mp3_m4a(media_path, project_path.parent, ffmpeg_path=ffmpeg_path)
+            project = make_project([], project_fields={"media": str(media_path)})
             cached = embed_media_caches(
                 project,
                 media_path,
@@ -3986,6 +4030,8 @@ class LauncherApi:
             return _error_result("mediaPath", "waveform_generation_failed", str(error))
 
         warnings: list[str] = []
+        if media_path != original_media:
+            warnings.append(f"MP3 已转为 M4A：{media_path.name}")
         if cached.reapeaks_path is None:
             warnings.append("reapeaks cache was not generated.")
         return {
@@ -4422,18 +4468,31 @@ class LauncherApi:
             if conflict := self._asr_start_conflict():
                 return conflict
             context = self.postprocess_retry_context
-            if not context:
-                return {"ok": False, "error": "没有可恢复的自动后处理任务。"}
-            if error := self._review_preflight(context.get("plan")):
+            alignment = self.alignment_retry_request
+            result = self.result
+            if result is None or (alignment is None and not context):
+                return {"ok": False, "canRetry": False, "error": "没有可恢复的任务。"}
+            if alignment is not None and not result.json_path.is_file():
+                return {"ok": False, "canRetry": False, "code": "json_not_found", "error": "原始工程已移动或删除。"}
+            if alignment is not None and not result.srt_path.is_file():
+                return {"ok": False, "error": "原始转写文件已移动或删除，不能从此步骤继续。"}
+            if alignment is not None and not alignment.media_path.is_file():
+                return {"ok": False, "error": "原始媒体已移动或删除，不能继续对齐。"}
+            plan = alignment.postprocess_plan if alignment is not None else context.get("plan")
+            if error := self._review_preflight(plan):
                 return error
             self.cancel_event = Event()
             self._last_postprocess_progress_at = 0.0
             self.pump.start()
-            self.worker = threading.Thread(
-                target=self._retry_postprocess_main,
-                args=(context, self.cancel_event),
-                daemon=True,
-            )
+            if alignment is not None:
+                # Already have ASR output: never enter _worker_main on this route.
+                self.worker = threading.Thread(
+                    target=self._finish_saved_transcription, args=(alignment, result, self.cancel_event), daemon=True,
+                )
+            else:
+                self.worker = threading.Thread(
+                    target=self._retry_postprocess_main, args=(context, self.cancel_event), daemon=True,
+                )
             self.worker.start()
         return {"ok": True, "retrying": True}
 
@@ -4523,8 +4582,12 @@ class LauncherApi:
             self._emit({"type": "error", "code": "postprocess_cancelled"})
         except TaskUnavailable:
             self._emit({"type": "error", "code": "background_checkpoint_unavailable"})
-        except Exception:  # noqa: BLE001 - do not leak local paths, source data or provider credentials
-            self._emit({"type": "error", "code": "postprocess_failed"})
+        except Exception as error:  # noqa: BLE001 - do not leak local paths, source data or provider credentials
+            if ARTIFACT_PAIR_PARTIAL_PUBLISH in str(error):
+                task.update("align", resumable=False)
+                self._emit({"type": "error", "code": "alignment_output_incomplete"})
+            else:
+                self._emit({"type": "error", "code": "postprocess_failed"})
         finally:
             if self.worker is threading.current_thread():
                 self.worker = None
@@ -4815,37 +4878,67 @@ class LauncherApi:
             self.pump.flush()
             return
         if align == "after_write":
-            try:
-                stage("align")
+            stage("align")
+        self._finish_saved_transcription(request, result, cancel_event, flow_t0, managed)
+
+    def _finish_saved_transcription(
+        self,
+        request: TranscriptionRequest,
+        result: TranscriptionResult,
+        cancel_event: Event,
+        flow_t0: float | None = None,
+        managed: ManagedOutput | None = None,
+    ) -> None:
+        if managed is None:
+            self.result = result  # Even an alignment failure leaves usable segment-level subtitles.
+        self.alignment_retry_request = None
+        try:
+            if cancel_event.is_set():
+                raise TranscriptionCancelledError()
+            if request.alignment_model and str(request.engine or "").strip().casefold() == "moss":
                 if managed is not None:
                     managed.task.update("align", resumable=True)
-                result = self._align_transcription_result(request, result, cancel_event)
+                aligned_result = self._align_transcription_result(request, result, cancel_event)
+                if cancel_event.is_set():
+                    raise TranscriptionCancelledError()
                 if managed is not None:
-                    managed.save_recognition(result, aligned=True)
-            except (LocalRuntimeCancelled, TimestampAlignmentError, LocalRuntimeError, OSError, ValueError) as error:
-                if isinstance(error, LocalRuntimeCancelled) or cancel_event.is_set():
-                    self._emit({
-                        "type": "error",
-                        "code": "transcription_cancelled",
-                        "detail": str(error),
-                        "originalProjectPath": str(result.json_path),
-                        "originalSrtPath": str(result.srt_path),
-                    })
-                else:
-                    self._emit({
-                        "type": "error",
-                        "code": "alignment_failed",
-                        "detail": str(error),
-                        "originalProjectPath": str(result.json_path),
-                        "originalSrtPath": str(result.srt_path),
-                    })
-                if self.worker is threading.current_thread():
-                    self.worker = None
-                self.pump.flush()
-                return
+                    managed.save_recognition(aligned_result, aligned=True)
+                result = aligned_result
+        except (TranscriptionCancelledError, LocalRuntimeCancelled, TimestampAlignmentError,
+                LocalRuntimeError, OSError, ValueError) as error:
+            if isinstance(error, (TranscriptionCancelledError, LocalRuntimeCancelled, TimestampAlignmentCancelled)) or cancel_event.is_set():
+                self._emit({
+                    "type": "error",
+                    "code": "transcription_cancelled",
+                    "detail": str(error),
+                    "originalProjectPath": str(result.json_path),
+                    "originalSrtPath": str(result.srt_path),
+                })
+            else:
+                # Once any alignment output was published, do not automatically
+                # retry or delete it. Managed runtime errors retain the marker;
+                # keep the original project available.
+                can_retry = ARTIFACT_PAIR_PARTIAL_PUBLISH not in str(error)
+                if managed is not None and not can_retry:
+                    managed.task.update("align", resumable=False)
+                if managed is None and can_retry:
+                    self.alignment_retry_request = replace(request, api_key="")
+                self._emit({
+                    "type": "error",
+                    "code": (file_error_code(error) or "alignment_failed") if can_retry else "alignment_output_incomplete",
+                    "failedStep": "alignment",
+                    "canRetry": can_retry,
+                    "detail": str(error),
+                    "originalProjectPath": str(result.json_path),
+                    "originalSrtPath": str(result.srt_path),
+                })
+            if self.worker is threading.current_thread():
+                self.worker = None
+            self.pump.flush()
+            return
         if managed is None:
             self.result = result
-        transcription_elapsed = time.perf_counter() - flow_t0
+        transcription_elapsed = time.perf_counter() - flow_t0 if flow_t0 is not None else 0.0
         self.postprocess_retry_context = None
         self._last_postprocess_progress_at = 0.0
         auto_run_directory: Path | None = None
@@ -4931,7 +5024,7 @@ class LauncherApi:
                     self.worker = None
                 self.pump.flush()
                 return
-        if request.postprocess_plan:
+        if request.postprocess_plan and flow_t0 is not None:
             total_elapsed = time.perf_counter() - flow_t0
             postprocess_elapsed = max(0.0, total_elapsed - transcription_elapsed)
             self._emit({"type": "log", "message": f"[计时] 全程总用时: {format_elapsed(total_elapsed)}"})
@@ -4989,6 +5082,7 @@ class LauncherApi:
                 model_id=request.alignment_model,
                 output_mode="both",
                 alignment_mode="fill",
+                skip_output_on_total_failure=True,
                 model_path=request.alignment_model_path or None,
                 device=request.device,
                 model_cache_root=model_cache_root,
@@ -4998,16 +5092,8 @@ class LauncherApi:
             )
             artifact = worker_result.get("artifact")
             report = worker_result.get("report")
-            if not isinstance(artifact, Mapping):
-                raise LocalRuntimeError("本地字词时间码命令返回了无效产物。")
-            if isinstance(report, Mapping):
-                self._emit({
-                    "type": "log",
-                    "message": (
-                        f"[aligner] 已对齐 {report.get('alignedSegments', 0)} 段，"
-                        f"跳过 {report.get('skippedSegments', 0)} 段。"
-                    ),
-                })
+            if not isinstance(artifact, Mapping) or not isinstance(report, Mapping):
+                raise LocalRuntimeError("本地字词时间码命令返回了无效结果。")
         else:
             artifact_obj, report_obj = process_timestamp_alignment(
                 TimestampAlignmentRequest(
@@ -5017,16 +5103,26 @@ class LauncherApi:
                     model_id=request.alignment_model,
                     output_mode="both",
                     mode="fill",
+                    skip_output_on_total_failure=True,
                     model_path=Path(request.alignment_model_path) if request.alignment_model_path else None,
                     model_cache_root=Path(model_cache_root) if model_cache_root else None,
                     device=request.device,
-                ), ffmpeg_path=_postprocess_ffmpeg(self.paths.env_path)
+                ), ffmpeg_path=_postprocess_ffmpeg(self.paths.env_path), cancel_event=cancel_event,
             )
             artifact = {
                 "projectPath": str(artifact_obj.project_path or ""),
                 "srtPath": str(artifact_obj.srt_path or ""),
             }
             report = report_obj.to_payload()
+        aligned_segments = report.get("alignedSegments", 0)
+        skipped_segments = report.get("skippedSegments", 0)
+        failed_segments = report.get("failedSegments", 0)
+        self._emit({
+            "type": "log",
+            "message": f"[aligner] 已对齐 {aligned_segments} 段，跳过 {skipped_segments} 段，失败 {failed_segments} 段。",
+        })
+        if aligned_segments == 0 and type(failed_segments) is int and failed_segments > 0:
+            raise TimestampAlignmentError(f"本次未能生成字词时间码（{failed_segments} 段对齐失败），已保留原字幕。")
         project_path = Path(str(artifact.get("projectPath") or ""))
         srt_path = Path(str(artifact.get("srtPath") or ""))
         if not project_path.is_file() or not srt_path.is_file():
@@ -5198,7 +5294,13 @@ class LauncherApi:
                 if name
             )
             skipped = event.get("skippedSteps") or []
-            summary = f"处理完成，跳过 {len(skipped)} 个失败的 AI 步骤" if skipped else "全部完成"
+            fallback = event.get("fallbackBatches") or 0
+            details = []
+            if skipped:
+                details.append(f"跳过 {len(skipped)} 个失败的 AI 步骤")
+            if fallback:
+                details.append(f"重新断句有 {fallback} 批改用本地规则，请复核")
+            summary = "部分完成，" + "，".join(details) if details else "全部完成"
             self._emit({"type": "log", "message": f"[后处理] {summary}：{artifacts}"})
             for warning in event.get("warnings") or []:
                 self._emit({"type": "log", "message": f"[后处理报告] {warning}"})
@@ -5643,6 +5745,11 @@ def run_app(
 ) -> None:
     import webview
 
+    if sys.platform == "win32":
+        from maw.webview_startup import require_webview2
+
+        require_webview2()
+
     # pywebview opens DevTools automatically in debug mode when this setting is
     # enabled. Keep debug mode and automatic DevTools opening independently
     # controllable so normal development does not force an extra window.
@@ -5699,11 +5806,33 @@ def run_app(
         api._trusted_launcher_source = _trusted_launcher_page
         window.events.loaded += _on_loaded
     icon = _launcher_icon_path()
-    webview.start(
-        lambda: bind_launcher_drop(window, api),
-        debug=debug or devtools,
-        icon=str(icon) if icon.exists() else None,
-    )
+    handler = None
+    if sys.platform == "win32":
+        from maw.webview_startup import InitializationLogHandler
+
+        def report_initialization_failure() -> None:
+            import ctypes
+
+            ctypes.windll.user32.MessageBoxW(
+                None,
+                "WebView2 初始化失败。请检查或重新安装 Microsoft Edge WebView2 Runtime。\n"
+                f"详细错误可查看日志目录（如日志成功写入）：{log_sink.directory}\n\n"
+                "https://developer.microsoft.com/microsoft-edge/webview2/",
+                "MAW 启动失败", 0x10,
+            )
+
+        handler = InitializationLogHandler(log_sink, report_initialization_failure)
+        logging.getLogger("pywebview").addHandler(handler)
+    try:
+        webview.start(
+            lambda: bind_launcher_drop(window, api),
+            debug=debug or devtools,
+            icon=str(icon) if icon.exists() else None,
+            **({"gui": "edgechromium"} if sys.platform == "win32" else {}),
+        )
+    finally:
+        if handler is not None:
+            logging.getLogger("pywebview").removeHandler(handler)
 
 
 def bind_launcher_drop(window: object | None, api: LauncherApi) -> None:
@@ -6191,6 +6320,10 @@ def _request_from_payload(payload: Mapping[str, object], env_path: Path) -> Tran
                     str(first_error.get("step") or ""),
                 )
             if active_auto_steps:
+                for step in candidate_plan["steps"]:
+                    if step["id"] == "resegment":
+                        step["asrMaxLen"] = int(max_len or 18)
+                        step["asrMaxWords"] = int(max_words or 13)
                 auto_plan = candidate_plan
                 auto_llm_settings = snapshot_postprocess_llm_settings(env_path, candidate_plan)
                 expected = payload.get("expectedAiModels")

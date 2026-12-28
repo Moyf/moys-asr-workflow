@@ -106,9 +106,7 @@ export function initMaweCuePanel() {
     rows.forEach((row) => cueFragment.appendChild(row.el));
   }
   MaweCoreState.container.appendChild(cueFragment);
-  MaweDom.totalCountEl.textContent = multiVisible && displayMode === 'extension'
-    ? (MaweMultiSubtitleCore.getActiveExtensionTrack()?.segments.length || 0) + overlaySegments.length
-    : AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments.length + overlaySegments.length;
+  MaweDom.totalCountEl.textContent = rows.length;
 }
 
   /** @param {Pick<ViewInvalidation, 'waveform' | 'preserveCueListScroll' | 'cueListAnchor'> & { panelTextOnly?: boolean }} [options] */
@@ -139,7 +137,7 @@ export function initMaweCuePanel() {
   MaweStickerOverlay.stickerOverlayDataVersion += 1;
   const patchedText = panelTextOnly && patchPanelTextRow(getCurrentCuePanelTarget());
   if (!patchedText) rebuildCueList();
-  MaweDisplaySettings.applyCueListDisplaySettings({ preserveCueListScroll: false });
+  MaweDisplaySettings.applyCueListDisplaySettings({ preserveCueListScroll: false, renderingCues: true });
   refreshColorFilterUi();
   // 文字节点已按搜索词更新；这里只重算隐藏状态及数量。
   applySearch(MaweDom.searchEl.value, { refreshText: false, preserveCueListScroll: false });
@@ -469,7 +467,49 @@ export function initMaweCuePanel() {
 
 
 
-  function syncCueAssStyle(segment) {
+  // Selection can also contain a linked track. The panel edits its own
+  // track only; linked highlights must never acquire a style as a side effect.
+  function assCueScope() {
+    const target = getCurrentCuePanelTarget();
+    if (!target) return { target, segments: [], batch: false, skipped: 0 };
+    const { kind, index, segment, track } = target;
+    const indices = MaweState.selection.indices(kind);
+    if (indices.size < 2 || !indices.has(index)
+      || (kind === 'extension' && track !== MaweMultiSubtitleCore.getActiveExtensionTrack())) {
+      return { target, segments: [segment], batch: false, skipped: 0 };
+    }
+    const source = track ? track.segments : AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments;
+    const segments = [];
+    for (const i of indices) {
+      if (!source[i] || source[i].disabled || (kind === 'main' && MaweState.selection.isPassiveMain(i))
+        || (kind === 'extension' && MaweState.selection.isPassiveExtension(i))) continue;
+      segments.push(source[i]);
+    }
+    return { target, segments, batch: true, skipped: indices.size - segments.length };
+  }
+
+  function editAssCues(label, property, mutate, invalidate, scope) {
+    const { target, segments, batch, skipped } = scope;
+    if (!segments.length) return;
+    MaweCommands.run(batch ? `批量修改 ASS ${property}` : label, command => {
+      let count = 0;
+      for (const segment of segments) {
+        if (!mutate(segment)) continue;
+        segment._dirty = true;
+        count++;
+      }
+      if (!count) return;
+      if (target.kind === 'overlay') target.track._dirty = true;
+      if (target.kind === 'extension') MaweMultiSubtitleCore.markMultiSubtitleStateDirty();
+      const text = `已修改 ${count} 条字幕的 ASS ${property}` + (skipped ? `，跳过 ${skipped} 条` : '');
+      command.commit(invalidate, batch ? { text, undo: true } : null);
+    });
+    syncCueAssStyle();
+  }
+
+  function syncCueAssStyle() {
+    const { segments, batch, skipped } = assCueScope();
+    const segment = segments[0];
     const select = /** @type {HTMLSelectElement} */ (document.getElementById('cue-ass-style'));
     if (!select) return;
     const builtinNames = { default: 'SRT 渲染样式', ass: 'ASS 默认样式', 'ass-extension': 'ASS 副字幕样式' };
@@ -490,38 +530,43 @@ export function initMaweCuePanel() {
     const snapshotKey = AsrEditorUtils.assStyleSnapshotKey;
     const current = linked && snapshotKey(linked) === snapshotKey(entry.style);
 
+    const mixed = segments.some(item => item.cue_style_id !== segment.cue_style_id);
+    const label = batch ? translate(`ASS 样式 · ${segments.length} 条` + (skipped ? `，跳过 ${skipped} 条` : '')) : translate('单句 ASS 样式');
+    document.getElementById('cue-ass-style-label').textContent = label;
+    select.setAttribute('aria-label', label);
     select.disabled = !segment;
     select.replaceChildren();
     addOption('', translate('继承轨道样式'));
-    if (entry && !current) {
+    if (mixed) {
+      addOption('__mixed', translate('多种样式'));
+      select.options[select.options.length - 1].disabled = true;
+    } else if (entry && !current) {
       addOption(':saved', styleLabel(entry.style) + translate(entry.library_id ? '（跟随，使用工程副本）' : '（固定）'));
     }
     styles.forEach(style => addOption(style.id, styleLabel(style) + translate('（跟随）')));
-    if (entry?.library_id) addOption(':pin', translate('固定此句当前样式'));
-    select.value = current ? linked.id : entry ? ':saved' : '';
+    if (!mixed && !batch && entry?.library_id) addOption(':pin', translate('固定此句当前样式'));
+    select.value = mixed ? '__mixed' : current ? linked.id : entry ? ':saved' : '';
   }
 
-  document.addEventListener('mawe:languagechange', () => syncCueAssStyle(getCurrentCuePanelTarget()?.segment));
-  document.getElementById('cue-ass-style')?.addEventListener('focus', () => syncCueAssStyle(getCurrentCuePanelTarget()?.segment));
+  document.addEventListener('mawe:languagechange', syncCueAssStyle);
+  document.getElementById('cue-ass-style')?.addEventListener('focus', syncCueAssStyle);
   document.getElementById('cue-ass-style')?.addEventListener('change', (event) => {
-    const target = getCurrentCuePanelTarget();
-    const segment = target?.segment;
     const value = /** @type {HTMLSelectElement} */ (event.target).value;
-    if (!segment || value === ':saved') return;
-    const style = (MaweAssStorageWiring?.styles() || []).find((item) => item.id === value);
-    const entry = MaweBoot.DATA.cue_styles?.find(item => item.id === segment.cue_style_id);
-    const pin = value === ':pin' && entry;
-    if (value && !style && !pin) return;
-    if (!value && !entry) return;
-    MaweCommands.run('修改单句 ASS 样式', (command) => {
-      if (pin) segment.cue_style_id = cueStyleWriter(MaweBoot.DATA)({ style: entry.style });
-      else if (style) segment.cue_style_id = cueStyleWriter(MaweBoot.DATA)({ style, library_id: style.id });
+    if (value === ':saved' || value === '__mixed') return;
+    commitCuePanelEdit();
+    const scope = assCueScope();
+    const style = (MaweAssStorageWiring?.styles() || []).find(item => item.id === value);
+    const pin = value === ':pin' && !scope.batch
+      && MaweBoot.DATA.cue_styles?.find(item => item.id === scope.segments[0]?.cue_style_id && item.library_id);
+    if (value && !style && !pin) { syncCueAssStyle(); return; }
+    const store = cueStyleWriter(MaweBoot.DATA);
+    editAssCues('修改单句 ASS 样式', '样式', segment => {
+      const next = pin ? store({ style: pin.style }) : style ? store({ style, library_id: style.id }) : undefined;
+      if (segment.cue_style_id === next) return false;
+      if (next) segment.cue_style_id = next;
       else delete segment.cue_style_id;
-      segment._dirty = true;
-      if (target.kind === 'overlay') target.track._dirty = true;
-      if (target.kind === 'extension') MaweMultiSubtitleCore.markMultiSubtitleDirty();
-      command.commit({ cueList: true, waveform: 'overlay', preview: 'update' });
-    });
+      return true;
+    }, { cueList: true, waveform: 'overlay', preview: 'update' }, scope);
   });
 
   let speakerOptionsKey;
@@ -571,13 +616,29 @@ export function initMaweCuePanel() {
 
   document.addEventListener('mawe:languagechange', () => syncCuePanelSpeakerField(getCurrentCuePanelTarget()));
 
+  function updateCuePanelMetrics(target) {
+    const seg = target.segment;
+    const splitMode = target.kind === 'extension'
+      ? MaweMultiSubtitleCore.getExtensionSubtitleSplitMode(target.track, seg)
+      : MaweMultiSubtitleCore.getMainSubtitleSplitMode(seg);
+    const metrics = AsrEditorUtils.cueMetrics(
+      seg.text || '', seg.start, seg.end, splitMode,
+    );
+    MaweDom.cuePanelTotalLength.textContent = String(metrics.totalLength);
+    MaweDom.cuePanelCharsPerSecond.textContent = metrics.charsPerSecond.toFixed(2);
+  }
+
+  function syncAssInspector() {
+    MaweAssCuePosition?.sync();
+    syncCueAssStyle();
+  }
+
   function renderCurrentCuePanel() {
   if (!MaweDom.cuePanel) return;
   const target = getCurrentCuePanelTarget();
-  MaweAssCuePosition?.sync();
+  syncAssInspector();
   const idx = target?.index ?? -1;
   const seg = target?.segment || null;
-  syncCueAssStyle(seg);
   const empty = !target;
   syncCuePanelSpeakerField(target);
   MaweDom.cuePanel.classList.toggle('empty', empty);
@@ -616,27 +677,20 @@ export function initMaweCuePanel() {
       MaweSettings.EDITOR_SETTINGS.timelineTimecodeSeparator,
     )
     : ((seg.end - seg.start) / 1000).toFixed(3);
-  const splitMode = target.kind === 'extension'
-    ? MaweMultiSubtitleCore.getExtensionSubtitleSplitMode(target.track, seg)
-    : MaweMultiSubtitleCore.getMainSubtitleSplitMode(seg);
-  const metrics = AsrEditorUtils.cueMetrics(
-    seg.text || '', seg.start, seg.end, splitMode,
-  );
-  MaweDom.cuePanelTotalLength.textContent = String(metrics.totalLength);
-  MaweDom.cuePanelCharsPerSecond.textContent = metrics.charsPerSecond.toFixed(2);
+  updateCuePanelMetrics(target);
   MaweDom.cuePanelSticker.replaceChildren();
   const stickerView = MaweMultiSubtitleCore.segmentPresentation(seg);
   if (stickerView.sticker) {
     const image = document.createElement('img');
     image.src = stickerUrl(stickerView.sticker);
     image.alt = stickerView.sticker.name || '表情包';
-    MaweDom.cuePanelSticker.title = '点击替换；右键删除';
+    MaweDom.cuePanelSticker.title = '点击替换；右键移除';
     MaweDom.cuePanelSticker.appendChild(image);
   } else if (stickerView.sticker_ref) {
     const ref = document.createElement('span');
     ref.className = 'ref';
     ref.textContent = `↑ ${stickerView.sticker_ref.name || '表情包'}`;
-    MaweDom.cuePanelSticker.title = '点击选择表情包；右键删除引用';
+    MaweDom.cuePanelSticker.title = '点击选择表情包；右键移除引用';
     MaweDom.cuePanelSticker.appendChild(ref);
   } else {
     MaweDom.cuePanelSticker.textContent = MAWE_I18N?.translateText?.('暂无表情包') || '暂无表情包';
@@ -962,6 +1016,9 @@ export function initMaweCuePanel() {
     parsePanelTime,
     remapPanelItems,
     getCurrentCuePanelTarget,
+    assCueScope,
+    syncAssInspector,
+    editAssCues,
     getCuePanelTextElement,
     setCuePanelTarget,
     setCurrentCuePanelIndex,
@@ -969,6 +1026,7 @@ export function initMaweCuePanel() {
     ensureCuePanelUndo,
     commitCuePanelEdit,
     renderCurrentCuePanel,
+    updateCuePanelMetrics,
     focusCuePanelText,
     dirtyFlagSnapshot,
     restoreDirtyFlag,
@@ -987,12 +1045,16 @@ export function patchCueRows(...args) { return MaweCuePanel.patchCueRows(...args
 export function parsePanelTime(...args) { return MaweCuePanel.parsePanelTime(...args); }
 export function remapPanelItems(...args) { return MaweCuePanel.remapPanelItems(...args); }
 export function getCurrentCuePanelTarget(...args) { return MaweCuePanel.getCurrentCuePanelTarget(...args); }
+export function syncAssInspector() { return MaweCuePanel.syncAssInspector(); }
+export function assCueScope() { return MaweCuePanel.assCueScope(); }
+export function editAssCues(...args) { return MaweCuePanel.editAssCues(...args); }
 export function getCuePanelTextElement(...args) { return MaweCuePanel.getCuePanelTextElement(...args); }
 export function setCuePanelTarget(...args) { return MaweCuePanel.setCuePanelTarget(...args); }
 export function setCurrentCuePanelIndex(...args) { return MaweCuePanel.setCurrentCuePanelIndex(...args); }
 export function setCurrentCuePanelExtensionIndex(...args) { return MaweCuePanel.setCurrentCuePanelExtensionIndex(...args); }
 export function ensureCuePanelUndo(...args) { return MaweCuePanel.ensureCuePanelUndo(...args); }
 export function commitCuePanelEdit(...args) { return MaweCuePanel.commitCuePanelEdit(...args); }
+export function updateCuePanelMetrics(target) { return MaweCuePanel.updateCuePanelMetrics(target); }
 export function renderCurrentCuePanel(...args) { return MaweCuePanel.renderCurrentCuePanel(...args); }
 export function focusCuePanelText(...args) { return MaweCuePanel.focusCuePanelText(...args); }
 export function dirtyFlagSnapshot(...args) { return MaweCuePanel.dirtyFlagSnapshot(...args); }
