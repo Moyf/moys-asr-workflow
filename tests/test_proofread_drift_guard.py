@@ -131,6 +131,43 @@ class ProofreadDriftGuardTests(CompactContainerAssertions, unittest.TestCase):
             self.assertEqual([(cue["start"], cue["end"], cue["text"]) for cue in main_segments(read_srt(artifact.srt_path))],
                              [(cue["start"], cue["end"], cue["text"]) for cue in main_segments(original)])
 
+    def test_proofread_skips_blank_cues_without_retrying_or_merging_across_them(self):
+        for merge in (False, True):
+            with self.subTest(merge=merge), tempfile.TemporaryDirectory() as directory:
+                path = Path(directory) / "source.mosp"
+                path.write_text(json.dumps({"segments": [
+                    {"id": str(i), "start": i * 500, "end": (i + 1) * 500, "text": text}
+                    for i, text in enumerate(("第一句", "  ", "第三句"))
+                ]}), encoding="utf-8")
+                calls = []
+
+                def complete(_prompt, cues):
+                    calls.append(cues)
+                    if merge:
+                        return {"groups": [{"source_ids": ["c0001", "c0003"], "text": "第一句第三句"}]}
+                    return {"groups": [{"id": c["id"], "text": c["text"] + "。"} for c in cues if c["text"].strip()]}
+
+                artifact = run_llm_postprocess(LlmPostprocessRequest(path, None, OutputMode.JSON, "proofread", ""),
+                                               complete=complete)
+                self.assertEqual(len(calls), 1)
+                self.assertEqual([c["id"] for c in calls[0]], ["c0001", "c0003"])
+                self.assertTrue(calls[0][1]["no_merge_before"])
+                self.assertEqual(artifact.ai_receipt["results"][1],
+                                 {"id": "c0002", "status": "skipped", "reason": "not_processed"})
+                self.assertEqual(artifact.ai_receipt["total"], 3)
+                result = read_project(artifact.project_path)
+                self.assertEqual([row["text"] for row in main_segments(result)],
+                                 ["第一句", "  ", "第三句"] if merge else ["第一句。", "  ", "第三句。"])
+                self.assertFalse(any("空结果" in warning for warning in artifact.warnings))
+
+    def test_all_blank_proofread_never_calls_provider(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "empty.mosp"
+            path.write_text(json.dumps({"segments": [{"start": 0, "end": 1000, "text": " "}]}), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "没有可校对"):
+                run_llm_postprocess(LlmPostprocessRequest(path, None, OutputMode.JSON, "proofread", ""),
+                                    complete=lambda *_: self.fail("blank request"))
+
     def test_empty_normalized_text_cannot_erase_or_invent_words(self):
         cases = [("今天我们检查字幕内容。", "……", "今天我们检查字幕内容。", True),
                  ("……", "凭空出现的文字。", "……", True),

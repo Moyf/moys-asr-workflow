@@ -591,6 +591,7 @@ class PipelineResult:
     completion_manifest_path: Path | None = None
     fallback_batches: int = 0
     resegment_summary: dict[str, object] | None = None
+    proofread_review: bool = False
 
 
 class PostprocessCancelled(RuntimeError):
@@ -1274,7 +1275,10 @@ def run_postprocess_pipeline(
         _check_cancel(cancel_event)
         fallback_batches = sum(s.get("boundaryStats", {}).get("fallbackBatches", 0) for s in manifest_steps if s.get("status") == "done")
         manifest["fallbackBatches"] = fallback_batches
-        keep_intermediate = bool(normalized.get("retainIntermediate") or skipped or fallback_batches)
+        # In manual mode the user has already decided what to keep before delivery.
+        proofread_review = review is None and any(step.get("reviewRequired") for step in manifest_steps)
+        partial = bool(skipped or fallback_batches or proofread_review)
+        keep_intermediate = bool(normalized.get("retainIntermediate") or partial)
         completion = None
         # A later stage or event handler may have modified the translation
         # input after composition. Never publish that stale run.
@@ -1307,7 +1311,7 @@ def run_postprocess_pipeline(
                 inputs.verify()
             publishing = True
             delivered = managed.commit(current_project, current_srt, translated=current_translated_srt,
-                                       video=final_media, comparisons=comparisons, partial=bool(skipped or fallback_batches),
+                                       video=final_media, comparisons=comparisons, partial=partial,
                                        **({"review_project": True} if review_project else {}))
             final_project = Path(delivered["jsonPath"]) if "jsonPath" in delivered else current_project
             final_srt = Path(delivered["srtPath"])
@@ -1325,7 +1329,7 @@ def run_postprocess_pipeline(
                 translation_target=translation_target, bilingual=bilingual_output,
                 backfill=embed_output, ui_language=language,
             )
-        manifest["status"] = "partial" if managed is not None and (skipped or fallback_batches) else "done"
+        manifest["status"] = "partial" if managed is not None and partial else "done"
         # Compare this step only, even when proofread or translation also ran.
         resegment_summary = None
         before = str(initial_project_path)
@@ -1395,6 +1399,7 @@ def run_postprocess_pipeline(
             completion,
             fallback_batches,
             resegment_summary,
+            proofread_review=proofread_review,
         )
         if managed is None and not keep_intermediate:
             shutil.rmtree(run_directory, ignore_errors=True)

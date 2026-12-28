@@ -154,7 +154,8 @@ class LauncherTask:
             raise ValueError("AI 任务未核准全部待写入的变更，未写出结果。")
         self.plan = plan
         self.writes = list(actions)
-        self.retained = reasons if atomic else {}
+        # Filtered rows had no model target but still occupy their original receipt slot.
+        self.retained = reasons if atomic else {key: reasons[key] for key in self.filtered}
 
     def committed(self):
         """Called only after the host's artifact writer returns successfully."""

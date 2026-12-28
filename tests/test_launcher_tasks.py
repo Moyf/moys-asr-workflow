@@ -400,6 +400,7 @@ os._exit(9)
         self.assertFalse(state["result"])
         error = api.pump.enqueue.call_args.args[0]
         self.assertEqual(error["code"], "alignment_workspace_incomplete")
+        self.assertNotIn("原转写仍可打开", error.get("detail", ""))
         self.assertFalse(error["canRetry"])
         self.assertNotIn("originalProjectPath", error)
         self.assertNotIn("originalSrtPath", error)
@@ -412,7 +413,7 @@ os._exit(9)
         request = TranscriptionRequest(self.media, self.request.srt_path, provider="local", engine="moss",
                                        alignment_model="fixture")
         managed, result = ManagedOutput.create(task, request).recognize(request, self.transcribe)
-        with mock.patch.object(api, "_align_transcription_result", side_effect=OSError(ARTIFACT_PAIR_PARTIAL_PUBLISH)):
+        with mock.patch.object(api, "_align_transcription_result", side_effect=OSError(ARTIFACT_PAIR_PARTIAL_PUBLISH + "，原转写仍可打开。")):
             api._background_worker(task, api._finish_saved_transcription, (request, result, task.cancel, None, managed), "align")
         state = self.ledger.snapshot(task.id)
         self.assertEqual(state["state"], "failed")
@@ -422,6 +423,7 @@ os._exit(9)
         self.assertTrue(result.srt_path.exists())
         error = api.pump.enqueue.call_args.args[0]
         self.assertEqual(error["code"], "alignment_workspace_incomplete")
+        self.assertNotIn("原转写仍可打开", error.get("detail", ""))
         self.assertFalse(error["canRetry"])
         self.assertNotIn("originalProjectPath", error)
         self.assertNotIn("originalSrtPath", error)
@@ -601,6 +603,68 @@ os._exit(9)
             with self.assertRaises(ValueError):
                 output.commit(original.json_path, original.srt_path, **options)
         self.assertFalse(output.base.exists())
+
+    def test_moss_batch_aligns_before_review_and_keeps_private_evidence_for_srt(self):
+        task = self.claim("batch")
+        events = []
+        manifest = self.root / "batch.json"
+        plan = {"enabled": True, "retainIntermediate": False, "steps": [{"id": "proofread", "enabled": True}]}
+        request = TranscriptionRequest(
+            self.media, self.request.srt_path, provider="local", engine="moss", alignment_model="fixture",
+            srt_only=True, postprocess_plan=plan,
+            postprocess_llm_settings={"deepseek": {"apiKey": "fixture", "baseUrl": "https://example.invalid",
+                                                   "model": "fake", "verified": "1"}},
+        )
+
+        def align(_request, source, cancel):
+            return emit_result(source.srt_path.with_name("words.srt"), self.media)
+
+        def process(plan, **kwargs):
+            self.assertEqual(kwargs["project_path"].name, "words.mosp")
+            self.assertFalse(kwargs["managed"].task.checkpoint()[1]["pendingAlignment"])
+            return pipeline.run_postprocess_pipeline(plan, **kwargs)
+
+        reply = {"groups": [{"id": "c0001", "text": "sample subtitle"}],
+                 "annotations": [{"source_ids": ["c0001"], "kind": "review", "message": "Check name"}]}
+        with mock.patch.object(pipeline, "complete_subtitle_groups", return_value=reply) as complete:
+            result = run_batch([BatchItem("a", request)], settings={}, manifest_path=manifest, task=task,
+                               transcribe=self.transcribe, align=align, postprocess=process, cancel_event=task.cancel,
+                               stage_for_line=lambda *_: "", env_path=self.root / "unused", on_event=events.append)
+        complete.assert_called_once()
+        self.transcribe.assert_called_once()
+        self.assertEqual([e["stage"] for e in events if e["type"] == "batch_item_stage"], ["prepare", "align", "post"])
+        row, = result["outcomes"]
+        self.assertEqual((result["status"], row["status"], row["postprocessStatus"]), ("partial", "partial", "partial"))
+        self.assertTrue(row["reviewRequired"])
+        self.assertFalse(self.ledger.snapshot(row["taskId"])["canResume"])
+        self.assertNotIn("jsonPath", row)
+        self.assertTrue(Path(row["srtPath"]).is_file())
+        self.assertNotIn("postprocessRunDirectory", manifest.read_text(encoding="utf-8"))
+        run = self.ledger.directory / "work" / row["taskId"] / "postprocess"
+        step = json.loads((run / "manifest.json").read_text(encoding="utf-8"))["steps"][0]
+        self.assertTrue(step["reviewRequired"])
+        self.assertTrue(Path(step["projectPath"]).is_file())
+        log = next(e["message"] for e in events if "校对需人工核查" in e.get("message", ""))
+        self.assertIn(row["taskId"], log)
+        self.assertNotIn(str(self.root), log)
+
+    def test_moss_batch_partial_alignment_never_publishes_or_retries(self):
+        from maw.postprocess_io import ARTIFACT_PAIR_PARTIAL_PUBLISH
+
+        task = self.claim("batch")
+        request = TranscriptionRequest(self.media, self.request.srt_path, provider="local",
+                                       engine="moss", alignment_model="fixture")
+        align = mock.Mock(side_effect=OSError(ARTIFACT_PAIR_PARTIAL_PUBLISH + "，原转写仍可打开。"))
+        result = run_batch([BatchItem("a", request)], settings={}, manifest_path=self.root / "batch.json",
+                           task=task, cancel_event=task.cancel, transcribe=self.transcribe, align=align)
+        row, = result["outcomes"]
+        self.assertEqual((row["status"], row["code"]), ("failed", "alignment_workspace_incomplete"))
+        self.assertNotIn("原转写仍可打开", row["error"])
+        state = self.ledger.snapshot(row["taskId"])
+        self.assertFalse(state["canResume"])
+        self.assertFalse(state["result"])
+        self.transcribe.assert_called_once()
+        align.assert_called_once()
 
     def test_managed_batch_records_item_outcomes_and_commits_only_successful_groups(self):
         task = self.claim("batch")

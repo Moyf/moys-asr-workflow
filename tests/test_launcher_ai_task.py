@@ -376,6 +376,7 @@ class LauncherAiTaskTest(CompactContainerAssertions, unittest.TestCase):
                 llm_settings={"deepseek": {"apiKey": "fixture", "baseUrl": "https://example.invalid",
                                            "model": "fake", "verified": "1"}},
             )
+        self.assertEqual(complete.call_count, 2)  # One proofread request and one translation.
         self.assertEqual(complete.call_args.args[2], [{"id": "c0001", "text": "首句。"}])
         receipts = [e["aiReceipt"] for e in events if e["stage"] == "step_done"]
         self.assertEqual([(r["trigger"], r["policy"], r["appliedCount"]) for r in receipts],

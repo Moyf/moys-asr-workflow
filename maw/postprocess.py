@@ -389,22 +389,29 @@ def _run_llm_postprocess(
     preserved_disabled_source_ids: set[str] = set()
     preserved_blank_source_ids: set[str] = set()
     preserved_target_source_ids: set[str] = set()
-    if strict_translation:
-        if request.review is not None:
-            # Bind host state to the original aliases before any filtering.
-            # A partial cleanup scope leaves the cue enabled and translatable.
-            preserved_disabled_source_ids = {
-                str(cue["id"]) for cue, source in zip(cues, _segments(project), strict=True)
-                if source.get("disabled") is True
-            }
-            cues = [cue for cue in cues if str(cue["id"]) not in preserved_disabled_source_ids]
+    if strict_translation and request.review is not None:
+        # Bind host state to the original aliases before any filtering.
+        # A partial cleanup scope leaves the cue enabled and translatable.
+        preserved_disabled_source_ids = {
+            str(cue["id"]) for cue, source in zip(cues, _segments(project), strict=True)
+            if source.get("disabled") is True
+        }
+        cues = [cue for cue in cues if str(cue["id"]) not in preserved_disabled_source_ids]
+    if strict_translation or proofread:
         preserved_blank_source_ids = {
             str(cue["id"])
             for cue in cues
             if not str(cue.get("text") or "").strip()
         }
         if preserved_blank_source_ids:
+            if proofread:
+                for previous, current in zip(cues, cues[1:]):
+                    if previous["id"] in preserved_blank_source_ids:
+                        current["no_merge_before"] = True
             cues = [cue for cue in cues if str(cue["id"]) not in preserved_blank_source_ids]
+    if proofread and not cues:
+        raise ValueError("工程没有可校对的字幕，未写出输出产物。")
+    if strict_translation:
         if cues and request.skip_target_language:
             source_is_chinese = _can_prefilter_chinese(project, cues)
             preserved_target_source_ids = {
@@ -579,9 +586,11 @@ def _run_llm_postprocess(
         if degraded_source_ids:
             proofread_review_reasons.add("网络/服务请求失败")
         warnings = (f"校对需人工核查：{'、'.join(sorted(proofread_review_reasons))}；已拆批重试或保留原文。", *warnings)
+    elif proofread and any(note["kind"] == "review" for note in response.get("annotations", [])):
+        warnings = ("校对需人工核查：模型已标记待确认的字幕。", *warnings)
     if preserved_blank_source_ids:
         warnings = (
-            f"翻译时已跳过并原样保留 {len(preserved_blank_source_ids)} 条空字幕；这些字幕未发送给模型。",
+            f"{'校对' if proofread else '翻译'}时已跳过并原样保留 {len(preserved_blank_source_ids)} 条空字幕；这些字幕未发送给模型。",
             *warnings,
         )
     if preserved_target_source_ids:
@@ -1537,7 +1546,10 @@ def _apply_llm_groups_with_warnings(
                 safe_groups.extend(((source_id,), str(source["text"]))
                                    for source_id, source in zip(source_ids, sources))
                 warnings.append(f"校对拟合并字幕的启用状态或说话人不一致，已保留原文和时间码（{source_ids[0]}–{source_ids[-1]}）。")
-            elif len(source_ids) > 1 and _unsafe_proofread_merge(sources):
+            elif len(source_ids) > 1 and (
+                index_by_id[source_ids[-1]] - index_by_id[source_ids[0]] + 1 != len(source_ids)
+                or _unsafe_proofread_merge(sources)
+            ):
                 protected_ids.update(source_ids)
                 safe_groups.extend(((source_id,), str(source_segments[index_by_id[source_id]]["text"]))
                                    for source_id in source_ids)
@@ -1548,7 +1560,7 @@ def _apply_llm_groups_with_warnings(
         if blocked_ranges:
             examples = "、".join(blocked_ranges[:3]) + ("等" if len(blocked_ranges) > 3 else "")
             warnings.append(
-                f"校对有 {len(blocked_ranges)} 组拟合并字幕跨较长停顿或合并后显示过久，已保留原文和时间码（{examples}）。"
+                f"校对有 {len(blocked_ranges)} 组拟合并字幕跨空字幕、较长停顿或合并后显示过久，已保留原文和时间码（{examples}）。"
             )
     if launcher_task is not None:
         launcher_task.review_groups(parsed, protected_ids, preserved, pending_review=pending_review)

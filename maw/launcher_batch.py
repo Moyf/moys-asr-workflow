@@ -24,7 +24,10 @@ from maw.gui_workflow import (
     build_output_paths,
     run_transcription,
 )
+from maw.local_runtime import LocalRuntimeCancelled
 from maw.output_naming import format_elapsed
+from maw.postprocess_io import ARTIFACT_PAIR_PARTIAL_PUBLISH
+from maw.timestamp_alignment import TimestampAlignmentCancelled
 from maw.postprocess_pipeline import (
     _REVIEW_STEPS, PipelineResult, PostprocessCancelled, PostprocessPipelineError, enabled_steps, review_requires_project,
 )
@@ -70,6 +73,7 @@ def run_batch(
     on_event: BatchEvent | None = None,
     stage_for_line: Callable[[str, str], str] | None = None,
     transcribe: TranscribeRunner = run_transcription,
+    align: Callable[[TranscriptionRequest, TranscriptionResult, Event], TranscriptionResult] | None = None,
     postprocess: PostprocessRunner | None = None,
     env_path: Path | None = None,
     ffmpeg_path: Path | None = None,
@@ -136,10 +140,18 @@ def run_batch(
         _emit(on_event, {"type": "batch_item", "id": item.item_id, "index": index, "status": "running"})
         reviewing = False
         pipeline_result = None
+        aligning = False
         try:
             request = replace(item.request, srt_path=_batch_unique_output_path(item.request.srt_path, reserved, item.request.media_path))
             reserved.update(_artifact_paths(request.srt_path, item.request.media_path))
             item_t0 = time.perf_counter()
+            sanitized_plan = _batch_postprocess_plan(request.postprocess_plan or {})
+            active = enabled_steps(sanitized_plan)
+            moss = request.engine.strip().casefold() == "moss"
+            # Plain SRT only contains cue times. Keep progress and the saved plan
+            # consistent with the steps that will actually run.
+            request = replace(request, postprocess_plan=sanitized_plan if active else None,
+                              alignment_model="" if moss and request.srt_only and not active else request.alignment_model)
             managed = None
             progress = {}
             if stage_for_line is not None and on_event is not None:
@@ -147,36 +159,45 @@ def run_batch(
             if child is not None:
                 from maw.launcher_task_workflow import ManagedOutput
 
-                request = replace(request, postprocess_plan=_batch_postprocess_plan(request.postprocess_plan)
-                                  if request.postprocess_plan else None)
                 managed = ManagedOutput.create(child, request)
                 managed, result = managed.recognize(request, transcribe, **progress)
             else:
                 result = transcribe(request, cancel_event=cancel_event, **progress)
+            if moss and request.alignment_model:
+                aligning = True
+                if align is None:
+                    raise ValueError("批量 MOSS 缺少字词对齐入口。")
+                if cancel_event.is_set():
+                    raise TranscriptionCancelledError()
+                if progress:
+                    _emit(on_event, {"type": "batch_item_stage", "id": item.item_id, "index": index, "stage": "align"})
+                if managed is not None:
+                    result = managed.align_saved(request, result, align)
+                else:
+                    result = align(request, result, cancel_event)
+                    if cancel_event.is_set():
+                        raise TranscriptionCancelledError()
+                aligning = False
             transcription_elapsed = time.perf_counter() - item_t0
-            if request.postprocess_plan:
-                assert postprocess is not None
-                sanitized_plan = _batch_postprocess_plan(request.postprocess_plan)
-                active = enabled_steps(sanitized_plan)
-                if active:
-                    if progress:
-                        _emit(on_event, {"type": "batch_item_stage", "id": item.item_id, "index": index, "stage": "post"})
-                    reviewing = sanitized_plan.get("manualReview") is True and any(
-                        step["id"] in _REVIEW_STEPS for step in active
-                    )
-                    pipeline_result = postprocess(
-                        sanitized_plan,
-                        media_path=request.media_path,
-                        project_path=result.json_path,
-                        srt_path=result.srt_path,
-                        env_path=env_path or default_env_path(),
-                        ffmpeg_path=ffmpeg_path,
-                        ocr_runtime_root=ocr_runtime_root,
-                        cancel_event=cancel_event,
-                        llm_settings=request.postprocess_llm_settings,
-                        on_event=lambda event: _emit_item_log(on_event, item, index, event),
-                        **({"managed": managed} if managed is not None else {}),
-                    )
+            if active:
+                if progress:
+                    _emit(on_event, {"type": "batch_item_stage", "id": item.item_id, "index": index, "stage": "post"})
+                reviewing = sanitized_plan.get("manualReview") is True and any(
+                    step["id"] in _REVIEW_STEPS for step in active
+                )
+                pipeline_result = postprocess(
+                    sanitized_plan,
+                    media_path=request.media_path,
+                    project_path=result.json_path,
+                    srt_path=result.srt_path,
+                    env_path=env_path or default_env_path(),
+                    ffmpeg_path=ffmpeg_path,
+                    ocr_runtime_root=ocr_runtime_root,
+                    cancel_event=cancel_event,
+                    llm_settings=request.postprocess_llm_settings,
+                    on_event=lambda event: _emit_item_log(on_event, item, index, event),
+                    **({"managed": managed} if managed is not None else {}),
+                )
             final_srt = getattr(pipeline_result, "srt_path", result.srt_path)
             final_json: Path | None = getattr(pipeline_result, "project_path", result.json_path)
             final_html: Path | None = getattr(pipeline_result, "html_path", result.html_path)
@@ -219,13 +240,23 @@ def run_batch(
             fallback = pipeline_result.fallback_batches if isinstance(pipeline_result, PipelineResult) else 0
             if isinstance(pipeline_result, PipelineResult) and pipeline_result.resegment_summary:
                 outcome["resegmentSummary"] = pipeline_result.resegment_summary
-            if skipped or fallback:
+            review = isinstance(pipeline_result, PipelineResult) and pipeline_result.proofread_review
+            if skipped or fallback or review:
                 outcome.update(postprocessStatus="partial", skippedSteps=skipped, fallbackBatches=fallback)
                 detail = f"跳过步骤 {', '.join(skipped)}" if skipped else ""
                 if fallback:
                     detail += f" 断句 {fallback} 批改用本地规则"
+                if review:
+                    directory = pipeline_result.run_directory
+                    outcome["reviewRequired"] = True
+                    if child is None:
+                        outcome["postprocessRunDirectory"] = str(directory)
+                        location = f"{directory.parent.name}/{directory.name}"
+                    else:
+                        location = f"launcher-tasks-v1/work/{child.id}/postprocess"
+                    detail += f" 校对需人工核查，带标记的工程已保留在 {location}"
                 _emit_item_log(on_event, item, index, {"message": f"[后处理] 部分完成，{detail.strip()}，请复核。"})
-        except (TranscriptionCancelledError, PostprocessCancelled, PublicationCancelled):
+        except (TranscriptionCancelledError, LocalRuntimeCancelled, TimestampAlignmentCancelled, PostprocessCancelled, PublicationCancelled):
             outcome = {"id": item.item_id, "status": "cancelled", "index": index}
             cancel_event.set()
         except (
@@ -242,12 +273,21 @@ def run_batch(
             ):
                 # Do not start a new recognition after an unapproved review.
                 cancel_event.set()
+            if aligning:
+                if ARTIFACT_PAIR_PARTIAL_PUBLISH in str(error):
+                    code = "alignment_workspace_incomplete" if child is not None else "alignment_output_incomplete"
+                else:
+                    code = file_error_code(error) or "alignment_failed"
+            elif isinstance(error, PostprocessPipelineError):
+                code = file_error_code(error) or "postprocess_failed"
+            else:
+                code = file_error_code(error) or asr_error_code(error, provider=item.request.provider) or "transcription_failed"
             outcome = {
                 "id": item.item_id,
                 "status": "failed",
                 "index": index,
-                "code": file_error_code(error) or ("postprocess_failed" if isinstance(error, PostprocessPipelineError) else (asr_error_code(error, provider=item.request.provider) or "transcription_failed")),
-                "error": redact_asr_text(error, item.request.api_key),
+                "code": code,
+                "error": "" if code == "alignment_workspace_incomplete" else redact_asr_text(error, item.request.api_key),
             }
         if child is not None:
             if outcome["status"] not in {"done", "partial"}:
@@ -369,9 +409,8 @@ def _item_progress(
     align = ""
     if request.alignment_model:
         align = "after_write" if str(request.engine or "").strip().casefold() == "moss" else "before_cache"
-    plan = _batch_postprocess_plan(request.postprocess_plan) if request.postprocess_plan else None
     emit({**event, "stage": "prepare", "local": request.provider == "local", "align": align,
-          "srtOnly": request.srt_only, "postprocess": bool(plan and enabled_steps(plan))})
+          "srtOnly": request.srt_only, "postprocess": bool(request.postprocess_plan)})
     previous = "prepare"
 
     def report(line: str) -> None:

@@ -3946,6 +3946,7 @@ class LauncherApi:
                 on_event=self._emit,
                 stage_for_line=_transcription_stage,
                 transcribe=self._transcribe_with_background_thumbnails,
+                align=self._align_transcription_result,
                 **({"postprocess": self._run_reviewed_batch_item} if any(
                     item.request and (item.request.postprocess_plan or {}).get("manualReview") for item in items
                 ) else {}),
@@ -5553,6 +5554,7 @@ class LauncherApi:
                 }}
                 if event.get("code") == "alignment_output_incomplete":
                     event["code"] = "alignment_workspace_incomplete"
+                    event.pop("detail", None)  # The raw error refers to a public output folder.
                 event = {**event, "canRetry": snapshot["canResume"], "taskState": snapshot["state"],
                          "billingUnknown": snapshot["billingUnknown"]}
         if event.get("type") == "error":
