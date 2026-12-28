@@ -552,7 +552,7 @@ export function initMaweAiTextTasks() {
     return runTextTask(saved.kind, targets, { targetLanguage: saved.language, saved });
   }
 
-  function runTextTask(kind, targets = [], { targetLanguage = null, instruction = '', saved = null } = {}) {
+  function runTextTask(kind, targets = [], { targetLanguage = null, instruction = '', saved = null, checkedTexts = null } = {}) {
     const local = kind === 'ai-terms';
     if (!local && !MaweAiSettings.serverAvailable()) {
       MaweHint.flashHint('AI 功能仅在本地服务器版编辑器可用（当前通过 file:// 打开）', 'invalid');
@@ -589,7 +589,7 @@ export function initMaweAiTextTasks() {
     // Only the two existing formatting presets can bypass preview. Free-form
     // changes and proofreading must reach the risk screen even when it is off.
     const reviewAtStart = saved || !['ai-bold', 'ai-emoji'].includes(kind) || aiReviewEnabled('internal');
-    const label = TEXT_TASK_LABELS[kind] || 'AI 文本任务';
+    const label = checkedTexts ? '全盘检查' : TEXT_TASK_LABELS[kind] || 'AI 文本任务';
     const previewLabel = kind !== 'ai-translate' ? label : payload.customPrompt ? 'AI 按提示词翻译为副字幕'
       : payload.lang === 'en' ? 'AI 翻译为英文副字幕' : 'AI 翻译为中文副字幕';
     // 提交时记录工程/媒体绑定：完成时不一致说明上下文已切换，结果整体丢弃（#4）。
@@ -627,7 +627,7 @@ export function initMaweAiTextTasks() {
         const segment = taskContextCurrent(taskContext) ? locateTaskSegment(cue) : null;
         let reason = '';
         if (!taskContextCurrent(taskContext)) reason = '工程或媒体已切换';
-        else if (!segment) reason = '原字幕已修改或删除';
+        else if (!segment || (checkedTexts && segment.disabled)) reason = '原字幕已修改或删除';
         else if (!translation && !cue.aiCapture) reason = '字幕缺少稳定标识，无法应用';
         else if (translation && (track?.id ?? null) !== expectedTrackId) reason = '副字幕轨已切换';
         else if (translation && resolveBoundExtension(cue, segment, track).state === 'grouped') reason = '副字幕绑定不适合自动替换';
@@ -692,6 +692,13 @@ export function initMaweAiTextTasks() {
       presented = true;
       return true;
     };
+    // Review a finished full check without a second model call.
+    if (checkedTexts) {
+      return presentResult({ texts: checkedTexts }).then(accepted => {
+        if (accepted) MaweAiPreview.open();
+        return accepted;
+      });
+    }
     if (saved) {
       const texts = Object.fromEntries(saved.rows.map(row => [row.id, row.after]));
       return presentResult({ texts }).then(accepted => {

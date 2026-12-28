@@ -383,7 +383,7 @@ export function initMaweAiTasks() {
    * @param {string} label 进度浮条标题
    * @returns {Promise<Record<string, unknown>>} resolve 为任务 result
    */
-  function begin(kind, payload = {}, label = 'AI 任务', { beforeComplete = null } = {}) {
+  function begin(kind, payload = {}, label = 'AI 任务', { beforeComplete = null, includeContext = true } = {}) {
     MaweAiSettings.ensureServerAvailable();
     if (active && !active.settled) {
       return Promise.reject(new Error('已有 AI 任务进行中，请等它完成或取消后再试'));
@@ -391,7 +391,7 @@ export function initMaweAiTasks() {
     if (kind !== 'ai-chat' && (MaweAiPreview?.hasPending() || hasAiReview())) {
       return Promise.reject(new Error('请先处理或丢弃已有的 AI 建议'));
     }
-    if (kind.startsWith('ai-') && kind !== 'ai-timecode-items' && kind !== 'ai-chat' && MaweBoot.DATA?.ai_context) {
+    if (includeContext && kind.startsWith('ai-') && kind !== 'ai-timecode-items' && kind !== 'ai-chat' && MaweBoot.DATA?.ai_context) {
       const context = projectAiContext();
       if (context) payload = { ...payload, projectContext: context };
     }

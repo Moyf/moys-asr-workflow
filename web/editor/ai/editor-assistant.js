@@ -14,6 +14,7 @@ import { MaweAiStructureTasks } from './editor-ai-structure-tasks.js';
 import { projectAiContext } from './editor-project-context.js';
 import { aiLibrary } from './editor-ai-library.js';
 import { runCombo } from './editor-ai-combo.js';
+import { wireFullCheck } from './editor-full-check.js';
 
 const tr = message => MAWE_I18N.translateText(message);
 const el = id => document.getElementById('moy-' + id);
@@ -22,6 +23,7 @@ const button = id => /** @type {HTMLButtonElement} */ (el(id));
 const text = (id, value) => { el(id).textContent = tr(value); };
 const notify = error => text('status', error?.message || String(error));
 const modes = {
+  check: [],
   chat: ['想了解 MAW 的什么功能？', '发送', '例如，如何导出双语字幕？'],
   edit: ['也可以输入修改要求', '生成修改建议', '例如，去掉重复口头禅，保留数字和英文产品名'],
   combo: ['附加要求（可选）', '运行组合', '例如，只校对错别字，保留方言'],
@@ -36,19 +38,20 @@ export function wireMoyAssistant(openSettings) {
   const preset = /** @type {HTMLSelectElement} */ (el('preset'));
   const tabs = /** @type {NodeListOf<HTMLButtonElement>} */ (dialog.querySelectorAll('[data-moy-mode]'));
   const quick = /** @type {NodeListOf<HTMLButtonElement>} */ (dialog.querySelectorAll('[data-moy-run]'));
+  const check = wireFullCheck(close, modelScope);
   const modeKey = 'mawe.ai.assistant.mode';
   let mode = 'edit', targets = [], cues = [], binding = null;
   try {
     const saved = localStorage.getItem(modeKey);
     if (Object.hasOwn(modes, saved)) mode = saved;
   } catch { /* Keep the in-memory tab when storage is unavailable. */ }
-  let history = [], scopeKey = '', draft = { chat: '', edit: '', combo: '' };
+  let history = [], scopeKey = '', draft = { chat: '', edit: '', combo: '', check: '' };
   let pending = false, comparison = true, version = 0, presetRead = 0;
   function syncToggle() {
     toggle.checked = MaweSettings.EDITOR_SETTINGS.aiAssistant === true;
     toggle.disabled = !MaweAiSettings.aiEnabled();
     button('assistant').hidden = !toggle.checked || toggle.disabled;
-    if (button('assistant').hidden) close();
+    if (button('assistant').hidden) { check.reset(); close(); }
   }
   toggle.addEventListener('change', () => {
     MaweAiSettings.savePreference('aiAssistant', toggle.checked);
@@ -87,7 +90,7 @@ export function wireMoyAssistant(openSettings) {
   function reset() {
     version++;
     history = [];
-    draft = { chat: '', edit: '', combo: '' };
+    draft = { chat: '', edit: '', combo: '', check: '' };
     editor.value = '';
     pending = false;
     scopeKey = '';
@@ -98,17 +101,23 @@ export function wireMoyAssistant(openSettings) {
     renderChat();
   }
   function update() {
-    const share = mode !== 'chat' && Boolean(projectAiContext());
+    const checking = mode === 'check';
+    dialog.dataset.mode = mode;
+    for (const selector of ['.moy-input', '#moy-disclosure', '#moy-status', '.actions']) {
+      dialog.querySelector(selector).toggleAttribute('hidden', checking);
+    }
+    el('count').hidden = el('excerpt').hidden = button('context').hidden = mode === 'chat' || checking;
     const enabled = cues.length > 0 && cues.length <= 80;
     tabs.forEach(tab => tab.setAttribute('aria-pressed', String(tab.dataset.moyMode === mode)));
     for (const key of Object.keys(modes)) el(key).hidden = mode !== key;
     quick.forEach(control => { control.disabled = !enabled || pending; });
+    if (checking) return;
+    const share = mode !== 'chat' && Boolean(projectAiContext());
     text('question-label', modes[mode][0]);
     editor.placeholder = tr(modes[mode][2]);
     editor.disabled = pending;
     for (const example of el('examples').querySelectorAll('button')) example.disabled = pending || Boolean(editor.value.trim());
     const chat = mode === 'chat';
-    el('count').hidden = el('excerpt').hidden = button('context').hidden = chat;
     button('submit').disabled = pending || (!enabled && !chat);
     button('clear-chat').disabled = pending;
     text('submit', pending ? '等待回复…' : modes[mode][1]);
@@ -129,7 +138,8 @@ export function wireMoyAssistant(openSettings) {
     editor.value = draft[mode];
     text('status', '');
     update();
-    if (mode === 'combo') void refreshPresets(preset.value);
+    if (mode === 'check') check.open();
+    else if (mode === 'combo') void refreshPresets(preset.value);
     else editor.focus();
   }
   function parameters() {
@@ -235,8 +245,14 @@ export function wireMoyAssistant(openSettings) {
     };
   });
   async function submit() {
-    if (pending || button('submit').disabled || (mode !== 'chat' && !ready())) return;
+    if (mode === 'check' || pending || button('submit').disabled || (mode !== 'chat' && !ready())) return;
     const question = editor.value.trim();
+    if (mode === 'chat' && /^(?:(?:请|請)?(?:帮我|幫我)?(?:检查|檢查)(?:一下)?(?:全部|所有|全片)?字幕|全[盘盤](?:字幕)?(?:检查|檢查)|(?:please )?check (?:all |my )?subtitles|字幕をチェック)[。！!.]?$/iu.test(question)) {
+      editor.value = '';
+      switchMode('check');
+      tabs.forEach(tab => { if (tab.dataset.moyMode === 'check') tab.focus(); });
+      return;
+    }
     if (mode !== 'combo' && !question) { editor.focus(); return; }
     if (mode === 'combo') {
       const options = parameters();
@@ -296,6 +312,7 @@ export function wireMoyAssistant(openSettings) {
     showModel();
     const next = modelScope();
     if (scopeKey === next) return;
+    if (mode === 'check') check.open();
     // Keep unsent input but never carry a conversation to a different endpoint.
     scopeKey = next;
     version++;
@@ -335,6 +352,6 @@ export function wireMoyAssistant(openSettings) {
     if (initialMode === 'combo') preset.focus();
   };
   button('assistant').onclick = () => dialog.hidden ? open() : close();
-  MaweState.observeProjectLoad(() => { close(); reset(); });
+  MaweState.observeProjectLoad(() => { check.reset(); close(); reset(); });
   return open;
 }

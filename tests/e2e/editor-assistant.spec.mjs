@@ -766,7 +766,7 @@ test('project context, optional sticker, software help and editable suggestions'
   await page.locator('#moy-assistant').click();
   await expect(page.locator('#moy-count')).toContainText('2');
   await expect(page.locator('#moy-title')).toHaveText('AI 助手 小墨同学');
-  await expect(page.locator('.moy-tabs button')).toHaveText(['改字幕', '问一问', '组合处理']);
+  await expect(page.locator('.moy-tabs button')).toHaveText(['改字幕', '问一问', '组合处理', '全盘检查']);
   await expect(page.locator('[data-moy-mode="edit"]')).toHaveAttribute('aria-pressed', 'true');
   await expect(page.locator('[data-moy-run="ai-suggest-split"]')).toBeEnabled();
   expect(await page.locator('.moy-quick').evaluate(el => parseFloat(getComputedStyle(el).gap))).toBeGreaterThanOrEqual(8);
@@ -1042,4 +1042,184 @@ test('smart spacing uses selected LLM target and mode on normal merge', async ({
   await expect.poll(() => cues(page)).toEqual(['试试达分奇 的剪辑工具']);
   expect(calls[0].payload).toEqual({ automatic:true, left:'试试达分奇', right:'的剪辑工具',
     expectedProvider:'custom', expectedModel:'local', expectedBaseUrl:'http://127.0.0.1:1234/v1', expectedReasoningMode:'low' });
+});
+
+test('full check filters local problems, jumps to a cue and previews reversible spacing fixes', async ({ page }, info) => {
+  const { calls } = await start(page);
+  await page.setViewportSize({ width: 1440, height: 960 });
+  await page.evaluate(() => {
+    MaweProjectLoad.applyCanonicalProject({ schema: 'moy.asr.project.v1', media: '', segments: [
+      { id: 'a', start: 100, end: 520, text: '大家好。' },
+      { id: 'b', start: 560, end: 3120, text: '今天  聊聊字幕怎么校对。' },
+      { id: 'c', start: 3500, end: 11800, text: '先听一遍原声，再对照字幕。' },
+      { id: 'd', start: 12000, end: 14500, text: '先听一遍原声，再对照字幕。' },
+    ] }, '体检.mosp');
+    MaweSelection.selectOnly(0);
+  });
+  await page.locator('#moy-assistant').click();
+  await page.locator('[data-moy-mode="check"]').click();
+  const panel = page.locator('#moy-dialog');
+  await expect(page.locator('#mc-summary')).toHaveText('4 条字幕 · 5 处待查看');
+  expect(await page.locator('#mc-filters').evaluate(el => el.getBoundingClientRect().top
+    - el.previousElementSibling.getBoundingClientRect().bottom)).toBeGreaterThanOrEqual(8);
+  await expect(page.locator('#moy-input')).toBeHidden();
+  await panel.screenshot({ path: info.outputPath('check.png') });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.evaluate(() => { document.documentElement.dataset.theme = 'light'; });
+  expect(await panel.evaluate(el => [el, el.querySelector('.moy-body')].every(n => n.scrollWidth <= n.clientWidth + 1))).toBe(true);
+  await page.evaluate(() => {
+    for (const card of document.querySelectorAll('#hint-stack .hint-card')) MaweHint.dismissHintCard(card, { animate: false });
+  });
+  await panel.screenshot({ path: info.outputPath('check-narrow.png') });
+  await page.setViewportSize({ width: 1440, height: 960 });
+  await page.locator('#mc-filters button').filter({ hasText: '多余空格' }).click();
+  await expect(page.locator('#mc-results button')).toHaveCount(1);
+  await page.locator('#mc-results button').click();
+  expect(await page.evaluate(() => Array.from(MaweState.selection.indices('main')))).toEqual([1]);
+  await page.locator('#mc-clean').click();
+  await expect(page.locator('#ai-preview-dialog')).toBeVisible();
+  expect((await cues(page))[1]).toBe('今天  聊聊字幕怎么校对。');
+  await page.locator('#ai-preview-select-all').check();
+  await page.locator('#ai-preview-apply').click();
+  await expect.poll(async () => (await cues(page))[1]).toBe('今天 聊聊字幕怎么校对。');
+  await page.evaluate(() => MaweHistory.performUndo());
+  expect((await cues(page))[1]).toBe('今天  聊聊字幕怎么校对。');
+  expect(calls).toEqual([]);
+});
+
+test('full check batches all enabled main cues, retries only missing results and guards later edits', async ({ page }, info) => {
+  const { calls } = await start(page);
+  await page.route('**/api/ai/tasks', route => route.fulfill({ json: { ok: true,
+    tasks: calls.map(({ payload }, i) => ({ id: String(i + 1), status: 'done',
+      result: { texts: Object.fromEntries(payload.cues.filter(c => i || c.id !== 'q1')
+        .map(c => [c.id, c.text.replace('达分奇', '达芬奇')])) },
+    })),
+  } }));
+  await page.evaluate(() => {
+    const segments = Array.from({ length: 85 }, (_, i) => ({
+      id: 'private-' + i, start: i * 2000, end: i * 2000 + 1600,
+      text: i === 0 ? '今天来聊聊达分奇。' : i === 84 ? '打开达分奇的剪辑页。' : '示例字幕 ' + i, disabled: i === 12,
+    }));
+    MaweProjectLoad.applyCanonicalProject({ schema: 'moy.asr.project.v1', media: '', segments }, '体检.mosp');
+    MaweSelection.selectOnly(0);
+  });
+  await page.locator('#moy-assistant').click();
+  await page.locator('[data-moy-mode="check"]').click();
+  await page.locator('#mc-run').click();
+  await expect(page.locator('#mc-run')).toHaveText('继续校对');
+  await expect(page.locator('#mc-progress')).toHaveText('AI 已校对 83 / 84 条');
+  expect(calls.map(c => c.payload.cues.length)).toEqual([80, 4]);
+  expect(calls.flatMap(c => c.payload.cues.map(cue => cue.text))).not.toContain('示例字幕 12');
+  expect(JSON.stringify(calls)).not.toMatch(/private-|projectContext|体检/);
+  await page.locator('#mc-run').click();
+  await expect(page.locator('#mc-run')).toHaveText('重新校对');
+  expect(calls[2].payload.cues).toEqual([{ id: 'q0', text: '示例字幕 1' }]);
+  await page.locator('#moy-dialog').screenshot({ path: info.outputPath('check-ai.png') });
+  await page.evaluate(() => { AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments[0].text = '刚刚手工修改'; });
+  await page.locator('#mc-review').click();
+  await expect(page.locator('#mc-error')).toContainText('字幕已变化');
+  await expect(page.locator('#mc-progress')).toHaveText('AI 已校对 83 / 84 条');
+  await page.locator('#mc-review').click();
+  await page.locator('#ai-preview-select-all').check();
+  await page.locator('#ai-preview-apply').click();
+  await expect.poll(async () => (await cues(page))[84]).toBe('打开达芬奇的剪辑页。');
+  expect((await cues(page))[0]).toBe('刚刚手工修改');
+  expect(calls).toHaveLength(3);
+});
+
+test('full check understands the local chat command, distinguishes filler text, exact gaps and markers', async ({ page }, info) => {
+  const { calls } = await start(page);
+  await page.evaluate(() => {
+    MaweProjectLoad.applyCanonicalProject({ schema: 'moy.asr.project.v1', media: '', segments: [
+      { id: 'a', start: 1000, end: 3000, text: '呃开始吧', items: [
+        { text: '呃', start: 1000, end: 1400 }, { text: '开始吧', start: 1400, end: 3000 },
+      ] },
+      { id: 'b', start: 3600, end: 5000, text: '呃这句没时间码' },
+    ] }, '复听.mosp');
+  });
+  await page.locator('#moy-assistant').click();
+  await page.locator('[data-moy-mode="chat"]').click();
+  await page.locator('#moy-input').fill('帮我检查字幕');
+  await page.locator('#moy-submit').click();
+  await page.locator('#mc-filters button').filter({ hasText: '疑似口癖' }).click({ timeout: 5000 });
+  expect(await page.locator('#mc-gap').evaluate(el =>
+    el.getBoundingClientRect().left - el.previousElementSibling.getBoundingClientRect().right)).toBeGreaterThanOrEqual(8);
+  await page.locator('#moy-dialog').screenshot({ path: info.outputPath('filler.png') });
+  await page.locator('#mc-mark').click();
+  const review = page.locator('dialog.air-dialog:not(.air-confirm)');
+  await expect(review).toBeVisible();
+  await review.locator('.air-footer .air-primary').click({ timeout: 4000 });
+  await expect.poll(() => page.evaluate(() => MaweBoot.DATA.markers.map(m => m.start))).toEqual([1000, 3600]);
+  await page.evaluate(() => MaweHistory.performUndo());
+  await page.locator('#moy-assistant').click();
+  await page.locator('#mc-gap').click();
+  await expect(review).toContainText('缺少字词时间');
+  await review.locator('.air-footer .air-primary').click();
+  await page.locator('dialog.air-confirm .air-primary').click({ timeout: 4000 });
+  await expect.poll(() => page.evaluate(() => MaweBoot.DATA.gap_remove?.provenance?.sources.ai_cleanup))
+    .toEqual([expect.objectContaining({ start: 1000, end: 1400, cleanup_scope: expect.objectContaining({ text: '呃' }) })]);
+  expect((await cues(page))[0]).toBe('呃开始吧');
+  await review.getByRole('button', { name: '丢弃剩余建议' }).click();
+  await page.evaluate(() => MaweHistory.performUndo());
+  await page.locator('#moy-assistant').click();
+  await page.locator('#mc-filler').click();
+  await page.locator('#ai-preview-select-all').check();
+  await page.locator('#ai-preview-apply').click();
+  await expect.poll(() => cues(page)).toEqual(['开始吧', '这句没时间码']);
+  expect(calls).toHaveLength(0);
+});
+
+test('AI activity separates local token receipts from project edits and missing usage', async ({ page }, info) => {
+  await start(page);
+  await page.route('**/api/ai/usage', route => route.fulfill({ json: { ok: true, calls: [
+    { time: Date.now(), kind: 'ai-proofread', model: 'deepseek-flash', provider: 'deepseek',
+      input: 2800, output: 900, cached: 500, total: 3700, low: 0.00591, high: 0.01182 },
+    { time: Date.now(), kind: 'ai-chat', model: 'custom', provider: 'custom', total: null, low: null, high: null },
+  ] } }));
+  await page.locator('#ai-activity-toggle').click();
+  await page.locator('#ai-usage-toggle').click();
+  await expect(page.locator('.usage-summary')).toContainText('共 2 次调用，1 次已估价，1 次未返回用量');
+  await expect(page.locator('.usage-call').last()).toContainText('未估价');
+  await expect(page.locator('.usage-call').first()).toContainText('¥0.00591');
+  expect(await page.locator('#ai-usage-toggle').evaluate(el =>
+    el.nextElementSibling.getBoundingClientRect().left - el.getBoundingClientRect().right)).toBeGreaterThanOrEqual(8);
+  await page.locator('#ai-activity').screenshot({ path: info.outputPath('usage.png') });
+  await page.locator('#ai-usage-toggle').click();
+  await expect(page.locator('#ai-activity-list')).toContainText('暂无 AI 处理记录');
+});
+
+test('full check stops pending work, keeps completed batches and clears the report on project switch', async ({ page }) => {
+  const { calls } = await start(page);
+  const cancelled = [];
+  await page.route('**/api/ai/task/cancel', route => {
+    cancelled.push(route.request().postDataJSON().id);
+    return route.fulfill({ json: { ok: true } });
+  });
+  await page.route('**/api/ai/tasks', route => route.fulfill({ json: { ok: true,
+    tasks: calls.map(({ payload }, i) => ({ id: String(i + 1), status: i === 1 ? 'running' : 'done',
+      result: { texts: Object.fromEntries(payload.cues.map(c => [c.id, c.text])) },
+    })),
+  } }));
+  await page.evaluate(() => {
+    const segments = Array.from({ length: 162 }, (_, i) => ({
+      id: 'cue-' + i, start: i * 2000, end: i * 2000 + 1600, text: '示例 ' + i,
+    }));
+    MaweProjectLoad.applyCanonicalProject({ schema: 'moy.asr.project.v1', media: '', segments }, '示例.mosp');
+  });
+  await page.locator('#moy-assistant').click();
+  await page.locator('[data-moy-mode="check"]').click();
+  await page.locator('#mc-run').click();
+  await expect.poll(() => calls.length).toBe(2);
+  await page.locator('#mc-run').click();
+  await expect.poll(() => cancelled).toEqual(['2']);
+  await expect(page.locator('#mc-progress')).toHaveText('AI 已校对 80 / 162 条');
+  await expect(page.locator('#mc-run')).toHaveText('继续校对');
+  await page.evaluate(() => {
+    MaweProjectLoad.applyCanonicalProject({ schema: 'moy.asr.project.v1', media: '', segments: [
+      { id: 'cue-0', start: 0, end: 1600, text: '示例 0' },
+    ] }, '另一个工程.mosp');
+  });
+  await page.locator('#moy-assistant').click();
+  await expect(page.locator('#mc-progress')).toHaveText('错字与专名');
+  expect(calls).toHaveLength(2);
 });

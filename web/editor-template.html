@@ -3576,6 +3576,7 @@ __WAVEFORM_CSS__
 <dialog id="ai-activity" class="modal" aria-labelledby="ai-activity-title">
   <div class="dialog-heading">
     <h3 id="ai-activity-title">AI 处理记录</h3>
+    <button type="button" id="ai-usage-toggle" aria-pressed="false" aria-controls="ai-activity-list">Token 与费用</button>
     <button type="button" id="ai-activity-close" class="dialog-dismiss-button" aria-label="关闭" data-dialog-close>×</button>
   </div>
   <p class="activity-note">仅保留本次打开工程后的记录。点击条目可定位字幕。</p>
@@ -3609,7 +3610,33 @@ __WAVEFORM_CSS__
       <button type="button" data-moy-mode="edit" aria-pressed="true">改字幕</button>
       <button type="button" data-moy-mode="chat" aria-pressed="false">问一问</button>
       <button type="button" data-moy-mode="combo" aria-pressed="false">组合处理</button>
+      <button type="button" data-moy-mode="check" aria-pressed="false">全盘检查</button>
     </div>
+    <section id="moy-check" hidden>
+      <div class="mc-head">
+        <div><strong id="mc-summary"></strong><p class="moy-note" id="mc-count"></p></div>
+        <button type="button" id="mc-rescan">重新检查</button>
+      </div>
+      <div id="mc-filters" role="group" aria-label="按问题筛选"></div>
+      <p id="mc-advice" class="moy-note"></p>
+      <div id="mc-results" data-ai-preview-content></div>
+      <div class="mc-actions">
+        <button type="button" id="mc-more" hidden>显示更多</button>
+        <button type="button" id="mc-clean" hidden>预览空格修正</button>
+        <button type="button" id="mc-filler" hidden>只删口癖文字</button>
+        <button type="button" id="mc-gap" hidden>连同声音移除</button>
+        <button type="button" id="mc-mark" hidden>批量标记</button>
+        <button type="button" id="mc-review" hidden>查看 AI 建议</button>
+      </div>
+      <div class="mc-proof">
+        <div class="mc-head">
+          <strong id="mc-progress" role="status"></strong>
+          <button type="button" id="mc-run" class="primary">AI 全文校对</button>
+        </div>
+        <p class="moy-note" id="mc-privacy">点击后分批发送主轨字幕文字，检查错字和专名。可能计费，不发送媒体。</p>
+        <p id="mc-error" role="alert"></p>
+      </div>
+    </section>
     <section id="moy-chat" hidden>
       <div id="moy-examples">
         <button type="button">如何拆分字幕？</button>
