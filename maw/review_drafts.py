@@ -133,7 +133,7 @@ class ReviewDraft:
                 raise ValueError("草稿与本次输入不匹配，未请求模型。")
             if type(entry.get("status")) is int:
                 category = entry.get("category")
-                if category not in ("network", "provider_response"):
+                if category not in ("network", "provider_response", "protocol"):
                     category = "client"
                 raise LlmClientError("恢复时保留上次失败的批次。", category=category, status_code=entry["status"] or None)
             if not isinstance(entry.get("result"), dict):

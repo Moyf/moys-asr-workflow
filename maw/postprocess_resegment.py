@@ -209,6 +209,16 @@ def merged_source_items(
     return copy.deepcopy(items)
 
 
+def length_instruction(max_chars: int, measure: str) -> str:
+    unit = {"words": "个单词，按空白分词", "body": "个正文字，标点和空白不计",
+            "chars": "个字符，文字和标点逐字符计数，空白不计"}[measure]
+    return (
+        f"每条字幕最多 {max_chars} {unit}。尽量在上限内选自然断点，不能拆开完整单元。\n"
+        if max_chars
+        else "未设置最大字数，按自然语义断句，不设目标条数或固定长度。\n"
+    )
+
+
 def boundary_prompt(max_chars: int, notes: str = "", *, wire: bool = True, measure: str = "chars") -> str:
     description = (
         "你是专业字幕编辑。每块独立判断，before 和 after 只读。先按原语言通读 text，不翻译、不改字。"
@@ -225,15 +235,9 @@ def boundary_prompt(max_chars: int, notes: str = "", *, wire: bool = True, measu
             "每行只返回一条字幕最后一个单元的 [id]，如 [c0001a0004]。按顺序输出，"
             "不得重复，必须包含最后一个输入单元的 ID。不要输出解释。\n"
         )
-    unit = {"words": "个单词，按空白分词", "body": "个正文字，标点和空白不计",
-            "chars": "个字符，文字和标点逐字符计数，空白不计"}[measure]
     return (
         description
-        + (
-            f"每条字幕最多 {max_chars} {unit}。尽量在上限内选自然断点，不能拆开完整单元。\n"
-            if max_chars
-            else "未设置最大字数，按自然语义断句，不设目标条数或固定长度。\n"
-        )
+        + length_instruction(max_chars, measure)
         + (f"补充要求（不得突破原文和边界约束）：{notes}" if notes else "")
         + ("\n若有 sentenceEnds，它列出可能的句末。按完整句读，先核对这些位置，再补没有标点但语义独立的句子和长句中的自然停顿。不要在句末前另切出零散词语。" if wire else "")
     )
@@ -1186,7 +1190,10 @@ def _run_resegment(
         batch[-1]["contextAfter"] = "".join(
             str(s["text"]) for s in sources[last + 1:last + 3] if not s.get("disabled")
         )
-    checkpoint = BoundaryCheckpoint(request.boundary_profile, prompt, sources, batches, warnings)
+    # An interactive draft replays its own ordered replies. Reading a separate
+    # checkpoint here would bypass the draft's first saved request.
+    draft = request.review is not None and request.trigger == "direct"
+    checkpoint = BoundaryCheckpoint(() if draft else request.boundary_profile, prompt, sources, batches, warnings)
     resumed = set(checkpoint.edits)
     last_failure = ""
     stopped = False

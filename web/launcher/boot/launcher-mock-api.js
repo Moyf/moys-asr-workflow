@@ -226,6 +226,9 @@ function mockApi() {
       notifyOnComplete: saved.notifyOnComplete === true,
       appVersion: "2.0.0-beta.1",
       // The demo is not a packaged install; don't guess its architecture or edition.
+      windowStyle: navigator.platform.startsWith("Win") ? "integrated" : "native",
+      dashscopePricePerSecond: 0.00022,
+      jev: { provider: "typesafe", hasApiKey: false, autoSpacing: false },
       releaseTarget: {
         platform: /^Mac/u.test(navigator.platform) ? "macos" :
           /^Win/u.test(navigator.platform) ? "windows" : /^Linux/u.test(navigator.platform) ? "linux" : "",

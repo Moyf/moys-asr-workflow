@@ -27,6 +27,7 @@ const context = vm.createContext({
   getLlmPrompt: () => '',
   parseReplacements: () => [],
   autoLlmOperation: (id) => id,
+  autoComparison: () => false,
   ocrVideoManual: false,
   redesignUI: null,
 });

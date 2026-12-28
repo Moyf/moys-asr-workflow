@@ -57,7 +57,7 @@ for (const kind of ['main', 'extension']) {
   });
 }
 
-test('keeps explicit selections, releases obsolete linked mains and follows a reverse Shift range', async ({ page, editor }) => {
+test('keeps explicit selections and their partners through a reverse Shift range', async ({ page, editor }) => {
   const { row, panel } = editor;
   await page.evaluate(() => MaweSettings.updateEditorSettings({ selectBoundSubtitlePair: false }));
   await row('main', 1).click();
@@ -70,9 +70,11 @@ test('keeps explicit selections, releases obsolete linked mains and follows a re
   await row('extension', 2).click({ modifiers: ['Shift'] });
   await expect(panel).toHaveValue('sub2');
   expect(await page.evaluate(() => ({
-    main: [...MaweSelection.selectedIdxs], explicitMain: MaweSelection.activeMainIndices(),
-    extension: [...MaweSelection.selectedExtensionIdxs],
-  }))).toEqual({ main: [1, 2], explicitMain: [1], extension: [2, 3] });
+    main: [...MaweSelection.selectedIdxs].sort(), explicitMain: MaweSelection.activeMainIndices(),
+    extension: [...MaweSelection.selectedExtensionIdxs].sort(),
+  }))).toEqual({ main: [0, 1, 2], explicitMain: [1], extension: [0, 2, 3] });
+  await row('extension', 0).click(toggle);
+  expect(await page.evaluate(() => [...MaweSelection.selectedIdxs].sort())).toEqual([1, 2]);
   await row('overlay', 1).click(toggle);
   await row('extension', 3).click();
   await expect(page.locator('#sel-count')).toHaveText('1');
@@ -179,13 +181,17 @@ test('range and box selection promote linked highlights to explicit targets', as
   })).toEqual([0]);
 });
 
-test('the primary menu excludes a different passive selection before Delete', async ({ page, editor }) => {
+test('the primary menu deletes both explicit targets without deleting the passive main', async ({ page, editor }) => {
   const before = await editor.snapshot();
   await editor.row('extension', 0).click();
   await editor.row('main', 3).click(toggle);
   await editor.row('main', 3).click({ button: 'right' });
-  await page.locator('#ctxmenu .item').filter({ hasText: '删除字幕' }).click();
-  expect(await editor.snapshot()).toEqual({ ...before, main: before.main.slice(0, 3) });
+  await page.locator('#ctxmenu .item').filter({ hasText: '删除 2 条字幕' }).click();
+  expect(await editor.snapshot()).toEqual({
+    ...before, main: before.main.slice(0, 3), extension: before.extension.slice(1), bindings: before.bindings.slice(1),
+  });
+  await page.keyboard.press('ControlOrMeta+z');
+  expect(await editor.snapshot()).toEqual(before);
 });
 
 test('rapid clicks across linked columns keep the last primary click explicit', async ({ page, editor }) => {

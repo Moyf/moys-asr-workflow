@@ -14,6 +14,8 @@ from threading import Event
 from unittest.mock import Mock, patch
 
 from maw import postprocess_pipeline as pipeline
+from tests.compact_assertions import CompactContainerAssertions
+
 from maw.gui_web import LauncherApi, _matches_plan_digest
 from maw.launcher_ai_task import LauncherTask
 from maw.launcher_task_workflow import plan_digest
@@ -340,6 +342,23 @@ class LauncherReviewTests(unittest.TestCase):
             task.result(timeout=2)
             self.assertFalse(list(Path(directory).rglob("*.json")))
 
+    def test_review_draft_preserves_recoverable_protocol_failure(self):
+        from maw.review_drafts import ReviewDraft
+        from maw.postprocess_llm import LlmClientError
+
+        with tempfile.TemporaryDirectory() as directory:
+            draft = ReviewDraft(Path(directory), ["proofread"])
+
+            def invalid_reply():
+                raise LlmClientError("invalid JSON", category="protocol")
+
+            with self.assertRaises(LlmClientError):
+                draft.complete("proofread", [], invalid_reply)
+            draft.replay = True
+            with self.assertRaises(LlmClientError) as replay:
+                draft.complete("proofread", [], lambda: self.fail("must replay"))
+            self.assertEqual(replay.exception.category, "protocol")
+
     def test_concurrent_draft_cannot_overwrite_or_delete_newer_edits(self):
         from maw.review_drafts import ReviewDraft
 
@@ -478,7 +497,7 @@ class LauncherReviewTests(unittest.TestCase):
             gate(view("custom"))
 
 
-class PipelineReviewTests(unittest.TestCase):
+class PipelineReviewTests(CompactContainerAssertions, unittest.TestCase):
     def setUp(self):
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
         project, srt = self.pair("sample")
@@ -537,6 +556,17 @@ class PipelineReviewTests(unittest.TestCase):
                                                    media_path=Path("clip.mp4"))
             provider.assert_not_called()
             self.assertEqual(errors[0]["field"], "autoReviewBold")
+
+    def test_compiled_combo_keeps_resegment_limits(self):
+        for bold in (False, True):
+            limits = {"limitMode": "inherit", "maxChars": 0, "asrMaxWords": 6, "asrMaxLen": 15}
+            plan = pipeline.normalize_plan({"manualReview": True, "reviewBold": bold, "steps": [
+                {"id": "proofread", "enabled": not bold},
+                {"id": "resegment", "enabled": True, **limits},
+            ]})
+            combo, = pipeline._execution_steps(plan)
+            self.assertEqual(combo["id"], "combo")
+            self.assertEqual({k: combo[k] for k in limits}, limits)
 
     def test_combo_review_before_translation_and_old_automatic_sequence(self):
         plan = {"enabled": True, "manualReview": True, "reviewBold": True, "steps": [

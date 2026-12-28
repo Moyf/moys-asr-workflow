@@ -9,12 +9,14 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from unittest.mock import patch
 
+from tests.compact_assertions import CompactContainerAssertions
+
 from maw.gui_web import LauncherApi, LauncherPaths
 from maw.postprocess_io import read_project
 from maw.project_tracks import get_main_track
 
 
-class ComboHttpTests(unittest.TestCase):
+class ComboHttpTests(CompactContainerAssertions, unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
@@ -250,11 +252,18 @@ class ComboHttpTests(unittest.TestCase):
         with (patch("maw.gui_web.default_app_data_root", return_value=self.root),
               patch("maw.gui_web.complete_subtitle_groups", return_value={
                   "groups": [{"source_ids": ["c0001"], "text": "Hello"}]}) as text,
-              patch("maw.postprocess_resegment.complete_boundaries", return_value={"draft": "[c0001]"}) as breaks,
+              patch("maw.postprocess_boundary_edits.default_app_data_root", return_value=self.root),
+              patch("maw.postprocess_resegment.complete_boundaries", return_value={"draft": '{"cuts":[]}'}) as breaks,
               ThreadPoolExecutor(1) as workers):
             try:
                 for operation in ("proofread", "translate_en", "custom", "resegment"):
                     with self.subTest(operation=operation):
+                        text.return_value["groups"][0]["text"] = "你好。" if operation == "proofread" else "Hello"
+                        if operation == "resegment":
+                            self.source.write_text(json.dumps({"segments": [
+                                {"id": "one", "text": "New", "start": 0, "end": 500},
+                                {"id": "two", "text": "York", "start": 500, "end": 1000},
+                            ]}), encoding="utf-8")
                         payload = {**self.payload(), "operation": operation, "manualReview": True,
                                    "customPrompt": "short", "skipTargetLanguage": False}
                         del payload["comboOptions"]
@@ -281,6 +290,10 @@ class ComboHttpTests(unittest.TestCase):
                             self.assertTrue(self.api.submit_ai_review({"reviewId": token, "answer": answer})["ok"])
                             result = future.result(timeout=3)
                             self.assertEqual(result["ok"], restore, result)
+                        if operation == "resegment":
+                            breaks.assert_called_once()
+                            merged, = get_main_track(read_project(Path(result["projectPath"])))["segments"]
+                            self.assertEqual(merged["text"], "New York")
             finally:
                 self.api._ai_review.close()
 

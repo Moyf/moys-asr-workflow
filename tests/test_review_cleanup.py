@@ -7,6 +7,8 @@ from pathlib import Path
 from threading import Event
 from unittest.mock import Mock
 
+from tests.compact_assertions import CompactContainerAssertions
+
 from maw.launcher_review import ReviewGate
 from maw.postprocess import OutputMode
 from maw.postprocess_ai_cleanup import AiCleanupRequest, _build_gap_remove, run_ai_cleanup
@@ -29,7 +31,7 @@ def accept(key):
     return {"action": "apply", "decisions": [{"id": key, "choice": "accept"}], "confirmCuts": True}
 
 
-class CleanupReviewTests(unittest.TestCase):
+class CleanupReviewTests(CompactContainerAssertions, unittest.TestCase):
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)

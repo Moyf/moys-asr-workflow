@@ -14,7 +14,7 @@ from maw.postprocess_annotations import SCHEMA, append_markers, marker_state, wr
 from maw.postprocess_combo import _frame_status, _gap_protected_ids, _has_format, _same_json
 from maw.postprocess_llm import LlmClientError
 from maw.postprocess_resegment import (
-    BOLD_SCHEMA, COLOR_SCHEMA, _stale_known_style, char_count, normalize_max_chars, source_units,
+    BOLD_SCHEMA, COLOR_SCHEMA, _group_text, _stale_known_style, char_count, normalize_max_chars, source_units,
 )
 from maw.project_mutations import replace_main_segments
 from maw.project_tracks import get_main_track, iter_segments, validate_tracks_project
@@ -198,6 +198,23 @@ def _restore_source_items(source, reference, edited):
             row["items"] = copy.deepcopy(items)
 
 
+def _same_resegment_text(before, after):
+    if "".join(s["text"] for s in before) == "".join(s["text"] for s in after):
+        return True
+    # The host may insert word spaces at joins, e.g. New + York. Recreate
+    # exactly those joins on the already checked word clock.
+    units = [unit for i, cue in enumerate(before) for unit in source_units(cue, i)]
+    if len(after) == 1:
+        return after[0]["text"] == _group_text(units)
+    cursor = 0
+    for cue in after:
+        end = cursor + len(cue.get("items", []))
+        if end == cursor or cue["text"] != _group_text(units[cursor:end]):
+            return False
+        cursor = end
+    return cursor == len(units)
+
+
 def _structure_safe(before, after, reserved, references, timebase):
     # Preserve source identity at the left edge. A new split may not borrow
     # another cue's ID, even if that other cue disappears in the full candidate.
@@ -333,7 +350,7 @@ def _groups(original, proposed, protected, operation, boundaries, maximum):
             raise ValueError("候选字幕不能为空。")
         if translation and locked and before[0]["text"] != after[0]["text"]:
             raise ValueError("翻译候选改动了受保护字幕。")
-        if operation == "resegment" and "".join(s["text"] for s in before) != "".join(s["text"] for s in after):
+        if operation == "resegment" and not locked and not _same_resegment_text(before, after):
             locked = True
         if translation and locked:
             # The prefilter owns these rows, including exact whitespace and

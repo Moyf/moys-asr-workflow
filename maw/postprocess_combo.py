@@ -21,7 +21,7 @@ from maw.combo_validation import validate_requirements
 from maw.launcher_ai_task import LauncherTask, source_digest as _digest_file
 from maw.inline_bold import _boundary, checked_ranges, make_inline_bold, valid_inline_bold as valid_inline_bold
 from maw.postprocess_resegment import (
-    Unit, char_count, normalize_max_chars, parse_boundaries, protected_inline_style, safe_boundary, source_units,
+    Unit, _length, _limit_for_project, length_instruction, normalize_max_chars, parse_boundaries, protected_inline_style, safe_boundary, source_units,
 )
 
 _FORMAT_CHARS = frozenset("*_+-~%/!<>{}\\")
@@ -347,7 +347,7 @@ def _skip_reason(segment, index, protected_ids, options, frame_status):
 
 def run_batch(
     segments: Sequence[dict], options: Options, settings: LlmSettings, *,
-    max_chars: int = 0, instructions: str = "", protected_ids: frozenset[str] = frozenset(),
+    max_chars: int = 0, measure: str = "chars", instructions: str = "", protected_ids: frozenset[str] = frozenset(),
     timebase: Mapping[str, object] | None = None,
     is_cancelled: Callable[[], bool] | None = None,
     reserved_ids: frozenset[str] = frozenset(),
@@ -364,7 +364,9 @@ def run_batch(
     committing. Invalid model replies raise ValueError; the caller can retain
     this batch and report/retry it. Unreliable segments remain untouched.
     """
-    maximum = normalize_max_chars(max_chars) if options.resegment else 0
+    maximum = max_chars if options.resegment else 0
+    if measure == "chars":
+        maximum = normalize_max_chars(maximum)
     if is_cancelled and is_cancelled():
         raise LlmClientError("操作已取消。", category="cancelled", operation="completion")
     if not isinstance(options, Options) or not any((options.proofread, options.resegment, options.bold)):
@@ -419,8 +421,9 @@ def run_batch(
         if unit.id in original or (i + 1 < len(units) and unit.start < unit.end and units[i + 1].start < units[i + 1].end and safe_positions.get(unit.id, False) and safe_boundary(left, right)):
             legal.append(unit.id)
     prompt, payload = build_request(atoms, original, legal, options, instructions=instructions, required_ends=[end for end in legal if end in required])
-    prompt += (f" 校对只修正明显识别错误，不增删事实。自然断句保持意群和原字词；最大字数为 {maximum or '不限制'}（不计空白），无法安全满足时不要猜造时间。"
-               " 加粗仅选择少量关键词，不改变文字、颜色或字号。")
+    prompt += " 校对只修正明显识别错误，不增删事实。加粗仅选择少量关键词，不改变文字、颜色或字号。"
+    if options.resegment:
+        prompt += " 自然断句保持意群和原字词，不要猜造时间。" + length_instruction(maximum, measure)
     def send():
         if on_request is not None:
             on_request()
@@ -452,8 +455,9 @@ def run_batch(
         groups = parse_boundaries({"groups": [{"atom_ids": [u.id for u in changed_units[start:end]]} for start, end in _group_indexes(changed_units, plan.end_ids)]}, changed_units)
     else:
         groups = [changed_units[start:end] for start, end in _group_indexes(changed_units, plan.end_ids)]
-    if options.resegment and maximum and any(char_count("".join(u.text for u in group)) > maximum for group in groups):
-        raise ValueError(f"断句结果超过最大 {maximum} 字，保留原字幕。")
+    if maximum and any(_length("".join(u.text for u in group), measure) > maximum for group in groups):
+        unit = {"chars": "字", "body": "个正文字", "words": "词"}[measure]
+        raise ValueError(f"断句结果超过最大 {maximum} {unit}，保留原字幕。")
 
     spans_by_id: dict[str, list[Span]] = {}
     for span in plan.bold:
@@ -716,6 +720,11 @@ def run_file(request: object, options: Options, settings: LlmSettings, *, on_sta
     if retry is not None:
         project = copy.deepcopy(retry.project)
     source_segments = _segments(project)
+    maximum, measure = request.max_chars, "chars"
+    if options.resegment and request.limit_mode == "inherit":
+        maximum, measure = _limit_for_project(request, project, source_segments)
+    elif request.limit_mode == "unlimited":
+        maximum = 0
     task = LauncherTask(source_segments, trigger=request.trigger, srt_only=not options.bold and request.output_mode == OutputMode.SRT)
     aliases = {id(row): key for key, row in task.sources.items()}
     actions: dict[str, str] = {}
@@ -798,7 +807,7 @@ def run_file(request: object, options: Options, settings: LlmSettings, *, on_sta
             continue
         _notify_status(on_status, "toolbox_status_llm_batch", current=number, total=total_batches)
         try:
-            result = run_batch(batch, options, settings, max_chars=request.max_chars, instructions=request.custom_prompt,
+            result = run_batch(batch, options, settings, max_chars=maximum, measure=measure, instructions=request.custom_prompt,
                                timebase=project.get("timebase"), only_ids=only_ids, journal=journal,
                                protected_ids=frozenset(protected), reserved_ids=frozenset(reserved), is_cancelled=is_cancelled, on_request=count_request,
                                on_delta=on_delta, on_response=on_response)

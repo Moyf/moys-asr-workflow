@@ -355,9 +355,9 @@ test('a stale tab cannot restore another project through the original preview UR
     const beforePeaks = await waveform(page);
     expect(before.source).toContain('previewAudio=');
     const status = await other.evaluate(async data => {
-      const { bindingGeneration, sourceMediaId } = MaweBoot.SERVER_CONFIG;
+      const { bindingGeneration, sourceMediaId, contentRevision } = MaweBoot.SERVER_CONFIG;
       const result = await fetch('/api/project', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ project: data, bindingGeneration, sourceMediaId, filename: 'other.mosp' }) });
+        body: JSON.stringify({ project: data, bindingGeneration, sourceMediaId, contentRevision, filename: 'other.mosp' }) });
       return result.status;
     }, JSON.parse(readFileSync(project, 'utf8')));
     expect(status).toBe(200);

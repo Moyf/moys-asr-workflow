@@ -6,6 +6,8 @@ import unittest
 from pathlib import Path
 from unittest.mock import Mock, patch
 
+from tests.compact_assertions import CompactContainerAssertions
+
 from maw.inline_bold import valid_inline_bold
 from maw.inline_color import make_inline_color, valid_inline_color
 from maw.postprocess import LlmPostprocessRequest, OutputMode, run_llm_postprocess
@@ -39,7 +41,7 @@ def edit(key, text):
     ]}
 
 
-class ReviewApplicationTests(unittest.TestCase):
+class ReviewApplicationTests(CompactContainerAssertions, unittest.TestCase):
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)

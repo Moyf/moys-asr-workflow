@@ -8,6 +8,8 @@ from pathlib import Path
 from threading import Event
 from unittest.mock import Mock, patch
 
+from tests.compact_assertions import CompactContainerAssertions
+
 from maw.ai_task import plan_ai_task
 from maw.launcher_ai_task import LauncherTask
 from maw.postprocess import LlmPostprocessRequest, OutputMode, run_llm_postprocess
@@ -33,7 +35,7 @@ def cues(path):
     return get_main_track(read_project(path))["segments"]
 
 
-class LauncherAiTaskTest(unittest.TestCase):
+class LauncherAiTaskTest(CompactContainerAssertions, unittest.TestCase):
     def setUp(self):
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.enterContext(patch("maw.output_naming.subfolder_prefs", return_value=(False, False)))
@@ -52,15 +54,16 @@ class LauncherAiTaskTest(unittest.TestCase):
 
         original = cues(self.source)
         complete = Mock(return_value={"groups": [
-            {"id": "c0001", "text": "第一句"}, {"id": "c0003", "text": "第三句"},
+            {"id": "c0001", "text": "首句。"}, {"id": "c0003", "text": "末句。"},
         ]})
         artifact = run_llm_postprocess(self.request("proofread"), complete=complete)
-        complete.assert_called_once()
-        self.assertEqual(complete.call_args.args[1], [
+        # The missing middle cue now causes bounded verification of both halves.
+        self.assertEqual(complete.call_count, 5)
+        self.assertEqual(complete.call_args_list[0].args[1], [
             {"id": f"c{i:04d}", "text": row["text"]} for i, row in enumerate(original, 1)
         ])
         after = cues(artifact.project_path)
-        self.assertEqual([s["text"] for s in after], ["第一句", "中间", "第三句"])
+        self.assertEqual([s["text"] for s in after], ["首句。", "中间", "末句。"])
         self.assertEqual(after[1], original[1])
         self.assertEqual(cues(self.source), original)
         self.assertIn("中间", artifact.srt_path.read_text(encoding="utf-8"))
@@ -76,21 +79,19 @@ class LauncherAiTaskTest(unittest.TestCase):
         for key in ("taskId", "snapshotId", "batchId"):
             self.assertRegex(receipt[key], r"^[0-9a-f]{32}$")
             self.assertNotIn(receipt[key], artifact.project_path.read_text(encoding="utf-8"))
-        for private in ("首句", "中间", "第一句", "input.mosp", "apiKey", "prompt", "targets", "context"):
+        for private in ("首句", "中间", "首句。", "input.mosp", "apiKey", "prompt", "targets", "context"):
             self.assertNotIn(private, json.dumps(receipt, ensure_ascii=False))
 
     def test_rejected_merge_retains_both_sources_and_keeps_other_edit(self):
         reply = {"groups": [
             {"source_ids": ["c0001", "c0002"], "text": "拟合并"},
-            {"id": "c0002", "text": "冲突"}, {"id": "c0003", "text": "有效"},
+            {"id": "c0002", "text": "冲突"}, {"id": "c0003", "text": "末句。"},
         ]}
         artifact = run_llm_postprocess(self.request("proofread"), complete=Mock(return_value=reply))
-        self.assertEqual([s["text"] for s in cues(artifact.project_path)], ["首句", "中间", "有效"])
+        self.assertEqual([s["text"] for s in cues(artifact.project_path)], ["首句", "中间", "末句。"])
         self.assertEqual(artifact.ai_receipt["appliedCount"], 1)
         self.assertEqual(artifact.ai_receipt["skippedCount"], 2)
-        self.assertIn("已跳过 2 条不合规字幕。", artifact.warnings)
-        self.assertIn("c0001", "\n".join(artifact.warnings))
-        self.assertIn("c0002", "\n".join(artifact.warnings))
+        self.assertIn("校对未采用结果已保留原文并标记待核查：2 条。", artifact.warnings)
 
     def test_empty_and_prefiltered_inputs_do_not_dispatch_or_commit(self):
         for operation, rows in [("proofread", ()), ("translate_en", ("", "123"))]:
@@ -107,7 +108,7 @@ class LauncherAiTaskTest(unittest.TestCase):
                 write.assert_not_called()
                 finish.assert_not_called()
 
-    def test_conflicted_merge_and_missing_rows_cannot_write_an_empty_success(self):
+    def test_conflicted_merge_and_missing_rows_are_marked_for_review(self):
         conflict = [
             {"source_ids": ["c0001", "c0002"], "text": "合并"},
             {"id": "c0002", "text": "冲突"},
@@ -120,17 +121,12 @@ class LauncherAiTaskTest(unittest.TestCase):
             with self.subTest(rows=rows):
                 self.save(project(*rows))
                 before = self.source.read_bytes()
-                with (
-                    patch("maw.postprocess._write") as write,
-                    patch("maw.launcher_ai_task.finish_ai_task") as finish,
-                    self.assertRaisesRegex(ValueError, f"已跳过 {len(rows)} 条不合规字幕"),
-                ):
-                    run_llm_postprocess(self.request("proofread"), complete=Mock(return_value={"groups": groups}))
-                write.assert_not_called()
-                finish.assert_not_called()
+                artifact = run_llm_postprocess(self.request("proofread"), complete=Mock(return_value={"groups": groups}))
+                self.assertEqual([cue["text"] for cue in cues(artifact.project_path)], list(rows))
+                self.assertEqual(artifact.ai_receipt["appliedCount"], 0)
+                self.assertEqual(artifact.ai_receipt["skippedCount"], len(rows))
+                self.assertTrue(any("校对需人工核查" in warning for warning in artifact.warnings))
                 self.assertEqual(self.source.read_bytes(), before)
-                self.assertEqual(list(self.root.glob("*.mosp")), [self.source])
-                self.assertFalse(list(self.root.glob("*.srt")))
 
     def test_srt_proofread_uses_rendered_text_only_for_single_cue_edits(self):
         self.save(project(" Alpha ", "Beta\n\nGamma", "末句"))
@@ -149,17 +145,17 @@ class LauncherAiTaskTest(unittest.TestCase):
         self.assertEqual(both.ai_receipt["appliedCount"], 2)
         self.assertEqual([s["text"] for s in cues(both.project_path)], ["Alpha", "Beta\nGamma", "末句"])
         merged = run_llm_postprocess(replace(request, output_mode=OutputMode.SRT), complete=Mock(return_value={
-            "groups": [{"source_ids": ["c0001", "c0002"], "text": "Alpha"}, {"id": "c0003", "text": "更正"}],
+            "groups": [{"source_ids": ["c0001", "c0002"], "text": "Alpha Beta Gamma"}, {"id": "c0003", "text": "末句。"}],
         }))
         self.assertEqual(merged.ai_receipt["appliedCount"], 3)
 
     def test_merge_and_split_count_input_cues(self):
         reply = {"groups": [
-            {"source_ids": ["c0001", "c0002"], "text": "合并"},
-            {"id": "c0003", "text": "拆"}, {"id": "c0003", "text": "分"},
+            {"source_ids": ["c0001", "c0002"], "text": "首句，中间"},
+            {"id": "c0003", "text": "末"}, {"id": "c0003", "text": "句"},
         ]}
         artifact = run_llm_postprocess(self.request("proofread"), complete=Mock(return_value=reply))
-        self.assertEqual([s["text"] for s in cues(artifact.project_path)], ["合并", "拆", "分"])
+        self.assertEqual([s["text"] for s in cues(artifact.project_path)], ["首句，中间", "末", "句"])
         self.assertEqual(artifact.ai_receipt["appliedCount"], 3)
 
     def test_identical_translation_clears_bound_and_unbound_old_cues(self):
@@ -339,7 +335,7 @@ class LauncherAiTaskTest(unittest.TestCase):
         self.assertFalse(list(self.root.glob("*.srt")))
 
     def test_core_denial_stale_source_and_cancellation_never_finish(self):
-        complete = Mock(return_value={"groups": [{"id": "c0001", "text": "更正"}]})
+        complete = Mock(return_value={"groups": [{"id": "c0001", "text": "首句。"}, {"id": "c0002", "text": "中间"}, {"id": "c0003", "text": "末句"}]})
         with patch("maw.launcher_ai_task.finish_ai_task") as finish, patch("maw.postprocess._write") as write:
             with patch("maw.launcher_ai_task.plan_ai_task", return_value={"acceptedIds": []}):
                 with self.assertRaisesRegex(ValueError, "未核准"):
@@ -366,23 +362,26 @@ class LauncherAiTaskTest(unittest.TestCase):
         plan = {**default_postprocess_plan(), "enabled": True, "retainIntermediate": True, "steps": [
             {"id": "proofread", "enabled": True}, {"id": "translate", "target": "en", "enabled": True},
         ]}
-        with patch("maw.postprocess_pipeline.complete_subtitle_groups", side_effect=[
-            {"groups": [{"id": "c0001", "text": "校对"}, {"id": "c0003", "text": "123"}]},
-            {"groups": [{"id": "c0001", "text": "translation"}]},
-        ]) as complete:
+        def answer(settings, prompt, rows, **kwargs):
+            translated = len(rows) == 1 and rows[0]["text"] == "首句。"
+            return {"groups": [
+                {"id": row["id"], "text": "translation" if translated else "首句。" if row["id"] == "c0001" else row["text"]}
+                for row in rows if row["text"]
+            ]}
+
+        with patch("maw.postprocess_pipeline.complete_subtitle_groups", side_effect=answer) as complete:
             result = run_postprocess_pipeline(
                 plan, media_path=media, project_path=self.source, srt_path=srt, cancel_event=Event(),
                 env_path=self.root / "unused", ffmpeg_path=None, on_event=events.append,
                 llm_settings={"deepseek": {"apiKey": "fixture", "baseUrl": "https://example.invalid",
                                            "model": "fake", "verified": "1"}},
             )
-        self.assertEqual(complete.call_count, 2)
-        self.assertEqual(complete.call_args.args[2], [{"id": "c0001", "text": "校对"}])
+        self.assertEqual(complete.call_args.args[2], [{"id": "c0001", "text": "首句。"}])
         receipts = [e["aiReceipt"] for e in events if e["stage"] == "step_done"]
         self.assertEqual([(r["trigger"], r["policy"], r["appliedCount"]) for r in receipts],
                          [("pipeline", "partial", 1), ("pipeline", "atomic", 1)])
         self.assertNotEqual(receipts[0]["snapshotId"], receipts[1]["snapshotId"])
-        self.assertEqual([s["text"] for s in cues(result.project_path)], ["校对", "", "123"])
+        self.assertEqual([s["text"] for s in cues(result.project_path)], ["首句。", "", "123"])
         manifest = (result.run_directory / "manifest.json").read_text(encoding="utf-8")
         self.assertNotIn("aiReceipt", manifest)
         self.assertNotIn(receipts[1]["batchId"], manifest)
@@ -425,12 +424,12 @@ class LauncherAiTaskTest(unittest.TestCase):
         get_main_track(data)["segments"][0]["disabled"] = True
         self.save(data)
         reply = {"groups": [
-            {"source_ids": ["c0001", "c0002"], "text": "不可合并"},
-            {"id": "c0003", "text": "更正"},
+            {"source_ids": ["c0001", "c0002"], "text": "首句，中间"},
+            {"id": "c0003", "text": "末句。"},
         ]}
         artifact = run_llm_postprocess(self.request("proofread"), complete=Mock(return_value=reply))
         self.assertEqual(cues(artifact.project_path)[:2], cues(self.source)[:2])
-        self.assertEqual(cues(artifact.project_path)[2]["text"], "更正")
+        self.assertEqual(cues(artifact.project_path)[2]["text"], "末句。")
         self.assertEqual([r.get("reason") for r in artifact.ai_receipt["results"]],
                          ["protected", "protected", None])
 

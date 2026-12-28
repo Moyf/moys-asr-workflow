@@ -294,7 +294,8 @@ def _execution_steps(plan: Mapping[str, object], manifest: Mapping[str, object] 
                     return steps
             combo = {
                 "id": "combo", "providerId": provider, "customPrompt": prompt,
-                "maxChars": selected[-1].get("maxChars", 0),
+                **{key: selected[-1][key] for key in ("maxChars", "limitMode", "asrMaxLen", "asrMaxWords")
+                   if selected[-1]["id"] == "resegment" and key in selected[-1]},
                 "generateComparison": any(s.get("generateComparison") for s in selected),
                 "comboOptions": {"proofread": selected[0]["id"] == "proofread",
                                  "resegment": selected[-1]["id"] == "resegment", "bold": bold},

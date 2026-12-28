@@ -1808,7 +1808,8 @@ test('list secondary Shift ranges retain active picks and use the clicked endpoi
   await cue('S1').click({ modifiers: ['Shift'] });
   expect(await selectedIds()).toEqual(['M1', 'M2', 'M4', 'S0', 'S1', 'S2', 'S3']);
   await cue('S1').click({ modifiers: ['ControlOrMeta'] });
-  expect(await selectedIds()).toEqual(['M1', 'M2', 'M4', 'S0', 'S2', 'S3']);
+  // M1 was only the passive partner of S1. M4 was selected explicitly.
+  expect(await selectedIds()).toEqual(['M2', 'M4', 'S0', 'S2', 'S3']);
 });
 
 test('ordinary waveform clicks with select and seek reveal the paired list row and playhead', async ({ page }) => {
@@ -5661,7 +5662,7 @@ test('Z/X distinguish passive main selection across overlay clicks from explicit
   await extensionBlock.click();
   await overlay.click({ modifiers: ['ControlOrMeta'] });
   await overlay.click({ button: 'right' });
-  await menu.getByText('标记颜色', { exact: true }).locator('../..').locator('div').last().locator('span').nth(1).click();
+  await menu.locator('.speaker-context-swatches').getByRole('button').nth(1).click();
   expect(await colors()).toEqual([false, true]);
   await overlay.click({ button: 'right' });
   await menu.getByRole('button', { name: '左右添加字符' }).click();
@@ -5676,7 +5677,7 @@ test('Z/X distinguish passive main selection across overlay clicks from explicit
     expect(await page.evaluate(() => MaweSelection.activeMainIndices())).toEqual([0]);
   };
   await rightClickMain();
-  await menu.getByText('标记颜色', { exact: true }).locator('../..').locator('div').last().locator('span').first().click();
+  await menu.locator('.speaker-context-swatches').getByRole('button').first().click();
   expect(await colors()).toEqual([true, true]);
   await rightClickMain();
   await menu.getByText('清除颜色', { exact: true }).click();
