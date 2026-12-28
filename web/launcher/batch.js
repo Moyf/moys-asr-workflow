@@ -293,10 +293,11 @@ export function initLauncherBatch(launcherRuntime, options) {
     name.textContent = fileName(item.mediaPath);
     name.title = item.mediaPath;
     const status = document.createElement("span");
-    status.className = `batch-status ${item.status}`;
+    const displayStatus = item.status === "done" && item.partial ? "partial" : item.status;
+    status.className = `batch-status ${displayStatus}`;
     status.textContent = statusLabel(item);
     status.classList.add("batch-chip");
-    if (item.status === "done") status.prepend(icon("check"));
+    if (displayStatus === "done") status.prepend(icon("check"));
 
     const subtitle = item.result?.srtPath;
     const path = document.createElement(subtitle ? "button" : "span");

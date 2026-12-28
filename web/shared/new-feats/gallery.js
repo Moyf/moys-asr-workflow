@@ -45,9 +45,10 @@ export function initMawNewFeatures() {
   window.MawNewFeatures = { mount: mountGallery, browserStorage: featureBrowserStorage, visible: featureControlVisible, showCoachMark, dismissCoachMark };
 }
 
-export function mountGallery({ surface, version, runtimeVersion, entry, shortcut, fallbackFocus, storage, language, readyAndIdle, actions, used, languageEvent, mascotUrl, modKeyLabel, paletteKey }) {
+export function mountGallery({ surface, version, runtimeVersion, entry, shortcut, fallbackFocus, onFirstClose, storage, language, readyAndIdle, actions, used, languageEvent, mascotUrl, keyLabel = key => key }) {
   if (!entry) return;
   const isEditor = surface === 'editor';
+  let contentObserver;
   const copy = () => newFeatureStrings(language());
   const available = card => !card.action || actions[card.action]?.available();
   const list = () => listFeatures({ surface, version, available });
@@ -69,8 +70,10 @@ export function mountGallery({ surface, version, runtimeVersion, entry, shortcut
   const descriptionPart = part => {
     if (typeof part === 'string') return part;
     if (part.br) return el('br');
-    if (part.kbd === 'Ctrl(Cmd)+K' && paletteKey) return el('kbd', '', paletteKey() || ({ en: 'Unassigned', ja: '未割り当て', 'zh-TW': '未指派' }[language()] || '未分配'));
-    if (part.kbd) return el('kbd', '', part.kbd.replace('Ctrl(Cmd)', modKeyLabel?.() ?? 'Ctrl(Cmd)'));
+    if (part.kbd) {
+      const label = keyLabel(part.kbd);
+      return label ? el('kbd', '', label) : el('span', 'maw-feature-unassigned', copy().unassigned);
+    }
     return el('strong', '', part.strong);
   };
   const descriptionBlock = block => {
@@ -111,6 +114,7 @@ export function mountGallery({ surface, version, runtimeVersion, entry, shortcut
   let playback = [];
   let archivePage = null;
   let pageSize = ARCHIVE_PAGE_SIZE;
+  let firstClosePending = false;
   let archiveFilter = 'all';
   let returnFocus = null;
   let issue = '';
@@ -130,6 +134,7 @@ export function mountGallery({ surface, version, runtimeVersion, entry, shortcut
         || (prefs.reviewed !== undefined && (!Array.isArray(prefs.reviewed)
           || !prefs.reviewed.every(id => typeof id === 'string')))) throw new Error();
     preferences = prefs;
+    firstClosePending = isEditor && !prefs.seen.length && !prefs.reviewed?.length;
   }).catch(() => { issue = 'readError'; deferred = true; }).finally(() => {
     pendingRead = false;
     refreshDialogState();
@@ -176,6 +181,7 @@ export function mountGallery({ surface, version, runtimeVersion, entry, shortcut
     if (restart) restart.disabled = !preferences || restarting;
     if (restart) {
       dialog.querySelector('.maw-feature-content').inert = restarting;
+      dialog.querySelector('.maw-feature-filter').inert = restarting;
       const pager = dialog.querySelector('.maw-feature-archive-pager');
       if (pager) pager.inert = restarting;
     }
@@ -258,7 +264,14 @@ export function mountGallery({ surface, version, runtimeVersion, entry, shortcut
     playback = [];
     archivePage = null;
     archiveFilter = 'all';
+    contentObserver?.disconnect();
     dialog.close();
+    if (focus && firstClosePending) {
+      firstClosePending = false;
+      requestAnimationFrame(() => {
+        if (!dialog.open && !document.querySelector('dialog[open]')) onFirstClose?.();
+      });
+    }
     if (focus) {
       const target = returnFocus === shortcut && !featureControlVisible(shortcut) ? fallbackFocus : returnFocus;
       if (featureControlVisible(target)) target.focus();
@@ -360,6 +373,7 @@ export function mountGallery({ surface, version, runtimeVersion, entry, shortcut
     const controls = el('div', 'maw-feature-footer-controls');
     const archivePreferences = card ? null : el('div', 'maw-feature-archive-preferences');
     let pagedArchive = false;
+    let filterLabel;
     const releaseVersion = (item, detail = false) => {
       if (!item?.sinceVersion) return '';
       const label = labels.releaseVersion;
@@ -377,7 +391,8 @@ export function mountGallery({ surface, version, runtimeVersion, entry, shortcut
       dialog.setAttribute('aria-describedby', description.id);
       const story = el('div', 'maw-feature-story', description);
       const layout = el('div', 'maw-feature-layout', story);
-      if (card.demo) layout.append(renderFeatureDemo(el, labels, card));
+      const demo = card.demo && renderFeatureDemo(el, labels, card, keyLabel);
+      if (demo) layout.append(demo);
       main.append(layout);
       const actionsRow = el('div', 'maw-feature-actions');
       if (card.action) {
@@ -387,7 +402,11 @@ export function mountGallery({ surface, version, runtimeVersion, entry, shortcut
       }
       const all = button(labels.all, showArchive);
       all.dataset.featureControl = 'archive';
-      actionsRow.append(all);
+      const allHint = el('span', 'maw-feature-all-tooltip', labels.allHint);
+      allHint.id = 'maw-feature-all-tooltip';
+      allHint.setAttribute('role', 'tooltip');
+      all.setAttribute('aria-describedby', allHint.id);
+      actionsRow.append(el('div', 'maw-feature-all-control', all, allHint));
       controls.append(actionsRow);
       const index = playback.indexOf(card);
       if (playback.length > 1 && index >= 0) {
@@ -456,6 +475,7 @@ export function mountGallery({ surface, version, runtimeVersion, entry, shortcut
       // cannot tell us how many cards will fit on the preceding pages.
       const visible = pagedArchive && anchorIndex !== undefined ? cards : cards.slice(start, start + pageSize);
       const rows = visible.map(item => {
+
         const row = button('', () => {
           const eligible = archiveCards();
           if (eligible.includes(item)) startPlayback(eligible, item);
@@ -468,8 +488,8 @@ export function mountGallery({ surface, version, runtimeVersion, entry, shortcut
         row.lastElementChild.setAttribute('aria-hidden', 'true');
         return el('li', '', row);
       });
+      filterLabel = el('label', 'maw-feature-filter', el('span', '', labels.archiveFilter), filter);
       main.append(el('p', 'maw-feature-description', labels.archiveHint),
-        el('label', 'maw-feature-filter', el('span', '', labels.archiveFilter), filter),
         cards.length ? el('ul', 'maw-feature-list', ...rows)
           : el('p', 'maw-feature-empty', availableCards.length ? labels.archiveNoMatches : labels.empty));
       if (pageCount > 1) {
@@ -504,12 +524,30 @@ export function mountGallery({ surface, version, runtimeVersion, entry, shortcut
     );
     footer.append(controls);
     main.append(status);
+    const contentSlot = card && !isEditor ? el('div', 'maw-feature-scroll-frame', main) : main;
     const frame = el('div', pagedArchive ? 'maw-feature-frame maw-feature-paged-archive' : 'maw-feature-frame',
       el('header', 'maw-feature-header',
         el('div', '', el('p', 'maw-feature-kicker', `${labels.title} / ${labels[surface]}`),
            el('div', 'maw-feature-title-row', title, releaseVersion(card, true))), closeButton),
-      main, footer);
+      contentSlot, footer);
+    if (filterLabel) {
+      if (isEditor) closeButton.before(filterLabel);
+      else main.firstElementChild.after(filterLabel);
+    }
+    contentObserver?.disconnect();
     dialog.replaceChildren(...(card && mascot ? [mascot, frame] : [frame]));
+    if (card && !isEditor) {
+      const updateFade = () => {
+        main.toggleAttribute('data-fade-top', main.scrollTop > 1);
+        main.toggleAttribute('data-fade-bottom', main.scrollTop + main.clientHeight < main.scrollHeight - 1);
+        contentSlot.toggleAttribute('data-fade-top', main.hasAttribute('data-fade-top'));
+        contentSlot.toggleAttribute('data-fade-bottom', main.hasAttribute('data-fade-bottom'));
+      };
+      main.addEventListener('scroll', updateFade, { passive: true });
+      requestAnimationFrame(updateFade);
+      contentObserver = new ResizeObserver(updateFade);
+      contentObserver.observe(main);
+    }
     refreshDialogState();
     if (!card && dialog.open && anchorIndex !== undefined && fitArchive(anchorIndex, previousFocus)) return;
     if (keepFocus) {
@@ -524,6 +562,7 @@ export function mountGallery({ surface, version, runtimeVersion, entry, shortcut
     }
   }
 
+  // Measure the available space after layout, including wrapped header and footer.
   // Use the tallest row, including wrapped titles and badges, to keep
   // pagination stable in both directions. The measurement render is synchronous.
   function fitArchive(anchorIndex, focusSource = document.activeElement) {

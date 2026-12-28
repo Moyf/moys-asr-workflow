@@ -294,6 +294,9 @@ test('batch summaries stay with the matching file and its own comparison', async
   const rows = page.locator('#batchQueue .batch-row');
   const summary = rows.first().locator('.resegment-summary');
   await expect(summary).toContainText('重新断句部分完成');
+  await expect(rows.first().locator('.batch-status')).toHaveClass(/partial/);
+  await expect(rows.first().locator('.batch-status .i')).toHaveCount(0);
+  await expect(rows.last().locator('.batch-status.done .i')).toHaveCount(1);
   await expect(rows.last().locator('.resegment-summary')).toHaveCount(0);
   await summary.getByRole('button').click();
   expect(await page.evaluate(() => window.__batchCompared)).toBe('first.html');
