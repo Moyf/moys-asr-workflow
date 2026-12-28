@@ -3630,8 +3630,10 @@ class LauncherApi:
             alignment = self.alignment_retry_request
             result = self.result
             if result is None or (alignment is None and not context):
-                return {"ok": False, "error": "没有可恢复的任务。"}
-            if alignment is not None and (not result.json_path.is_file() or not result.srt_path.is_file()):
+                return {"ok": False, "canRetry": False, "error": "没有可恢复的任务。"}
+            if alignment is not None and not result.json_path.is_file():
+                return {"ok": False, "canRetry": False, "code": "json_not_found", "error": "原始工程已移动或删除。"}
+            if alignment is not None and not result.srt_path.is_file():
                 return {"ok": False, "error": "原始转写文件已移动或删除，不能从此步骤继续。"}
             if alignment is not None and not alignment.media_path.is_file():
                 return {"ok": False, "error": "原始媒体已移动或删除，不能继续对齐。"}
