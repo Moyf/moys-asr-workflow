@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import re
+from unittest import mock
 
 from maw.postprocess import LlmPostprocessRequest, OutputMode, run_llm_postprocess
 from maw.postprocess_ai_cleanup import AiCleanupRequest, build_clips, run_ai_cleanup
@@ -17,6 +18,57 @@ from tests.test_postprocess_ai_cleanup import AiCleanupTestCase, _project, _segm
 
 
 class TimelineCleanupTest(CompactContainerAssertions, AiCleanupTestCase):
+    def test_only_matching_scopes_are_checked_and_restores_apply_on_the_next_export(self):
+        from maw.postprocess_ai_cleanup import _build_clips
+        from maw.postprocess_ai_cleanup_items import verified_scope_indices
+
+        segments = [dict(_segment(i * 1000, i * 1000 + 900, "嗯正文"), id=f"cue-{i}") for i in range(12)]
+        gaps = [{"start": i * 1000, "end": i * 1000 + 300} for i in range(len(segments))]
+        scopes = [
+            {**gap, "cleanup_scope": {"segment_id": segment["id"], "item_start": 0, "item_end": 1, "text": "嗯"}}
+            for gap, segment in zip(gaps, segments, strict=True)
+        ]
+        project = {"gap_remove": {"gaps": gaps, "provenance": {"sources": {"ai_cleanup": scopes}}}}
+        with mock.patch("maw.postprocess_ai_cleanup_items.verified_scope_indices", wraps=verified_scope_indices) as verify:
+            self.assertEqual([s["text"] for s in cleaned_srt_segments(project, segments)], ["正文"] * len(segments))
+            self.assertEqual(verify.call_count, len(segments))
+
+        gaps[0]["removed"] = False
+        scopes[1]["cleanup_scope"]["text"] = "错"
+        scopes[2]["end"] -= 1
+        expected = ["嗯正文"] * 3 + ["正文"] * 9
+        self.assertEqual([s["text"] for s in cleaned_srt_segments(project, segments)], expected)
+        self.assertEqual([c.text for c in _build_clips(segments, [], project=project)], expected)
+        self.assertEqual([s["text"] for s in segments], ["嗯正文"] * len(segments))
+
+    def test_stale_scopes_and_incomplete_gaps_do_not_remove_words_or_interrupt_cleanup(self):
+        from maw.postprocess_ai_cleanup import _build_clips
+
+        cue = dict(_segment(0, 900, "嗯正文"), id="current")
+        scope = {"segment_id": "old", "item_start": 0, "item_end": 1, "text": "嗯"}
+        cut = {"start": 0, "end": 300, "cleanup_scope": scope}
+        project = {"gap_remove": {"provenance": {"sources": {"ai_cleanup": [cut]}}}}
+        for identity in ("old", "current"):
+            scope["segment_id"] = identity
+            for gaps in (None, [{}], [{"start": 0, "end": None}], [{"start": 0, "end": 300, "removed": False}]):
+                with self.subTest(identity=identity, gaps=gaps):
+                    project["gap_remove"]["gaps"] = gaps
+                    self.assertEqual(cleaned_srt_segments(project, [cue])[0]["text"], "嗯正文")
+                    self.assertEqual(_build_clips([cue], [], project=project)[0].text, "嗯正文")
+
+    def test_word_requires_one_covering_gap_even_with_overlaps_or_adjacent_cuts(self):
+        from maw.postprocess_ai_cleanup_items import gap_coverage
+
+        gaps = [
+            {"start": 100, "end": 150}, {"start": 0, "end": 400},
+            {"start": 400, "end": 500}, {"start": 350, "end": 450},
+        ]
+        covers = gap_coverage(gaps)
+        for start in range(0, 550, 25):
+            for end in range(start + 25, 575, 25):
+                expected = any(gap["start"] <= start and end <= gap["end"] for gap in gaps)
+                self.assertEqual(covers(start, end), expected, (start, end))
+
     def test_mixed_retakes_cannot_keep_old_tail_and_cut_new_tail(self):
         artifact, project, _ = self.execute(
             ["我也可以只我也可以只显示图片", "但是不说话", "我也可以只显示图片", "但是不说话"],

@@ -175,6 +175,43 @@ class PostprocessOutputNamingTests(unittest.TestCase):
         third = _available_output(source, "ocr-dedup", ".srt", output_directory=output_directory, lang="zh")
         self.assertEqual(third.name, "clip.OCR去重-3.srt")
 
+    def test_project_and_srt_share_input_validation_and_keep_final_validation(self) -> None:
+        from maw.project import validate_project
+        from maw.project_io import serialize_mosp
+
+        project = json.loads(self.project_path.read_text(encoding="utf-8"))
+        project["segments"][0].update(_dirty=True, vendor={"_dirty": 42})
+        before = json.dumps(project)
+        with mock.patch("maw.project.validate_project", wraps=validate_project) as validate:
+            artifact = write_artifacts(
+                project, source_project_path=self.project_path, source_srt_path=None,
+                operation="ai_cleanup", write_project=True, write_srt=True,
+            )
+        self.assertEqual(validate.call_count, 2)
+        self.assertNotIn("_dirty", validate.call_args.args[0]["tracks"][0]["segments"][0])
+        self.assertEqual(json.dumps(project), before)
+        assert artifact.project_path and artifact.srt_path
+        self.assertEqual(artifact.project_path.read_text(encoding="utf-8"), serialize_mosp(project))
+        self.assertIn("字幕", artifact.srt_path.read_text(encoding="utf-8"))
+
+    def test_separate_srt_input_still_validates_before_writing_either_file(self) -> None:
+        from maw.project import ProjectValidationFailed
+
+        project = json.loads(self.project_path.read_text(encoding="utf-8"))
+        options = dict(source_project_path=self.project_path, source_srt_path=None,
+                       operation="ai_cleanup", write_project=True, write_srt=True)
+        before = set(self.root.iterdir())
+        with self.assertRaises(ProjectValidationFailed):
+            write_artifacts(project, **options, srt_project={"schema": "unsupported", "segments": []})
+        self.assertEqual(set(self.root.iterdir()), before)
+
+        separate = {"segments": [{"start": 0, "end": 1000, "text": "译文"}]}
+        artifact = write_artifacts(project, **options, srt_project=separate)
+        assert artifact.project_path and artifact.srt_path
+        saved = json.loads(artifact.project_path.read_text(encoding="utf-8"))
+        self.assertEqual(saved["tracks"][0]["segments"][0]["text"], "字幕")
+        self.assertIn("译文", artifact.srt_path.read_text(encoding="utf-8"))
+
     def test_write_artifacts_localizes_known_operation_file_names(self) -> None:
         output_directory = self.root / "out"
         output_directory.mkdir()

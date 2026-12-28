@@ -13,6 +13,7 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from maw.postprocess import OutputMode
 from maw.postprocess_ai_cleanup import (
@@ -456,6 +457,8 @@ class RephraseKeptTest(AiCleanupTestCase):
         segments = [_segment(0, 6000, said)]
         project_path, script_path = self.request(_project(segments), script)
         clips = build_clips(_project(segments)["segments"], script)  # type: ignore[arg-type]
+        from maw.postprocess_io import write_artifacts
+        writer = self.enterContext(mock.patch("maw.postprocess_ai_cleanup.write_artifacts", wraps=write_artifacts))
         self.assertEqual(clips[0]["scriptMatch"], "rephrased")
         artifact, output, _ = _run(
             self.directory,
@@ -468,6 +471,8 @@ class RephraseKeptTest(AiCleanupTestCase):
         self.assertFalse(main_segments(output)[0].get("disabled"))
         stats = artifact.stats
         assert stats is not None
+        self.assertIsNone(writer.call_args.kwargs["comparison_source"])
+        self.assertIsNone(writer.call_args.kwargs["comparison_rows"])
         self.assertEqual(stats["rephrased"], 1)
         self.assertEqual(stats["removed"], 0)
 
