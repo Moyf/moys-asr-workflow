@@ -1544,7 +1544,9 @@ class LocalEditorServerTests(CompactContainerAssertions, unittest.TestCase):
         self.assertIn('"recentProjectsUrl": "/api/recent-projects/open"', page)
         self.assertIn('"attachUrl": "/api/project/attach", "settingsUrl": "/api/settings", ', page)
         self.assertIn('"settingsUrl": "/api/settings", "recentProjects": [{"path": "', page)
-        self.assertIn('"name": "clip.json"}], "assStylesUrl": "/api/ass-styles", "textProcessingPresetsUrl": "/api/text-processing-presets", "assFrameUrl": "/api/ass-frame", "assFontAliasesUrl": "/api/ass-font-aliases", "assFontCoverageUrl": "/api/ass-font-coverage", "autoOpenLastProject": true, "savedWorkspaces": {}, ', page)
+        self.assertIn('"name": "clip.json"}]', page)
+        self.assertIn(f'"recentProjectsLimit": {server_editor.MAX_RECENT_PROJECTS}, ', page)
+        self.assertIn('"assStylesUrl": "/api/ass-styles", "textProcessingPresetsUrl": "/api/text-processing-presets", "assFrameUrl": "/api/ass-frame", "assFontAliasesUrl": "/api/ass-font-aliases", "assFontCoverageUrl": "/api/ass-font-coverage", "autoOpenLastProject": true, "savedWorkspaces": {}, ', page)
         self.assertIn('"presetWorkspaces": {}, ', page)
         self.assertIn('"activeWorkspaceName": "", "onboardingStatus": ""}', page)
         completed_page = server_editor.build_server_page(
@@ -3360,11 +3362,13 @@ class LocalEditorServerTests(CompactContainerAssertions, unittest.TestCase):
             with self.assertRaises(server_editor.AttachProjectError):
                 attach(server.stage_project_drop(chosen, None), project=make_project([]))
             self.assertIsNone(server.project.json_path)
+            self.assertFalse(server.settings.recent_projects)
 
             ticket = server.stage_project_drop(chosen, None)
             project = attach(ticket)
             self.assertEqual(project.json_path, chosen)
             self.assertIsNone(project.media_path)
+            self.assertEqual(server.settings.recent_projects[0].path, chosen)
             with self.assertRaises(server_editor.AttachProjectError):
                 attach(ticket)
             edited = json.loads(json.dumps(project.data))
@@ -3373,6 +3377,37 @@ class LocalEditorServerTests(CompactContainerAssertions, unittest.TestCase):
             saved = json.loads(chosen.read_text(encoding="utf-8"))
             self.assertEqual(get_main_track(saved)["segments"][0]["text"], "保存回原工程")
             self.assertEqual(other.read_bytes(), original)
+
+    def test_desktop_drop_with_missing_media_is_recent_before_save_and_can_reopen(self) -> None:
+        path = self.root / "offline.mosp"
+        data = make_project([{"start": 0, "end": 900, "text": "字幕"}],
+                            project_fields={"media": "moved/offline-track.mp3", "speakers": []})
+        original = json.dumps(data)
+        path.write_text(original, encoding="utf-8")
+        settings = self.root / "settings.json"
+        with server_editor.EditorServer(
+            ("127.0.0.1", 0), server_editor.load_blank_project(str(self.stickers)),
+            settings_path=settings, no_waveform=True,
+        ) as server:
+            def drop():
+                ticket = server.stage_project_drop(path, None)
+                return server.attach_project(path.name, None, binding=dict(server.project_binding_payload(), dropTicket=ticket))
+
+            with self.assertRaises(server_editor.AttachProjectError):
+                server.attach_project(path.name, data)
+            candidate = self.root / "offline-track.mp3"
+            candidate.write_bytes(b"ambiguous")
+            with self.assertRaises(server_editor.MediaResolutionError):
+                drop()
+            self.assertFalse(server.settings.recent_projects)
+            candidate.rename(self.root / "unrelated.mp3")
+            self.assertEqual(drop().json_path, path)
+            self.assertEqual(server_editor.read_server_settings(settings).recent_projects[0].path, path)
+            reopened = server.open_recent_project(str(path))
+            self.assertIsNone(reopened.media_path)
+            self.assertEqual(reopened.data["media"], data["media"])
+            self.assertEqual(len(server.settings.recent_projects), 1)
+            self.assertEqual(path.read_text(encoding="utf-8"), original)
 
     def test_desktop_drop_resolves_relative_or_paired_media_without_overwriting_legacy(self) -> None:
         path = self.root / "old.json"
@@ -3387,7 +3422,7 @@ class LocalEditorServerTests(CompactContainerAssertions, unittest.TestCase):
                 with self.subTest(paired=paired is not None):
                     ticket = server.stage_project_drop(path, paired)
                     binding = dict(server.project_binding_payload(), dropTicket=ticket)
-                    project = server.attach_project(path.name, normalize_project(legacy), binding=binding)
+                    project = server.attach_project(path.name, None, binding=binding)
                     self.assertEqual(project.source_media_path, paired or self.media)
                     self.assertTrue(project.requires_migration_save_as)
                     with self.assertRaises(server_editor.SaveProjectError):

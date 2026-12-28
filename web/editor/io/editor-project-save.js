@@ -405,7 +405,17 @@ try {
         }
         if (result.createdNew) {
           clearSaveBlock();
-          if (config.projectFilePath) config.projectFilePath = config.projectFilePath.replace(/[^\\/]+$/, () => result.filename);
+          if (config.projectFilePath) {
+            const path = config.projectFilePath.replace(/[^\\/]+$/, () => result.filename);
+            config.projectFilePath = path;
+            // Save As creates a sibling. Reuse the trusted directory already on
+            // this page, without exposing any local paths in the save receipt.
+            if (Array.isArray(config.recentProjects) && !result.warnings?.includes('recent_projects_failed')) {
+              const others = config.recentProjects.filter(project => project.path !== path);
+              config.recentProjects = [{ name: result.filename, path }, ...others].slice(0, config.recentProjectsLimit);
+              MaweServerSave.configureRecentProjects();
+            }
+          }
           config.requiresMigrationSaveAs = MaweServerSave.requiresMigrationSaveAs = false;
           MaweServerSave.configureServerSaveControls();
           MaweServerSave.scheduleAutoSave();

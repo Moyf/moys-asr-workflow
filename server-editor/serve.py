@@ -2125,6 +2125,7 @@ def build_server_page(
             "attachUrl": "/api/project/attach",
             "settingsUrl": "/api/settings",
             "recentProjects": [item.to_json() for item in settings.recent_projects],
+            "recentProjectsLimit": MAX_RECENT_PROJECTS,
             "assStylesUrl": "/api/ass-styles",
             "textProcessingPresetsUrl": "/api/text-processing-presets",
             "assFrameUrl": "/api/ass-frame",
@@ -2876,14 +2877,15 @@ class EditorServer(ThreadingHTTPServer):
 
     def _switch_to_project(
         self, path: Path, binding: dict | None, binding_result: dict | None, switch_intent: dict | None,
-        *, protocol_link: tuple[str, int | None] | None = None,
+        *, protocol_link: tuple[str, int | None] | None = None, paired_media: Path | None = None,
     ) -> ServerProject:
         with self.settings_lock:
             write_generation = self.project_write_generation
         project = load_project(
             path,
-            None,
+            str(paired_media) if paired_media is not None else None,
             self.stickers_dir,
+            allow_missing_media=protocol_link is None and paired_media is None,
             no_waveform=self.no_waveform,
             load_reapeaks=not self.defer_reapeaks,
             defer_waveform=self.defer_reapeaks,
@@ -2940,8 +2942,8 @@ class EditorServer(ThreadingHTTPServer):
             raise AttachProjectError("媒体同目录下没有同名工程文件，无法绑定保存")
         return project_path, media_path
 
-    def attach_project(self, file_name: str, browser_project: dict, *, binding: dict | None = None, binding_result: dict | None = None, switch_intent: dict | None = None) -> ServerProject:
-        """Bind a project opened through the browser to its on-disk file.
+    def attach_project(self, file_name: str, browser_project: dict | None, *, binding: dict | None = None, binding_result: dict | None = None, switch_intent: dict | None = None) -> ServerProject:
+        """Open a native drop directly, or verify a browser copy before binding.
 
         A desktop drop identifies the actual file even for a subtitle-only
         project. Ordinary browsers must locate it through the recorded media.
@@ -2953,7 +2955,7 @@ class EditorServer(ThreadingHTTPServer):
             if binding is not None and "dropTicket" in binding:
                 drop = self._project_drop
                 if drop is None or binding["dropTicket"] != drop[0]:
-                    raise AttachProjectError("拖入的工程已过期，请重新拖入")
+                    raise AttachProjectError("本次选择已过期，请重新选择工程。")
                 self._project_drop = None
         candidate = Path(file_name)
         if (
@@ -2969,7 +2971,15 @@ class EditorServer(ThreadingHTTPServer):
                 raise AttachProjectError("拖入的工程文件名不一致")
             if media_path is not None:
                 media_path = media_path.resolve(strict=True)
+            if browser_project is None:
+                # Only the native host registered these paths. As with a recent
+                # project, the file on disk is the sole source of project data.
+                return self._switch_to_project(
+                    project_path, binding, binding_result, switch_intent, paired_media=media_path,
+                )
         else:
+            if browser_project is None:
+                raise AttachProjectError("工程内容必须是对象")
             project_path, media_path = self._browser_project_paths(candidate, browser_project)
 
         # 防止同目录同名旧文件掉包：段落内容与浏览器打开的副本一致才接管。
@@ -2982,6 +2992,9 @@ class EditorServer(ThreadingHTTPServer):
             project_path,
             str(media_path) if drop is not None and media_path is not None else None,
             self.stickers_dir,
+            # A native drop identifies the project independently of its media.
+            # Never substitute an unverified file or ignore a failed paired drop.
+            allow_missing_media=drop is not None and media_path is None,
             no_waveform=self.no_waveform,
             load_reapeaks=not self.defer_reapeaks,
             defer_waveform=self.defer_reapeaks,
@@ -5313,7 +5326,8 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
             if not isinstance(file_name, str) or not file_name:
                 raise AttachProjectError("工程文件名格式不正确")
             project_data = request.get("project")
-            if not isinstance(project_data, dict):
+            native_open = "dropTicket" in request and "project" not in request
+            if not native_open and not isinstance(project_data, dict):
                 raise AttachProjectError("工程内容必须是对象")
             binding_result = {}
             project = self.editor_server.attach_project(file_name, project_data, binding=request, binding_result=binding_result, switch_intent=request)
@@ -6156,6 +6170,7 @@ def main(*, protocol_uri: str | None = None, protocol_launch_lock: BinaryIO | No
         def load_last_project(progress: ProjectLoadProgressCallback) -> ServerProject:
             project = load_project(
                 last_project.path, None, args.stickers,
+                allow_missing_media=args.from_launcher or window_runner is not None,
                 no_waveform=args.no_waveform,
                 load_reapeaks=not defer_reapeaks,
                 defer_waveform=defer_reapeaks,

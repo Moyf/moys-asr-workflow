@@ -363,9 +363,15 @@ test('WebView saves a bound legacy project to a new sibling without a file picke
     expect(await page.evaluate(() => MaweProjectSave.exportProjectToFile())).toBe(false);
     expect(readFileSync(target, 'utf8')).toBe('existing');
 
+    const recentNames = page.locator('#recent-projects-list .recent-project-name');
+    await expect(recentNames).toHaveText(['original.mosp']);
     await page.evaluate(() => { window.prompt = () => 'saved.mosp'; });
     expect(await page.evaluate(() => MaweProjectSave.exportProjectToFile())).toBe(true);
     const saved = join(directory, 'saved.mosp');
+    await page.locator('#recent-projects-toggle').click();
+    await expect(recentNames).toHaveText(['saved.mosp', 'original.mosp']);
+    await expect(page.locator('#recent-projects-list .dropdown-item').first()).toHaveAttribute('data-project-path', saved);
+    await page.locator('#recent-projects-toggle').click();
     expect(JSON.parse(readFileSync(saved, 'utf8')).tracks[0].segments[0].text).toBe('retained edit');
     expect(readFileSync(projectPath, 'utf8')).toBe(legacy);
     expect(await page.evaluate(() => {
@@ -373,6 +379,7 @@ test('WebView saves a bound legacy project to a new sibling without a file picke
       return MaweProjectSave.saveCurrentProject();
     })).toBe(true);
     expect(JSON.parse(readFileSync(saved, 'utf8')).tracks[0].segments[0].text).toBe('second edit');
+    await expect(recentNames).toHaveText(['saved.mosp', 'original.mosp']);
     expect(readFileSync(projectPath, 'utf8')).toBe(legacy);
   } finally {
     await server?.stop();

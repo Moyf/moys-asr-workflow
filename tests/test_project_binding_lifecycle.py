@@ -67,6 +67,41 @@ class ProjectBindingLifecycleTests(unittest.TestCase):
     def load(self, name):
         return server_editor.load_project(self.paths[name], None, str(self.root), no_waveform=True, peaks_per_second=100)
 
+    def test_native_open_consumes_a_host_ticket_without_a_browser_copy(self):
+        self.start_http()
+        path = self.paths["b"]
+        original = path.read_bytes()
+        ticket = self.server.stage_project_drop(path, None)
+        payload = {**self.server.project_binding_payload(), "fileName": path.name, "dropTicket": ticket}
+        endpoint = "/api/project/attach"
+        self.assertEqual(self.post(endpoint, {**payload, "dropTicket": str(path)})[0], 400)
+        self.assertEqual(self.post(endpoint, {**payload, "switchGeneration": -1})[0], 409)
+        self.assertEqual(self.post(endpoint, {**payload, "bindingGeneration": -1})[0], 409)
+        self.assertEqual(self.server.project.json_path, self.paths["a"])
+        self.assertFalse(self.server.settings.recent_projects)
+        with mock.patch.object(server_editor, "_attach_segments_match", side_effect=AssertionError):
+            status, result = self.post(endpoint, payload)
+        self.assertEqual(status, 200)
+        self.assertEqual(result["bindingGeneration"], self.server.binding_generation)
+        self.assertEqual(self.server.project.json_path, path)
+        self.assertEqual(self.server.settings.recent_projects[0].path, path)
+        self.assertEqual(path.read_bytes(), original)
+        self.assertEqual(self.post(endpoint, {**payload, **self.server.project_binding_payload()})[0], 400)
+
+    def test_native_open_failure_keeps_current_file_and_history(self):
+        self.start_http()
+        path = self.root / "broken.mosp"
+        path.write_text("{}", encoding="utf-8")
+        binding = self.server.project_binding_payload()
+        for name in ("wrong.mosp", path.name):
+            ticket = self.server.stage_project_drop(path, None)
+            status, result = self.post("/api/project/attach", {**binding, "fileName": name, "dropTicket": ticket})
+            self.assertEqual(status, 400)
+            self.assertTrue(result["error"])
+        self.assertEqual(self.server.project.json_path, self.paths["a"])
+        self.assertEqual(self.server.project_binding_payload(), binding)
+        self.assertFalse(self.server.settings.recent_projects)
+
     def test_stale_or_missing_http_binding_cannot_save_or_create_backup(self):
         binding = self.server.project_binding_payload()
         with self.server.settings_lock:

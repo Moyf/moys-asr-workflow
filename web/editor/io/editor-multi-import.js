@@ -1,4 +1,6 @@
 import { cueStyleWriter } from '../../shared/utils/cue-styles.js';
+import { editorDialogs } from '../../shared/editor-dialogs.js';
+import { MAWE_I18N } from '../../shared/editor-i18n.js';
 // 多重字幕导入：导入选择弹窗、预览渲染与主副轨交换。
 import { MaweProjectValidation } from '../../shared/utils/project-validation.js';
 import { MaweBoot } from '../boot/editor-boot.js';
@@ -68,9 +70,26 @@ export function initMaweMultiImport() {
 
 
   // 选中一个导入行为：写回 choice、同步选中态/确认文案，并渲染对应预览。
-  function selectMultiSubtitleImportChoice(choice) {
+  async function selectMultiSubtitleImportChoice(choice) {
     const pending = pendingMultiImport;
     if (!pending) return false;
+    if (choice === 'extension' && pending.projectFile && !pending.segments) {
+      const generation = MaweState.projectLoadGeneration;
+      const current = () => pendingMultiImport === pending && generation === MaweState.projectLoadGeneration;
+      pending.choice = null;
+      syncMultiImportChoice();
+      MaweDom.multiSubtitleImportResultConfirm.disabled = true;
+      try {
+        const segments = await MaweLoadingProgress.parseSubtitleImportFile(pending.projectFile);
+        if (!current() || pending.choice !== null) return false;
+        pending.segments = segments;
+      } catch (error) {
+        if (current() && pending.choice === null) {
+          MaweDom.multiSubtitleImportPreview.textContent = `导入工程字幕失败：${error.message || error}`;
+        }
+        return false;
+      }
+    }
     pending.choice = choice;
     pending.match = null;
     if (choice === 'open-project') {
@@ -123,12 +142,12 @@ export function initMaweMultiImport() {
 
   function renderProjectImportPreview(pending) {
     if (!MaweDom.multiSubtitleImportPreview) return;
-    const itemCount = pending.segments.reduce((count, segment) => (
+    const itemCount = pending.segments?.reduce((count, segment) => (
       count + (Array.isArray(segment.items) ? segment.items.length : 0)
     ), 0);
     MaweDom.multiSubtitleImportPreview.hidden = false;
     MaweDom.multiSubtitleImportPreview.innerHTML = [
-      `<div class="summary">工程字幕 ${pending.segments.length} 条${itemCount ? ` · 字词时间码 ${itemCount} 项` : ''}</div>`,
+      pending.segments ? `<div class="summary">工程字幕 ${pending.segments.length} 条${itemCount ? ` · 字词时间码 ${itemCount} 项` : ''}</div>` : '',
       `<div>${MaweCueElements.escapeHtml(pending.file.name)}</div>`,
       '<div>打开工程会替换当前工程；使用工程字幕作为副字幕只导入字幕和可选字词时间码。</div>',
     ].join('');
@@ -355,6 +374,20 @@ export function initMaweMultiImport() {
     const suppressMediaPrompt = options.suppressMediaPrompt === true || Boolean(options.mediaFile);
     const finishLoading = MaweLoadingProgress.beginEditorLoading(`正在读取工程 ${file.name}…`, 5);
     try {
+      const nativeOpen = (options.dropped || (options.picked && window.chrome?.webview?.postMessageWithAdditionalObjects))
+        && MaweDragDrop.isDesktopEditor();
+      if (nativeOpen) {
+        const droppedFiles = [file, options.mediaFile].filter(Boolean);
+        try {
+          return await MaweServerSave.attachProjectToServer(file.name, null, { isCurrent: current, droppedFiles });
+        } catch (error) {
+          if (!current()) return false;
+          const reason = MAWE_I18N.translateText(error.message || String(error));
+          if (!editorDialogs.confirm(MAWE_I18N.formatText(
+            '无法打开原工程。{0}\n\n要改为打开副本吗？副本不会写回原文件。取消将保留当前工程。', [reason],
+          ))) return false;
+        }
+      }
       const text = await MaweState.waitForProjectLoad(MaweLoadingProgress.readFileTextWithProgress(file), generation);
       if (!current()) return false;
       MaweLoadingProgress.updateEditorLoading(60, `正在解析工程 ${file.name}…`);
@@ -363,19 +396,18 @@ export function initMaweMultiImport() {
       if (!imported.ok) throw new Error(imported.errors.map(error => `${error.path}: ${error.message}`).join('; '));
       const data = imported.project;
       MaweJsonRepair.noteImportReport(imported.changes);
-MaweProjectLoad.applyCanonicalProject(data, file.name, { loadGeneration: generation, repaired: imported.changes.length > 0,
-  requiresMigrationSaveAs: AsrEditorUtils.requiresProjectMigrationSaveAs(rawProject) });
+      MaweProjectLoad.applyCanonicalProject(data, file.name, {
+        loadGeneration: generation, repaired: imported.changes.length > 0,
+        requiresMigrationSaveAs: AsrEditorUtils.requiresProjectMigrationSaveAs(rawProject),
+      });
       applied = true;
-// 工程可能携带新 sticker_root；刷新表情包导出按钮的互斥灰显状态
-MaweExportTimeline.updateStickerExportButtons();
-const expectedName = AsrEditorUtils.fileBasename(MaweBoot.DATA.media);
-      // 只有确认「打开工程」才交给桌面窗口。导入副字幕不切换保存目标。
-      const nativeDrop = options.dropped && new URLSearchParams(window.location.search).get('maw-webview') === '1'
-        && window.chrome?.webview?.postMessageWithAdditionalObjects;
-      if ((expectedName || nativeDrop) && MaweBoot.SERVER_CONFIG?.attachUrl) {
+      // 工程可能携带新 sticker_root；刷新表情包导出按钮的互斥灰显状态
+      MaweExportTimeline.updateStickerExportButtons();
+      const expectedName = AsrEditorUtils.fileBasename(MaweBoot.DATA.media);
+      // 用户明确选择的副本不得再按媒体路径猜测并绑定同名原件。
+      if (!nativeOpen && expectedName && MaweBoot.SERVER_CONFIG?.attachUrl) {
         MaweLoadingProgress.updateEditorLoading(85, '正在连接本地编辑器服务器…');
-        const droppedFiles = nativeDrop ? [file, options.mediaFile].filter(Boolean) : null;
-        if (await MaweServerSave.attachProjectToServer(file.name, data, { isCurrent: current, droppedFiles })) return true;
+        if (await MaweServerSave.attachProjectToServer(file.name, data, { isCurrent: current })) return true;
         if (!current()) return false;
       }
       // 工程未被服务器接管（无媒体可定位 / 接管失败）：服务器仍绑定旧工程，
@@ -385,7 +417,9 @@ const expectedName = AsrEditorUtils.fileBasename(MaweBoot.DATA.media);
         MaweProjectMediaInputs.pendingProjectMediaSelection = { projectReady: true };
         MaweProjectMediaInputs.showProjectMediaModal();
       }
-      MaweHint.flashHint(expectedName
+      if (nativeOpen) {
+        MaweHint.flashHint('已打开副本。要保留修改，请导出工程。', 'warning');
+      } else MaweHint.flashHint(expectedName
         ? `已加载工程：${file.name}（${suppressMediaPrompt ? '正在加载关联媒体' : `等待选择关联媒体：${expectedName}`}）`
         : `已加载工程：${file.name}（${AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments.length} 条字幕）`);
     } catch (error) {

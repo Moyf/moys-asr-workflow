@@ -2,7 +2,7 @@
 // 绝对路径定位同目录同名工程并接管——媒体自动加载、保存按钮可用。
 // 旧工程首次保存须另存 v2，内容不一致的同名文件不得掉包接管。
 import { expect, test } from '@playwright/test';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createUtilsModule } from '../../web/shared/utils/project-tracks.js';
 import {
@@ -15,6 +15,7 @@ import {
   getMainTrack,
   makeTempDir,
   startBlankServer,
+  startServer,
   testSegments,
 } from './helpers.mjs';
 
@@ -66,6 +67,124 @@ test('a same-named project with different content is not swapped in', async ({ p
   expect(await page.evaluate(() => MaweBoot.SERVER_CONFIG.canSave)).toBe(false);
 });
 
+test('a desktop drop reads the browser file only for an explicit copy or subtitle import', async ({ page }, testInfo) => {
+  const folder = join(tempDir, 'native');
+  mkdirSync(folder, { recursive: true });
+  const original = join(folder, 'original.mosp');
+  const make = text => JSON.stringify(createUtilsModule().makeProject(
+    [{ start: 0, end: 1000, text }], { projectFields: { speakers: [] } },
+  ));
+  writeFileSync(original, make('Original'));
+  const native = await startServer(original, null, await findFreePort());
+  try {
+    await disableOnboarding(page);
+    await checkNativeDrop(page, native.url, make('Copy'), testInfo);
+    expect(readFileSync(original, 'utf8')).toBe(make('Original'));
+  } finally {
+    await native.stop();
+  }
+});
+
+async function checkNativeDrop(page, url, content, testInfo) {
+  await page.goto(new URL('?maw-webview=1', url).href);
+  await page.evaluate(() => {
+    window.projectReads = 0;
+    const read = File.prototype.arrayBuffer;
+    File.prototype.arrayBuffer = function () {
+      if (this.name === 'copy.mosp') window.projectReads++;
+      return read.call(this);
+    };
+    const host = new EventTarget();
+    host.postMessageWithAdditionalObjects = (_, [file]) => {
+      host.dispatchEvent(new MessageEvent('message', {
+        data: { type: 'mawe-project-drop', name: file.name, ticket: 'expired' },
+      }));
+    };
+    window.chrome ??= {};
+    window.chrome.webview = host;
+  });
+  const requests = [];
+  page.on('request', request => {
+    if (request.url().endsWith('/api/project/attach')) requests.push(request.postDataJSON());
+  });
+  const confirm = page.locator('#multi-subtitle-import-result-confirm');
+  await expect(page.locator('#json-name')).toHaveText('original.mosp');
+  for (const names of [['first.mosp', 'second.mosp'], ['copy.mosp', 'a.wav', 'b.wav']]) {
+    const dataTransfer = await page.evaluateHandle(names => {
+      const data = new DataTransfer();
+      for (const name of names) data.items.add(new File([''], name));
+      return data;
+    }, names);
+    await page.dispatchEvent('body', 'drop', { dataTransfer });
+    await expect(page.locator('#multi-subtitle-import-modal')).toBeHidden();
+    await expect(page.locator('#hint-stack')).toContainText('一次请拖入一个工程');
+  }
+  expect(requests).toHaveLength(0);
+  const messages = [];
+  page.on('dialog', async dialog => {
+    messages.push(dialog.message());
+    if (messages.length <= 2) await dialog.dismiss();
+    else await dialog.accept();
+  });
+  await dropProject(page, 'copy.mosp', content);
+  await expect(page.locator('#multi-subtitle-import-preview')).toContainText('copy.mosp');
+  await page.locator('#multi-subtitle-import-modal [role="dialog"]').screenshot({
+    path: testInfo.outputPath('native-open-choice.png'),
+  });
+  await confirm.click();
+  await expect.poll(() => messages.length).toBe(1);
+  expect(messages[0]).toContain('本次选择已过期');
+  expect(messages[0]).toContain('要改为打开副本吗');
+  await expect(page.locator('#editor-loading')).toBeHidden();
+  expect(await page.evaluate(() => window.projectReads)).toBe(0);
+  expect(requests[0]).not.toHaveProperty('project');
+  await expect(page.locator('#json-name')).toHaveText('original.mosp');
+  await expect(page.locator('#recovery-draft-banner')).toBeHidden();
+  expect(await page.evaluate(() => MaweBoot.SERVER_CONFIG.canSave)).toBe(true);
+
+  // A valid empty project can still be opened even though it has no subtitles to import.
+  await dropProject(page, 'empty.mosp', JSON.stringify(createUtilsModule().makeProject([])));
+  await expect(confirm).toBeEnabled();
+  await page.locator('#multi-subtitle-import-extension').click();
+  await expect(page.locator('#multi-subtitle-import-preview')).toContainText('导入工程字幕失败');
+  await expect(confirm).toBeDisabled();
+  await page.locator('#multi-subtitle-import-replace').click();
+  await expect(confirm).toBeEnabled();
+  await page.locator('#multi-subtitle-import-result-cancel').click();
+
+  await dropProject(page, 'copy.mosp', content);
+  await page.locator('#multi-subtitle-import-extension').click();
+  await expect(confirm).toHaveText('导入');
+  await expect(confirm).toBeEnabled();
+  expect(await page.evaluate(() => window.projectReads)).toBe(1);
+  expect(requests).toHaveLength(1);
+  await page.locator('#multi-subtitle-import-result-cancel').click();
+
+  // Both the toolbar and palette use the native file input. Rejecting the
+  // first selection must leave the original writable and allow a retry.
+  const selected = { name: 'copy.mosp', mimeType: 'application/json', buffer: Buffer.from(content) };
+  const [picker] = await Promise.all([page.waitForEvent('filechooser'), page.locator('#open-project').click()]);
+  await picker.setFiles(selected);
+  await expect.poll(() => messages.length).toBe(2);
+  await expect(page.locator('#editor-loading')).toBeHidden();
+  await expect(page.locator('#json-name')).toHaveText('original.mosp');
+  expect(await page.evaluate(() => window.projectReads)).toBe(1);
+  expect(requests[1]).not.toHaveProperty('project');
+  await page.locator('#command-palette-open').click();
+  const [retry] = await Promise.all([
+    page.waitForEvent('filechooser'),
+    page.locator('#command-palette').getByRole('option', { name: /打开工程/ }).click(),
+  ]);
+  await retry.setFiles(selected);
+  await expect(page.locator('#json-name')).toHaveText('copy.mosp');
+  expect(await page.evaluate(() => window.projectReads)).toBe(2);
+  expect(requests).toHaveLength(3);
+  expect(requests[2]).not.toHaveProperty('project');
+  await expect(page.locator('#recovery-draft-banner')).toBeVisible();
+  await page.locator('#recent-projects-toggle').click();
+  await expect(page.locator('#recent-projects-list .recent-project-name')).toHaveText(['original.mosp']);
+}
+
 test('dropping a legacy project lets the blank server take over after ID normalization', async ({ page }, testInfo) => {
   const original = readFileSync(projectPath);
   await page.addInitScript(() => {
@@ -85,6 +204,15 @@ test('dropping a legacy project lets the blank server take over after ID normali
   await expect(page.locator('#media-name')).toHaveText('synthetic.wav');
   await expect(page.locator('#project-media-modal')).not.toHaveClass(/show/);
   await expect(page.locator('#save-project')).toBeEnabled();
+  const recent = page.locator('#recent-projects-toggle');
+  await recent.hover();
+  await expect(recent).not.toHaveAttribute('title', /.+/);
+  await expect(recent).not.toHaveAttribute('data-title', /.+/);
+  await recent.click();
+  await expect(page.locator('#recent-projects-list .recent-project-name')).toHaveText(['project.json']);
+  await expect(page.locator('#recent-projects-list .recent-project-badge')).toHaveText('上次打开');
+  await page.locator('#recent-projects-menu').screenshot({ path: testInfo.outputPath('recent-after-drop.png') });
+  await recent.click();
   const playerSrc = await page.evaluate(() => document.getElementById('player').currentSrc);
   expect(playerSrc).toContain('/media');
 
@@ -106,6 +234,7 @@ test('dropping a legacy project lets the blank server take over after ID normali
   expect(readFileSync(projectPath)).toEqual(original);
   await page.keyboard.press('Control+s');
   await expect.poll(() => page.evaluate(() => MaweServerSave.requiresMigrationSaveAs)).toBe(false);
+  await expect(page.locator('#recent-projects-list .recent-project-name')).toHaveText(['project_v2.mosp', 'project.json']);
   expect(await page.evaluate(() => window.migrationFileName)).toBe('project_v2.mosp');
   const content = readFileSync(join(tempDir, 'project_v2.mosp'), 'utf8');
   await testInfo.attach('migrated-project', { body: content, contentType: 'application/json' });

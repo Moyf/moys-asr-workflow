@@ -56,6 +56,9 @@ test('a desktop project drop sends only its matching ticket to the local server'
   const body = f.calls.at(-1).body;
   assert.equal(body.dropTicket, '无媒体.mosp-ticket');
   assert.equal('droppedFiles' in body, false);
+  assert.equal('project' in body, false);
+  assert.equal(body.fileName, files[0].name);
+  assert.equal(f.detached(), 1);
   assert.equal(f.reloads(), 1);
 });
 
