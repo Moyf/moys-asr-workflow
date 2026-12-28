@@ -11,9 +11,11 @@ export function initStickerRootModule() {
   const DEFAULT_ROOT_KEY = 'moy.asr.editor.sticker-root.v1';
   const defaultInput = /** @type {HTMLInputElement} */ (document.getElementById('sticker-root-input'));
   const defaultButton = /** @type {HTMLButtonElement} */ (document.getElementById('sticker-root-read'));
+  const defaultBrowse = /** @type {HTMLButtonElement} */ (document.getElementById('sticker-root-browse'));
   const defaultStatus = document.getElementById('sticker-root-status');
   const projectInput = /** @type {HTMLInputElement} */ (document.getElementById('project-sticker-root-input'));
   const projectButton = /** @type {HTMLButtonElement} */ (document.getElementById('project-sticker-root-read'));
+  const projectBrowse = /** @type {HTMLButtonElement} */ (document.getElementById('project-sticker-root-browse'));
   const projectStatus = document.getElementById('project-sticker-root-status');
   const overrideToggle = /** @type {HTMLInputElement} */ (document.getElementById('project-sticker-root-override'));
   const serverEnabled = Boolean(MaweBoot.SERVER_CONFIG?.stickerRootUrl);
@@ -26,17 +28,45 @@ export function initStickerRootModule() {
     try { return normalizeRoot(MaweHost.storage.getItem(DEFAULT_ROOT_KEY)); } catch (_) { return ''; }
   }
   function projectRoot() { return normalizeRoot(MaweBoot.DATA.sticker_root); }
-  function syncControls() {
-    if (!busy) {
+  let picking = false;
+  function syncControls(refreshValues = true) {
+    if (!busy && refreshValues) {
       defaultInput.value = getDefaultRoot(); projectInput.value = projectRoot();
       overrideToggle.checked = Boolean(projectRoot());
     }
     projectInput.disabled = busy || !overrideToggle.checked;
     projectButton.disabled = busy || !overrideToggle.checked;
     defaultInput.disabled = busy; defaultButton.disabled = busy; overrideToggle.disabled = busy;
+    defaultBrowse.disabled = picking || defaultInput.disabled;
+    projectBrowse.disabled = picking || projectInput.disabled;
     if (!serverEnabled) {
       defaultStatus.textContent = '便携编辑器保存目录配置；读取本地图片需要 Server 编辑器。';
       projectStatus.textContent = defaultStatus.textContent;
+    }
+  }
+  function enableNativePicker() {
+    const pick = window.pywebview?.api?.editor_pick_sticker_root;
+    if (!serverEnabled || typeof pick !== 'function') return;
+    defaultBrowse.hidden = projectBrowse.hidden = false;
+    defaultBrowse.onclick = () => browse(defaultInput, defaultStatus);
+    projectBrowse.onclick = () => browse(projectInput, projectStatus);
+    async function browse(input, status) {
+      if (picking || input.disabled) return;
+      const generation = epoch, previous = input.value;
+      picking = true;
+      syncControls(false);
+      try {
+        const result = await pick();
+        if (!result || generation !== epoch || input.disabled || input.value !== previous) return;
+        if ('error' in result) throw new Error();
+        input.value = normalizeRoot(result.path);
+        status.textContent = '点击「应用」读取所选文件夹。';
+      } catch {
+        if (generation === epoch) status.textContent = '无法打开文件夹选择器，请手动输入路径。';
+      } finally {
+        picking = false;
+        syncControls(false);
+      }
     }
   }
   async function requestRoot(root, activate) {
@@ -82,6 +112,8 @@ export function initStickerRootModule() {
   async function applyRoot(scope, value) {
     const root = normalizeRoot(value), generation = ++epoch;
     const status = scope === 'default' ? defaultStatus : projectStatus;
+    // Applying a directory restores both fields to their saved values.
+    (scope === 'default' ? projectStatus : defaultStatus).textContent = '';
     let activeRequest = false;
     busy = true; syncControls(); status.textContent = '正在读取并验证表情包目录…';
     try {
@@ -109,6 +141,7 @@ export function initStickerRootModule() {
   }
   function activateProjectRoot({ useProjectRoot = true } = {}) {
     const generation = ++epoch, root = (useProjectRoot && projectRoot()) || getDefaultRoot();
+    defaultStatus.textContent = projectStatus.textContent = '';
     busy = false; syncControls();
     return enqueue(async () => {
       if (generation !== epoch) return;
@@ -125,7 +158,7 @@ export function initStickerRootModule() {
   }
   if (typeof MaweBoot.DATA.sticker_root !== 'string') MaweBoot.DATA.sticker_root = '';
   MaweStickerRoot = Object.freeze({
-    getDefaultRoot, projectRoot, syncControls, applyRoot, activateProjectRoot,
+    getDefaultRoot, projectRoot, syncControls, enableNativePicker, applyRoot, activateProjectRoot,
     get loading() { return queued > 0; },
     // Wait for the queue to settle without retaining its rejection for new reads.
     whenReady: () => pending.catch(() => {}),

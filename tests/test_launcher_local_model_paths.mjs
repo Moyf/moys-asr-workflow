@@ -22,7 +22,10 @@ function fixture() {
     });
     return controls.get(id);
   };
-  const state = {localModelId: '', localModelPaths: {}};
+  const state = {
+    config: {providers: [{id: 'local', models: MODELS}]},
+    localModelId: '', localModelPaths: {},
+  };
   const context = vm.createContext({
     $,
     state,
@@ -103,8 +106,7 @@ function clearPathFixture() {
   const context = vm.createContext({
     state,
     $: id => id === 'clearLocalModelPath' ? {addEventListener: (_event, fn) => { handler = fn; }} : path,
-    selectedModel: () => selected,
-    isLocalProvider: () => true,
+    managedLocalModel: () => selected,
     setError() {}, setStatus() {}, t: key => key,
     savePrefsNow: () => new Promise(resolve => { finishSave = resolve; }),
     refreshLocalModels: async () => {},

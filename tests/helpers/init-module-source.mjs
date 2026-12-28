@@ -103,7 +103,7 @@ export function plainModuleSource(relativeWebPath) {
   // 与后续脚本的同名 var 冲突；统一降为 var。
   return withoutExportBlock
     .replace(/^(?:export )?let (Mawe\w+|MAWE_I18N|AsrEditorUtils);$/gm, 'var $1;')
-    .replace(/^export (?=(?:function|const|let|var)\b)/gm, '')
+    .replace(/^export (?=(?:(?:async )?function|const|let|var)\b)/gm, '')
     .replace(/^const\s+/gm, 'var ');
 }
 

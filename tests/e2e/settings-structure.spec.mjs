@@ -246,7 +246,7 @@ test('settings search finds interface controls outside label wrappers and update
   const search = page.locator('#editor-settings-search');
   for (const [query, control] of [['主题', '[data-editor-theme="light"]'], ['显示语言', '#language-toggle'], ['消息提示显示位置', '#editor-toast-position']]) {
     await search.fill(query);
-    const result = page.locator('#editor-settings-search-results button').filter({ hasText: query });
+    const result = page.locator('#editor-settings-search-results button[data-settings-search-tab="interface"]').filter({ hasText: query });
     await expect(result).toHaveCount(1);
     await result.click();
     await expect(page.locator(control)).toBeFocused();
@@ -263,6 +263,7 @@ test('settings search reaches style fields, external label controls and export o
   const search = page.locator('#editor-settings-search');
   for (const [query, tab, control] of [
     ['背景不透明度', 'subtitle-style', '#subtitle-background-alpha'],
+    ['主题与背景', 'project-ai', '#project-ai-topic'],
     ['默认目录', 'sticker', '#sticker-root-input'],
     ['工程目录', 'project-sticker', '#project-sticker-root-input'],
     ['Lottie 导出参数', 'export-more', '[data-settings-export="download-lottie"]'],
@@ -785,6 +786,77 @@ test('project ASS and speaker exports are undoable, reloadable and isolated from
   await expect(page.locator('#export-speaker-labels')).toBeChecked();
   await projectSettings(page, 'timebase');
   await expect(page.locator('#multi-subtitle-main-language-mode')).toHaveValue('word');
+});
+test('WebView sticker folder selection fills only the chosen scope until Apply', async ({ page }, testInfo) => {
+  const browse = page.locator('#sticker-root-browse');
+  const input = page.locator('#sticker-root-input');
+  const status = page.locator('#sticker-root-status');
+  await settings(page, 'sticker');
+  await expect(browse).toBeHidden();
+  const root = join(tempDir, 'default-a'), override = join(tempDir, 'override');
+  await page.addInitScript(({ root, override }) => {
+    const responses = [null, { error: true }, { path: root }, { path: override }, { path: override }];
+    window.pywebview = { api: {
+      editor_close_available: async () => true,
+      editor_pick_sticker_root: async () => responses.shift(),
+    } };
+  }, { root, override });
+  await page.goto(new URL('?maw-webview=1', server.url).href);
+  await expect(page.locator('.waveform-row').first()).toBeVisible();
+  await settings(page, 'sticker');
+  await expect(browse).toHaveText('选择文件夹…');
+  await input.fill('keep');
+  await browse.click();
+  await expect(input).toHaveValue('keep');
+  await expect(status).toBeEmpty();
+  await browse.click();
+  await expect(input).toHaveValue('keep');
+  await expect(status).toContainText('手动输入路径');
+  await browse.click();
+  await expect(input).toHaveValue(root.replaceAll('\\', '/'));
+  await expect(status).toContainText('点击「应用」');
+  expect(await page.evaluate(() => MaweStickerRoot.getDefaultRoot())).toBe('');
+  await page.locator('#sticker-root-read').click();
+  await expect(status).toContainText('读取 1 张');
+  expect(await page.evaluate(() => MaweStickerRoot.getDefaultRoot())).toBe(root.replaceAll('\\', '/'));
+  await page.locator('#editor-settings-close').click();
+  await projectSettings(page, 'project-sticker');
+  const projectBrowse = page.locator('#project-sticker-root-browse');
+  await expect(projectBrowse).toBeDisabled();
+  await page.locator('#project-sticker-root-override').check();
+  await projectBrowse.click();
+  await expect(page.locator('#project-sticker-root-input')).toHaveValue(override.replaceAll('\\', '/'));
+  expect(await page.evaluate(() => MaweBoot.DATA.sticker_root)).toBe('');
+  await page.evaluate(() => MaweProjectLoad.applyCanonicalProject({
+    segments: [{ id: 'new-cue', start: 0, end: 1000, text: '新工程' }],
+  }, 'next.mosp'));
+  await expect(projectBrowse).toBeDisabled();
+  await expect(page.locator('#project-sticker-root-status')).toBeEmpty();
+  await projectSettings(page, 'project-sticker');
+  await page.locator('#project-sticker-root-override').check();
+  await projectBrowse.click();
+  await page.locator('#project-sticker-root-read').click();
+  await expect(page.locator('#project-sticker-root-status')).toContainText('读取 1 张');
+  expect(await page.evaluate(() => MaweBoot.DATA.sticker_root)).toBe(override.replaceAll('\\', '/'));
+  await page.locator('#project-settings-panel').screenshot({
+    path: testInfo.outputPath('picker-project.png'), mask: [page.locator('#project-sticker-root-input')],
+  });
+  await page.locator('#project-settings-close').click();
+  await page.setViewportSize({ width: 830, height: 680 });
+  for (const [lang, label] of [['zh-TW', '選擇資料夾…'], ['ja', 'フォルダーを選択…'], ['en', 'Choose folder…']]) {
+    await settings(page, 'interface');
+    await page.locator('#language-toggle').selectOption(lang);
+    await settings(page, 'sticker');
+    await expect(browse).toHaveText(label);
+    await status.scrollIntoViewIfNeeded();
+    const gaps = await browse.evaluate(button => {
+      const box = button.getBoundingClientRect();
+      return [box.left - button.previousElementSibling.getBoundingClientRect().right,
+        button.nextElementSibling.getBoundingClientRect().left - box.right];
+    });
+    for (const gap of gaps) expect(gap).toBeGreaterThanOrEqual(8);
+    await page.locator('#editor-settings-panel').screenshot({ path: testInfo.outputPath('picker-' + lang + '.png'), mask: [input] });
+  }
 });
 test('default sticker directory and project override are independently validated and restored', async ({ page }) => {
   const roots = Object.fromEntries(['default-a', 'default-b', 'override'].map(key => [key, join(tempDir, key).replaceAll('\\', '/')]));
