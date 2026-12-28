@@ -44,10 +44,33 @@ class BatchRunnerTests(unittest.TestCase):
             items.append(BatchItem(str(index), TranscriptionRequest(media, self.root / f"clip-{index}.srt")))
         return tuple(items)
 
+    def test_moss_srt_only_without_effective_postprocessing_keeps_one_subtitle(self):
+        item, = self._items(1)
+        # Manuscript matching is skipped in batch mode, so nothing consumes word times.
+        plan = {"enabled": True, "steps": [{"id": "match", "enabled": True}]}
+        request = replace(item.request, engine="moss", alignment_model="fixture", srt_only=True, postprocess_plan=plan)
+        original = request.srt_path.with_suffix(".mosp")
+        original.write_bytes(b"existing project")
+
+        def write_pair(path):
+            path.write_bytes(b"subtitles")
+            path.with_suffix(".mosp").write_bytes(b"project")
+            return TranscriptionResult(path, path.with_suffix(".mosp"), None)
+
+        align = mock.Mock(side_effect=lambda *args: write_pair(self.root / "words.srt"))
+        output = run_batch([replace(item, request=request)], settings={}, manifest_path=self.root / "manifest.json",
+                           cancel_event=threading.Event(), transcribe=lambda req, **kw: write_pair(req.srt_path), align=align)
+        result = output["outcomes"][0]
+        self.assertEqual(result["status"], "done")
+        self.assertEqual(list(self.root.glob("*.srt")), [Path(result["srtPath"])])
+        self.assertEqual(list(self.root.glob("*.mosp")), [original])
+        self.assertEqual(original.read_bytes(), b"existing project")
+        align.assert_not_called()
+
     def test_moss_batch_aligns_before_postprocessing_and_propagates_output(self):
         item, = self._items(1)
         plan = {"enabled": True, "steps": [{"id": "proofread", "enabled": True}]}
-        request = replace(item.request, provider="local", engine="moss", alignment_model="fixture", postprocess_plan=plan)
+        request = replace(item.request, provider="local", engine="moss", alignment_model="fixture", postprocess_plan=plan, srt_only=True)
         before = TranscriptionResult(self.root / "before.srt", self.root / "before.mosp", None)
         aligned = TranscriptionResult(self.root / "words.srt", self.root / "words.mosp", None)
         recognize, align, process = mock.Mock(return_value=before), mock.Mock(return_value=aligned), mock.Mock(return_value=None)
