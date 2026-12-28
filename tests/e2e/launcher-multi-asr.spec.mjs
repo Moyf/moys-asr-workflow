@@ -100,7 +100,8 @@ test('declining does not upload, accepting submits only selected model IDs, shar
   await page.locator('#batchConfirmYes').click();
   await expect(page.locator('#multiAsrWarning')).toContainText('ASR 2 · 演示反馈');
   const submitted = await page.evaluate(() => window.__starts.map(item => item.multiAsr));
-  expect(submitted).toEqual([{ confirmed: true, models: expected, hotwords: 'Moy, MAW', referee: 'deepseek' }]);
+  expect(submitted).toEqual([{ confirmed: true, models: expected, hotwords: 'Moy, MAW', referee: 'deepseek',
+    expectedModel: expect.any(String) }]);
   await page.locator('#start').click();
   await page.locator('#batchConfirmYes').click();
   await expect.poll(() => page.evaluate(() => window.__starts.length)).toBe(2);

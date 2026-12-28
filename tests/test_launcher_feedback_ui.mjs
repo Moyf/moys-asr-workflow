@@ -103,6 +103,7 @@ function aiLifecycleHarness() {
     document: { querySelector: () => null },
     t: (key) => key, autoLlmReady: () => true, setFieldError() {},
     stepProviderId: () => "deepseek",
+    checkToolboxModel: async () => ({ expectedModel: "saved-model" }),
     resolveInputPaths: () => ({ projectPath: "source.mosp" }),
     provider: () => ({ id: "deepseek" }), taskPromptText: () => "task",
     postprocessFieldId: () => "", postprocessErrorText: (result) => result.code || "failed",
@@ -136,7 +137,11 @@ function aiLifecycleHarness() {
   return {
     runs, cancels, element, watches,
     switchTool(tool) { context.activeToolId = tool; context.syncSharedOutputVisibility(); },
-    run: (entry) => entry === "cleanup" ? context.runAiCleanup({ projectPath: "source.mosp" }, "script.txt") : context.runLlm(),
+    async run(entry) {
+      const done = entry === "cleanup" ? context.runAiCleanup({ projectPath: "source.mosp" }, "script.txt") : context.runLlm();
+      await new Promise(resolve => setImmediate(resolve)); // Wait for preflight, not the deferred provider.
+      return { done };
+    },
     admit: (operationId) => context.renderPostprocessStatus({ stage: "admitted", key: "toolbox_status_starting", operationId }),
     stream: (operationId, kind, text = "") => context.renderPostprocessStream({ operationId, kind, text, batch: 1 }),
     cancel: () => context.cancelAiPostprocess(),
@@ -153,7 +158,7 @@ test("spoken cleanup human review watches the operation independently of extra m
     const ui = aiLifecycleHarness();
     ui.element("postprocessManualReview").checked = manualReview;
     ui.element("postprocessCleanupReviewEnabled").checked = !manualReview;
-    const done = ui.run("cleanup");
+    const { done } = await ui.run("cleanup");
     assert.equal(ui.runs.length, 1);
     assert.equal(ui.runs[0].method, "run_ai_cleanup");
     assert.equal(ui.runs[0].payload.manualReview, manualReview);
@@ -168,7 +173,7 @@ test("spoken cleanup human review watches the operation independently of extra m
 test("manual toolbox review watches the admitted operation until its promise settles", async () => {
   const ui = aiLifecycleHarness();
   ui.element("postprocessManualReview").checked = true;
-  const done = ui.run("llm");
+  const { done } = await ui.run("llm");
   assert.equal(ui.runs[0].payload.manualReview, true);
   assert.deepEqual(ui.watches, [["toolbox", true]]);
   ui.runs[0].resolve({ ok: false, code: "postprocess_cancelled" });
@@ -179,8 +184,9 @@ test("manual toolbox review watches the admitted operation until its promise set
 test("toolbox requests use the saved provider effort, never another open settings form", async () => {
   const ui = aiLifecycleHarness();
   ui.element("llmReasoningMode").value = "max";
-  const running = ui.run("llm");
+  const { done: running } = await ui.run("llm");
   const { payload, resolve } = ui.runs[0];
+  assert.equal(payload.expectedModel, "saved-model");
   assert.equal(Object.hasOwn(payload, "reasoningMode"), false);
   resolve({ ok: true });
   await running;
@@ -189,7 +195,7 @@ test("toolbox requests use the saved provider effort, never another open setting
 for (const entry of ["cleanup", "llm"]) {
   test(`${entry} accumulates stream output while another tool is visible`, async () => {
     const ui = aiLifecycleHarness();
-    const running = ui.run(entry);
+    const { done: running } = await ui.run(entry);
     const { payload, resolve } = ui.runs[0];
     ui.stream(payload.operationId, 'content', 'before');
     ui.switchTool('extractAudio');
@@ -205,7 +211,7 @@ for (const entry of ["cleanup", "llm"]) {
   });
   test(`${entry} keeps queued reasoning/content after the completion Promise settles`, async () => {
     const ui = aiLifecycleHarness();
-    const running = ui.run(entry);
+    const { done: running } = await ui.run(entry);
     const { payload, resolve } = ui.runs[0];
     assert.equal(ui.element("stopToolboxPostprocess").disabled, true);
     await ui.cancel();
@@ -228,7 +234,7 @@ for (const entry of ["cleanup", "llm"]) {
 
   test(`${entry} rejects cancelled and previous-operation streams before and after a new run`, async () => {
     const ui = aiLifecycleHarness();
-    const running = ui.run(entry);
+    const { done: running } = await ui.run(entry);
     const first = ui.runs[0];
     ui.admit(first.payload.operationId);
     ui.stream(first.payload.operationId, "content", "partial");
@@ -239,7 +245,7 @@ for (const entry of ["cleanup", "llm"]) {
     ui.stream(first.payload.operationId, "reset");
     ui.stream(first.payload.operationId, "content", "late cancelled content");
     assert.equal(ui.element("toolboxModelOutput").textContent, "partial");
-    const nextRunning = ui.run(entry);
+    const { done: nextRunning } = await ui.run(entry);
     const next = ui.runs[1];
     ui.admit(first.payload.operationId);
     assert.equal(ui.element("stopToolboxPostprocess").disabled, true);
@@ -257,7 +263,7 @@ for (const entry of ["cleanup", "llm"]) {
 
   test(`${entry} rejects a backend cancellation's late reset even without a Stop click`, async () => {
     const ui = aiLifecycleHarness();
-    const running = ui.run(entry);
+    const { done: running } = await ui.run(entry);
     const { payload, resolve } = ui.runs[0];
     ui.stream(payload.operationId, "content", "partial");
     resolve({ ok: false, code: "postprocess_cancelled" });
@@ -269,7 +275,7 @@ for (const entry of ["cleanup", "llm"]) {
 
   test(`${entry} preserves tail events arriving before a pending Stop is rejected`, async () => {
     const ui = aiLifecycleHarness();
-    const running = ui.run(entry);
+    const { done: running } = await ui.run(entry);
     const { payload, resolve } = ui.runs[0];
     ui.admit(payload.operationId);
     const resolveCancel = ui.deferCancel();
@@ -376,7 +382,7 @@ function providerOwnershipHarness({ remembered = {} } = {}) {
   const functions = [
     "provider", "isCustomSlot", "customSlotLabelKey", "customSlotVisibleInToolbox",
     "fillProviderSelects", "syncProviderOptionLabels", "providerLabel", "providerKeyStatusText",
-    "autoLlmReady", "renderLlmVerification", "renderProviderKeyStatus", "loadPostprocessApiKey",
+    "autoLlmReady", "renderLlmVerification", "renderProviderKeyStatus", "hasLlmDraft", "loadPostprocessApiKey",
     "updateCustomDisplayName", "syncReasoning", "renderProvider", "knownProviderId", "llmTaskGroup",
     "loadLlmProviderByTask", "saveLlmProviderByTask", "providerIdForTask", "rememberProviderForTask", "stepProviderId", "manuscriptInput", "setManuscriptMode", "applyAutoPostprocessPlan", "initializeAutoPostprocess", "autoComparison", "autoPlanFromControls",
   ];
@@ -422,6 +428,15 @@ test("editing an unconfigured settings slot preserves the toolbox provider and l
   assert.equal(ui.element("llmApiKey").value, "test-second-slot-key");
   assert.match(ui.element("postprocessProviderStatus").textContent, /DeepSeek/);
   assert.equal(ui.element("llmKeyStatus").textContent, "redesign_key_ready");
+});
+
+test("a delayed refresh leaves a key cleared by hand untouched", async () => {
+  const ui = providerOwnershipHarness();
+  ui.context.renderProvider("custom2", { syncToolbox: false });
+  ui.context.renderLlmVerification("edited");
+  ui.requests[0].resolve({ ok: true, apiKey: "test-second-slot-key" });
+  await new Promise(setImmediate);
+  assert.equal(ui.element("llmApiKey").value, "");
 });
 
 test("late settings key responses cannot replace another settings slot", async () => {

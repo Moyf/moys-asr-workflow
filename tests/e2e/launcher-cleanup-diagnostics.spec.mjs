@@ -43,6 +43,7 @@ test('cleanup review defaults off, persists and reaches requests; reports never 
     Object.assign(window.MAWLauncher.config.postprocessProviders.find(p => p.id === 'deepseek'), { verified: true, hasApiKey: true, hasBaseUrl: true, hasModel: true });
     const original = window.MAWLauncher.callBackend;
     window.MAWLauncher.callBackend = async (method, payload) => {
+      if (method === 'get_config' && payload?.postprocessOnly) return { postprocessProviders: structuredClone(window.MAWLauncher.config.postprocessProviders) };
       if (method === 'save_postprocess_plan') {
         localStorage.setItem('test.cleanup.plan', JSON.stringify(payload.plan));
         return { ok: true, plan: payload.plan };

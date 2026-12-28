@@ -54,6 +54,11 @@ class LlmSettings:
     model: str
     reasoning_mode: str = DEFAULT_REASONING_MODE
 
+    def matches_preview(self, payload: Mapping[str, object]) -> bool:
+        """A preview can reject stale settings, never override the saved endpoint."""
+        return (payload.get("expectedModel", self.model) == self.model
+                and payload.get("expectedBaseUrl", self.base_url) == self.base_url)
+
 
 @dataclass(frozen=True, slots=True)
 class LlmClientError(RuntimeError):

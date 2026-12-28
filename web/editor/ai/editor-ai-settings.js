@@ -21,6 +21,22 @@ export function initMaweAiSettings() {
   // 最近一次 GET/POST /api/ai/settings 返回的设置视图（含 providers 列表）。
   let serverSettings = null;
   let loadPromise = null;
+  let revision = 0;
+  let draft = false;
+
+  function selectedProvider(settings = serverSettings) {
+    return settings?.providers?.find(item => item.id === settings.providerId);
+  }
+
+  function modelLabel(item = selectedProvider()) {
+    return item?.model ? [item.label || item.id, item.model].join(' · ') : '';
+  }
+
+  function acceptSettings(body) {
+    serverSettings = body;
+    document.dispatchEvent?.(new CustomEvent('mawe:ai-settings-updated'));
+    return body;
+  }
 
 
 
@@ -43,7 +59,8 @@ export function initMaweAiSettings() {
   async function fetchSettings({ force = false } = {}) {
     if (!serverAvailable()) return null;
     if (serverSettings && !force) return serverSettings;
-    if (loadPromise) return loadPromise;
+    if (loadPromise && !force) return loadPromise;
+    const request = ++revision;
     loadPromise = MaweHost.server.fetch(AI_SETTINGS_URL, { cache: 'no-store' })
       .then(async (response) => {
         const body = await response.json();
@@ -51,10 +68,10 @@ export function initMaweAiSettings() {
         return body;
       })
       .then((body) => {
-        serverSettings = body;
-        return body;
+        if (request !== revision) return loadPromise || serverSettings;
+        return acceptSettings(body);
       })
-      .finally(() => { loadPromise = null; });
+      .finally(() => { if (request === revision) loadPromise = null; });
     return loadPromise;
   }
 
@@ -71,8 +88,10 @@ export function initMaweAiSettings() {
     if (!response.ok || !body?.ok) {
       throw new Error(body?.error || `保存 AI 设置失败（HTTP ${response.status}）`);
     }
-    serverSettings = body;
-    return body;
+    ++revision;
+    loadPromise = null;
+    draft = false;
+    return acceptSettings(body);
   }
 
 
@@ -195,6 +214,10 @@ export function initMaweAiSettings() {
 
 
   MaweAiSettings = Object.freeze({
+    selectedProvider,
+    modelLabel,
+    markEdited() { draft = true; },
+    get hasDraft() { return draft; },
     aiEnabled,
     serverAvailable,
     ensureServerAvailable,

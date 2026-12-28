@@ -839,6 +839,7 @@ async function startCleanup(page) {
     const call = runtime.callBackend;
     window.cleanupCalls = [];
     runtime.callBackend = (method, payload) => {
+      if (method === 'get_config' && payload?.postprocessOnly) return { postprocessProviders: structuredClone(runtime.config.postprocessProviders) };
       if (method === 'run_ai_cleanup') window.cleanupCalls.push([payload.manualReview, payload.reviewEnabled]);
       return call(method, payload);
     };

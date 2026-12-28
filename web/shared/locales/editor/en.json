@@ -322,6 +322,7 @@
   "ui.ai.lab.chat.wait": "Waiting for a reply…",
   "ui.ai.lab.check": "Correct text",
   "ui.ai.lab.check.settings": "Check AI settings",
+  "ui.ai.settings.changed": "AI settings changed. Check the model and try again.",
   "ui.ai.lab.combo": "Combine actions",
   "ui.ai.lab.combo.changed": "The project, cues or bindings changed",
   "ui.ai.lab.combo.example": "Correct typos only. Preserve the dialect.",

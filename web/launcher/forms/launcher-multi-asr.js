@@ -112,6 +112,10 @@ const multiRecognition = (() => {
   async function confirmPlan(payload) {
     if (!enabled.checked) return null;
     if (state.running || launcherRuntime.confirmResolve) return false;
+    if (judge.value && judge.value !== "off") {
+      const check = await launcherRuntime.checkAiModels([judge.value]);
+      if (check.error) { refresh(); error(check.error); return false; }
+    }
     refresh();
     const models = [primary, ...selected];
     if (models.length < 2 || !models.every(label) || new Set(models).size !== models.length) {
@@ -124,6 +128,8 @@ const multiRecognition = (() => {
       const [providerId, modelId] = JSON.parse(value);
       return { providerId, modelId };
     }), hotwords: $("multiAsrWords").value.trim(), referee: judge.value, confirmed: true };
+    const referee = state.config.postprocessProviders.find(item => item.id === plan.referee);
+    if (referee) plan.expectedModel = referee.model;
     const modal = $("batchConfirmModal");
     modal.classList.add("multi-asr-confirm");
     try {
@@ -134,7 +140,8 @@ const multiRecognition = (() => {
     // Media drops and asynchronous model/track discovery can finish under the modal.
     if (state.running || !enabled.checked || JSON.stringify(payload) !== JSON.stringify(formPayload())
         || primary !== models[0] || JSON.stringify(selected) !== JSON.stringify(models.slice(1))
-        || plan.hotwords !== $("multiAsrWords").value.trim() || plan.referee !== judge.value) {
+        || plan.hotwords !== $("multiAsrWords").value.trim() || plan.referee !== judge.value
+        || plan.expectedModel !== referee?.model) {
       error(tr("changed"));
       return false;
     }

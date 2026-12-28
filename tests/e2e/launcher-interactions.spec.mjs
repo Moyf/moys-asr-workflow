@@ -3684,6 +3684,7 @@ test('AI cleanup notes persist in the automatic plan and reach the manual reques
     window.__cleanupPayload = null;
     const original = window.MAWLauncher.callBackend;
     window.MAWLauncher.callBackend = async (method, payload) => {
+      if (method === 'get_config' && payload?.postprocessOnly) return { postprocessProviders: structuredClone(window.MAWLauncher.config.postprocessProviders) };
       if (method === 'save_postprocess_plan') window.__notesPlans.push(payload.plan);
       if (method === 'run_ai_cleanup') {
         window.__cleanupPayload = payload;
@@ -3719,6 +3720,7 @@ async function prepareDeferredAiLauncher(page, entry) {
     window.__aiLifecycleDeferCancel = false;
     const original = window.MAWLauncher.callBackend;
     window.MAWLauncher.callBackend = async (method, payload) => {
+      if (method === 'get_config' && payload?.postprocessOnly) return { postprocessProviders: structuredClone(window.MAWLauncher.config.postprocessProviders) };
       if (['run_ai_cleanup', 'run_llm_postprocess'].includes(method)) {
         return new Promise(resolve => window.__aiLifecycleRuns.push({ method, payload, resolve }));
       }

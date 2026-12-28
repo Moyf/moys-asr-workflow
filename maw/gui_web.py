@@ -904,6 +904,8 @@ class LauncherApi:
         return status
 
     def get_config(self, _payload: Mapping[str, object] | None = None) -> dict[str, object]:
+        if _payload and _payload.get("postprocessOnly") is True:
+            return {"postprocessProviders": _postprocess_provider_payloads(self.paths.env_path)}
         config = effective_config(self.paths.env_path)
         visible_providers = tuple(item for item in PROVIDERS if not item.hidden)
         default_provider = visible_providers[0] if visible_providers else PROVIDERS[0]
@@ -1772,6 +1774,8 @@ class LauncherApi:
             model=str(payload.get("model") or "").strip() or file_values["model"] or preset.model,
             reasoning_mode=reasoning_mode,
         )
+        if not settings.matches_preview(payload):
+            return _error_result("postprocessProvider", "llm_config_changed", "AI 配置已更新，请确认后重试。")
         if not settings.api_key and _postprocess_api_key_required(preset.id, settings.base_url):
             return _error_result("postprocessApiKey", "api_key_missing", "Post-processing API key is required.")
         if not settings.base_url or not settings.model:
@@ -1961,6 +1965,8 @@ class LauncherApi:
             model=str(payload.get("model") or "").strip() or file_values["model"] or preset.model,
             reasoning_mode=reasoning_mode,
         )
+        if not settings.matches_preview(payload):
+            return _error_result("postprocessProvider", "llm_config_changed", "AI 配置已更新，请确认后重试。")
         restoring = payload.get("restoreDraft") is True
         if restoring and (not payload.get("manualReview") or retry):
             return _error_result("manualReview", "draft_failed", "请使用原核验任务恢复草稿。")
@@ -5840,6 +5846,8 @@ def _recognition_plan(payload, request, env_path):
         values = _postprocess_values(env_path, preset.env_prefix)
         referee = LlmSettings(preset.id, values["apiKey"], values["baseUrl"] or preset.base_url,
                               values["model"] or preset.model, _postprocess_reasoning_mode({}, values))
+        if not referee.matches_preview(plan):
+            raise PreflightError("model", "llm_config_changed", "AI 配置已更新，请确认后重试。")
         if (not referee.base_url or not referee.model or (referee.api_key and api_key_error_code(referee.api_key))
                 or (not referee.api_key and _postprocess_api_key_required(preset.id, referee.base_url))):
             raise PreflightError("model", "multi_asr_invalid", "请先在 AI 模型设置中配置用于判断分歧的模型。")
@@ -6152,6 +6160,11 @@ def _request_from_payload(payload: Mapping[str, object], env_path: Path) -> Tran
             if active_auto_steps:
                 auto_plan = candidate_plan
                 auto_llm_settings = snapshot_postprocess_llm_settings(env_path, candidate_plan)
+                expected = payload.get("expectedAiModels")
+                if isinstance(expected, Mapping) and any(
+                    expected.get(pid) != item["model"] for pid, item in auto_llm_settings.items()
+                ):
+                    raise PreflightError("autoPostprocess", "llm_config_changed", "AI 配置已更新，请确认后重试。")
     return TranscriptionRequest(
         media_path=media,
         srt_path=srt,

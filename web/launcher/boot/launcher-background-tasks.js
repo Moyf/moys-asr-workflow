@@ -13,6 +13,14 @@ function rememberTask(kind, response) {
 
 async function startBackgroundTask(method, payload) {
   const plan = (payload.settings || payload).autoPostprocess;
+  const providers = plan?.enabled ? (plan.steps || []).filter(step => step.enabled && step.providerId
+    && !(method === "start_batch_transcription" && ["match", "cleanup"].includes(step.id))).map(step => step.providerId) : [];
+  if (providers.length) {
+    const check = await launcherRuntime.checkAiModels(providers);
+    if (check.error) return { ok: false, field: "autoPostprocess", code: "llm_config_changed", detail: check.error, error: check.error };
+    (payload.settings || payload).expectedAiModels = check.models;
+    $("autoPostprocessSummary").textContent += " · " + check.label;
+  }
   if (plan?.enabled && plan.manualReview && plan.reviewBold) {
     const check = await launcherRuntime.callBackend("validate_postprocess_plan", {
       plan, mediaPath: payload.mediaPath || payload.items?.[0]?.mediaPath || "",

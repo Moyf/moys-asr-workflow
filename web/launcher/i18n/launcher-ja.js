@@ -830,6 +830,8 @@ STRINGS["ja"] = {
   "settings_filename_example": "例 インタビュー.qwen-audio.srt",
   "settings_preset_root": "認識プリセットライブラリ",
   "llm_badge_edited": "未保存",
+  "llm_config_changed": "AI 設定が変更されました。モデルを確認して再試行してください。",
+  "llm_refresh_failed": "AI 設定を確認できません。再試行してください。",
   "settings_components": "依存関係とコンポーネント",
   "component_ready": "準備完了",
   "component_not_found": "未検出",

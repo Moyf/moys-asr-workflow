@@ -100,7 +100,7 @@ export function initMaweAiTasks() {
     if (retry) retry.hidden = true;
     const stageText = STAGE_LABELS[task.stage] || task.stage || '处理中…';
     const label = element('ai-task-progress-label');
-    if (label) label.textContent = `${active.label} · ${stageText}`;
+    if (label) label.textContent = [active.label, active.model, stageText].filter(Boolean).join(' · ');
     const percentText = element('ai-task-progress-percent');
     const bar = element('ai-task-progress-bar');
     const cancel = element('ai-task-progress-cancel');
@@ -393,15 +393,30 @@ export function initMaweAiTasks() {
     let resolve;
     let reject;
     const promise = new Promise((res, rej) => { resolve = res; reject = rej; });
-    active = { id: '', kind, label, settled: false, timer: 0, retryTimer: 0, hideTimer: 0, resolve, reject, beforeComplete,
+    active = { id: '', kind, label, model: '', settled: false, timer: 0, retryTimer: 0, hideTimer: 0, resolve, reject, beforeComplete,
       phase: 'running', retryCount: 0, pollVersion: 0 };
     const current = active;
     renderTask({ stage: 'submitting', percent: 0 });
-    MaweHost.server.fetch(TASK_URL, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ requestToken: MaweBoot.SERVER_CONFIG.requestToken, kind, payload }),
-    }).then(async (response) => {
+    async function submit() {
+      if (kind.startsWith('ai-') && kind !== 'ai-timecode-items') {
+        const previous = MaweAiSettings.selectedProvider();
+        const settings = await MaweAiSettings.fetchSettings({ force: true });
+        if (current.cancelRequested) { markCancelled(); return; }
+        const item = MaweAiSettings.selectedProvider(settings);
+        const model = MaweAiSettings.modelLabel(item);
+        if (!model) throw new Error(MAWE_I18N.translateText('请检查 AI 设置'));
+        if (previous && (previous.id !== item.id || previous.model !== item.model || previous.baseUrl !== item.baseUrl)) {
+          throw new Error(MAWE_I18N.translateText('AI 配置已更新，请确认后重试。') + ' ' + model);
+        }
+        current.model = model;
+        renderTask({ stage: 'submitting', percent: 0 });
+        payload = { ...payload, providerId: item.id, expectedModel: item.model, expectedBaseUrl: item.baseUrl };
+      }
+      const response = await MaweHost.server.fetch(TASK_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ requestToken: MaweBoot.SERVER_CONFIG.requestToken, kind, payload }),
+      });
       const body = await response.json();
       if (!response.ok || !body?.ok || !body?.task?.id) {
         throw new Error(body?.error || `提交 AI 任务失败（HTTP ${response.status}）`);
@@ -415,7 +430,8 @@ export function initMaweAiTasks() {
       }
       renderTask(body.task);
       current.timer = setInterval(() => { tick(); }, POLL_INTERVAL_MS);
-    }).catch((error) => {
+    }
+    submit().catch((error) => {
       if (active !== current || current.settled) return;
       const message = error?.message || String(error);
       if (!current.id) {

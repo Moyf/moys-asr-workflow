@@ -92,6 +92,7 @@ test('AI cleanup independently remembers its provider for manual requests and sa
     window.__cleanupSavedPlans = [];
     const original = window.MAWLauncher.callBackend;
     window.MAWLauncher.callBackend = async (method, payload) => {
+      if (method === 'get_config' && payload?.postprocessOnly) return { postprocessProviders: structuredClone(window.MAWLauncher.config.postprocessProviders) };
       if (method === 'save_postprocess_plan') window.__cleanupSavedPlans.push(payload.plan);
       if (method === 'run_ai_cleanup') {
         window.__cleanupProviderRequest = payload;

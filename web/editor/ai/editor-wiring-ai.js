@@ -45,8 +45,7 @@ export function initMaweAiWiring() {
     }
     try {
       const settings = await MaweAiSettings.fetchSettings({ force: true });
-      if (settings) {
-        MaweAiSettings.fillSettingsPanel();
+      if (settings && !MaweAiSettings.hasDraft) {
         setStatus('');
       }
     } catch (error) {
@@ -67,6 +66,16 @@ export function initMaweAiWiring() {
 
 
   function wireSettingsControls() {
+    const saving = () => element('ai-settings-save')?.matches(':disabled');
+    document.addEventListener('mawe:ai-settings-updated', () => {
+      if (!saving() && !MaweAiSettings.hasDraft) MaweAiSettings.fillSettingsPanel();
+    });
+    window.addEventListener('focus', () => {
+      if (MaweAiSettings.serverAvailable() && !saving()) void refreshSettingsPanel();
+    });
+    for (const id of ['ai-provider-select', 'ai-base-url-input', 'ai-model-input', 'ai-api-key-input', 'ai-reasoning-select']) {
+      for (const event of ['input', 'change']) element(id)?.addEventListener(event, MaweAiSettings.markEdited);
+    }
     element('editor-settings-tab-ai')?.addEventListener('mawe:settings-tab-activated', () => {
       if (!MaweAiSettings.serverSettings) void refreshSettingsPanel();
     });
@@ -141,9 +150,7 @@ export function initMaweAiWiring() {
   // 启动即预取一次设置：右键菜单与后续任务入口可用 provider 列表判断状态；
   // file:// 打开时 fetchSettings 返回 null，静默跳过。
   if (MaweAiSettings.serverAvailable()) {
-    MaweAiSettings.fetchSettings().then((settings) => {
-      if (settings) MaweAiSettings.fillSettingsPanel();
-    }).catch((error) => setStatus(error.message || String(error), true));
+    void refreshSettingsPanel();
   }
 
 

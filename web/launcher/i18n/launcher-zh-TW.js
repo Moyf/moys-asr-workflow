@@ -830,6 +830,8 @@ STRINGS["zh-TW"] = {
   "settings_filename_example": "例如 訪談.qwen-audio.srt",
   "settings_preset_root": "辨識預設庫",
   "llm_badge_edited": "未儲存",
+  "llm_config_changed": "AI 設定已更新，請確認後重試。",
+  "llm_refresh_failed": "無法核對 AI 設定，請重試。",
   "settings_components": "依賴與元件",
   "component_ready": "已就緒",
   "component_not_found": "找不到",

@@ -48,9 +48,9 @@ def context_block(payload):
 
 
 def _settings(env_path, payload):
-    from maw.editor_ai import resolve_llm_settings
+    from maw.editor_ai import task_llm_settings
 
-    settings = resolve_llm_settings(env_path, payload.get("providerId") or None)
+    settings = task_llm_settings(env_path, payload)
     if not settings.model or (not settings.api_key and postprocess_api_key_required(settings.provider_id, settings.base_url)):
         raise LlmClientError("请在 AI 设置中填写模型和所需密钥。")
     return settings

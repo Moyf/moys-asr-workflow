@@ -757,7 +757,9 @@ export function initLauncherPostprocess(launcherRuntime) {
         if (!field.value.trim()) field.placeholder = fallbackMask;
         return;
       }
+      if (hasLlmDraft()) return;
       const item = provider(providerId);
+      if (result.baseUrl && result.baseUrl !== $("llmBaseUrl").value.trim()) return;
       item.maskedApiKey = result.maskedApiKey || item.maskedApiKey;
       item.hasApiKey = Boolean(result.apiKey || item.hasApiKey);
       renderProviderKeyStatus(item);
@@ -2162,21 +2164,26 @@ export function initLauncherPostprocess(launcherRuntime) {
     return Boolean(item?.verified && (item?.apiKeyRequired === false || item?.hasApiKey !== false) && item?.hasBaseUrl !== false && item?.hasModel !== false);
   }
 
-  /** 后端是验证状态的权威来源：勾选被拦时先刷新缓存，避免过期标记误弹配置。 */
-  async function refreshPostprocessProviderStatus(isCurrent = () => true) {
+  function hasLlmDraft() {
+    return ["edited", "failed"].includes($("llmVerification").dataset.form);
+  }
+
+  async function refreshPostprocessProviderStatus(isCurrent = () => true, refreshForm = false) {
     const request = ++providerStatusRequest;
-    const result = await bridge("get_config");
-    if (!isCurrent() || request < providerStatusApplied) return;
+    const result = await bridge("get_config", { postprocessOnly: true });
+    if (!isCurrent() || request < providerStatusApplied) return false;
     const fresh = new Map(
       Array.isArray(result?.postprocessProviders)
         ? result.postprocessProviders.map((item) => [String(item?.id || ""), item])
         : []
     );
-    if (!fresh.size) return;
+    const providers = launcherRuntime.config?.postprocessProviders || [];
+    if (!fresh.size || providers.some(item => !fresh.has(item.id))) return false;
     providerStatusApplied = request;
-    (launcherRuntime.config?.postprocessProviders || []).forEach((item) => {
+    const previous = providers.find(item => item.selected)?.id;
+    providers.forEach((item) => {
       const next = fresh.get(String(item?.id || ""));
-      if (!next) return;
+      item.selected = Boolean(next.selected);
       for (const field of ["baseUrl", "model", "reasoningMode", "displayName", "label"]) {
         if (typeof next[field] === "string") item[field] = next[field];
       }
@@ -2187,7 +2194,53 @@ export function initLauncherPostprocess(launcherRuntime) {
       item.hasModel = Boolean(next.hasModel);
       if (typeof next.maskedApiKey === "string") item.maskedApiKey = next.maskedApiKey;
     });
-    renderProviderKeyStatus(provider());
+    const selected = providers.find(item => item.selected);
+    const followDefault = refreshForm && selected && selected.id !== previous && !hasLlmDraft();
+    const current = $("postprocessProvider").value;
+    fillProviderSelects(current);
+    if (followDefault && current === previous && !providerIdForTask(activeLlmOperation || $("postprocessOperation").value)
+        && customSlotVisibleInToolbox(selected)) $("postprocessProvider").value = selected.id;
+    if (refreshForm && !llmActionPending && !hasLlmDraft()) {
+      const formId = $("llmProvider").value;
+      renderProvider(followDefault && formId === previous ? selected.id : formId, { syncToolbox: false });
+    } else {
+      renderProviderKeyStatus(provider($("llmProvider").value));
+    }
+    launcherRuntime.refreshMultiRecognition?.();
+    renderAutoPostprocessState();
+    return true;
+  }
+
+  // Keep task-specific choices. Refresh their saved models, never submit the settings draft.
+  async function checkAiModels(ids) {
+    const before = new Map(ids.map(id => {
+      const { model, baseUrl } = provider(id);
+      return [id, { model, baseUrl }];
+    }));
+    try {
+      if (!await refreshPostprocessProviderStatus()) return { error: t("llm_refresh_failed") };
+    } catch {
+      return { error: t("llm_refresh_failed") };
+    }
+    const models = {};
+    const labels = [];
+    let changed = false;
+    for (const [id, old] of before) {
+      const item = provider(id);
+      if (item.id !== id) return { error: t("llm_refresh_failed") };
+      changed ||= old.model !== item.model || old.baseUrl !== item.baseUrl;
+      models[id] = item.model;
+      labels.push([providerLabel(item), item.model].filter(Boolean).join(" · "));
+    }
+    const label = labels.join(" / ");
+    return changed ? { error: t("llm_config_changed") + " " + label } : { models, label };
+  }
+
+  async function checkToolboxModel(id) {
+    const result = await checkAiModels([id]);
+    if (result.error) { setResult(result.error, "error"); return null; }
+    setResult(t("toolbox_status_starting") + " " + result.label);
+    return { expectedModel: result.models[id], expectedBaseUrl: provider(id).baseUrl };
   }
 
   /** 弹窗里验证/保存成功的供应商立即绑定到被拦截的步骤：门槛检查与弹窗验证不再是两个供应商。 */
@@ -2591,10 +2644,6 @@ export function initLauncherPostprocess(launcherRuntime) {
 
   async function runAiCleanup(paths, scriptPath) {
     const providerId = stepProviderId("cleanup");
-    if (!autoLlmReady(providerId)) {
-      setResult(t("toolbox_ai_cleanup_need_provider"), "error", { showAiSettings: true });
-      return;
-    }
     setFieldError("postprocessCleanupScriptPath", "");
     const operationId = beginAiPostprocessOperation();
     beginStreamOutput();
@@ -2602,9 +2651,16 @@ export function initLauncherPostprocess(launcherRuntime) {
     scrollToolboxContentToTop();
     let cancelled = false;
     try {
+      const expected = await checkToolboxModel(providerId);
+      if (!expected) return;
+      if (!autoLlmReady(providerId)) {
+        setResult(t("toolbox_ai_cleanup_need_provider"), "error", { showAiSettings: true });
+        return;
+      }
       const manualReview = $("postprocessManualReview").checked;
       if (manualReview) launcherRuntime.reviewWorkbench.watch("toolbox", true, paths.outputMode);
       const result = await bridge("run_ai_cleanup", {
+        ...expected,
         manualReview,
         ...paths,
         operationId,
@@ -3036,9 +3092,12 @@ export function initLauncherPostprocess(launcherRuntime) {
     scrollToolboxContentToTop();
     let cancelled = false;
     try {
+      const expected = await checkToolboxModel(item.id);
+      if (!expected) return;
       const manualReview = $("postprocessManualReview").checked;
       if (manualReview) launcherRuntime.reviewWorkbench.watch("toolbox", true, paths.outputMode);
       const payload = {
+        ...expected,
         ...(retry ? { retryId: retry.retryId } : {}),
         manualReview,
         ...paths,
@@ -3759,6 +3818,7 @@ export function initLauncherPostprocess(launcherRuntime) {
   $("llmSettingsSection").addEventListener("input", (event) => {
     if (event.target.id !== "llmProvider") renderLlmVerification("edited");
   });
+  $("llmReasoningMode").addEventListener("change", () => renderLlmVerification("edited"));
   $("llmCustomDisplayName").addEventListener("input", () => {
     updateCustomDisplayName($("llmCustomDisplayName").value);
     setFieldError("llmCustomDisplayName", "");
@@ -3928,6 +3988,11 @@ export function initLauncherPostprocess(launcherRuntime) {
       if (activeToolId) selectTool(activeToolId);
     }
   });
+  window.addEventListener("focus", () => {
+    if (!launcherRuntime.config?.postprocessProviders?.length || busy || llmActionPending) return;
+    void refreshPostprocessProviderStatus(() => !busy && !llmActionPending, true)
+      .catch(() => setSettingsSaveStatus(t("llm_refresh_failed"), "error"));
+  });
   window.addEventListener("mawlauncherready", initialize, { once: true });
   launcherRuntime.onPostprocessStatus = renderPostprocessStatus;
   launcherRuntime.onMediaToolLog = renderMediaToolLog;
@@ -3945,6 +4010,7 @@ export function initLauncherPostprocess(launcherRuntime) {
   };
   launcherRuntime.reviewWorkbench = createReviewWorkbench({ bridge, t, ready: () => launcherRuntime.backend !== "pending" });
   launcherRuntime.getAutoPostprocessPayload = autoPlanFromControls;
+  launcherRuntime.checkAiModels = checkAiModels;
   launcherRuntime.openDroppedMosp = (path) => {
     if (busy || mediaToolRunning) return false;
     toolboxOpenMode = "manual";

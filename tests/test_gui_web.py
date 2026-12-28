@@ -101,6 +101,29 @@ class GuiWebBridgeTests(CompactContainerAssertions, unittest.TestCase):
         prefs_patcher.start()
         self.addCleanup(prefs_patcher.stop)
 
+    def test_launcher_and_editor_share_effective_model_without_exposing_key(self) -> None:
+        from maw import editor_ai
+
+        provider = {"providerId": "custom", "baseUrl": "http://127.0.0.1:9001/v1"}
+        self.assertTrue(self.api.save_postprocess_settings({
+            **provider, "displayName": "Local", "model": "from-launcher",
+        })["ok"])
+        editor = editor_ai.read_settings(self.env_path)
+        self.assertEqual(editor["providerId"], "custom")
+        self.assertEqual(editor["model"], "from-launcher")
+        self.assertEqual(next(p["label"] for p in editor["providers"] if p["selected"]), "Local")
+        editor_ai.write_settings(self.env_path, {**provider, "model": "from-editor"})
+        refreshed = self.api.get_config({"postprocessOnly": True})
+        self.assertEqual(set(refreshed), {"postprocessProviders"})
+        current = next(p for p in refreshed["postprocessProviders"] if p["selected"])
+        self.assertEqual(current["model"], "from-editor")
+        self.assertNotIn("apiKey", current)
+
+    def test_ai_model_change_stops_toolbox_submission(self) -> None:
+        for run in (self.api.run_ai_cleanup, self.api.run_llm_postprocess):
+            result = run({"providerId": "deepseek", "expectedModel": "stale-model"})
+            self.assertEqual(result["code"], "llm_config_changed")
+
     def test_ai_cleanup_notes_reach_the_manual_request(self) -> None:
         with mock.patch("maw.gui_web.process_ai_cleanup", return_value=SimpleNamespace()) as cleanup:
             result = self.api.run_ai_cleanup({"scriptPath": str(self.root / "script.txt"),

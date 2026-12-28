@@ -89,7 +89,7 @@ def provider_payloads(env_path: Path) -> list[dict[str, Any]]:
         values = _provider_values(env_path, preset.id)
         payloads.append({
             "id": preset.id,
-            "label": preset.label,
+            "label": (file_values.get(f"{preset.env_prefix}_DISPLAY_NAME") if is_custom_slot(preset.id) else "") or preset.label,
             "baseUrl": values["baseUrl"],
             "model": values["model"],
             "reasoningMode": normalize_reasoning_mode(values["reasoningMode"]),
@@ -171,6 +171,13 @@ def write_settings(env_path: Path, payload: Mapping[str, Any]) -> dict[str, Any]
 
     save_env(env_path, updates)
     return read_settings(env_path)
+
+
+def task_llm_settings(env_path: Path, payload: Mapping[str, Any]) -> LlmSettings:
+    settings = resolve_llm_settings(env_path, payload.get("providerId") or None)
+    if not settings.matches_preview(payload):
+        raise ValueError("AI 配置已更新，请确认后重试。")
+    return settings
 
 
 def run_test_connection(
@@ -384,7 +391,7 @@ def run_ai_text_task(
     if len(cues) > TEXT_TASK_MAX_CUES:
         raise AiTaskError(f"一次最多处理 {TEXT_TASK_MAX_CUES} 条字幕，请分批选择。")
     report("connecting", 10)
-    settings = resolve_llm_settings(env_path, payload.get("providerId") or None)
+    settings = task_llm_settings(env_path, payload)
     if not settings.model:
         raise LlmClientError("该供应商还没有配置模型，请先在设置中填写模型。")
     if not settings.api_key and postprocess_api_key_required(settings.provider_id, settings.base_url):
@@ -505,7 +512,7 @@ def run_ai_smart_merge(
     if len(parts) > TEXT_TASK_MAX_CUES:
         raise AiTaskError(f"一次最多合并 {TEXT_TASK_MAX_CUES} 条字幕。")
     report("connecting", 10)
-    settings = resolve_llm_settings(env_path, payload.get("providerId") or None)
+    settings = task_llm_settings(env_path, payload)
     if not settings.model:
         raise LlmClientError("该供应商还没有配置模型，请先在设置中填写模型。")
     if not settings.api_key and postprocess_api_key_required(settings.provider_id, settings.base_url):

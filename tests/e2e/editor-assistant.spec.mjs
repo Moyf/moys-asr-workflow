@@ -1,5 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { join } from 'node:path';
+import { launcherFixtureUrl } from '../helpers/launcher-browser-fixture.mjs';
+import { disableLauncherStartupCard, openLauncherStorageFixture } from './launcher-ready.mjs';
 import { cleanupTempDir, disableOnboarding, findFreePort, makeTempDir, startBlankServer } from './helpers.mjs';
 
 let directory, server;
@@ -57,6 +59,91 @@ async function start(page, results) {
   return { calls, saved, terms };
 }
 const cues = page => page.evaluate(() => AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments.map(c => c.text));
+
+test('Launcher and Editor refresh saved models on focus without sending drafts or stale requests', async ({ page, context }, info) => {
+  const { calls } = await start(page);
+  const shared = { id: 'custom', label: 'Test', model: 'first', baseUrl: 'http://127.0.0.1:1234/v1', reasoningMode: 'auto' };
+  await page.route('**/api/ai/settings', route => {
+    if (route.request().method() === 'POST') shared.model = route.request().postDataJSON().model;
+    return route.fulfill({ json: { ok: true, providerId: shared.id, providers: [shared] } });
+  });
+  const launcher = await context.newPage();
+  await disableLauncherStartupCard(launcher);
+  await openLauncherStorageFixture(launcher, launcherFixtureUrl());
+  await launcher.exposeFunction('sharedProvider', model => {
+    if (model) shared.model = model;
+    return shared;
+  });
+  await launcher.evaluate(() => {
+    const app = window.MAWLauncher, original = app.callBackend;
+    window.submitted = [];
+    app.callBackend = async (method, payload) => {
+      if (method === 'run_llm_postprocess') {
+        window.submitted.push(payload);
+        return { ok: false, code: 'toolbox_failed', detail: 'end of fixture' };
+      }
+      const result = await original(method, payload);
+      if (method === 'get_config') Object.assign(result.postprocessProviders.find(p => p.id === 'custom'), await window.sharedProvider());
+      if (method === 'save_postprocess_settings' && result.ok) await window.sharedProvider(payload.model);
+      return result;
+    };
+    app.openToolboxAiProcessing();
+  });
+  const focus = async target => {
+    await target.bringToFront();
+    await target.evaluate(() => window.dispatchEvent(new Event('focus')));
+  };
+  await launcher.locator('#toolboxProofreadTab').click();
+  await launcher.locator('#openLlmSettings').click();
+  await launcher.locator('#llmProvider').selectOption('custom');
+  await focus(launcher);
+  await expect(launcher.locator('#llmModel')).toHaveValue('first');
+  await launcher.locator('#llmModel').fill('from-launcher');
+  await launcher.locator('#saveLlmSettings').click();
+  await expect.poll(() => shared.model).toBe('from-launcher');
+  await focus(page);
+  await page.locator('#editor-settings-toggle').click();
+  await page.locator('#editor-settings-tab-ai').click();
+  await expect(page.locator('#ai-model-input')).toHaveValue('from-launcher');
+  await page.locator('#ai-model-input').fill('from-editor');
+  shared.model = 'external';
+  await page.evaluate(() => new Promise(resolve => {
+    document.addEventListener('mawe:ai-settings-updated', () => resolve(), { once: true });
+    window.dispatchEvent(new Event('focus'));
+  }));
+  await expect(page.locator('#ai-model-input')).toHaveValue('from-editor');
+  await page.locator('#ai-settings-save').click();
+  await expect.poll(() => shared.model).toBe('from-editor');
+  await page.locator('#editor-settings-close').click();
+  await focus(launcher);
+  await expect(launcher.locator('#llmModel')).toHaveValue('from-editor');
+  await launcher.locator('#llmModel').fill('unsaved');
+  shared.model = 'updated';
+  await focus(launcher);
+  await expect(launcher.locator('#postprocessProvider option:checked')).toContainText('updated');
+  await expect(launcher.locator('#llmModel')).toHaveValue('unsaved');
+  await launcher.locator('#asrApiSheet footer button').click();
+  await launcher.locator('#toolboxInputPath').fill('source.mosp');
+  shared.model = 'late';
+  await launcher.locator('#runLlmPostprocess').click();
+  await expect(launcher.locator('#toolboxResultText')).toContainText('late');
+  expect(await launcher.evaluate(() => window.submitted)).toEqual([]);
+  await launcher.locator('#runLlmPostprocess').click();
+  await expect.poll(() => launcher.evaluate(() => window.submitted[0]?.expectedModel)).toBe('late');
+  await launcher.screenshot({ path: info.outputPath('shared-launcher.png') });
+  await focus(page);
+  await page.locator('#moy-assistant').click();
+  await expect(page.locator('#moy-model')).toHaveText('Test · late');
+  await page.locator('#moy-input').fill('核对这一句');
+  shared.model = 'latest';
+  await page.locator('#moy-submit').click();
+  await expect(page.locator('#moy-model')).toHaveText('Test · latest');
+  await expect(page.locator('#moy-input')).toHaveValue('核对这一句');
+  expect(calls).toHaveLength(0);
+  await page.locator('#moy-dialog').screenshot({ path: info.outputPath('shared-editor.png') });
+  await page.locator('#moy-submit').click();
+  await expect.poll(() => calls[0]?.payload.expectedModel).toBe('latest');
+});
 
 test('project context, optional sticker, scoped chat and editable suggestions', async ({ page }, info) => {
   const { calls } = await start(page);

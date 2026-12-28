@@ -322,6 +322,7 @@
   "ui.ai.lab.chat.wait": "返信を待っています…",
   "ui.ai.lab.check": "校正",
   "ui.ai.lab.check.settings": "AI 設定を確認してください",
+  "ui.ai.settings.changed": "AI 設定が変更されました。モデルを確認して再試行してください。",
   "ui.ai.lab.combo": "まとめて処理",
   "ui.ai.lab.combo.changed": "プロジェクト、字幕またはリンクが変更されました",
   "ui.ai.lab.combo.example": "例として、方言を残し、誤字のみを校正",

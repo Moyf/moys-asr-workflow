@@ -121,6 +121,9 @@ function createContext({ elements = {}, storedPrompts = null } = {}) {
     storage: { getItem: () => storedPrompts ? JSON.stringify(storedPrompts) : null, setItem() {} },
     server: {
       fetch: async (url, options = {}) => {
+        if (url === '/api/ai/settings' && !elements['ai-provider-select']) {
+          return respond(200, { ok: true, providerId: 'local', providers: [{ id: 'local', model: 'fixture' }] });
+        }
         state.fetches.push({ url, method: options.method || 'GET', body: options.body ? JSON.parse(options.body) : null });
         const entry = state.responses.shift();
         if (!entry) throw new Error(`未预期的请求：${options.method || 'GET'} ${url}`);
@@ -553,6 +556,7 @@ test('提交阶段取消后，迟到的任务会被取消且不影响新任务',
   const response = new Promise(resolve => { release = resolve; });
   state.responses.push({ deferred: true, promise: response });
   const previous = win.MaweAiTasks.begin('ai-bold', {}, '旧任务');
+  await flush();
   const rejected = assert.rejects(previous, /已取消/);
   await win.MaweAiTasks.cancelCurrent();
   await assert.rejects(win.MaweAiTasks.begin('ai-bold'), /已有 AI 任务/);
@@ -1278,6 +1282,7 @@ for (const failure of ['network', 'timeout']) {
     let failCancel;
     state.responses.push({ deferred: true, promise: new Promise(resolve => { submit = resolve; }) });
     const result = win.MaweAiTasks.begin('ai-bold');
+    await flush(); // reach the deferred POST after model preflight
     let settled = false;
     result.then(() => { settled = true; }, () => { settled = true; });
     await win.MaweAiTasks.cancelCurrent();
@@ -1323,6 +1328,7 @@ test('submission cancellation settles only after late task cancellation succeeds
   let submit;
   state.responses.push({ deferred: true, promise: new Promise(resolve => { submit = resolve; }) });
   const result = win.MaweAiTasks.begin('ai-bold');
+  await flush();
   const cancelled = assert.rejects(result, /已取消/);
   await win.MaweAiTasks.cancelCurrent();
   assert.ok(win.MaweAiTasks.active);
@@ -1339,6 +1345,7 @@ test('submission failure after cancel intent reports the submission error', asyn
   let rejectSubmit;
   state.responses.push({ deferred: true, promise: new Promise((_, reject) => { rejectSubmit = reject; }) });
   const result = win.MaweAiTasks.begin('ai-bold');
+  await flush();
   const failed = assert.rejects(result, /submission failed/);
   await win.MaweAiTasks.cancelCurrent();
   rejectSubmit(new Error('submission failed'));

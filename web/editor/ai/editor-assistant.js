@@ -230,19 +230,38 @@ export function wireMoyAssistant(openSettings) {
       void submit();
     }
   });
+  function modelScope() {
+    const item = MaweAiSettings.selectedProvider();
+    return JSON.stringify([item?.id, item?.model, item?.baseUrl, projectAiContext(),
+      cues.map(({ id, text }) => [id, text])]);
+  }
+  function showModel() {
+    el('model').textContent = MaweAiSettings.modelLabel() || tr('请检查 AI 设置');
+  }
+  document.addEventListener('mawe:ai-settings-updated', () => {
+    if (!dialog.open) return;
+    showModel();
+    const next = modelScope();
+    if (scopeKey === next) return;
+    // Keep unsent input but never carry a conversation to a different endpoint.
+    scopeKey = next;
+    version++;
+    pending = false;
+    history = [];
+    renderChat();
+    update();
+    text('status', 'AI 配置已更新，请确认后重试。');
+  });
   const open = (indices = [...MaweState.selection.indices('main')], initialMode = 'chat') => {
     if (!MaweAiSettings.aiEnabled()) { openSettings(); return; }
     targets = [...indices].sort((a, b) => a - b);
     cues = MaweAiTextTasks.collectTaskCues(targets);
-    const settings = MaweAiSettings.serverSettings;
-    const provider = settings?.providers?.find(p => p.id === settings.providerId);
-    const key = JSON.stringify([settings?.providerId, provider?.model, projectAiContext(),
-      cues.map(({ id, text }) => [id, text])]);
+    const key = modelScope();
     if (scopeKey !== key || (binding && !MaweAiTextTasks.taskContextCurrent(binding))) reset();
     scopeKey = key;
     binding = MaweAiTextTasks.captureTaskContext();
     el('count').textContent = tr('已选主字幕') + ' · ' + cues.length;
-    el('model').textContent = provider?.model || tr('请检查 AI 设置');
+    showModel();
     el('excerpt').textContent = cues.slice(0, 3).map(cue => cue.text).join('\n').slice(0, 220)
       + (cues.length > 3 ? '…' : '');
     dialog.showModal();

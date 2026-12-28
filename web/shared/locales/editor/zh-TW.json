@@ -322,6 +322,7 @@
   "ui.ai.lab.chat.wait": "等待回覆…",
   "ui.ai.lab.check": "校對",
   "ui.ai.lab.check.settings": "請檢查 AI 設定",
+  "ui.ai.settings.changed": "AI 設定已更新，請確認後重試。",
   "ui.ai.lab.combo": "組合處理",
   "ui.ai.lab.combo.changed": "工程、字幕或綁定已修改",
   "ui.ai.lab.combo.example": "例如，只校對錯字，保留方言",

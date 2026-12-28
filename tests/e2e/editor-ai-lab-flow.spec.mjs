@@ -40,7 +40,7 @@ test.beforeAll(async () => {
     const data = JSON.parse(body.toString('utf8'));
     const [row] = JSON.parse(data.messages[1].content);
     const type = row.atoms ? 'combo' : row.id === 'answer' ? 'chat' : 'edit';
-    requests.push({ type, messages: data.messages });
+    requests.push({ type, model: data.model, messages: data.messages });
     const answer = type === 'combo' ? {
       atoms: row.atoms.map(a => ({ id: a.id, text: a.text.replace('达分奇', '达芬奇') })),
       end_ids: row.atoms.map(a => a.id), bold: [],
@@ -88,7 +88,7 @@ test('chat, proofread, shared preset and timed split via the local service', asy
   const before = await projected(page);
   await page.evaluate(() => MaweSelection.selectRange(0, 0));
   await page.locator('#moy-assistant').click();
-  await expect(page.locator('#moy-model')).toHaveText('fixture');
+  await expect(page.locator('#moy-model')).toHaveText(/.+ · fixture/);
   await page.locator('#moy-input').fill('什么软件？');
   await page.locator('#moy-submit').click();
   await expect(page.locator('#moy-messages')).toContainText('这是剪辑软件。');
@@ -114,6 +114,7 @@ test('chat, proofread, shared preset and timed split via the local service', asy
   await page.locator('#moy-submit').click();
   await expect(page.locator('#ai-preview-dialog')).toBeVisible();
   expect(requests.map(r => r.type)).toEqual(['chat', 'edit', 'combo']);
+  expect(requests.map(r => r.model)).toEqual(['fixture', 'fixture', 'fixture']);
   expect(JSON.stringify(requests)).not.toContain('未选字幕');
   for (const r of requests.slice(1)) expect(JSON.stringify(r)).toContain('剪辑课程');
   expect(await projected(page)).toEqual(before);

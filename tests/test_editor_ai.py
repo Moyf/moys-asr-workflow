@@ -39,6 +39,15 @@ class EditorAiSettingsTests(unittest.TestCase):
             if key.startswith("MAW_POSTPROCESS_") or key == "DASHSCOPE_API_KEY":
                 os.environ.pop(key, None)
 
+    def test_task_rechecks_preview_before_provider_call(self) -> None:
+        editor_ai.write_settings(self.env_path, {"providerId": "custom", "model": "current",
+                                                "baseUrl": "http://127.0.0.1:9001/v1"})
+        payload = {"providerId": "custom", "expectedModel": "current", "expectedBaseUrl": "http://127.0.0.1:9001/v1"}
+        self.assertEqual(editor_ai.task_llm_settings(self.env_path, payload).model, "current")
+        for change in ({"expectedModel": "old"}, {"expectedBaseUrl": "http://127.0.0.1:9002/v1"}):
+            with self.assertRaisesRegex(ValueError, "AI 配置已更新"):
+                editor_ai.task_llm_settings(self.env_path, {**payload, **change})
+
     def test_read_settings_defaults_to_deepseek_and_lists_all_presets(self) -> None:
         payload = editor_ai.read_settings(self.env_path)
         self.assertEqual(payload["providerId"], "deepseek")

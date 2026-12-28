@@ -341,6 +341,7 @@ async function init() {
   applyTheme();
   state.config.zoomPercent = applyZoomPercent(state.config.zoomPercent);
   launcherRuntime.config = state.config;
+  launcherRuntime.refreshMultiRecognition = multiRecognition.refresh;
   syncHtmlMenu();
   refreshLanguagePreference(state.config.guiLang);
   if (state.config.firstLauncherRun && !localePolicy.normalizePreference(state.config.guiLang)) {
