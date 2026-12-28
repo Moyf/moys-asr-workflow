@@ -80,6 +80,7 @@ function createCoreAdapters(win) {
 
 function createContext({ elements = {}, storedPrompts = null } = {}) {
   const context = {
+    performance,
     TextDecoder, TextEncoder, Uint8Array, AbortController, crypto: webcrypto,
     MAWE_I18N: undefined, MaweProjectMediaInputs: undefined, MaweProjectLoad: undefined,
     MaweDom: undefined, MaweInlineEdit: undefined, MaweCuePanelState: undefined,

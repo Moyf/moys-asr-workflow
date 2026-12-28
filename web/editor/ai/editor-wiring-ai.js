@@ -1,3 +1,4 @@
+import { wireAiActivity } from './editor-ai-activity.js';
 // AI 功能接线：设置面板事件、进度浮条取消按钮与 MaweAi 公共门面。
 // 门面（aiEnabled / appendContextMenu / begin）供右键菜单与后续任务入口
 // 统一调用；各能力分别委托给 MaweAiSettings 与 MaweAiTasks。
@@ -67,10 +68,13 @@ export function initMaweAiWiring() {
 
 
   function wireSettingsControls() {
+    document.addEventListener('mawe:ai-preference-error', () => {
+      MaweHint.flashHint(MAWE_I18N.translateText('AI 开关仅在本次生效，未能保存到本机。'), 'warning');
+    });
     const refreshJev = wireJevSettings(jev => MaweAiSettings.saveSettings({ jev }));
     const saving = () => element('ai-settings-save')?.matches(':disabled');
     document.addEventListener('mawe:ai-settings-updated', () => {
-      refreshJev(MaweAiSettings.serverSettings?.jev);
+      refreshJev(MaweAiSettings.serverSettings?.jev, false, MaweAiSettings.serverSettings?.providers);
       if (!saving() && !MaweAiSettings.hasDraft) MaweAiSettings.fillSettingsPanel();
     });
     window.addEventListener('focus', () => {
@@ -86,7 +90,7 @@ export function initMaweAiWiring() {
     if (toggle) {
       toggle.checked = MaweSettings.EDITOR_SETTINGS.aiEnabled === true;
       toggle.addEventListener('change', () => {
-        MaweSettings.updateEditorSettings({ aiEnabled: toggle.checked });
+        MaweAiSettings.savePreference('aiEnabled', toggle.checked);
         MaweHint.flashHint(MAWE_I18N.translateText(toggle.checked ? '已启用内置 AI 功能' : '已关闭内置 AI 功能；外部访问需另行撤销授权'), 'success');
       });
     }
@@ -150,6 +154,7 @@ export function initMaweAiWiring() {
   wireProjectAiContext();
   const openAssistant = wireMoyAssistant(openSettings);
   wireSuggestionDrafts(MaweAiPreview);
+  wireAiActivity();
   // 启动即预取一次设置：右键菜单与后续任务入口可用 provider 列表判断状态；
   // file:// 打开时 fetchSettings 返回 null，静默跳过。
   if (MaweAiSettings.serverAvailable()) {

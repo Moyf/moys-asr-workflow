@@ -30,7 +30,7 @@ async function start(page, results, jev = { provider: 'typesafe', model: 'jev-la
   });
   await page.route('**/api/ai/tasks', route => route.fulfill({ json: {
     ok: true, tasks: calls.map(({ kind }, i) => ({ id: String(i + 1), status: 'done',
-      result: kind === 'ai-chat' ? { answer: '这里的达芬奇指剪辑软件。' }
+      result: kind === 'ai-chat' ? { answer: '在改字幕中点拆分字幕，检查断点后应用。', references: [{ section: '编辑器指南', text: '主轨字幕拆分方法' }] }
         : kind === 'jev-spacing' ? { separator: ' ' }
         : kind === 'ai-combo' ? { decisions: [{ action: 'resegment' }, { action: 'resegment' }], segments: [
           { id: 'a', start: 1000, end: 1400, text: '试试' },
@@ -49,7 +49,9 @@ async function start(page, results, jev = { provider: 'typesafe', model: 'jev-la
     ] }, '课堂.mosp');
     MaweSelection.selectRange(0, 1);
   });
-  await expect(page.locator('#moy-assistant')).toBeHidden();
+  const prefs = await page.evaluate(() => MaweBoot.SERVER_CONFIG.aiPreferences);
+  if (!prefs.aiAssistant || !prefs.aiEnabled) await expect(page.locator('#moy-assistant')).toBeHidden();
+  else await expect(page.locator('#moy-assistant')).toBeVisible();
   await page.locator('#editor-settings-toggle').click();
   await page.locator('#editor-settings-tab-ai').click();
   await page.locator('#ai-feature-toggle').check();
@@ -74,7 +76,9 @@ test('Jev settings survive reload in the isolated server without saving the chat
   await openSettings();
   await expect(page.locator('#jev-empty')).toBeVisible();
   await page.locator('#ai-model-input').fill('unsaved-demo');
-  await expect(page.locator('#jev-provider')).toHaveValue('bailian');
+  await expect(page.locator('#jev-provider')).toHaveValue('deepseek');
+  await expect(page.locator('#jev-reasoning')).toHaveValue('low');
+  await page.locator('#jev-provider').selectOption('bailian');
   await expect(page.locator('#jev-missing')).toBeVisible();
   await expect(page.locator('#jev-key')).toBeHidden();
   await page.locator('#jev-provider').selectOption('typesafe');
@@ -121,6 +125,9 @@ test('Jev automatic spacing applies C and adjacent shortcuts without preview, pr
   expect(calls[0].payload).toEqual({ automatic: true, expectedProvider: 'bailian', expectedModel: 'decision-model',
     expectedHost: host, left: '试试达分奇', right: '的剪辑工具' });
   await expect(page.locator('#ai-preview-open')).toBeHidden();
+  const toast = page.locator('#hint-stack .hint-card').filter({hasText: 'AI 智能合并（空格分隔）'});
+  await expect(toast.locator('.hint-detail')).toHaveText('试试达分奇 的剪辑工具');
+  await expect(page.locator('#ai-task-progress')).toBeHidden();
   const quick = page.locator('.waveform-cue-quick-edit textarea');
   await expect(quick).toBeVisible();
   expect(await quick.evaluate(el => el.selectionStart)).toBe('试试达分奇 '.length);
@@ -136,7 +143,48 @@ test('Jev automatic spacing applies C and adjacent shortcuts without preview, pr
   await page.keyboard.press('Control+Shift+a');
   await expect.poll(() => cues(page)).toEqual(['试试达分奇的剪辑工具']);
   await expect(quick).toBeHidden();
+  const joined = page.locator('#hint-stack .hint-card').filter({hasText:'AI 智能合并（直接合并）'});
+  await expect(joined.locator('.hint-detail')).toHaveText('试试达分奇的剪辑工具');
+  await expect(joined.locator('.hint-undo')).toHaveCount(0);
   expect(calls).toHaveLength(2);
+});
+
+test('Jev toast removes just the new space, retaining the merged cue and its timings', async ({ page }, info) => {
+  const { calls } = await start(page, undefined, { provider: 'typesafe', model: 'jev-latest', hasApiKey: true, autoSpacing: true });
+  await page.evaluate(() => {
+    const segments = [
+      { id:'a', text:'New York', start:1000, end:2000 }, { id:'b', text:'City Hall', start:2000, end:3000 },
+    ].map(cue => ({ ...cue, items: [{ text:cue.text, start:cue.start, end:cue.end }] }));
+    MaweProjectLoad.applyCanonicalProject({schema:'moy.asr.project.v1', media:'', segments}, 'demo.mosp');
+    MaweSelection.selectRange(0, 1);
+  });
+  await page.keyboard.press('c');
+  const toast = page.locator('#hint-stack .hint-card').filter({hasText:'AI 智能合并（空格分隔）'});
+  await expect(toast.locator('.hint-detail')).toHaveText('New York City Hall');
+  await toast.screenshot({path: info.outputPath('spacing-toast.png')});
+  await toast.getByRole('button', {name:'撤销', exact:true}).click();
+  await expect.poll(() => cues(page)).toEqual(['New YorkCity Hall']);
+  await expect(page.locator('#cue-panel-text')).toHaveValue('New YorkCity Hall');
+  expect(await page.evaluate(() => AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments[0])).toMatchObject({
+    start: 1000, end: 3000, items:[{text:'New York', start:1000, end:2000}, {text:'City Hall', start:2000, end:3000}],
+  });
+  await page.evaluate(() => MaweHistory.performUndo());
+  expect(await cues(page)).toEqual(['New York City Hall']);
+  await page.evaluate(() => MaweHistory.performUndo());
+  expect(await cues(page)).toEqual(['New York','City Hall']);
+  expect(calls).toHaveLength(1);
+});
+
+test('Jev toast never removes a space after newer edits', async ({ page }) => {
+  await start(page, undefined, { provider: 'typesafe', model: 'jev-latest', hasApiKey: true, autoSpacing: true });
+  await page.evaluate(() => MaweSettings.updateEditorSettings({ quickEditAfterMerge: false }));
+  await page.keyboard.press('c');
+  const undo = page.locator('#hint-stack .hint-undo');
+  await expect(undo).toBeEnabled();
+  await page.locator('#cue-panel-text').fill('保留 手动输入');
+  await page.locator('#cue-panel-text').press('Tab');
+  await expect(undo).toBeDisabled();
+  expect(await cues(page)).toEqual(['保留 手动输入']);
 });
 
 test('Jev automatic spacing ignores a late decision after an edit and honors local fallback', async ({ page }) => {
@@ -147,27 +195,132 @@ test('Jev automatic spacing ignores a late decision after an edit and honors loc
     tasks: [{ id: String(calls.length), status: done ? 'done' : 'running',
       result: calls.length === 1 ? { separator: ' ' } : { useLocal: true } }] } }));
   await page.keyboard.press('c');
+  expect(await cues(page)).toEqual(['试试达分奇的剪辑工具']);
   await expect.poll(() => calls.length).toBe(1);
-  await page.keyboard.press('c');
-  await page.evaluate(() => { AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments[0].text = '手动修改'; });
+  await page.locator('#cue-panel-text').fill('手动修改');
+  await page.locator('#cue-panel-text').press('Tab');
+  await expect(page.locator('#ai-task-progress')).toBeVisible();
   done = true;
-  await expect(page.locator('#ai-task-progress')).toHaveClass(/is-error/);
-  expect(await cues(page)).toEqual(['手动修改', '的剪辑工具']);
+  await expect(page.locator('#ai-task-progress')).toBeHidden();
+  expect(await cues(page)).toEqual(['手动修改']);
   expect(calls).toHaveLength(1);
+  await page.evaluate(() => {
+    MaweHistory.performUndo();
+    MaweHistory.performUndo();
+    MaweSelection.selectRange(0, 1);
+  });
   await page.keyboard.press('c');
-  await expect.poll(() => cues(page)).toEqual(['手动修改的剪辑工具']);
-  expect(calls).toHaveLength(2);
+  await expect.poll(() => calls.length).toBe(2);
+  await expect(page.locator('#hint-stack')).toContainText('AI 未给出判断');
+  expect(await cues(page)).toEqual(['试试达分奇的剪辑工具']);
 });
 
-test('Jev automatic spacing limits disclosure and cancellation leaves both cues untouched', async ({ page }) => {
+test('delayed spacing updates the local junction but never an edited quick popup or undone merge', async ({ page }) => {
+  const { calls } = await start(page, undefined, { provider: 'typesafe', model: 'jev-latest', hasApiKey: true, autoSpacing: true });
+  let done = false;
+  await page.route('**/api/ai/tasks', route => route.fulfill({ json: { ok: true,
+    tasks: [{ id: String(calls.length), status: done ? 'done' : 'running', result: { separator: ' ' } }] } }));
+  const quick = page.locator('.waveform-cue-quick-edit textarea');
+  for (const action of ['apply', 'undo', 'edit']) {
+    done = false;
+    await page.evaluate(() => MaweSelection.selectRange(0, 1));
+    await page.keyboard.press('c');
+    expect(await cues(page)).toEqual(['试试达分奇的剪辑工具']);
+    await expect(quick).toHaveValue('试试达分奇的剪辑工具');
+    if (action === 'edit') await quick.fill('保留此次修改');
+    if (action === 'undo') await quick.press('Control+z');
+    await expect(page.locator('#ai-task-progress')).toBeVisible();
+    done = true;
+    await expect(page.locator('#ai-task-progress')).toBeHidden();
+    if (action === 'edit') {
+      await expect(quick).toHaveValue('保留此次修改');
+      await quick.press('Escape');
+      expect(await cues(page)).toEqual(['保留此次修改']);
+      break;
+    }
+    if (action === 'apply') {
+      await expect(quick).toHaveValue('试试达分奇 的剪辑工具');
+      await quick.press('Escape');
+      await page.evaluate(() => MaweHistory.performUndo());
+    }
+    expect(await cues(page)).toEqual(['试试达分奇', '的剪辑工具']);
+  }
+});
+
+test('queued spacing keeps both merges immediate and leaves the newer quick edit alone', async ({ page }) => {
+  const { calls } = await start(page, undefined, { provider: 'typesafe', model: 'jev-latest', hasApiKey: true, autoSpacing: true });
+  let done = false;
+  await page.route('**/api/ai/tasks', route => route.fulfill({ json: { ok: true,
+    tasks: [{ id: String(calls.length), status: done ? 'done' : 'running', result: { separator: ' ' } }] } }));
+  await page.evaluate(() => {
+    MaweProjectLoad.applyCanonicalProject({ schema: 'moy.asr.project.v1', media: '',
+      segments: ['一', '二', '三', '四'].map((text, index) => ({
+        id: 'cue-' + index, start: index * 1000, end: (index + 1) * 1000, text,
+      })),
+    }, '连续合并.mosp');
+    MaweSelection.selectRange(0, 1);
+  });
+  const quick = page.locator('.waveform-cue-quick-edit textarea');
+  await page.keyboard.press('c');
+  await expect(quick).toHaveValue('一二');
+  await quick.press('Escape');
+  await expect.poll(() => calls.length).toBe(1);
+  await page.evaluate(() => {
+    MaweSelection.selectOnly(1);
+    MaweSelection.selectRange(1, 2);
+  });
+  await page.keyboard.press('c');
+  await expect(quick).toHaveValue('三四');
+  expect(await cues(page)).toEqual(['一二', '三四']);
+  await quick.fill('第二处手动输入');
+  done = true;
+  await expect.poll(() => calls.length).toBe(2);
+  await page.waitForFunction(() => !MaweAiTasks.active);
+  expect(await cues(page)).toEqual(['一 二', '三四']);
+  await expect(quick).toHaveValue('第二处手动输入');
+  await quick.press('Escape');
+  expect(await cues(page)).toEqual(['一 二', '第二处手动输入']);
+});
+
+test('delayed direct join removes the configured local space and ignores a replacement project', async ({ page }) => {
+  const { calls } = await start(page, undefined, { provider: 'typesafe', model: 'jev-latest', hasApiKey: true, autoSpacing: true });
+  await page.evaluate(() => MaweSettings.updateEditorSettings({
+    quickEditAfterMerge: false, mergeJoinTextContinuous: ' ', mergeJoinTextWord: ' ',
+  }));
+  let done = false;
+  await page.route('**/api/ai/tasks', route => route.fulfill({ json: { ok: true,
+    tasks: [{ id: String(calls.length), status: done ? 'done' : 'running', result: { separator: '' } }] } }));
+  for (const switchProject of [false, true]) {
+    done = false;
+    await page.evaluate(() => MaweSelection.selectRange(0, 1));
+    await page.keyboard.press('c');
+    expect(await cues(page)).toEqual(['试试达分奇 的剪辑工具']);
+    await expect(page.locator('#ai-task-progress')).toBeVisible();
+    if (switchProject) {
+      await page.evaluate(() => MaweProjectLoad.applyCanonicalProject({
+        schema: 'moy.asr.project.v1', media: '', segments: [{ id: 'a', text: '保留新工程', start: 1000, end: 3000 }],
+      }, 'other.mosp'));
+    }
+    done = true;
+    await expect(page.locator('#ai-task-progress')).toBeHidden();
+    expect(await cues(page)).toEqual([switchProject ? '保留新工程' : '试试达分奇的剪辑工具']);
+    if (!switchProject) {
+      await page.evaluate(() => MaweHistory.performUndo());
+      expect(await cues(page)).toEqual(['试试达分奇', '的剪辑工具']);
+    }
+  }
+});
+
+test('Jev automatic spacing limits disclosure and cancellation retains the local merge', async ({ page }) => {
   const { calls } = await start(page, undefined, { provider: 'typesafe', model: 'jev-latest', hasApiKey: true, autoSpacing: true });
   await page.route('**/api/ai/tasks', route => route.fulfill({ json: { ok: true, tasks: [{ id: '1', status: 'running' }] } }));
   await page.route('**/api/ai/task/cancel', route => route.fulfill({ json: { ok: true } }));
   const left = 'private' + '🎬'.repeat(48), right = 'x'.repeat(48) + 'private';
   await page.evaluate(([left, right]) => {
-    const [a,b] = AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments;
-    a.text = left;
-    b.text = right;
+    MaweProjectLoad.applyCanonicalProject({schema:'moy.asr.project.v1', media:'', segments:[
+      { id:'a', text:left, start:1000, end:2000 }, { id:'b', text:right, start:2000, end:3000 },
+    ]}, 'demo.mosp');
+    MaweSelection.selectRange(0, 1);
   }, [left, right]);
   await page.keyboard.press('c');
   await expect.poll(() => calls.length).toBe(1);
@@ -175,7 +328,8 @@ test('Jev automatic spacing limits disclosure and cancellation leaves both cues 
   expect(JSON.stringify(calls)).not.toContain('private');
   await page.locator('#ai-task-progress-cancel').click();
   await expect(page.locator('#ai-task-progress-label')).toContainText('已取消');
-  expect(await cues(page)).toEqual([left, right]);
+  expect(await cues(page)).toHaveLength(1);
+  expect((await cues(page))[0].replace(' ', '')).toBe(left + right);
 });
 
 test('Jev automatic spacing skips existing whitespace, disabled AI and speaker conflicts', async ({ page }) => {
@@ -205,7 +359,7 @@ test('Jev automatic spacing skips existing whitespace, disabled AI and speaker c
   expect(calls).toHaveLength(0);
 });
 
-test('Bailian confirms the selected workspace before merging adjacent cues', async ({ page }, info) => {
+test('Bailian shows the selected workspace before manual preview without a confirmation popup', async ({ page }, info) => {
   const host = 'llm-example.cn-beijing.maas.aliyuncs.com';
   const { calls } = await start(page, undefined, { provider: 'bailian', model: 'decision-model',
     hasApiKey: true, hasBailianKey: true, bailianHost: host, hasTypeSafeKey: false });
@@ -221,12 +375,13 @@ test('Bailian confirms the selected workspace before merging adjacent cues', asy
   await page.evaluate(() => MaweContextMenus.showContextMenu(100, 100, 0));
   const actions = page.locator('.ctxmenu-submenu.ai-actions');
   await actions.hover();
-  let consent = '';
-  page.once('dialog', d => { consent = d.message(); return d.accept(); });
-  await actions.getByRole('button', { name: /Jev/ }).click();
+  const entry = actions.getByRole('button', { name: /智能判断合并/ });
+  const hint = await entry.evaluate(el => el.title || el.dataset.title);
+  expect(hint).toContain(host);
+  expect(hint).toContain('decision-model');
+  expect(hint).toContain('48');
+  await entry.click();
   await page.locator('#ai-preview-open').click();
-  expect(consent).toContain(host);
-  expect(consent).toContain('decision-model');
   expect(calls[0].payload).toMatchObject({expectedProvider:'bailian',expectedModel:'decision-model',expectedHost:host});
   expect(calls[0].payload).not.toHaveProperty('apiKey');
   expect(await cues(page)).toEqual(['试试达分奇', '的剪辑工具']);
@@ -234,7 +389,7 @@ test('Bailian confirms the selected workspace before merging adjacent cues', asy
   await expect.poll(() => cues(page)).toEqual(['试试达分奇 的剪辑工具']);
 });
 
-test('Jev spacing requires consent, previews the separator alone and undoes both cues', async ({ page }, info) => {
+test('Jev manual preview shows the separator before applying and undoes both cues', async ({ page }, info) => {
   const { calls } = await start(page);
   await page.locator('#editor-settings-toggle').click();
   await page.locator('#editor-settings-tab-ai').click();
@@ -246,14 +401,10 @@ test('Jev spacing requires consent, previews the separator alone and undoes both
   await page.locator('#jev-settings').screenshot({ path: info.outputPath('editor-jev.png') });
   await page.locator('#editor-settings-panel').screenshot({ path: info.outputPath('editor-models.png') });
   await page.locator('#editor-settings-close').click();
-  for (const accept of [false, true]) {
-    await page.evaluate(() => MaweContextMenus.showContextMenu(100, 100, 0));
-    const actions = page.locator('.ctxmenu-submenu.ai-actions');
-    await actions.hover();
-    page.once('dialog', d => accept ? d.accept() : d.dismiss());
-    await actions.getByRole('button', { name: /Jev/ }).click();
-    if (!accept) expect(calls).toEqual([]);
-  }
+  await page.evaluate(() => MaweContextMenus.showContextMenu(100, 100, 0));
+  const actions = page.locator('.ctxmenu-submenu.ai-actions');
+  await actions.hover();
+  await actions.getByRole('button', { name: /智能判断合并/ }).click();
   await page.locator('#ai-preview-open').click();
   expect(calls).toHaveLength(1);
   expect(calls[0]).toMatchObject({ kind: 'jev-spacing', payload: { left: '试试达分奇', right: '的剪辑工具' } });
@@ -382,18 +533,225 @@ test('Launcher and Editor refresh saved models on focus without sending drafts o
   await focus(page);
   await page.locator('#moy-assistant').click();
   await expect(page.locator('#moy-model')).toHaveText('Test · late');
-  await page.locator('#moy-input').fill('核对这一句');
+  await page.locator('[data-moy-mode="chat"]').click();
+  await page.locator('#moy-input').fill('如何核对字幕？');
   shared.model = 'latest';
   await page.locator('#moy-submit').click();
   await expect(page.locator('#moy-model')).toHaveText('Test · latest');
-  await expect(page.locator('#moy-input')).toHaveValue('核对这一句');
+  await expect(page.locator('#moy-input')).toHaveValue('如何核对字幕？');
   expect(calls).toHaveLength(0);
   await page.locator('#moy-dialog').screenshot({ path: info.outputPath('shared-editor.png') });
   await page.locator('#moy-submit').click();
   await expect.poll(() => calls[0]?.payload.expectedModel).toBe('latest');
 });
 
-test('project context, optional sticker, scoped chat and editable suggestions', async ({ page }, info) => {
+test('AI correction maps 欧 and 卡 to one Orca block just like a manual edit, including undo', async ({ page }) => {
+  const before = '那最近用欧卡这款软件用了很久', after = before.replace('欧卡', 'Orca');
+  const items = ['那', '最近', '用', '欧', '卡', '这款软件', '用了', '很久'].map((text, i) => ({
+    text, start: 1000 + i * 300, end: 1280 + i * 300,
+  }));
+  await start(page, { a: after });
+  await page.evaluate(({ before, items }) => {
+    MaweProjectLoad.applyCanonicalProject({ schema: 'moy.asr.project.v1', media: '', segments: [
+      { id: 'a', start: 1000, end: 3400, text: before, items },
+    ] }, 'example.mosp');
+    MaweSelection.selectOnly(0);
+  }, { before, items });
+  const timing = page.locator('#word-timing-quick-toggle');
+  if (await timing.getAttribute('aria-pressed') !== 'true') await timing.click();
+  const labels = page.locator('.waveform-word-block[data-segment-idx="0"] .waveform-word-label');
+  const words = () => page.evaluate(() => AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments[0].items);
+  const original = await words();
+  const expected = [...original.slice(0, 3), {
+    text: 'Orca', start: items[3].start, end: items[4].end,
+    start_frame: original[3].start_frame, end_frame: original[4].end_frame,
+  }, ...original.slice(5)];
+  await expect(labels.filter({ hasText: /^欧$/ }).first()).toBeVisible();
+  await page.locator('#moy-assistant').click();
+  await page.locator('[data-moy-mode="edit"]').click();
+  await page.locator('#moy-input').fill('把欧卡改成 Orca');
+  await page.locator('#moy-submit').click();
+  await page.locator('#ai-preview-open').click();
+  await page.locator('#ai-preview-select-all').check();
+  expect(await words()).toEqual(original);
+  await page.locator('#ai-preview-apply').click();
+  await expect.poll(() => cues(page)).toEqual([after]);
+  expect(await words()).toEqual(expected);
+  await expect(labels.filter({ hasText: /^Orca$/ }).first()).toBeVisible();
+  await expect(labels.filter({ hasText: /^[欧卡]$/ })).toHaveCount(0);
+  await expect(page.locator('#hint-stack')).not.toContainText('未随文本更新');
+  await page.evaluate(() => MaweHistory.performUndo());
+  expect(await cues(page)).toEqual([before]);
+  expect(await words()).toEqual(original);
+  await page.locator('.cue[data-idx="0"]').click();
+  const panel = page.locator('#cue-panel-text');
+  await panel.fill(after);
+  await panel.blur();
+  expect(await words()).toEqual(expected);
+});
+
+test('Moy floats above the review bubble and both bottom-right toast stacks without blocking editing', async ({ page }, info) => {
+  await start(page);
+  const moy = page.locator('#moy-assistant'), panel = page.locator('#moy-dialog');
+  const bubble = page.locator('#ai-preview-open');
+  await moy.click();
+  await expect(panel).toHaveAttribute('aria-modal', 'false');
+  await page.locator('#moy-input').fill('请检查这段话');
+  await page.locator('.cue[data-idx="1"]').click();
+  await expect(panel).toBeVisible();
+  await expect(page.locator('#moy-count')).toContainText('1');
+  await expect(page.locator('#moy-excerpt')).toHaveText('的剪辑工具');
+  await page.locator('.cue[data-idx="0"]').click();
+  await expect(page.locator('#moy-excerpt')).toHaveText('试试达分奇');
+  await expect(page.locator('#moy-input')).toHaveValue('请检查这段话');
+  await page.locator('#moy-input').press('Escape');
+  await expect(panel).toBeHidden();
+  await expect(moy).toBeFocused();
+  await page.evaluate(() => MaweAiPreview.present({ label: '校对',
+    rows: [{ id: 'a', index: 0, before: '试试达分奇', after: '试试达芬奇' }], apply: () => ['a'],
+  }));
+  await expect(bubble).toHaveText('1 条 AI 处理待查看');
+  const shot = async name => {
+    const { width, height } = page.viewportSize();
+    const w = Math.min(width, name === 'moy-toast' ? 880 : 510), h = Math.min(height, 720);
+    await page.screenshot({ path: info.outputPath(name + '.png'), animations: 'disabled',
+      clip: { x: width - w, y: height - h, width: w, height: h } });
+  };
+  const gap = async (top, lower) => {
+    const a = await top.boundingBox(), b = await lower.boundingBox();
+    expect(Math.max(b.y - a.y - a.height, b.x - a.x - a.width, a.x - b.x - b.width)).toBeGreaterThanOrEqual(8);
+  };
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await moy.click();
+  await shot('moy-dark');
+  await gap(panel, moy);
+  await gap(panel, bubble);
+  await gap(bubble, moy);
+  await moy.click();
+  await page.evaluate(() => {
+    MaweHint.applyHintPosition('bottom-right');
+    MaweHint.flashHint('已保存工程', 'success', { durationMs: 0 });
+  });
+  const toast = page.locator('#hint-stack');
+  await gap(toast, bubble);
+  await gap(toast, moy);
+  await moy.click();
+  await page.mouse.move(20, 20);
+  await shot('moy-toast');
+  await gap(toast, panel);
+  await page.evaluate(() => MaweHint.flashHint('可以撤销此操作', 'info', { durationMs: 0, position: 'bottom-right' }));
+  const action = page.locator('#hint-stack-bottom-right');
+  for (const width of [2200, 1024, 800, 390]) {
+    await page.setViewportSize({ width, height: 720 });
+    const widthPx = await moy.locator('img').evaluate(img => parseFloat(getComputedStyle(img).width));
+    expect(widthPx).toBeCloseTo(Math.max(44, Math.min(128, width * .06)), 1);
+    for (const target of [toast, action]) {
+      await gap(target, panel);
+      await gap(target, bubble);
+      await gap(target, moy);
+    }
+    await gap(toast, action);
+    await gap(panel, moy);
+    await gap(bubble, moy);
+    expect(await panel.evaluate(el => el.getBoundingClientRect().top)).toBeGreaterThanOrEqual(8);
+  }
+  await page.evaluate(() => { document.documentElement.dataset.theme = 'light'; });
+  await shot('moy-compact');
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  expect(await bubble.evaluate(el => getComputedStyle(el).animationName)).toBe('none');
+  await moy.click();
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.locator('#editor-settings-toggle').click();
+  await page.locator('#editor-settings-tab-ai').click();
+  await page.locator('#ai-assistant-toggle').uncheck();
+  await page.locator('#editor-settings-close').click();
+  await expect(moy).toBeHidden();
+  await gap(action, bubble);
+  await gap(toast, bubble);
+  const box = await bubble.boundingBox();
+  expect(box.x + box.width).toBeCloseTo(1280 - 18);
+  await bubble.click();
+  await expect(page.locator('#ai-preview-dialog')).toBeVisible();
+});
+
+test('AI activity retains separate changes, follows undo and redo, and jumps by stable ID', async ({ page }, info) => {
+  const before = '呃，给他吧，来查看PR。', after = '呃，给它吧，来查看 PR。';
+  await start(page, { a: '试试达芬奇', b: after });
+  await page.evaluate(before => {
+    MaweProjectLoad.applyCanonicalProject({ schema: 'moy.asr.project.v1', media: '', segments: [
+      { id: 'a', text: '试试达分奇', start: 1000, end: 2000 },
+      { id: 'b', text: before, start: 289000, end: 292000 },
+    ] }, 'example.mosp');
+    MaweSelection.selectRange(0, 1);
+  }, before);
+  await page.locator('#moy-assistant').click();
+  await page.locator('[data-moy-mode="edit"]').click();
+  await page.locator('[data-moy-run="ai-proofread"]').click();
+  await page.locator('#ai-preview-open').click();
+  const preview = page.locator('#ai-preview-dialog');
+  await expect(preview.locator('.ai-preview-row').nth(1).locator('.remove')).toHaveText('他');
+  await preview.locator('.aim-manuscript').click();
+  const line = preview.locator('.aim-line').nth(1);
+  await expect(line.locator('del')).toHaveText('他');
+  expect(await line.locator('ins').allTextContents()).toEqual(['它', ' ']);
+  await preview.screenshot({ path: info.outputPath('review.png') });
+  await page.locator('#ai-preview-select-all').check();
+  await page.locator('#ai-preview-apply').click();
+  await expect.poll(() => cues(page)).toEqual(['试试达芬奇', after]);
+  const open = page.locator('#ai-activity-toggle'), activity = page.locator('#ai-activity');
+  const rows = activity.locator('.activity-row');
+  await open.click();
+  await expect(rows).toHaveCount(2);
+  await expect(rows.last().locator('del')).toHaveText('他');
+  await activity.screenshot({ path: info.outputPath('activity.png') });
+  expect(await activity.evaluate(dialog => dialog.querySelector('#ai-activity-list').getBoundingClientRect().top
+    - dialog.querySelector('.activity-note').getBoundingClientRect().bottom)).toBeGreaterThanOrEqual(8);
+  await page.evaluate(() => { document.documentElement.dataset.theme = 'light'; });
+  await activity.screenshot({ path: info.outputPath('activity-light.png') });
+  await page.keyboard.press('Escape');
+  await page.evaluate(() => MaweHistory.performUndo());
+  await open.click();
+  await expect(rows.last().locator('.activity-state')).toHaveText('已撤销');
+  await page.locator('#ai-activity-close').click();
+  await page.evaluate(() => {
+    MaweHistory.performRedo();
+    const segments = AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments;
+    segments.unshift({ id: 'earlier', text: '开头', start: 0, end: 500 });
+    MaweSelection.selectOnly(0);
+  });
+  await open.click();
+  await expect(rows.last().locator('.activity-state')).toHaveText('已重做');
+  await expect(rows.last().locator('strong')).toHaveText('#3');
+  await rows.last().click();
+  await expect(activity).toBeHidden();
+  expect(await page.evaluate(() => [...MaweState.selection.indices('main')])).toEqual([2]);
+  await expect(page.locator('#cue-panel-text')).toHaveValue(after);
+  await page.evaluate(() => AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments.pop());
+  await open.click();
+  await expect(rows.last()).toBeDisabled();
+  await page.keyboard.press('Escape');
+  await page.evaluate(() => MaweProjectLoad.applyCanonicalProject({ schema: 'moy.asr.project.v1', media: '',
+    segments: [{ id: 'b', text: '新工程', start: 0, end: 1500 }] }, 'next.mosp'));
+  await page.locator('#moy-assistant').click();
+  await page.locator('#moy-activity').click();
+  await expect(activity.locator('.activity-empty')).toBeVisible();
+});
+
+test('assistant uses the same split preview as the context menu and supports undo', async ({ page }) => {
+  const { calls } = await start(page, { a: '试试⎪达分奇' });
+  await page.evaluate(() => MaweSelection.selectOnly(0));
+  await page.locator('#moy-assistant').click();
+  await page.locator('[data-moy-run="ai-suggest-split"]').click();
+  await page.locator('#ai-preview-open').click();
+  expect(calls[0].kind).toBe('ai-suggest-split');
+  expect(await cues(page)).toEqual(['试试达分奇', '的剪辑工具']);
+  await page.locator('#ai-preview-apply').click();
+  await expect.poll(() => cues(page)).toEqual(['试试', '达分奇', '的剪辑工具']);
+  await page.evaluate(() => MaweHistory.performUndo());
+  await expect.poll(() => cues(page)).toEqual(['试试达分奇', '的剪辑工具']);
+});
+
+test('project context, optional sticker, software help and editable suggestions', async ({ page }, info) => {
   const { calls } = await start(page);
   await page.locator('#project-settings-toggle').click();
   await page.locator('#editor-settings-tab-project-ai').click();
@@ -407,20 +765,39 @@ test('project context, optional sticker, scoped chat and editable suggestions', 
   await page.screenshot({ path: info.outputPath('mascot.png') });
   await page.locator('#moy-assistant').click();
   await expect(page.locator('#moy-count')).toContainText('2');
-  await page.locator('#moy-input').fill('这里是什么软件？');
-  await page.locator('#moy-submit').click();
-  await expect(page.locator('#moy-messages')).toContainText('剪辑软件');
-  expect(calls[0].payload.projectContext).toBeUndefined();
-  await page.locator('#moy-input').fill('为什么？');
-  await page.locator('#moy-submit').click();
-  await expect(page.locator('#moy-messages p')).toHaveCount(4);
-  expect(calls[1].payload.history).toHaveLength(2);
-  await page.locator('#moy-dialog').screenshot({ path: info.outputPath('chat.png') });
+  await expect(page.locator('#moy-title')).toHaveText('AI 助手 小墨同学');
+  await expect(page.locator('.moy-tabs button')).toHaveText(['改字幕', '问一问', '组合处理']);
+  await expect(page.locator('[data-moy-mode="edit"]')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('[data-moy-run="ai-suggest-split"]')).toBeEnabled();
+  expect(await page.locator('.moy-quick').evaluate(el => parseFloat(getComputedStyle(el).gap))).toBeGreaterThanOrEqual(8);
   await page.locator('#moy-context').click();
   await page.locator('#project-ai-share').check();
   await page.locator('#project-settings-close').click();
   await page.locator('#moy-assistant').click();
-  await expect(page.locator('#moy-messages p')).toHaveCount(0);
+  await page.locator('[data-moy-mode="chat"]').click();
+  await expect(page.locator('#moy-count')).toBeHidden();
+  await expect(page.locator('#moy-excerpt')).toBeHidden();
+  await page.locator('#moy-dialog').screenshot({ path: info.outputPath('ask.png') });
+  await page.locator('#moy-examples button').first().click();
+  await expect(page.locator('#moy-input')).toHaveValue('如何拆分字幕？');
+  await page.locator('#moy-submit').click();
+  await expect(page.locator('#moy-messages')).toContainText('检查断点');
+  await page.locator('#moy-messages summary').click();
+  await expect(page.getByText('主轨字幕拆分方法')).toBeVisible();
+  expect(calls[0].payload.cues).toBeUndefined();
+  expect(calls[0].payload.projectContext).toBeUndefined();
+  await page.locator('.cue[data-idx="1"]').click();
+  await page.locator('#moy-input').fill('怎么撤销？');
+  await page.locator('#moy-submit').click();
+  await expect(page.locator('#moy-messages p')).toHaveCount(4);
+  expect(calls[1].payload.history).toHaveLength(2);
+  expect(calls[1].payload.history[1].references).toBeUndefined();
+  await page.locator('#moy-dialog').screenshot({ path: info.outputPath('chat.png') });
+  await page.locator('#moy-close').click();
+  await page.evaluate(() => MaweSelection.selectRange(0, 1));
+  await page.locator('#moy-assistant').click();
+  await expect(page.locator('[data-moy-mode="chat"]')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('#moy-messages p')).toHaveCount(4);
   await page.locator('[data-moy-mode="edit"]').click();
   await page.evaluate(() => localStorage.setItem('mawe.ai.review.internal', 'false'));
   await page.locator('#moy-input').fill('把软件名改对');
@@ -466,7 +843,13 @@ test('shared workflow saves and loads, resegments only after review and undo res
   await page.locator('#ai-preview-select-all').check();
   await page.locator('#ai-preview-apply').click();
   await expect.poll(() => cues(page)).toEqual(['试试', '达芬奇', '的剪辑工具']);
+  await page.locator('#ai-activity-toggle').click();
+  await expect(page.locator('#ai-activity .activity-batch summary').first()).toContainText('AI 组合处理');
+  await page.keyboard.press('Escape');
   await page.evaluate(() => MaweHistory.performUndo());
+  await page.locator('#ai-activity-toggle').click();
+  await expect(page.locator('#ai-activity .activity-state').first()).toHaveText('已撤销');
+  await page.keyboard.press('Escape');
   expect(await cues(page)).toEqual(['试试达分奇', '的剪辑工具']);
 });
 
@@ -541,7 +924,7 @@ test('assistant keeps subtitles, chat and preset names intact in compact localiz
   await page.evaluate(() => { AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments[0].text = '保存'; });
   await page.setViewportSize({ width: 640, height: 640 });
   for (const [lang, title] of [
-    ['en', 'Moy selection assistant'], ['zh-TW', 'Moy 選取範圍助手'], ['ja', 'Moy 選択アシスタント'],
+    ['en', 'AI Assistant Xiaomo'], ['zh-TW', 'AI 助手 小墨同學'], ['ja', 'AI アシスタント 小墨'],
   ]) {
     if (lang === 'ja') await page.setViewportSize({ width: 390, height: 844 });
     await page.locator('#language-toggle').evaluate((el, value) => {
@@ -551,6 +934,7 @@ test('assistant keeps subtitles, chat and preset names intact in compact localiz
     await page.locator('#moy-assistant').click();
     await expect(page.locator('#moy-title')).toHaveText(title);
     await expect(page.locator('#moy-excerpt')).toContainText('保存');
+    await page.locator('[data-moy-mode="chat"]').click();
     if (lang === 'en') {
       await page.locator('#moy-input').fill('保存');
       await page.locator('#moy-submit').click();
@@ -566,4 +950,96 @@ test('assistant keeps subtitles, chat and preset names intact in compact localiz
     await dialog.screenshot({ path: info.outputPath(lang + '.png') });
     await page.locator('#moy-close').click();
   }
+});
+
+test('WebView preferences and low reasoning survive a new editor process, origin and profile', async ({ browser }, info) => {
+  const root = join(directory, 'restart');
+  const ports = [await findFreePort(), await findFreePort()];
+  expect(ports[0]).not.toEqual(ports[1]);
+  for (const [index, port] of ports.entries()) {
+    const instance = await startBlankServer(port, root, { isolateAiSettings: true,
+      env: { MAW_POSTPROCESS_DEEPSEEK_API_KEY: 'fake-local-test' } });
+    const profile = await browser.newContext();
+    try {
+      const page = await profile.newPage();
+      await disableOnboarding(page);
+      await page.goto(instance.url + '?maw-webview=1');
+      await page.waitForFunction(() => Boolean(window.MaweCoreState?.waveformEditor));
+      const master = page.locator('#ai-feature-toggle'), assistant = page.locator('#ai-assistant-toggle');
+      if (!index) {
+        await expect(page.locator('#moy-assistant')).toBeHidden();
+        await page.keyboard.press('Control+,');
+        await page.locator('#editor-settings-tab-ai').click();
+        await master.check();
+        await assistant.check();
+        await page.locator('#jev-settings summary').click();
+        await expect(page.locator('#jev-provider')).toHaveValue('deepseek');
+        await expect(page.locator('#jev-reasoning')).toHaveValue('low');
+        await page.locator('#jev-auto-spacing').check();
+        await page.locator('#jev-save').click();
+        await expect(page.locator('#jev-saved')).toBeVisible();
+        await page.locator('#jev-settings').screenshot({path: info.outputPath('smart-merge.png')});
+        const gap = await page.locator('#jev-settings').evaluate(panel => {
+          const fields = panel.querySelector('.jev-fields');
+          return fields.getBoundingClientRect().top - fields.previousElementSibling.getBoundingClientRect().bottom;
+        });
+        expect(gap).toBeGreaterThanOrEqual(8);
+        await page.locator('#editor-settings-tab-shortcuts').click();
+        await page.locator('[data-shortcut-id="settings-shortcuts"][data-shortcut-control="key"]').click();
+        await page.keyboard.press('F4');
+        await page.evaluate(() => {
+          MaweSettings.updateEditorSettings({ theme: 'light', autoSaveProject: false });
+          localStorage.setItem('unrelated-storage', 'unrelated');
+        });
+        await page.locator('#editor-settings-close').click();
+        await page.locator('#moy-assistant').click();
+        await page.locator('[data-moy-mode="chat"]').click();
+        await page.locator('#moy-close').click();
+        await expect.poll(() => page.evaluate(async () => {
+          const html = await (await fetch('/?maw-webview=1')).text();
+          return JSON.parse(new DOMParser().parseFromString(html, 'text/html').getElementById('webview-preferences').textContent);
+        })).toMatchObject({ 'mawe.ai.assistant.mode': 'chat', 'moy.asr.editor.shortcuts.v1': expect.stringContaining('F4') });
+      } else {
+        await expect(page.locator('#moy-assistant')).toBeVisible();
+        await expect(master).toBeChecked();
+        await expect(assistant).toBeChecked();
+        await page.locator('#moy-assistant').click();
+        await expect(page.locator('[data-moy-mode="chat"]')).toHaveAttribute('aria-pressed', 'true');
+        await expect(page.locator('#moy-submit')).toBeEnabled();
+        await page.locator('#moy-close').click();
+        await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+        expect(await page.evaluate(() => localStorage.getItem('unrelated-storage'))).toBeNull();
+        await page.keyboard.press('F4');
+        await expect(page.locator('#editor-settings-page-shortcuts')).toBeVisible();
+        await page.locator('#editor-settings-tab-ai').click();
+        await page.locator('#jev-settings summary').click();
+        await expect(page.locator('#jev-auto-spacing')).toBeChecked();
+        await expect(page.locator('#jev-reasoning')).toHaveValue('low');
+        await page.locator('#jev-provider').selectOption('qwen');
+        await expect(page.locator('#jev-auto-spacing')).not.toBeChecked();
+        await expect(page.locator('#jev-model')).toHaveValue('qwen-plus');
+        await page.locator('#jev-provider').selectOption('bailian');
+        await expect(page.locator('#jev-effort')).toBeHidden();
+        const off = page.waitForResponse(r => r.url().endsWith('/api/settings') && r.request().postDataJSON()?.aiPreferences);
+        await master.uncheck();
+        expect((await off).ok()).toBeTruthy();
+        await page.reload();
+        await expect(master).not.toBeChecked();
+        await expect(assistant).toBeDisabled();
+        await expect(page.locator('#moy-assistant')).toBeHidden();
+      }
+    } finally {
+      await profile.close();
+      await instance.stop();
+    }
+  }
+});
+
+test('smart spacing uses selected LLM target and mode on normal merge', async ({page}) => {
+  const { calls } = await start(page, undefined, { provider:'custom', model:'local', baseUrl:'http://127.0.0.1:1234/v1',
+    ready:true, hasApiKey:false, reasoningMode:'low', autoSpacing:true });
+  await page.keyboard.press('c');
+  await expect.poll(() => cues(page)).toEqual(['试试达分奇 的剪辑工具']);
+  expect(calls[0].payload).toEqual({ automatic:true, left:'试试达分奇', right:'的剪辑工具',
+    expectedProvider:'custom', expectedModel:'local', expectedBaseUrl:'http://127.0.0.1:1234/v1', expectedReasoningMode:'low' });
 });

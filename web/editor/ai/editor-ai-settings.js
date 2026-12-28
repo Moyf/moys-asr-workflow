@@ -33,7 +33,8 @@ export function initMaweAiSettings() {
   }
 
   function decisionLabel(config) {
-    return (config.provider === 'bailian' ? 'Alibaba Cloud' : 'TypeSafe') + ' · ' + config.model;
+    const item = serverSettings?.providers?.find(provider => provider.id === config.provider);
+    return (item?.label || (config.provider === 'bailian' ? 'Alibaba Cloud' : 'TypeSafe')) + ' · ' + config.model;
   }
 
   function acceptSettings(body) {
@@ -43,6 +44,27 @@ export function initMaweAiSettings() {
   }
 
 
+
+  // Server preferences survive new WebView profiles and changing localhost ports.
+  const config = MaweBoot.SERVER_CONFIG;
+  for (const name of ['aiEnabled', 'aiAssistant']) {
+    if (typeof config?.aiPreferences?.[name] === 'boolean') {
+      MaweSettings.EDITOR_SETTINGS[name] = config.aiPreferences[name];
+    }
+  }
+  let preferenceWrite = Promise.resolve();
+  function savePreference(name, value) {
+    const patch = { [name]: value };
+    MaweSettings.updateEditorSettings(patch);
+    if (!config?.settingsUrl || !config.requestToken) return;
+    preferenceWrite = preferenceWrite.then(async () => {
+      const response = await MaweHost.server.fetch(config.settingsUrl, {
+        method: 'POST', keepalive: true, headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ requestToken: config.requestToken, aiPreferences: patch }),
+      });
+      if (!response.ok || !(await response.json()).ok) throw new Error();
+    }).catch(() => { document.dispatchEvent(new Event('mawe:ai-preference-error')); });
+  }
 
   function aiEnabled() {
     return MaweSettings.EDITOR_SETTINGS.aiEnabled === true;
@@ -223,7 +245,7 @@ export function initMaweAiSettings() {
     decisionLabel,
     markEdited() { draft = true; },
     get hasDraft() { return draft; },
-    aiEnabled,
+    aiEnabled, savePreference, flushPreferences: () => preferenceWrite,
     serverAvailable,
     ensureServerAvailable,
     fetchSettings,

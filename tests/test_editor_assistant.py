@@ -42,14 +42,33 @@ class AssistantTests(TestCase):
                     self.call("ai-instruct", cues=[self.cue], **kwargs)
             self.assertEqual(send.call_count, 2)
 
+    def test_software_help_uses_relevant_bounded_public_passages(self):
+        from maw.editor_help import help_passages
+        for question, keyword in [
+            ("如何拆分字幕？", "断句位置"), ("怎么配置千问 API Key？", "API Key"),
+            ("如何恢复草稿？", "恢复副本"), ("如何导出双语字幕？", "双语合并"),
+            ("合并的时候怎么自动加空格？", "智能判断合并"),
+        ]:
+            with self.subTest(question=question):
+                rows = help_passages(question, [])
+                self.assertLessEqual(len(rows), 4)
+                self.assertTrue(all(len(row["text"]) <= 600 for row in rows))
+                self.assertIn(keyword, " ".join(row["text"] for row in rows[:2]))
+        self.assertEqual(help_passages("zzzznnnnnn", []), [])
+
     def test_chat_is_read_only_and_history_is_bounded(self):
         with patch("maw.postprocess_llm.complete_subtitle_groups", return_value={"groups": [
             {"source_ids": ["answer"], "text": "这是软件名。"}]}) as send:
             previous = [{"role": "user", "text": "是哪种软件？"}]
-            result = self.call("ai-chat", cues=[self.cue], question="这个词指什么？", history=previous)
-            self.assertEqual(result, {"answer": "这是软件名。"})
+            result = self.call("ai-chat", cues=[{**self.cue, "text": "私有测试字幕90001"}], question="如何拆分字幕？", history=previous,
+                               projectContext={"topic": "秘密主题"})
+            self.assertEqual(result["answer"], "这是软件名。")
             data = json.loads(send.call_args.args[2][0]["text"])
-            self.assertEqual(data["selection"], ["达分奇"])
+            self.assertNotIn("selection", data)
+            self.assertNotIn("私有测试字幕90001", str(send.call_args))
+            self.assertNotIn("秘密主题", str(send.call_args))
+            self.assertIn("拆分字幕", data["guides"][0]["text"])
+            self.assertEqual(data["guides"], result["references"])
             self.assertEqual(data["history"], previous)
             with self.assertRaises(ValueError):
                 self.call("ai-chat", question="test", history=previous * 9)

@@ -92,6 +92,7 @@ export function initEditorI18n(startupStatus = 'ready') {
     try { saved = localeApi.normalizePreference(global.localStorage?.getItem(STORAGE_KEY)); } catch (_) {}
     // URL preference applies only to this launch. It does not replace a
     // browser user's explicit choice. Older generated files may carry a hint.
+    if (saved && new URLSearchParams(global.location?.search || '').get('maw-webview') === '1') return saved;
     return launched || saved || localeApi.normalizePreference(GENERATED_LANGUAGE) || 'system';
   }
   let preference = readPreference();

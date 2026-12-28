@@ -93,6 +93,9 @@ export function initMaweAiTasks() {
   function renderTask(task) {
     const box = element('ai-task-progress');
     if (!box || !active) return;
+    // Quick merges finish with a toast. Keep cancellation available for slower requests.
+    if (active.quickMerge && (active.phase === 'applying' ||
+        (active.phase === 'running' && performance.now() < active.showAfter))) return;
     box.hidden = false;
     box.classList.remove('is-error');
     box.classList.remove('is-connection-issue');
@@ -185,8 +188,11 @@ export function initMaweAiTasks() {
     if (active !== current || current.settled) return;
     const resolve = current.resolve;
     settle();
-    renderTask({ ...task, stage: 'done', percent: 100 });
-    scheduleHide(DONE_HIDE_DELAY_MS);
+    if (current.quickMerge) hideProgress();
+    else {
+      renderTask({ ...task, stage: 'done', percent: 100 });
+      scheduleHide(DONE_HIDE_DELAY_MS);
+    }
     resolve?.(task.result || {});
   }
 
@@ -382,10 +388,10 @@ export function initMaweAiTasks() {
     if (active && !active.settled) {
       return Promise.reject(new Error('已有 AI 任务进行中，请等它完成或取消后再试'));
     }
-    if (MaweAiPreview?.hasPending() || hasAiReview()) {
+    if (kind !== 'ai-chat' && (MaweAiPreview?.hasPending() || hasAiReview())) {
       return Promise.reject(new Error('请先处理或丢弃已有的 AI 建议'));
     }
-    if (kind.startsWith('ai-') && kind !== 'ai-timecode-items' && MaweBoot.DATA?.ai_context) {
+    if (kind.startsWith('ai-') && kind !== 'ai-timecode-items' && kind !== 'ai-chat' && MaweBoot.DATA?.ai_context) {
       const context = projectAiContext();
       if (context) payload = { ...payload, projectContext: context };
     }
@@ -394,6 +400,7 @@ export function initMaweAiTasks() {
     let reject;
     const promise = new Promise((res, rej) => { resolve = res; reject = rej; });
     active = { id: '', kind, label, model: '', settled: false, timer: 0, retryTimer: 0, hideTimer: 0, resolve, reject, beforeComplete,
+      quickMerge: kind === 'jev-spacing' && payload.automatic, showAfter: performance.now() + 500,
       phase: 'running', retryCount: 0, pollVersion: 0 };
     const current = active;
     renderTask({ stage: 'submitting', percent: 0 });
@@ -402,7 +409,9 @@ export function initMaweAiTasks() {
         const settings = await MaweAiSettings.fetchSettings({ force: true });
         if (current.cancelRequested) { markCancelled(); return; }
         if ((payload.automatic && (!MaweAiSettings.aiEnabled() || !settings?.jev?.autoSpacing)) ||
-            !settings?.jev?.hasApiKey || settings.jev.model !== payload.expectedModel ||
+            !(settings?.jev?.ready ?? settings?.jev?.hasApiKey) ||
+            settings.jev.baseUrl !== payload.expectedBaseUrl || settings.jev.reasoningMode !== payload.expectedReasoningMode ||
+            settings.jev.model !== payload.expectedModel ||
             (settings.jev.provider || 'typesafe') !== payload.expectedProvider ||
             (payload.expectedProvider === 'bailian' && settings.jev.bailianHost !== payload.expectedHost)) {
           throw new Error(MAWE_I18N.translateText('快速判断设置已变更，请重新确认。'));
@@ -488,7 +497,7 @@ export function initMaweAiTasks() {
     };
     const textTask = (kind) => (selected) => MaweAiTextTasks.runTextTask(kind, selected);
     const hasTargets = targets.length > 0;
-    addEntry('选区助手…', selected => MaweAi.openAssistant(selected, 'edit'), { disabled: !hasTargets });
+    addEntry('AI 助手 小墨同学…', selected => MaweAi.openAssistant(selected), { disabled: !hasTargets });
     addEntry('校对错字…', textTask('ai-proofread'), { disabled: !hasTargets, hint: '核对识别错误、专名和错别字，逐条预览' });
     addEntry('组合处理…', selected => MaweAi.openAssistant(selected, 'combo'), { disabled: !hasTargets });
     addSeparator();
@@ -513,9 +522,15 @@ export function initMaweAiTasks() {
     });
     addSeparator();
     const structure = MaweAiStructureTasks;
-    addEntry('Jev 判断合并空格…', () => structure?.runSmartMerge(targets, true), {
-      disabled: targets.length !== 2 || Math.abs(targets[0] - targets[1]) !== 1,
-      hint: '请选择相邻两句含文字的主字幕。',
+    const jev = MaweAiSettings.serverSettings?.jev;
+    const adjacent = targets.length === 2 && Math.abs(targets[0] - targets[1]) === 1;
+    const destination = jev && [MaweAiSettings.decisionLabel(jev), jev.baseUrl || (jev.provider === 'bailian' && jev.bailianHost)]
+      .filter(Boolean).join(' · ');
+    addEntry('智能判断合并…', () => structure?.runSmartMerge(targets, true), {
+      disabled: !adjacent,
+      hint: adjacent && destination
+        ? destination + '\n' + MAWE_I18N.translateText('仅发送交界处两侧各最多 48 个字符，可能计费。应用前可预览。')
+        : '请选择相邻两句含文字的主字幕。',
     });
     const timecodeReady = Boolean(MaweBoot.SERVER_CONFIG?.sourceMediaId && !MaweProjectMediaInputs?.currentMediaBlobUrl);
     addEntry('AI 拆分建议…', () => structure?.runSuggestSplit(targets), {
