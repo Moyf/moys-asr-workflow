@@ -27,7 +27,7 @@ from tests.test_local_editor_server import _write_reapeaks_for, server_editor
 class PreviewAudioTests(unittest.TestCase):
     def setUp(self):
         self.temp = self.enterContext(tempfile.TemporaryDirectory())
-        self.root = Path(self.temp)
+        self.root = Path(self.temp).resolve()
         self.media = self.root / "two-tracks.mp4"
         self.ffmpeg(
             "-f", "lavfi", "-i", "testsrc2=size=96x64:rate=12:duration=2",

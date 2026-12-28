@@ -19,6 +19,24 @@ WINDOWS_RUNTIME_SKIP_REASONS = {
         "test_runtime_winsecurity.WindowsSecurityIntegrationTests.test_token_identity_is_independent_of_environment",
     ), "Actual Windows token and ACL APIs"),
 }
+# A shared guard must identify the fixture and its exact reason. In particular,
+# missing FFmpeg or a permission failure must never count as an OS exemption.
+POSIX_FIXTURE_SKIP_REASONS = {
+    "test_alignment_ffmpeg_worker.AlignmentFfmpegWorkerTests": "POSIX executable shebang wrappers only",
+    "test_runtime_pathwin.NonWindowsPassthroughTests": "非 Windows 直通断言仅适用 POSIX 平台",
+}
+POSIX_METHOD_SKIP_REASONS = {
+    "test_native_burn.NativeBurnOutputTests.test_directory_sync_follows_publication_and_failure_keeps_the_saved_result":
+        "directory fsync after POSIX publication",
+    "test_native_burn.NativeBurnOutputTests.test_publication_does_not_claim_a_path_in_a_moved_directory":
+        "POSIX can rename a pinned directory",
+    "test_native_burn.NativeBurnOutputTests.test_path_consumer_can_resolve_a_replacement_after_identity_check":
+        "POSIX path handoff",
+    "test_runtime_pathwin.ProbeWritableTests.test_permission_error_becomes_actionable_failure":
+        "Windows 的 chmod 不阻止目录内建文件，无法这样模拟不可写",
+    "test_runtimes.RuntimeAsciiPathTests.test_resolve_root_is_passthrough_on_unix":
+        "unix 直通断言：Windows 上 resolve_root 会做 ASCII 化",
+}
 MEDIA_MODULES = {"test_ffprobe_failure_integration", "test_gap_removed_audio_export", "test_gap_removed_video_compatibility",
                  "test_media_cache", "test_quapeaks_generation",
                  "test_thumbnail_jobs_integration", "test_thumbnail_server"}
@@ -80,6 +98,11 @@ def allowed_platform_skip(test_id: str, reason: str) -> bool:
     """Only exact platform guards are exempt; missing capabilities still fail."""
     identity = test_id.removeprefix("tests.")
     if os.name == "nt":
+        owner, _, method = identity.rpartition(".")
+        if (identity, reason) in POSIX_METHOD_SKIP_REASONS.items():
+            return True
+        if method.startswith("test_") and (owner, reason) in POSIX_FIXTURE_SKIP_REASONS.items():
+            return True
         return (identity == "test_gui_web.GuiWebBridgeTests.test_open_existing_path_uses_external_opener_for_file_and_folder"
                 and reason == "Non-Windows paths use the external opener"
                 or identity in {"test_process_tree_posix.RealPosixGroupTests.test_exited_root_live_child_is_reclaimed",

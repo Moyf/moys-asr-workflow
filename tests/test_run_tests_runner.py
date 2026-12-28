@@ -406,6 +406,17 @@ class ParallelCommandTests(CompactContainerAssertions, unittest.TestCase):
         self.assertFalse(allowed_platform_skip(identity, 'dependency missing'))
         self.assertFalse(allowed_platform_skip(identity.replace('GuiWebBridgeTests', 'OtherTests'), reason))
 
+        worker = 'test_alignment_ffmpeg_worker.AlignmentFfmpegWorkerTests.test_gui_script_check_uses_saved_tools_and_default_second_track'
+        wrapper = 'POSIX executable shebang wrappers only'
+        self.assertEqual(allowed_platform_skip(worker, wrapper), os.name == 'nt')
+        self.assertFalse(allowed_platform_skip(worker, 'requires existing POSIX FFmpeg and FFprobe'))
+        self.assertFalse(allowed_platform_skip(worker.replace('AlignmentFfmpegWorkerTests', 'OtherTests'), wrapper))
+
+        permission = 'tests.test_runtime_pathwin.ProbeWritableTests.test_permission_error_becomes_actionable_failure'
+        self.assertEqual(allowed_platform_skip(permission, 'Windows 的 chmod 不阻止目录内建文件，无法这样模拟不可写'),
+                         os.name == 'nt')
+        self.assertFalse(allowed_platform_skip(permission, 'root 用户无视目录权限，无法模拟不可写'))
+
     def test_pack_keeps_dynamic_imported_hooks_and_load_errors(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = pathlib.Path(temporary)

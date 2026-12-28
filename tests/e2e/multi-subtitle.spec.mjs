@@ -3088,7 +3088,6 @@ test('localizes approved scanned font labels in both selectors', async ({ page }
 
 
 async function prepareAlignmentPage(page) {
-  await disableOnboarding(page);
   await page.addInitScript(() => sessionStorage.setItem('maw.new-features.editor.session.v1', 'done'));
 }
 
@@ -5150,8 +5149,7 @@ test('Z/X align a bound pair and keep edits from the active secondary independen
 });
 
 test('Z/X distinguish passive main selection across overlay clicks from explicit extension selection', async ({ page }) => {
-  await disableOnboarding(page);
-  await page.addInitScript(() => sessionStorage.setItem('maw.new-features.editor.session.v1', 'done'));
+  await prepareAlignmentPage(page);
   const project = {
     segments: [
       { id: 'main-pointer-001', start: 1000, end: 4000, text: 'main one' },
@@ -5697,7 +5695,6 @@ test('same-speaker merge reports linked trimming and undo restores the project',
 
 test.describe('selected subtitle roles', () => {
   test.beforeEach(async ({ page }) => {
-    await disableOnboarding(page);
     await page.addInitScript(() => {
       sessionStorage.setItem('maw.new-features.editor.session.v1', 'done');
       window.showSaveFilePicker = async (options) => ({

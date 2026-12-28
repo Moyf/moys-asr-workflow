@@ -7,6 +7,7 @@ from pathlib import Path
 from unittest import mock
 
 from maw.gui_web import LauncherApi, LauncherPaths
+from maw.launcher_recent import RecentProjects
 from maw.postprocess_io import read_project
 
 
@@ -26,13 +27,18 @@ class LauncherSampleProjectTests(unittest.TestCase):
     def test_recent_project_results_mark_legacy_samples(self) -> None:
         legacy = self.app_data / "sample-projects" / "maw-sample-old" / "sample.mosp"
         ordinary = self.app_data / "other" / "sample.mosp"
-        entries = [{"path": str(legacy)}, {"path": str(ordinary)}]
-        with (
-            mock.patch("maw.gui_web.default_app_data_root", return_value=self.app_data),
-            mock.patch.object(self.api.launcher_recent_projects, "get", return_value={"ok": True, "entries": entries}),
-            mock.patch.object(self.api.launcher_recent_projects, "update", return_value={"ok": True, "entries": entries}),
-        ):
-            for result in (self.api.get_recent_projects(), self.api.update_recent_projects({})):
+        for project in (ordinary, legacy):
+            project.parent.mkdir(parents=True)
+            project.touch()
+        # Use the real history writer: it normalizes aliases and each read
+        # returns fresh entries, so the update cannot pre-mark the get result.
+        self.api.launcher_recent_projects = RecentProjects(self.app_data / "history.json")
+        with mock.patch("maw.gui_web.default_app_data_root", return_value=self.app_data):
+            self.api.update_recent_projects({"action": "remember", "path": str(ordinary)})
+            updated = self.api.update_recent_projects({"action": "remember", "path": str(legacy)})
+            for result in (updated, self.api.get_recent_projects()):
+                self.assertEqual([Path(entry["path"]) for entry in result["entries"]],
+                                 [legacy.resolve(), ordinary.resolve()])
                 self.assertTrue(result["entries"][0]["isSample"])
                 self.assertNotIn("isSample", result["entries"][1])
 

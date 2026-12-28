@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { join } from 'node:path';
-import { disableOnboarding, cleanupTempDir, findFreePort, generateProjectJson, generateWav, makeTempDir, startServer } from './helpers.mjs';
+import { disableOnboarding, cleanupTempDir, findFreePort, generateProjectJson, generateWav, makeTempDir, startServer, testSegments } from './helpers.mjs';
 let tempDir;
 let server;
 test.beforeAll(async () => {
@@ -439,12 +439,20 @@ test('Ctrl/Cmd+S retains edit-only save after remap and does not steal browser s
     }, true);
   });
 
-  const waitForSave = () => page.waitForResponse(response => response.url() === saveUrl && response.request().method() === 'POST');
+  const pressAndWaitForSave = async key => {
+    const [response] = await Promise.all([
+      page.waitForResponse(r => r.url() === saveUrl && r.request().method() === 'POST'),
+      page.keyboard.press(key),
+    ]);
+    expect(response.ok()).toBe(true);
+    expect(await response.json()).toMatchObject({ ok: true });
+    // Headers can arrive before the editor has accepted the saved binding.
+    // A second shortcut while the first save is in flight is deliberately ignored.
+    await page.waitForFunction(() => MaweServerSave.projectSaveInFlight === false);
+  };
   const settleKey = () => page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
   for (const key of ['Control+s', 'Meta+s']) {
-    const request = waitForSave();
-    await page.keyboard.press(key);
-    await request;
+    await pressAndWaitForSave(key);
   }
   await settleKey();
   expect(await page.evaluate(() => window.__saveShortcutAudit.slice(0, 2).map(item => item.prevented))).toEqual([true, true]);
@@ -454,9 +462,7 @@ test('Ctrl/Cmd+S retains edit-only save after remap and does not steal browser s
     MaweInlineEdit.startEdit(cue, 0);
     MaweInlineEdit.editingState.textEl.innerText = 'Pending text before save remap';
   });
-  const beforeRemapSave = waitForSave();
-  await page.keyboard.press('Control+s');
-  await beforeRemapSave;
+  await pressAndWaitForSave('Control+s');
   await expect.poll(() => page.evaluate(() => AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments[0].text)).toBe('Pending text before save remap');
   expect(await page.evaluate(() => Boolean(MaweInlineEdit.editingState))).toBe(true);
   await page.evaluate(() => MaweInlineEdit.finishEdit(true));
@@ -475,9 +481,7 @@ test('Ctrl/Cmd+S retains edit-only save after remap and does not steal browser s
   expect(saveRequests).toBe(requestCountAfterRemap);
   expect(await page.evaluate(index => window.__saveShortcutAudit.slice(index).map(item => item.prevented), staleStart)).toEqual([false, false]);
 
-  const f2Save = waitForSave();
-  await page.keyboard.press('F2');
-  await f2Save;
+  await pressAndWaitForSave('F2');
 
   await page.evaluate(() => {
     const cue = document.querySelector('.cue[data-idx="0"]');
@@ -490,9 +494,7 @@ test('Ctrl/Cmd+S retains edit-only save after remap and does not steal browser s
   expect(saveRequests).toBe(editRequestsBeforeF2);
   const editingAuditStart = await page.evaluate(() => window.__saveShortcutAudit.length);
   for (const key of ['Control+s', 'Meta+s']) {
-    const request = waitForSave();
-    await page.keyboard.press(key);
-    await request;
+    await pressAndWaitForSave(key);
   }
   await expect.poll(() => page.evaluate(() => AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments[0].text)).toBe('Pending text after save remap');
   expect(await page.evaluate(() => Boolean(MaweInlineEdit.editingState))).toBe(true);
@@ -504,27 +506,34 @@ test('Mod+S can merge outside editing but saves only while editing', async ({ pa
   await record(page, 'merge', 'Control+s');
   await expect(keyButton(page, 'merge')).toHaveText(/^(Ctrl|Cmd)\+S$/);
   await closeSettings(page);
+  const saveUrl = new URL(await page.evaluate(() => MaweBoot.SERVER_CONFIG.saveUrl), server.url).href;
+  const saves = [];
+  await page.route(saveUrl, async route => {
+    saves.push(route.request().postData());
+    await route.fulfill({ json: { ok: true, filename: 'shortcut-save.mosp' } });
+  });
   await page.evaluate(() => {
+    // Only explicit shortcuts should save here. A delayed autosave of the
+    // merge would otherwise replace the project shared with subsequent tests.
+    MaweSettings.EDITOR_SETTINGS.autoSaveProject = false;
     MaweSelection.selectOnly(0);
     MaweSelection.addToSelection(1);
   });
   const before = await page.evaluate(() => AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments.length);
   await page.keyboard.press('Control+s');
   await expect.poll(() => page.evaluate(() => AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments.length)).toBe(before - 1);
+  expect(saves).toHaveLength(0);
   await page.evaluate(() => {
     MaweInlineEdit.startEdit(document.querySelector('.cue[data-idx="0"]'), 0);
     MaweInlineEdit.editingState.textEl.innerText = 'Save, not merge';
   });
-  const saveUrl = new URL(await page.evaluate(() => MaweBoot.SERVER_CONFIG.saveUrl), server.url).href;
-  let savedBody;
-  await page.route(saveUrl, async route => {
-    savedBody = route.request().postData();
-    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true }) });
-  });
   const saved = page.waitForResponse(response => response.url() === saveUrl && response.request().method() === 'POST');
   await page.keyboard.press('Control+s');
   await saved;
-  expect(savedBody).toContain('Save, not merge');
+  await expect(page.locator('#json-name')).toHaveText('shortcut-save.mosp');
+  await page.waitForFunction(() => MaweServerSave.projectSaveInFlight === false);
+  expect(saves).toHaveLength(1);
+  expect(saves[0]).toContain('Save, not merge');
   expect(await page.evaluate(() => AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments.length)).toBe(before - 1);
   expect(await page.evaluate(() => AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments[0].text)).toBe('Save, not merge');
 });
@@ -566,11 +575,13 @@ test('legacy Shift+ArrowLeft snap variant is suppressed and follows remapped E',
   await record(page, 'snap-ArrowLeft', 'e');
   await closeSettings(page);
   await page.evaluate(() => MaweSelection.selectOnly(1));
-  const before = await page.evaluate(() => AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments[1].start);
+  const [previous, current] = testSegments();
+  const start = () => page.evaluate(() => AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments[1].start);
+  expect(await start()).toBe(current.start);
   await page.keyboard.press('Alt+Shift+ArrowLeft');
-  expect(await page.evaluate(() => AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments[1].start)).toBe(before);
+  expect(await start()).toBe(current.start);
   await page.keyboard.press('Alt+e');
-  expect(await page.evaluate(() => AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments[1].start)).toBe(8000);
+  expect(await start()).toBe(previous.end);
 });
 test('English migration warning separates Shift+E split collision from translated text and keeps play P', async ({ page }) => {
   await page.evaluate(() => {

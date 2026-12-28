@@ -621,9 +621,11 @@ class AlignmentFfmpegWorkerTests(unittest.TestCase):
         self.assertEqual(result["report"]["ffprobe"], custom["ffprobe"])
 
     def real_media_tools(self):
+        if os.name == "nt":
+            self.skipTest("POSIX executable shebang wrappers only")
         ffmpeg = shutil.which("ffmpeg")
         ffprobe = shutil.which("ffprobe")
-        if os.name == "nt" or not ffmpeg or not ffprobe:
+        if not ffmpeg or not ffprobe:
             self.skipTest("requires existing POSIX FFmpeg and FFprobe")
         directory = self.root / "real tools"
         directory.mkdir()

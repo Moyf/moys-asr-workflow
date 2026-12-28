@@ -44,8 +44,12 @@ Path(sys.argv[1]).write_text(json.dumps({'media': 'synthetic.wav', 'preserve_pun
     const expected = generated.segments.map(({ text, items }) => ({ text, items }));
     expect(await content()).toEqual(expected);
     expect(await page.evaluate(() => MaweSettings.EDITOR_SETTINGS.splitTrimSymbols)).toEqual(['，', '。', '；', ',', '.', ';']);
-    // Exercise the same split modal and confirm control used by waveform split.
-    await page.evaluate(() => MaweSplitCore.openMainWaveformSplitModal(0, 600));
+    // Reload below must discard this edit, even if the screenshot takes longer
+    // than the autosave delay. Keep the setting local to this first page.
+    await page.evaluate(() => {
+      MaweSettings.EDITOR_SETTINGS.autoSaveProject = false;
+      MaweSplitCore.openMainWaveformSplitModal(0, 600);
+    });
     await expect(page.locator('#multi-subtitle-split-modal')).toHaveClass(/show/);
     await page.locator('#multi-subtitle-split-confirm').click();
     await expect.poll(async () => (await content()).length).toBe(3);
