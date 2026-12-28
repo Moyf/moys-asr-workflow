@@ -3885,7 +3885,7 @@ class LauncherApi:
                     self.alignment_retry_request = replace(request, api_key="")
                 self._emit({
                     "type": "error",
-                    "code": file_error_code(error) or "alignment_failed",
+                    "code": (file_error_code(error) or "alignment_failed") if can_retry else "alignment_output_incomplete",
                     "failedStep": "alignment",
                     "canRetry": can_retry,
                     "detail": str(error),
