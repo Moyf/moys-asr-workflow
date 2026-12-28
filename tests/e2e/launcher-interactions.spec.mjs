@@ -2386,6 +2386,9 @@ test('recover saved subtitles and resume only the failed stage without a new ASR
     window.recoveryCalls = [];
     window.pywebview = { api: new Proxy({}, { get: (_, method) => method === 'then' ? undefined : async payload => {
       window.recoveryCalls.push({ method, payload });
+      if (method === 'retry_postprocess' && window.projectRemoved) {
+        return { ok: false, code: 'json_not_found', canRetry: false };
+      }
       if (method === 'get_config') return initial;
       if (method === 'check_server_media') return { ok: true, hasMedia: true, mediaExists: true };
       return { ok: true };
@@ -2433,6 +2436,16 @@ test('recover saved subtitles and resume only the failed stage without a new ASR
     detail: 'test', canRetry: true, originalProjectPath: path, failedStep: 'translate', completedSteps: ['replace'] }), saved);
   await expect(page.locator('#errorNoticeMessage')).toContainText('已完成：固定替换 · 中断于：翻译');
   await expect(page.locator('#retryPostprocess')).toHaveText('从失败步骤继续');
+  await page.evaluate(path => {
+    window.projectRemoved = true;
+    window.MAWLauncher.onBackendEvent({ type: 'error', code: 'alignment_failed', failedStep: 'alignment',
+      canRetry: true, originalProjectPath: path });
+  }, saved);
+  await page.locator('#retryPostprocess').click();
+  await expect(page.locator('#errorNoticeMessage')).toContainText('工程文件不存在');
+  await expect(page.locator('#errorNoticeTitle')).not.toHaveText('转写已保存');
+  await expect(page.getByRole('button', { name: '打开已保存的字幕工程' })).toHaveCount(0);
+  await expect(page.locator('#retryPostprocess')).toBeHidden();
   await page.evaluate(() => window.MAWLauncher.onBackendEvent({ type: 'error', code: 'asr_network_error' }));
   await expect(page.getByRole('button', { name: '打开已保存的字幕工程' })).toHaveCount(0);
   await expect(page.locator('#retryPostprocess')).toBeHidden();

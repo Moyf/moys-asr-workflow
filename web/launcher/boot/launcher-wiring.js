@@ -55,8 +55,8 @@ $("retryPostprocess").addEventListener("click", async () => {
     return;
   }
   setRunning(false);
-  button.classList.remove("hidden");
-  applyErrorResult(result, false, { recoveryProject: savedReport?.recoveryProject || "" });
+  if (result.canRetry !== false) button.classList.remove("hidden");
+  applyErrorResult(result, false, { recoveryProject: result.canRetry === false ? "" : savedReport?.recoveryProject });
   launcherWorkflow?.onEvent({ type: "error" });
 });
 $("openMawe").addEventListener("click", openServerEditor);

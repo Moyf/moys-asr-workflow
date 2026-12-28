@@ -314,7 +314,7 @@ def _publish_artifact_pair(entries: tuple[tuple[Path, str], tuple[Path, str]]) -
                         raise
                     # FAT/exFAT and other filesystems may lack hard links.
                     # Exclusive create never overwrites a preexisting file.
-                    with stage.open("rb") as source, target.open("xb", buffering=0) as output:
+                    with stage.open("rb") as source, target.open("xb") as output:
                         published.append(target)
                         shutil.copyfileobj(source, output, length=1024 * 1024)
                         output.flush()
