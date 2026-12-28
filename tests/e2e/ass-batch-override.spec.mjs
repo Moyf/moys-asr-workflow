@@ -5,6 +5,9 @@ import { join } from 'node:path';
 import { importProject, cleanupTempDir, disableOnboarding, findFreePort, generateWaveformPayload, makeTempDir, startServer } from './helpers.mjs';
 
 let dir, server, media, project;
+// The system font inventory is independent of the project. Reuse only the
+// response body in this worker, with a fresh page and server for every test.
+let fontInventory;
 const style = page => page.locator('#cue-ass-style');
 const field = (page, name) => page.locator('#ass-cue-' + name);
 const undo = (page, text) => page.locator('.hint-card').filter({ hasText: text }).locator('.hint-undo');
@@ -37,6 +40,15 @@ test.beforeEach(async ({ page }, info) => {
   }).project));
   server = await startServer(project, media, await findFreePort());
   await disableOnboarding(page, { skipNewFeatures: true });
+  let captured;
+  const coverageUrl = new URL('/api/ass-font-coverage', server.url).href;
+  if (fontInventory) {
+    await page.route(coverageUrl, route => route.fulfill({ json: fontInventory }), { times: 1 });
+  } else {
+    page.on('response', response => {
+      if (!captured && response.ok() && response.url() === coverageUrl) captured = response;
+    });
+  }
   await page.addInitScript(() => localStorage.setItem('moy.asr.editor.settings.v1',
     JSON.stringify({ autoSaveProject: false, projectBackupEnabled: false, assMode: true, assFrameAutoRender: false })));
   await page.goto(server.url);
@@ -53,6 +65,10 @@ test.beforeEach(async ({ page }, info) => {
     MaweSelection.addManyToSelection([1]);
     MawePlaybackLoop.refreshSubtitlePreview(1000, 0);
   });
+  if (captured && await page.evaluate(() => window.MaweAssFontAliases?.coverageAvailable?.())) {
+    const data = await captured.json().catch(() => null);
+    if (data?.faces?.length) fontInventory = data;
+  }
 });
 
 test('mixed styles change as one reversible command, without geometry or linked-track changes', async ({ page }) => {
