@@ -171,7 +171,7 @@ test('saving unbound modal edits records a draft without claiming the project wa
   await editDraft(page);
   await page.keyboard.press('Control+s');
   await expectAppliedUnsaved(page);
-  await expect(page.locator('#recovery-draft-status')).toContainText('已记录恢复快照');
+  await expect(page.locator('#recovery-draft-status')).toHaveText('草稿已保存');
   expect(payloads).toEqual([]);
 });
 

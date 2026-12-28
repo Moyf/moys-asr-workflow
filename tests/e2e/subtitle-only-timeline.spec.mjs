@@ -106,7 +106,14 @@ test('SRT import exposes the main and overlay tracks for editing and exporting w
     const pendingHeight = await pane.evaluate(node => node.clientHeight);
     const pendingCue = await cueBlock(page, 'main').elementHandle();
     releaseReceipt();
-    await expect(page.locator('#recovery-draft-status')).toContainText('已记录恢复快照');
+    await expect(page.locator('#recovery-draft-status')).toHaveText('草稿已保存');
+    const banner = page.locator('#recovery-draft-banner');
+    await expect(banner).toContainText('要保存为文件，请点「导出工程」');
+    expect(await banner.evaluate(node => {
+      const [policy, status] = Array.from(node.children, child => child.getBoundingClientRect());
+      return status.left - policy.right;
+    })).toBeGreaterThanOrEqual(8);
+    await banner.screenshot({ path: testInfo.outputPath('draft-notice.png') });
     expect(await pane.evaluate(node => node.clientHeight)).toBe(pendingHeight);
     await page.locator('.player-wrap').screenshot({ path: testInfo.outputPath('subtitle-only-preview.png') });
     expect(await pendingCue.evaluate(node => node.isConnected)).toBe(true);

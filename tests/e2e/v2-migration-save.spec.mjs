@@ -50,7 +50,7 @@ test('unbound edits recover across real server ports as an isolated copy', async
     await cue.click();
     await page.locator('#cue-panel-text').fill('edited before recovery');
     await page.locator('#cue-panel-text').press('Tab');
-    await expect(page.locator('#recovery-draft-status')).toContainText('Recovery snapshot recorded');
+    await expect(page.locator('#recovery-draft-status')).toHaveText('Draft saved');
 
     receiver = await startBlankServer(await findFreePort(), settings, { production: true });
     const other = await context.newPage();
@@ -63,6 +63,8 @@ test('unbound edits recover across real server ports as an isolated copy', async
     await other.addInitScript(() => { window.showSaveFilePicker = undefined; });
     await other.goto(new URL('?lang=en', receiver.url).href);
     await other.getByRole('button', { name: 'Recovery drafts' }).click();
+    await expect(other.locator('#recovery-drafts-policy')).toContainText('editor-recovery');
+    await expect(other.locator('#recovery-drafts-policy')).toContainText('until you delete them');
     const recover = other.getByRole('button', { name: 'Recover copy' });
     await expect(recover).toHaveCount(1);
     const gap = await other.locator('#recovery-drafts-list li').evaluate(row => {
@@ -77,7 +79,7 @@ test('unbound edits recover across real server ports as an isolated copy', async
     other.once('dialog', dialog => dialog.accept());
     await recover.click();
     await expect(other.locator('.cue[data-idx="0"]')).toContainText('edited before recovery');
-    await expect(other.locator('#recovery-draft-status')).toContainText('Recovered as an unbound copy');
+    await expect(other.locator('#recovery-draft-status')).toContainText('Draft restored');
     await expect(cue).toContainText('edited before recovery');
     await other.locator('#json-name').click();
     await expect(other.locator('#hint-stack')).toContainText('Could not copy. Check clipboard permission.');
@@ -97,7 +99,7 @@ test('unbound edits recover across real server ports as an isolated copy', async
     await cue.click();
     await page.locator('#cue-panel-text').fill('late edit');
     await page.locator('#cue-panel-text').press('Tab');
-    await expect(page.locator('#recovery-draft-status')).toContainText('could not be recorded');
+    await expect(page.locator('#recovery-draft-status')).toContainText('The draft was deleted');
     // A missing draft must not block subsequent explicit snapshots or resurrect
     // the deleted identity. Deleting our own current snapshot also clears its status.
     const capture = async () => {
@@ -139,7 +141,7 @@ test('recovery stops after a failed protection snapshot and keeps the latest edi
     const cue = page.locator('.cue[data-idx="0"]');
     await expect(cue).toContainText('first version');
     await page.locator('#save-project').click();
-    await expect(page.locator('#recovery-draft-status')).toContainText('Recovery snapshot recorded');
+    await expect(page.locator('#recovery-draft-status')).toHaveText('Draft saved');
     let fail = true;
     let loads = 0;
     await page.route('**/api/project/recovery', async route => {
@@ -153,7 +155,7 @@ test('recovery stops after a failed protection snapshot and keeps the latest edi
     await cue.click();
     await page.locator('#cue-panel-text').fill('current unsaved changes');
     await page.locator('#cue-panel-text').press('Tab');
-    await expect(page.locator('#recovery-draft-status')).toContainText('could not be recorded');
+    await expect(page.locator('#recovery-draft-status')).toContainText('could not be saved');
     await page.getByRole('button', { name: 'Recovery drafts' }).click();
     page.once('dialog', dialog => dialog.accept());
     await page.getByRole('button', { name: 'Recover copy' }).click();
@@ -212,7 +214,7 @@ test('an unbound legacy project and its recovered copy publish separate v2 files
     const panel = page.locator('#cue-panel-text');
     await panel.fill('first exported edit');
     await page.locator('#save-project').click();
-    await expect(page.locator('#recovery-draft-status')).toContainText('Recovery snapshot recorded');
+    await expect(page.locator('#recovery-draft-status')).toHaveText('Draft saved');
     await page.locator('#download-json').click();
     const path = page.getByRole('textbox', { name: 'Last successfully created v2 project copy' });
     await expect(path).toHaveValue(/project-v2-[a-f0-9]{32}\.mosp$/);

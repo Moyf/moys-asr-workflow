@@ -7,8 +7,11 @@ import { editorDialogs } from '../../shared/editor-dialogs.js';
 import { MAWE_I18N } from '../../shared/editor-i18n.js';
 
 const disclosure = [
-  '未绑定工程的编辑会记录快照；恢复其他草稿前也会记录当前未保存的改动。草稿和在此创建的工程副本含字幕和本地路径，以明文保存在 MAW 用户数据目录的 editor-recovery 中，直到手动删除。不包含媒体文件；最后一次成功快照之后的改动和未提交的输入可能丢失。',
-  'Unbound edits are snapshotted, and unsaved changes are also snapshotted before recovery replaces them. Drafts and project copies created here contain subtitles and local paths in plain text in the MAW user data directory (editor-recovery) until manually deleted. Media files are not copied. Changes after the last successful snapshot and uncommitted input may be lost.',
+  '恢复前会先备份当前修改。意外退出时，最近的修改和正在输入的文字可能丢失。\n草稿和工程副本含字幕和文件路径，不含音视频。文件以明文保存在 MAW 用户数据目录的 editor-recovery 文件夹中，需手动删除。',
+  'MAW backs up your edits before recovery. A crash may lose recent edits or text you’re typing.\nDrafts and copies include subtitles and paths, but no media. They stay in plain text in the editor-recovery folder under MAW user data until you delete them.',
+];
+const draftSaveFailure = [
+  '草稿保存失败，修改仍在当前窗口。', 'The draft could not be saved. Your edits are still in this window.',
 ];
 const privacyFailure = [
   '草稿目录或文件无法保证隐私。请检查 MAW 用户数据目录的访问权限；当前编辑仍在本窗口。',
@@ -50,7 +53,8 @@ export function initRecoveryDrafts(serialize, hasPendingInput) {
     setText(button, text('恢复草稿', 'Recovery drafts'));
     setText(title, button.textContent);
     setText(policy, text(...disclosure));
-    setText(bannerPolicy, policy.textContent);
+    setText(bannerPolicy, text('修改会自动存为本地草稿（未加密）。要保存为文件，请点「导出工程」。',
+      'Edits are saved as local drafts in plain text. Use Export Project to save a file.'));
     setText(close, text('关闭', 'Close'));
     if (session?.epoch !== MaweState.projectEpoch) {
       clearTimeout(timer);
@@ -124,8 +128,7 @@ export function initRecoveryDrafts(serialize, hasPendingInput) {
         const project = serialize(flush);
         if (!project) {
           if (!flush) schedule(); // An active drag is not yet safe to snapshot.
-          else target.message = ['未能记录最新恢复快照；当前编辑仍保留在本窗口。',
-            'The latest snapshot could not be recorded. Your edits are still in this window.'];
+          else target.message = draftSaveFailure;
           return false;
         }
         dirtyEpoch = MaweState.getProjectDirtyEpoch();
@@ -140,19 +143,17 @@ export function initRecoveryDrafts(serialize, hasPendingInput) {
         target.id = result.id;
         target.acknowledged = dirtyEpoch;
         target.deletedAt = null;
-        target.message = ['已记录恢复快照。', 'Recovery snapshot recorded.'];
+        target.message = ['草稿已保存', 'Draft saved'];
         return protect ? { dirtyEpoch, fingerprint } : true;
       } catch (error) {
         if (!protect && error.cause === 'draft_missing') {
           target.id = target.acknowledged = null;
           target.deletedAt = dirtyEpoch;
-          target.message = ['原草稿已删除，未能记录本次快照。再次保存可创建新草稿。',
-            'The draft was deleted and this snapshot could not be recorded. Save again to create a new draft.'];
+          target.message = ['原草稿已删除。请再次保存以创建新草稿。',
+            'The draft was deleted. Save again to create a new draft.'];
           return false;
         }
-        target.message = error.cause === 'draft_privacy' ? privacyFailure
-          : ['未能记录最新恢复快照；当前编辑仍保留在本窗口。',
-            'The latest snapshot could not be recorded. Your edits are still in this window.'];
+        target.message = error.cause === 'draft_privacy' ? privacyFailure : draftSaveFailure;
         return false;
       }
     })();
@@ -203,8 +204,8 @@ export function initRecoveryDrafts(serialize, hasPendingInput) {
     if (listing || MaweState.projectLoadPending || MaweServerSave.projectSaveInFlight || MaweServerSave.projectCheckpointInFlight) return;
     const confirm = action === 'delete'
       ? text('永久删除所选草稿？', 'Permanently delete the selected draft?')
-      : text('用所选草稿替换此窗口的内容？当前未保存的改动会先记录为另一份快照，原工程不会被覆盖。',
-        'Replace this window’s contents with the selected draft? Unsaved changes will be snapshotted first. The original project will not be overwritten.');
+      : text('用这份草稿替换当前内容？会先备份未保存的修改，原工程不会被覆盖。',
+        'Replace the current contents with this draft? Your edits will be backed up first. The original project will stay unchanged.');
     if (!editorDialogs.confirm(confirm)) return;
     const epoch = MaweState.projectEpoch;
     const generation = MaweState.projectLoadGeneration;
@@ -245,9 +246,9 @@ export function initRecoveryDrafts(serialize, hasPendingInput) {
         refresh();
         session.acknowledged = MaweState.getProjectDirtyEpoch();
         session.message = legacy
-          ? ['已恢复为未绑定副本。「导出工程」可在 MAW 用户数据目录创建新的 v2 文件。',
-            'Recovered as an unbound copy. Export Project creates a new v2 file in the MAW user data directory.']
-          : ['已恢复为未绑定副本；请导出工程保留副本。', 'Recovered as an unbound copy. Export the project to keep a separate file.'];
+          ? ['草稿已恢复。导出时会在 MAW 用户数据目录新建 v2 工程。',
+            'Draft restored. Export Project creates a new v2 file in the MAW user data directory.']
+          : ['草稿已恢复，原工程未改动。', 'Draft restored. The original project is unchanged.'];
         refresh();
         dialog.close();
       } else {

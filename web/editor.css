@@ -705,6 +705,10 @@ dialog .dialog-heading > h3 { margin: 0; overflow-wrap: anywhere; }
     display: flex; flex-wrap: wrap; align-items: center; gap: 12px;
   }
   .recovery-draft-banner {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px 16px;
     flex: 1 1 420px;
     min-width: 0;
     margin: 8px 0;
@@ -715,8 +719,8 @@ dialog .dialog-heading > h3 { margin: 0; overflow-wrap: anywhere; }
   }
   .recovery-draft-banner[hidden] { display: none; }
   /* Reserve the first receipt line so autosave cannot rebuild the waveform mid-gesture. */
-  .recovery-draft-banner [role="status"] { min-height: 1.5em; margin-top: 8px; }
-  .recovery-project-copy { display: grid; gap: 8px; margin-top: 8px; }
+  .recovery-draft-banner [role="status"] { min-height: 1.5em; min-width: 8em; }
+  .recovery-project-copy { display: grid; flex-basis: 100%; min-width: 0; gap: 8px; }
   .recovery-project-copy[hidden] { display: none; }
   .recovery-project-copy-controls { display: flex; flex-wrap: wrap; gap: 8px; }
   .recovery-project-copy-controls input { flex: 1 1 18rem; min-width: 0; }
@@ -730,6 +734,7 @@ dialog .dialog-heading > h3 { margin: 0; overflow-wrap: anywhere; }
   }
   .recovery-drafts-dialog::backdrop { background: #0008; }
   .recovery-drafts-dialog > h2 { margin: 0 0 8px; }
+  #recovery-drafts-policy { white-space: pre-line; line-height: 1.6; color: var(--text-secondary); }
   .recovery-drafts-dialog button {
     color: inherit;
     background: var(--bg-raised);
