@@ -4,7 +4,10 @@ action: Show entry
 
 # Adjust an overlay cue
 
-Turn on **Overlap** and select one overlay cue. Point to a time on the waveform. Use `Z` for the start or `X` for the end.
+Turn on **Overlap** and select one overlay cue. Point to a time on the waveform.
+
+- Adjust start `Z`
+- Adjust end `X`
 
 Right-click the cue and choose **Wrap with characters** to add quotes, brackets or your own symbols.
 

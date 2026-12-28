@@ -4,8 +4,8 @@ action: Show entry
 
 # Time a script on the waveform
 
-Open **Text timing**,
-then paste your script, one line per cue.
+Open a timeline with a duration before choosing **Text timing**.
+Paste your script, one line per cue.
 
 > You can also choose **Split at punctuation** after pasting to split lines using your settings.
 

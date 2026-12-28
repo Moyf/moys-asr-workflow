@@ -77,7 +77,7 @@ async function expectCardQuote(page, text) {
       gap: element.getBoundingClientRect().top - body.getBoundingClientRect().bottom,
     };
   });
-  expect(style.sizeDifference).toBe(0);
+  expect(style.sizeDifference).toBe(2);
   expect(style.differentColor).toBe(true);
   expect(style.gap).toBeGreaterThanOrEqual(8);
 }
@@ -247,6 +247,37 @@ test('Editor archive fits complete rows and links back through Help after first 
   }
 });
 
+test('Keyboard users can read and dismiss the first toolbar introduction', async ({ page }) => {
+  const root = makeTempDir('feature-keyboard');
+  const server = await startBlankServer(await findFreePort(), join(root, '.settings'));
+  try {
+    await page.goto(server.url);
+    await expect(page.locator('#onboarding-layer')).toBeVisible();
+    await page.keyboard.press('Escape');
+    const toolbar = page.locator('#editor-new-features-toolbar');
+    const help = page.locator('#help-toggle');
+    await toolbar.focus();
+    await page.keyboard.press('Enter');
+    await expect(dialog(page)).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(coach(page)).toContainText('可从这里重新查看新功能');
+    await expect(help).toBeFocused();
+    await expect(help).toHaveAccessibleDescription(/可从这里重新查看新功能/);
+    await page.keyboard.press('Tab');
+    await expect(coach(page).getByRole('button', { name: '知道了' })).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(coach(page)).toBeHidden();
+    await expect(help).toBeFocused();
+    await toolbar.click();
+    await page.keyboard.press('Escape');
+    await expect(toolbar).toBeFocused();
+    await expect(coach(page)).toBeHidden();
+  } finally {
+    await server.stop();
+    cleanupTempDir(root);
+  }
+});
+
 test('Editor cards locate tools without enabling edits or opening files in an empty project', async ({ page }) => {
   const root = makeTempDir('feature-edit-tools');
   const server = await startBlankServer(await findFreePort(), join(root, '.settings'));
@@ -264,7 +295,9 @@ test('Editor cards locate tools without enabling edits or opening files in an em
     await openEditorArchive(page);
     await chooseEditorCard(page, 'cue-format-shortcuts');
     const keys = dialog(page).locator('.maw-feature-description kbd');
-    await expect(keys).toHaveText([/^(Ctrl|Cmd)\+F9$/, /^(Ctrl|Cmd)\+I$/, '未分配']);
+    const unassigned = dialog(page).locator('.maw-feature-unassigned');
+    await expect(keys).toHaveText([/^(Ctrl|Cmd)\+F9$/, /^(Ctrl|Cmd)\+I$/]);
+    await expect(unassigned).toHaveText('未分配');
     await expect(dialog(page).locator('.maw-feature-demo kbd')).toHaveText(/^(Ctrl|Cmd)\+F9$/);
     await page.keyboard.press('Escape');
     for (const [card, id] of [
@@ -277,10 +310,12 @@ test('Editor cards locate tools without enabling edits or opening files in an em
       await openEditorArchive(page);
       await chooseEditorCard(page, card);
       if (card === 'overlay-cue-editing') {
-        await expect(keys).toHaveText(['F8', '未分配']);
-        await expect(dialog(page).locator('.maw-feature-demo kbd')).toHaveText(['F8', '未分配']);
+        await expect(keys).toHaveText(['F8']);
+        await expect(unassigned).toHaveText('未分配');
+        await expect(dialog(page).locator('.maw-feature-demo')).toHaveCount(0);
       }
       if (card === 'text-timing') {
+        await expect(dialog(page)).toContainText('先打开有时长的时间轴');
         await expect(dialog(page).locator('.maw-feature-subtitle-track span')).toHaveCount(2);
       }
       await dialog(page).getByRole('button', { name: '查看入口' }).click();
@@ -288,6 +323,24 @@ test('Editor cards locate tools without enabling edits or opening files in an em
       await expect(target).not.toHaveAttribute('data-test-activated');
       expect(await target.getAttribute('aria-pressed')).toBe(pressed);
     }
+    await page.evaluate(() => {
+      MaweShortcuts.setBinding('trim-end', 'F7');
+      MaweShortcuts.setBinding('format-emphasis', '');
+      MaweShortcuts.setBinding('command-palette', '');
+    });
+    await openEditorArchive(page);
+    await chooseEditorCard(page, 'overlay-cue-editing');
+    await expect(dialog(page).locator('.maw-feature-demo kbd')).toHaveText(['F8', 'F7']);
+    await page.keyboard.press('Escape');
+    await openEditorArchive(page);
+    await chooseEditorCard(page, 'cue-format-shortcuts');
+    await expect(dialog(page).locator('.maw-feature-demo')).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    await openEditorArchive(page);
+    await chooseEditorCard(page, 'command-palette');
+    await expect(unassigned).toHaveText('未分配');
+    await expect(keys).toHaveText(['Enter']);
+    await page.keyboard.press('Escape');
     for (const [card, id] of [['split-trim-preview', 'split-trim-extra-symbols'], ['merge-forge', 'merge-forge-effect']]) {
       const target = page.locator('#' + id);
       const value = () => target.evaluate(el => el.type === 'checkbox' ? el.checked : el.value);

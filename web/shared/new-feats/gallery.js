@@ -70,7 +70,10 @@ export function mountGallery({ surface, version, runtimeVersion, entry, shortcut
   const descriptionPart = part => {
     if (typeof part === 'string') return part;
     if (part.br) return el('br');
-    if (part.kbd) return el('kbd', '', keyLabel(part.kbd));
+    if (part.kbd) {
+      const label = keyLabel(part.kbd);
+      return label ? el('kbd', '', label) : el('span', 'maw-feature-unassigned', copy().unassigned);
+    }
     return el('strong', '', part.strong);
   };
   const descriptionBlock = block => {
@@ -392,7 +395,8 @@ export function mountGallery({ surface, version, runtimeVersion, entry, shortcut
       dialog.setAttribute('aria-describedby', description.id);
       const story = el('div', 'maw-feature-story', description);
       const layout = el('div', 'maw-feature-layout', story);
-      if (card.demo) layout.append(renderFeatureDemo(el, labels, card, keyLabel));
+      const demo = card.demo && renderFeatureDemo(el, labels, card, keyLabel);
+      if (demo) layout.append(demo);
       main.append(layout);
       const actionsRow = el('div', 'maw-feature-actions');
       if (card.action) {

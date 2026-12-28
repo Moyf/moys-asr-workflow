@@ -184,9 +184,10 @@
   display: grid;
   gap: 8px;
   margin: 0;
-  font-size: inherit;
+  font-size: calc(1em - 2px);
   color: var(--feature-muted);
 }
+.maw-feature-unassigned { color: var(--feature-muted); }
 .maw-feature-description kbd, .maw-feature-command-result kbd {
   padding: 1px 5px;
   border: 1px solid var(--border);

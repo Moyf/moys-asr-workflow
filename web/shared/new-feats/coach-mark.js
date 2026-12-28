@@ -2,7 +2,7 @@
 let dismissActive;
 export function dismissCoachMark() { dismissActive?.(); }
 
-export function showCoachMark({ target, placementAnchor = target, title, message, dismissLabel, delayMs = 0 }) {
+export function showCoachMark({ target, placementAnchor = target, title, message, dismissLabel, delayMs = 0, focusTarget = false }) {
   dismissCoachMark();
   if (!target?.isConnected || !placementAnchor?.isConnected || !message) return;
   target.setAttribute('data-maw-coach-target', '');
@@ -120,6 +120,8 @@ export function showCoachMark({ target, placementAnchor = target, title, message
     listen(window, 'resize', queuePlace);
     listen(window.visualViewport, 'resize', queuePlace);
     listen(window.visualViewport, 'scroll', queuePlace);
+    if (focusTarget) target.focus({ preventScroll: true });
   };
-  timer = setTimeout(show, matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : delayMs);
+  if (focusTarget) show();
+  else timer = setTimeout(show, matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : delayMs);
 }

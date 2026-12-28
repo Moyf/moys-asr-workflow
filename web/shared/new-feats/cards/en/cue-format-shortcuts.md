@@ -1,7 +1,7 @@
 # Shortcuts for selected text styles
 
 **Select text** while editing a subtitle,
-then use these shortcuts to toggle styles:
+then use your assigned shortcuts to toggle styles.
 
 - `Ctrl(Cmd)+B` for emphasis
 - `Ctrl(Cmd)+I` for italics

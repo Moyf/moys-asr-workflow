@@ -258,21 +258,25 @@ function audioTrackDemo(el, copy) {
 }
 
 function formatDemo(el, copy, _card, keyLabel) {
+  const emphasis = keyLabel('Ctrl(Cmd)+B');
+  if (!emphasis) return null;
   const [before, word, after] = copy.formatWords;
   return lesson(el, 'format', copy.formatHint,
     el('div', 'maw-feature-sample-field', before, el('span', 'maw-feature-selection', word), after),
-    el('kbd', '', keyLabel('Ctrl(Cmd)+B')));
+    el('kbd', '', emphasis));
 }
 
 function overlayDemo(el, copy, _card, keyLabel) {
+  const start = keyLabel('Z'), end = keyLabel('X');
+  if (!start || !end) return null;
   return lesson(el, 'overlay', copy.overlayHint,
     el('div', 'maw-feature-mode', copy.overlayToggle),
     el('div', 'maw-feature-layers', demoWaveform(),
       el('span', 'maw-feature-mini-cue', copy.overlaySample),
       el('span', 'maw-feature-mini-cue', copy.timingLines[1]), demoPointer()),
     el('div', 'maw-feature-line',
-      el('span', '', el('kbd', '', keyLabel('Z')), ' ', copy.overlayStart),
-      el('span', '', el('kbd', '', keyLabel('X')), ' ', copy.overlayEnd)));
+      el('span', '', el('kbd', '', start), ' ', copy.overlayStart),
+      el('span', '', el('kbd', '', end), ' ', copy.overlayEnd)));
 }
 
 function markerDemo(el, copy) {
@@ -339,6 +343,7 @@ export function renderFeatureDemo(el, copy, card, keyLabel) {
     notices: noticesDemo, compare: compareDemo, prepare: prepareDemo,
   };
   const content = demos[card.demo](el, copy, card, keyLabel);
+  if (!content) return null;
   const panel = el('div', 'maw-feature-demo', ...content);
   panel.setAttribute('role', 'group');
   panel.setAttribute('aria-label', copy.demo);

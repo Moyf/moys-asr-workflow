@@ -57,7 +57,7 @@ export function initEditorNewFeatures() {
     zh: {
       forge: ['字幕铁匠', '用这个开关控制手动合并字幕时的火花和音效。'],
       trim: ['其他符号', '在这里输入用空格隔开的标点。下方会预览拆分时会移除哪些符号。'],
-      timing: ['文本打轴', '打开工具，粘贴文稿。点「开始连续输入」后，在波形上拖出每句话的时间范围。'],
+      timing: ['文本打轴', '先打开有时长的时间轴，再粘贴文稿。点「开始连续输入」后，在波形上拖出每句话的时间范围。'],
       audio: ['预览音轨', '在这里选择要试听的音轨。切换不会改变工程选轨。'],
       audioProject: ['先打开多音轨工程', '选择关联多音轨媒体的工程，再到播放器音量旁选择「预览音轨」。'],
       overlay: ['重叠', '开启后，单选一条叠加字幕即可调整它的起止点。'],
@@ -73,7 +73,7 @@ export function initEditorNewFeatures() {
     en: {
       forge: ['Subtitle Blacksmith', 'Use this switch to control sparks and sound effects when you merge cues manually.'],
       trim: ['Other symbols', 'Enter symbols here and check the preview below. Leave out any punctuation you want to keep.'],
-      timing: ['Text timing', 'Open this tool and paste a script. Choose Start continuous input, then drag on the waveform for each cue.'],
+      timing: ['Text timing', 'First open a timeline with a duration, then paste a script. Choose Start continuous input, then drag on the waveform for each cue.'],
       audio: ['Preview audio track', 'Choose a track to audition here. The project track stays the same.'],
       audioProject: ['Open a multi-track project', 'Choose a project linked to media with multiple audio tracks, then look beside the volume control.'],
       overlay: ['Overlap', 'With Overlap on, select one overlay cue to adjust its start and end.'],
@@ -149,13 +149,13 @@ export function initEditorNewFeatures() {
       MaweSettingsPanels.flashSettingsTarget(target);
       showCoachMark({ target, title: english ? 'Help' : '帮助',
         message: english ? 'Reopen What’s New here.' : '可从这里重新查看新功能',
-        dismissLabel: english ? 'Got it' : '知道了', delayMs: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 280 });
+        dismissLabel: english ? 'Got it' : '知道了', focusTarget: true });
     },
     mascotUrl: entry?.dataset.mascotUrl,
     storage,
     language: () => MAWE_I18N?.language,
     languageEvent: 'mawe:languagechange',
-    keyLabel: key => keyLabel(key) || (MAWE_I18N.language === 'en' ? 'Unassigned' : '未分配'),
+    keyLabel,
     actions: {
       textTimingEntry: toolbarAction('text-timing-manage', 'timing'),
       markerEntry: toolbarAction('markers-quick-toggle', 'markers'),
