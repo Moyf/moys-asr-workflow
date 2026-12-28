@@ -206,6 +206,7 @@ datas = [
     (str(ROOT / "maw" / "burn_diagnostics.py"), "ocr-runtime/maw"),
     (str(ROOT / "maw" / "media_export_audio.py"), "ocr-runtime/maw"),
     (str(ROOT / "maw" / "postprocess.py"), "ocr-runtime/maw"),
+    (str(ROOT / "maw" / "proofread_guard.py"), "ocr-runtime/maw"),
     (str(ROOT / "maw" / "postprocess_translation.py"), "ocr-runtime/maw"),
     (str(ROOT / "maw" / "postprocess_resegment.py"), "ocr-runtime/maw"),
     (str(ROOT / "maw" / "postprocess_resegment_diagnostics.py"), "ocr-runtime/maw"),

@@ -301,10 +301,10 @@ def complete_subtitle_groups(
                     "模型返回了空内容，无法解析 JSON。"
                     "这通常是推理模型（Qwen3、DeepSeek-R1 蒸馏等）与 JSON 输出约束冲突的已知问题"
                     "（LM Studio #1773）：请更换非推理模型，或在本地服务端关闭该模型的思考模式。"
-                    "已尝试过无约束重试。"
+                    "已尝试过无约束重试。", category="protocol",
                 ) from error
             raise LlmClientError(
-                f"LLM returned invalid JSON after retry: {error}"
+                f"LLM returned invalid JSON after retry: {error}", category="protocol",
             ) from error
         protocol_error = _response_protocol_error(parsed)
         if protocol_error is not None:
@@ -316,7 +316,7 @@ def complete_subtitle_groups(
             if isinstance(parsed, dict):
                 return parsed
             raise LlmClientError(
-                f"LLM response violates the JSON protocol after retry: {protocol_error}"
+                f"LLM response violates the JSON protocol after retry: {protocol_error}", category="protocol",
             )
         return parsed
     raise AssertionError("LLM response retry loop did not return or raise")
