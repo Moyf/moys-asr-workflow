@@ -179,6 +179,22 @@ def run_entrypoint(argv: Sequence[str] | None = None) -> int:
     except Exception as error:  # noqa: BLE001 - final executable boundary
         context = error_context()
         if _is_gui_invocation(raw_argv):
+            from maw.webview_startup import WindowsLauncherDependencyError, missing_vc_runtime
+
+            if isinstance(error, WindowsLauncherDependencyError):
+                log_path = _write_startup_error_log(error, context=context)
+                _show_startup_error(error, log_path, context=context)
+                return 1
+            missing_vc = missing_vc_runtime(error) if sys.platform == "win32" else None
+            if missing_vc:
+                log_path = _write_startup_error_log(error, context=context)
+                friendly = WindowsLauncherDependencyError(
+                    f"无法加载 {missing_vc} 或其依赖。请先重新完整解压 MAW；如仍失败，"
+                    "请安装 Microsoft Visual C++ Redistributable x64 后重试：\n"
+                    "https://learn.microsoft.com/cpp/windows/latest-supported-vc-redist"
+                )
+                _show_startup_error(friendly, log_path, context=context)
+                return 1
             if not _is_windows_blocked_runtime_error(error):
                 if sys.platform == "win32":
                     log_path = _write_startup_error_log(error, context=context)
@@ -210,8 +226,18 @@ def _is_transcription_invocation(argv: Sequence[str]) -> bool:
 def _is_windows_blocked_runtime_error(error: Exception) -> bool:
     if sys.platform != "win32":
         return False
-    detail = str(error).casefold()
-    return any(marker in detail for marker in _WINDOWS_BLOCKED_RUNTIME_MARKERS)
+    return _has_python_runtime_error(error)
+
+
+def _has_python_runtime_error(error: BaseException) -> bool:
+    seen: set[int] = set()
+    current: BaseException | None = error
+    while current is not None and id(current) not in seen:
+        seen.add(id(current))
+        if any(marker in str(current).casefold() for marker in _WINDOWS_BLOCKED_RUNTIME_MARKERS):
+            return True
+        current = current.__cause__ or current.__context__
+    return False
 
 
 def _startup_context_text(context: object = None) -> str:
@@ -226,10 +252,9 @@ def _show_unknown_startup_hint(*, context: object = None, log_path: Path | None 
         return
     message = (
         "MAW 启动时遇到未识别错误。\n\n"
-        "此提示不会替代随后出现的完整错误信息。请先查看发布包内的 docs/FAQ-常见问题.txt；"
-        "如仍无法解决，可前往项目 Issue 页面反馈：\n"
-        "https://github.com/Moyf/moys-asr-workflow/issues/new\n\n"
-        "随后将保留并显示原始错误详情。"
+        "请先查看发布包内的 docs/FAQ-常见问题.txt。\n"
+        "如仍无法解决，请复制随后显示的完整报错，并前往项目 Issue 页面反馈：\n"
+        "https://github.com/Moyf/moys-asr-workflow/issues/new"
     )
     message += "\n\n" + _startup_context_text(context)
     if log_path is not None:
@@ -320,15 +345,15 @@ def _write_startup_error_log_unchecked(error: Exception, *, context: object = No
 
 def _startup_error_message(error: Exception, log_path: Path | None = None, *, context: object = None) -> str:
     detail = str(error).strip()
-    if any(marker in detail.casefold() for marker in _WINDOWS_BLOCKED_RUNTIME_MARKERS):
+    if _has_python_runtime_error(error):
         message = (
-            "MAW 的运行组件被 Windows 阻止加载。\n\n"
+            "MAW 的 Python 运行组件无法加载，可能被 Windows 阻止。\n\n"
             "请按以下步骤处理：\n"
             "1. 退出 MAW，并找到最初下载的 MAW ZIP 压缩包。\n"
             "2. 右键 ZIP → 属性 → 勾选“解除锁定”→ 应用。\n"
-            "3. 删除当前解压目录，再从已解除锁定的 ZIP 完整解压。\n"
+            "3. 将已解除锁定的 ZIP 完整解压到新目录。\n"
             "4. 保留 MAW.exe、_internal 和 bootstrap 在同一目录中。\n\n"
-            "若仍无法启动，请查看发布包内的 docs/FAQ-常见问题.txt。"
+            "若仍无法启动，请查看诊断日志和发布包内的 docs/FAQ-常见问题.txt。"
         )
     else:
         summary = detail or error.__class__.__name__

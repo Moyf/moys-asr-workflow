@@ -231,6 +231,10 @@ test('自定义中间字符的英文按钮可键盘操作；原有空白不删�
   const english=action(page,'Inserted a separator at the join');
   await expect(english).toHaveText('Undo');
   await english.focus();
+  await page.evaluate(() => {
+    for (let i = 0; i < 3; i++) MaweHint.flashHint('Status ' + i);
+  });
+  await expect(english).toBeFocused();
   await page.keyboard.press('Enter');
   await expect.poll(()=>justMain(page)).toEqual([mergedWithout,main[2].text]);
 });

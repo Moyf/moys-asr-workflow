@@ -233,7 +233,6 @@ export function initMaweSelection() {
     if (!event.isTrusted || event.button !== 0 || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey
         || !['main', 'extension'].includes(kind) || !track
         || !MaweSettings.EDITOR_SETTINGS.selectBoundSubtitlePair || !MaweMultiSubtitleCore.multiSubtitleVisible()
-        || MaweBoot.DATA.bilingual?.display_mode !== 'both'
         || pendingExtensionBinding) return null;
     const segment = kind === 'main' ? AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments[index] : track.segments[index];
     const binding = kind === 'main' ? MaweMultiSubtitleCore.bindingForMainIndex(index)
@@ -247,8 +246,7 @@ export function initMaweSelection() {
       if (current?.segment !== segment || current.kind !== kind || focused.size !== 1 || !focused.has(index)
           || track !== MaweMultiSubtitleCore.getActiveExtensionTrack()
           || !MaweSettings.EDITOR_SETTINGS.selectBoundSubtitlePair
-          || !MaweMultiSubtitleCore.multiSubtitleVisible()
-          || MaweBoot.DATA.bilingual?.display_mode !== 'both') return;
+          || !MaweMultiSubtitleCore.multiSubtitleVisible()) return;
       const oppositeId = kind === 'main' ? binding.target.segment_id : binding.source.segment_id;
       const oppositeCues = kind === 'main' ? track.segments : AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments;
       const attr = kind === 'main' ? 'data-ext-idx' : 'data-main-idx';
@@ -256,7 +254,10 @@ export function initMaweSelection() {
         const cue = oppositeCues[i];
         if (previous.has(i) || !cue || cue.disabled || cue.id !== oppositeId) return false;
         const row = MaweCoreState.container.querySelector(`:scope > .multi-cue[${attr}="${i}"]`);
-        return Boolean(row && !row.hidden && !row.classList.contains('hidden'));
+        if (row && !row.hidden && !row.classList.contains('hidden')) return true;
+        // A single-column list can still have both tracks on the waveform.
+        const waveAttr = opposite === 'main' ? 'data-idx' : 'data-ext-idx';
+        return Boolean(MaweCoreState.waveformEditor?.content.querySelector(`.waveform-cue-block[data-track="${opposite}"][${waveAttr}="${i}"]`));
       });
       if (!added) return;
       MaweHint.flashContextHintOnce('bound-cue-selection', kind === 'main'

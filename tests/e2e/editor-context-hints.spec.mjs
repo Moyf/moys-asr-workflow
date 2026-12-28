@@ -189,3 +189,15 @@ test('bound selection context: skips unmatched, modifier and disabled pairing; o
   await expect(hint(page, 'main')).toBeVisible();
   expect(await snapshot(page)).toMatchObject({ kind: 'main', cue: 'opening', main: [0], extension: [0], undo: 0 });
 });
+
+test('bound selection on the waveform still teaches when the list only shows primary subtitles', async ({ page }) => {
+  await page.locator('#multi-subtitle-display-mode').evaluate(select => {
+    select.value = 'main';
+    select.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+  await expect(rowExtension(page)).toHaveCount(0);
+  await expect(page.locator('.waveform-cue-block[data-track="extension"][data-ext-idx="0"]').first()).toBeInViewport();
+  await page.locator('.waveform-cue-block[data-track="main"][data-idx="0"]').first().click();
+  expect(await snapshot(page)).toMatchObject({ kind: 'main', cue: 'opening', main: [0], extension: [0] });
+  await expect(hint(page, 'main')).toBeVisible();
+});

@@ -284,8 +284,11 @@ export function initMaweHint() {
       for (const child of Array.from(lane.children)) {
         if (child.dataset.dismissed && !child.inert) child.remove();
       }
-      const oldest = liveHints(lane);
-      while (oldest.length >= HINT_MAX_VISIBLE) dismissHintCard(oldest.shift(), { animate: false });
+      const cards = liveHints(lane);
+      if (cards.length >= HINT_MAX_VISIBLE) {
+        const oldest = cards.find(item => !item.matches('.hint-with-undo:is(:hover, :focus-within)'));
+        dismissHintCard(oldest, { animate: false });
+      }
     }
     (lane || stack).appendChild(card);
     if (durationMs > 0) {
