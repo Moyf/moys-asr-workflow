@@ -10,7 +10,7 @@
 
 | 工具 | 用途 / 入口 | 结构与边界 |
 | --- | --- | --- |
-| [Jev 字幕评测](jev-eval/README.md) | 双击 `jev-eval/start.cmd` 或[离线预览](jev-eval/index.html) | 默认使用百炼，提供 118 道合成题，可对照 TypeSafe Jev 及 Qwen Audio-Jev，支持空格指令对比与本地规则回放 |
+| [Jev 字幕评测](jev-eval/README.md) | 双击 `jev-eval/start.cmd` 或[离线预览](jev-eval/index.html) | 默认使用百炼，提供 182 道合成题（含 OCR 热词）和自定义 JSON，可对照 TypeSafe Jev、GPT-6 Luna、DeepSeek 和 Qwen Audio-Jev，可查看 Luna 与 DeepSeek 的预估费用和每题均价，Windows 可加密记住密钥，支持空格指令对比与本地规则回放，可查看跨模型汇总、分歧题和打印报告，实录包可比较上下文对合并分隔符判断的影响 |
 | [转写对比](compare.html) | 本地打开，最多载入 10 个 SRT / MOSP；也可从 Launcher 结果链「转写对比」预载打开 | 可隐藏、恢复单个文件；多列按时间对齐、字符差异与双向定位 |
 | 文稿匹配对照 | Launcher → 文稿修正 → 预览下方「打开完整对照」 | 三栏对照、异常筛选、匹配说明卡片、可双向定位的底部时间线、改字与按组恢复；可另存完整 MOSP，不覆盖原件 |
 | [时间码对比](timestamp-compare.html) | 本地打开，最多载入两个文件；也可从 Launcher 结果链「时间码对比」预载打开 | 2.0 工程使用当前主轨。按重叠的时间区间归组，拆句和合句可并排查看，缺段不顺延配对；精简仅隐藏辅助时间条，明细仍可展开 |
