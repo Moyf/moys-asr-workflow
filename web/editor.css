@@ -5627,6 +5627,7 @@ dialog .dialog-heading > h3 { margin: 0; overflow-wrap: anywhere; }
   #moy-dialog .moy-top, .moy-tabs, .moy-options, .moy-quick, .moy-presets { display: flex; align-items: center; gap: 8px; }
   #moy-dialog .moy-top h3 { margin-right: auto; font-size: 15px; }
   @media (max-width: 440px) {
+    #moy-dialog .moy-top h3 { font-size: 13px; word-break: keep-all; text-wrap: balance; }
     #moy-dialog #moy-context { padding-inline: 6px; flex: none; }
   }
   #moy-dialog button, .ai-term-library button, .ai-review-tools button, .ai-preview-dialog .aim-listen {
