@@ -41,6 +41,23 @@ class TimelineCleanupTest(CompactContainerAssertions, AiCleanupTestCase):
         self.assertEqual([c.text for c in _build_clips(segments, [], project=project)], expected)
         self.assertEqual([s["text"] for s in segments], ["嗯正文"] * len(segments))
 
+    def test_export_rechecks_effective_gaps_after_a_manual_restore(self):
+        from maw.project import normalize_project
+
+        project = normalize_project(_project([_segment(0, 900, "嗯正文")]))
+        cue = get_main_track(project)["segments"][0]
+        scope = {"segment_id": cue["id"], "item_start": 0, "item_end": 1, "text": "嗯"}
+        source = {"start": 0, "end": 300, "cleanup_scope": scope}
+        gap = {"start": 0, "end": 300, "removed": True}
+        provenance = {"sources": {"ai_cleanup": [source]}}
+        project["gap_remove"] = {"gaps": [gap], "provenance": provenance}
+        self.assertIn("\n正文\n", render_srt(project))
+        gap["removed"] = False
+        provenance["manual_overrides"] = [dict(gap)]
+        before = json.dumps(project)
+        self.assertIn("嗯正文", render_srt(project))
+        self.assertEqual(json.dumps(project), before)
+
     def test_stale_scopes_and_incomplete_gaps_do_not_remove_words_or_interrupt_cleanup(self):
         from maw.postprocess_ai_cleanup import _build_clips
 
