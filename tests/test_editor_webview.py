@@ -403,13 +403,30 @@ class EditorWebviewTests(CompactContainerAssertions, unittest.TestCase):
             window.get_current_url.return_value = 'http://127.0.0.1:1234/untrusted'
             self.assertFalse(attest())
             pick = window.expose.call_args.args[3]
+            choose_folder = window.expose.call_args.args[4]
             self.assertIsNone(pick("draft.mosp"))
+            self.assertIsNone(choose_folder())
             window.create_file_dialog.assert_not_called()
             with mock.patch("maw.window_frame.WindowFrame.dispatch") as dispatch:
                 self.assertIsNone(window.expose.call_args.args[2]("close"))
                 dispatch.assert_not_called()
             window.get_current_url.return_value = 'http://127.0.0.1:1234/?maw-webview=1'
-            view.FileDialog = SimpleNamespace(SAVE=30)
+            view.FileDialog = SimpleNamespace(SAVE=30, FOLDER=20)
+            window.create_file_dialog.return_value = None
+            self.assertIsNone(choose_folder())
+            window.create_file_dialog.assert_called_once_with(view.FileDialog.FOLDER)
+            directory = tempfile.gettempdir()
+            window.create_file_dialog.return_value = (directory,)
+            self.assertEqual(choose_folder(), {"path": directory})
+
+            def navigate_away(_kind):
+                window.get_current_url.return_value = "http://127.0.0.1:1234/untrusted"
+                return (directory,)
+
+            window.create_file_dialog.side_effect = navigate_away
+            self.assertIsNone(choose_folder())
+            window.get_current_url.return_value = 'http://127.0.0.1:1234/?maw-webview=1'
+            window.create_file_dialog.side_effect = None
             window.create_file_dialog.return_value = None
             self.assertIsNone(pick("../draft.mosp"))
             self.assertEqual(window.create_file_dialog.call_args.kwargs["save_filename"], "Untitled.mosp")
