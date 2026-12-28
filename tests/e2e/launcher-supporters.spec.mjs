@@ -1,6 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 import { test, expect } from '@playwright/test';
+import { PYTHON_RUNNER } from './helpers.mjs';
 import { launcherFixtureUrl } from '../helpers/launcher-browser-fixture.mjs';
 import { completeStaticLauncherDiscovery } from './launcher-ready.mjs';
 
@@ -311,8 +312,8 @@ test('about spacing, small viewport, and dark/light appearance', async ({ page }
 
 test('generated supporters preview opens About offline without a global bridge', async ({ page }, info) => {
   const file = info.outputPath("preview.html");
-  execFileSync(process.env.MAW_E2E_PYTHON || 'python',
-    ['scripts/preview_supporters.py', '--count', '38', '--output', file], { timeout: 20000 });
+  execFileSync(PYTHON_RUNNER.command,
+    [...PYTHON_RUNNER.prefixArgs, 'scripts/preview_supporters.py', '--count', '38', '--output', file], { timeout: 20000 });
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
   await page.route(/^https?:/, route => { errors.push('Unexpected network request'); return route.abort(); });
