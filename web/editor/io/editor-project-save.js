@@ -382,6 +382,7 @@ markProjectSaved(handle.name, null, { silent, fingerprint, contentFingerprint })
       });
       if (!current()) return false;
       MaweServerSave.projectFileHandle = handle;
+      MaweServerSave.projectCheckpointed = true;
       markProjectSaved(handle.name, null, { fingerprint, contentFingerprint });
       MaweServerSave.configureServerSaveControls();
       MaweServerSave.scheduleAutoSave();
