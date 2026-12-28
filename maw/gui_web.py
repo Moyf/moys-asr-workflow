@@ -5036,32 +5036,6 @@ def _request_from_payload(
                 "设备必须是 auto、cpu、cuda 或 mps。" if "mps" in allowed_devices
                 else "设备必须是 auto、cpu 或 cuda。",
             )
-    alignment_model = ""
-    alignment_model_path = str(payload.get("alignmentModelPath") or "").strip()
-    if provider.kind == "local":
-        alignment_model = normalize_alignment_model_id(str(payload.get("alignmentModel") or ""))
-        if alignment_model:
-            # MOSS has a deliberately isolated runtime.  Alignment status must
-            # be checked against the shared local runtime (or this process),
-            # never against MOSS's Transformers 5.x environment.
-            alignment_runtime = managed_runtime_status(model_cache_root)
-            try:
-                alignment_status = inspect_alignment_model(
-                    alignment_model,
-                    alignment_model_path,
-                    model_cache_root=model_cache_root,
-                    runtime_available=True if alignment_runtime.ready else None,
-                    runtime_source="managed" if alignment_runtime.ready else "current",
-                    runtime_python=alignment_runtime.python_path if alignment_runtime.ready else "",
-                )
-            except ValueError as error:
-                raise PreflightError("alignmentModel", "alignment_model_missing", str(error)) from error
-            if alignment_status.status == "path_invalid":
-                raise PreflightError("alignmentModelPath", "alignment_model_path_invalid", alignment_status.detail)
-            if not alignment_status.runtime_available:
-                raise PreflightError("alignmentModel", "local_runtime_missing", alignment_status.detail)
-            if not alignment_status.installed:
-                raise PreflightError("alignmentModel", "alignment_model_missing", alignment_status.detail)
     if provider.requires_api_key:
         key_error = api_key_error_code(api_key)
         if key_error:
@@ -5131,6 +5105,33 @@ def _request_from_payload(
                         step["asrMaxWords"] = int(max_words or 13)
                 auto_plan = candidate_plan
                 auto_llm_settings = snapshot_postprocess_llm_settings(env_path, candidate_plan)
+    alignment_model = ""
+    alignment_model_path = str(payload.get("alignmentModelPath") or "").strip()
+    # Plain MOSS SRT has no word timings. Decide after batch-only steps have been filtered.
+    if provider.kind == "local" and not (model.engine == "moss" and payload.get("batchSrtOnly") and not auto_plan):
+        alignment_model = normalize_alignment_model_id(str(payload.get("alignmentModel") or ""))
+        if alignment_model:
+            # MOSS has a deliberately isolated runtime.  Alignment status must
+            # be checked against the shared local runtime (or this process),
+            # never against MOSS's Transformers 5.x environment.
+            alignment_runtime = managed_runtime_status(model_cache_root)
+            try:
+                alignment_status = inspect_alignment_model(
+                    alignment_model,
+                    alignment_model_path,
+                    model_cache_root=model_cache_root,
+                    runtime_available=True if alignment_runtime.ready else None,
+                    runtime_source="managed" if alignment_runtime.ready else "current",
+                    runtime_python=alignment_runtime.python_path if alignment_runtime.ready else "",
+                )
+            except ValueError as error:
+                raise PreflightError("alignmentModel", "alignment_model_missing", str(error)) from error
+            if alignment_status.status == "path_invalid":
+                raise PreflightError("alignmentModelPath", "alignment_model_path_invalid", alignment_status.detail)
+            if not alignment_status.runtime_available:
+                raise PreflightError("alignmentModel", "local_runtime_missing", alignment_status.detail)
+            if not alignment_status.installed:
+                raise PreflightError("alignmentModel", "alignment_model_missing", alignment_status.detail)
     return TranscriptionRequest(
         media_path=media,
         srt_path=srt,

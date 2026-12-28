@@ -559,6 +559,40 @@ class BatchApiTests(unittest.TestCase):
                 self.assertEqual(items[0].request.srt_path, root / "clip.qwen-audio.srt")
             api.shutdown()
 
+    def test_moss_batch_checks_saved_aligner_only_when_word_times_are_used(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            media = root / "clip.wav"
+            media.write_bytes(b"fixture")
+            api = LauncherApi(paths=LauncherPaths(root, root / "unused", root / "launcher.html"), window_getter=lambda: None)
+            self.addCleanup(api.shutdown)
+            settings = {"providerId": "local", "modelId": "moss-transcribe-diarize-local", "alignmentModel": "firered",
+                        "autoPostprocess": {"enabled": True, "steps": [{"id": "match", "enabled": True}]}}
+            payload = {"items": [{"id": "a", "mediaPath": str(media)}], "settings": settings}
+            started, release, runner = self._blocked_batch_runner()
+            with (mock.patch("maw.gui_web.inspect_local_model", return_value=SimpleNamespace(status="installed", runtime_python="")),
+                  mock.patch("maw.gui_web.managed_runtime_status", return_value=SimpleNamespace(ready=False)),
+                  mock.patch("maw.gui_web.inspect_alignment_model", side_effect=ValueError("missing aligner")) as inspect,
+                  mock.patch("maw.gui_web.run_batch", side_effect=runner) as run):
+                self.assertFalse(api.start_batch_transcription(payload)["ok"])
+                inspect.assert_called_once()
+                inspect.reset_mock()
+                settings["batchSrtOnly"] = True
+                steps = settings["autoPostprocess"]["steps"]
+                steps.append({"id": "replace", "enabled": True, "replacements": [{"source": "a", "target": "b"}]})
+                self.assertFalse(api.start_batch_transcription(payload)["ok"])
+                inspect.assert_called_once()
+                inspect.reset_mock()
+                steps.pop()
+                result = api.start_batch_transcription(payload)
+                self.assertTrue(result["ok"], result)
+                self.assertTrue(started.wait(timeout=5))
+                worker = api.batch_worker
+                release.set()
+                worker.join(timeout=5)
+                inspect.assert_not_called()
+                self.assertEqual(run.call_args.args[0][0].request.alignment_model, "")
+
     def test_start_batch_srt_only_marks_requests_without_project_artifacts(self) -> None:
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
