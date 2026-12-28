@@ -21,7 +21,7 @@ export function createScopedUndoNotice({ top, revision, scope, fingerprint, bloc
     if (current && !matches(current, compareContent)) expire();
   }
 
-  function issue(record) {
+  function issue(record, applyAction = apply) {
     const project = scope();
     if (!record || !project || top() !== record) return null;
     expire();
@@ -41,7 +41,7 @@ export function createScopedUndoNotice({ top, revision, scope, fingerprint, bloc
         }
         // Consume before applying so a synchronous subscriber or second click cannot replay it.
         expire();
-        return apply(state.record);
+        return applyAction(state.record);
       },
     });
   }

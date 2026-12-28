@@ -24,7 +24,7 @@ import { MaweAiSettings } from './editor-ai-settings.js';
 import { MaweAiTasks } from './editor-ai-tasks.js';
 import { createCueReader, inspectOperation } from './editor-ai-operations.js';
 import { beginAiPipeline } from './editor-ai-pipeline.js';
-import { submitAiBatch } from './editor-ai-batch.js';
+import { submitAiBatch, recordLocalAiChange } from './editor-ai-batch.js';
 import { aiReviewEnabled } from './editor-ai-preferences.js';
 import { hasAiReview } from './editor-ai-review.js';
 
@@ -481,9 +481,10 @@ export function initMaweAiTextTasks() {
       else if (!wasEnabled) targetTrack.enabled = true;
       let updated = 0;
       let created = 0;
-      const createdMains = [];
+      const createdMains = [], changes = [];
       for (const row of rows) {
         if (row.kind === 'update') {
+          changes.push({ segment: row.extension, before: row.extension.text, action: 'translate' });
           row.extension.text = row.text;
           if (row.extension.items?.length) delete row.extension.items;
           row.extension._dirty = true;
@@ -507,6 +508,7 @@ export function initMaweAiTextTasks() {
           text: row.text,
           _dirty: true,
         };
+        changes.push({ segment: extension, before: row.main.text, action: 'translate' });
         insertExtensionSegment(targetTrack, extension);
         MaweMultiSubtitleCore.addSubtitleBinding(row.main, extension, targetTrack);
         createdMains.push(row.main);
@@ -516,6 +518,7 @@ export function initMaweAiTextTasks() {
       MaweMultiSubtitleCore.markMultiSubtitleDirty();
       // 未开启双语时本次同时开启了副轨：波形需要整轨重建。
       command.commit({ cueList: true, waveform: wasEnabled ? 'overlay' : 'full' });
+      if (command.record) recordLocalAiChange(command.record, label, targetTrack.id, changes);
       MaweHistory.updateUndoRedoButtons();
       const parts = [];
       if (updated) parts.push(`更新 ${updated} 条`);

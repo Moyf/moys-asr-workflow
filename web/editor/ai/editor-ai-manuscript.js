@@ -127,9 +127,7 @@ function boldPreview(row) {
   return existing.size ? null : fragments;
 }
 
-// The existing diff is one replacement between a common prefix and suffix.
-// Insertions without a deletion take their position from the after side.
-function paint(line, row) {
+export function paintAiChanges(line, row) {
   const { before, after } = row;
   line.replaceChildren();
   if (before === after) {
@@ -142,24 +140,21 @@ function paint(line, row) {
     return;
   }
   const diff = !row.translation && before.length + after.length <= 4000
-    ? AsrEditorUtils.buildTimedTextDiff(before, after) : null;
+    ? AsrEditorUtils.buildAiTextDiff(before, after) : null;
   if (!diff) {
     if (before) line.append(part('del', 'timed-text-edit-diff-part remove', before));
     if (after) line.append(part('ins', 'timed-text-edit-diff-part add', after));
     return;
   }
-  const added = diff.after.find(piece => piece.kind === 'add');
-  const removed = diff.before.some(piece => piece.kind === 'remove');
-  for (const piece of removed ? diff.before : diff.after) {
-    if (piece.kind === 'equal') line.append(part('span', '', piece.text));
-    else {
-      if (removed) line.append(part('del', 'timed-text-edit-diff-part remove', piece.text));
-      if (added) line.append(part('ins', 'timed-text-edit-diff-part add', added.text));
-    }
+  for (const { kind, text } of diff.inline) {
+    const tag = kind === 'remove' ? 'del' : kind === 'add' ? 'ins' : 'span';
+    const piece = part(tag, kind === 'equal' ? '' : 'timed-text-edit-diff-part ' + kind, text);
+    if (kind !== 'equal' && /^ +$/.test(text)) piece.classList.add('aim-space');
+    line.append(piece);
   }
 }
 
-function clock(ms) {
+export function clock(ms) {
   const seconds = Math.floor(ms / 1000);
   const digits = n => String(n).padStart(2, '0');
   return [Math.floor(seconds / 3600), Math.floor(seconds / 60) % 60, seconds % 60].map(digits).join(':');
@@ -238,7 +233,7 @@ export function renderManuscript(container, rows, view, {
       state.textContent = row.checked ? checkedLabel : uncheckedLabel;
       section.dataset.checked = String(row.checked);
       message.textContent = reason(row);
-      paint(text, row);
+      paintAiChanges(text, row);
     }
     update();
     return { section, line, update, number };

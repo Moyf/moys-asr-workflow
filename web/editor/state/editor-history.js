@@ -62,9 +62,9 @@ export function initMaweHistory() {
     return () => aiBatchListeners.delete(listener);
   }
   function notifyAiBatch(record, state) {
-    if (record.kind !== 'ai_batch') return;
+    if (record.kind !== 'ai_batch' && !record.aiChangeId) return;
     for (const listener of aiBatchListeners) {
-      try { listener({ id: record.id, state }); } catch (error) { console.error('AI history listener failed', error); }
+      try { listener({ id: record.aiChangeId ?? record.id, state }); } catch (error) { console.error('AI history listener failed', error); }
     }
   }
   const cloneValue = value => value === undefined ? undefined : JSON.parse(JSON.stringify(value));
@@ -374,6 +374,7 @@ export function initMaweHistory() {
       return buildPreviewRecord(label, snapshotPreviewState());
     }
     const current = captureSegmentsRecord(label, { captureView: Boolean(sourceRecord?.view), textTiming: sourceRecord?.textTiming });
+    if (sourceRecord?.aiChangeId) current.aiChangeId = sourceRecord.aiChangeId;
     if (sourceRecord?.fontPreview) current.fontPreview = snapshotPreviewState();
     return current;
   }
@@ -678,6 +679,7 @@ export function initMaweHistory() {
     performUndo,
     performRedo,
     notifyDeleted,
+    issueToastUndo: undoNotice.issue,
     historyGuarded,
     undoBtn,
     redoBtn,

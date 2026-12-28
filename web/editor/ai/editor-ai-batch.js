@@ -103,6 +103,22 @@ const hasInlineDraft = state => Boolean(state?.editing?.editingState || state?.e
 export function createAiBatchController(deps) {
   const records = new Map(), historyIds = new Map(), seenIds = new Set();
   const recordLimit = 200;
+  let localId = 0;
+  const short = value => typeof value === 'string' ? value.replace(/[\x00-\x1f\x7f]/g, ' ')
+    .replace(/(?:https?:\/\/|file:\/\/|[A-Za-z]:[\\/]|\\\\)[^\s]*/gi, '[…]')
+    .replace(/(^|\s)\/(?:[^\s/]+\/)+[^\s]*/g, '$1[…]')
+    .replace(/\b(?:bearer\s+|(?:api[_-]?key|token|credential)\s*[:=]\s*|sk-)[^\s]+/gi, '[…]').slice(0, 120) : '';
+  function rememberDetail(record, id, detail) {
+    const size = JSON.stringify(detail).length;
+    if ((record.summaryBytes || 0) + size <= 12000) {
+      record.summaries[id] = detail;
+      record.summaryBytes = (record.summaryBytes || 0) + size;
+    } else {
+      // Retain navigation for long batches without retaining more subtitle text.
+      record.targets ??= Object.create(null);
+      record.targets[id] = { trackId: detail.trackId, segmentId: detail.segmentId, start: detail.start };
+    }
+  }
   // Never replay an evicted batch within a project session. Bound tombstones
   // too, and fail closed when the session limit is reached.
   const idLimit = 4096;
@@ -265,10 +281,6 @@ export function createAiBatchController(deps) {
           if (deps.applyOperation(row.op, entry.capture) === true) {
             result.status = 'applied'; delete result.reason;
             group.ids.add(row.id);
-            const short = value => typeof value === 'string' ? value.replace(/[\x00-\x1f\x7f]/g, ' ')
-              .replace(/(?:https?:\/\/|file:\/\/|[A-Za-z]:[\\/]|\\\\)[^\s]*/gi, '[…]')
-              .replace(/(^|\s)\/(?:[^\s/]+\/)+[^\s]*/g, '$1[…]')
-              .replace(/\b(?:bearer\s+|(?:api[_-]?key|token|credential)\s*[:=]\s*|sk-)[^\s]+/gi, '[…]').slice(0, 120) : '';
             const cue = entry.capture.cue;
             let after = row.op.action === 'replace_text' ? row.op.text
               : row.op.action === 'add_marker' ? row.op.name : row.op.action === 'add_review' ? row.op.reason
@@ -281,10 +293,7 @@ export function createAiBatchController(deps) {
               : Number.isFinite(cue.start) ? cue.start : null,
               ...(row.op.action === 'add_gap' ? { end: validGap ? gapPlan.range.end : null } : {}), before: short(cue.text), after: short(after),
               trackId: row.op.target.track_id, segmentId: row.op.target.segment_id };
-            const size = JSON.stringify(detail).length;
-            if ((record.summaryBytes || 0) + size <= 12000) {
-              record.summaries[row.id] = detail; record.summaryBytes = (record.summaryBytes || 0) + size;
-            }
+            rememberDetail(record, row.id, detail);
           }
           else result.reason = 'not_applied';
         }
@@ -295,7 +304,10 @@ export function createAiBatchController(deps) {
         return !guardExpired && !editorBusy() && !hasInlineDraft(deps.state());
       } });
     } catch (error) {
-      for (const id of group.ids) delete record.summaries[id];
+      for (const id of group.ids) {
+        delete record.summaries[id];
+        if (record.targets) delete record.targets[id];
+      }
       record.summaryBytes = priorBytes;
       if (error?.message === 'ai_panel_busy') {
         if (guardExpired) { finish(record, 'cancelled', results); return true; }
@@ -390,13 +402,35 @@ export function createAiBatchController(deps) {
     finish(record, 'cancelled', record.entries.map(({ op }) => ({ id: op.id, status: 'skipped', reason: 'cancelled' })));
     return true;
   }
+  // Structure, timing and translation commands publish ordinary undo records.
+  // Keep just the same bounded, redacted summary as a reviewed text batch.
+  function recordLocalAiChange(undo, label, trackId, changes) {
+    if (!undo || !trackId || !changes.length) return;
+    ensureHistory();
+    const batchId = 'local:' + ++localId;
+    const record = { batchId, label, source: 'internal', actions: {}, summaries: Object.create(null), finished: true };
+    const results = [];
+    for (const { segment, before, after = segment?.text, action = 'structure' } of changes) {
+      if (!segment?.id) continue;
+      const id = String(results.length);
+      record.actions[id] = action;
+      rememberDetail(record, id, { trackId, segmentId: segment.id, start: segment.start,
+        before: short(before), after: short(after) });
+      results.push({ id, status: 'applied' });
+    }
+    if (!results.length) return;
+    undo.aiChangeId = batchId;
+    historyIds.set(batchId, { record, ids: results.map(row => row.id) });
+    update(record, 'applied', results);
+  }
   function getAiRecords() {
-    return [...records.values()].reverse().map(({ label, batchId, source, status, results, time, actions, summaries, historyStates }) => {
+    return [...records.values()].reverse().map(({ label, batchId, source, status, results, time, actions, summaries, targets, historyStates }) => {
       const applied = results.filter(item => item.status === 'applied');
       const all = value => applied.length && applied.every(item => historyStates?.get(item.id) === value);
       const displayStatus = status === 'pending' ? status : all('undone') ? 'undone' : all('redone') ? 'redone' : status;
       return { label, batchId, source, status: displayStatus, results: results.map(item => ({ ...item,
         status: historyStates?.get(item.id) || item.status, action: actions[item.id],
+        ...(targets?.[item.id] ? { target: { ...targets[item.id] } } : {}),
         ...(summaries?.[item.id] ? { detail: { ...summaries[item.id] } } : {}) })), time };
     });
   }
@@ -404,7 +438,7 @@ export function createAiBatchController(deps) {
     if (pending) cancelAiBatch(pending.batchId);
     records.clear(); historyIds.clear(); seenIds.clear();
   }
-  return Object.freeze({ submitAiBatch, cancelAiBatch, getAiRecords, clearAiRecords });
+  return Object.freeze({ submitAiBatch, cancelAiBatch, getAiRecords, clearAiRecords, recordLocalAiChange });
 }
 
 const controller = createAiBatchController({
@@ -415,4 +449,4 @@ const controller = createAiBatchController({
   readCurrentCue, inspectOperation, applyOperation, planGap: planAiGap, showReview: showAiReview, closeReview: closeAiReview,
   notify: counts => MaweHint?.flashHint(formatAiBatchNotice(counts, MAWE_I18N?.language), counts.applied ? 'success' : 'info'),
 });
-export const { submitAiBatch, cancelAiBatch, getAiRecords, clearAiRecords } = controller;
+export const { submitAiBatch, cancelAiBatch, getAiRecords, clearAiRecords, recordLocalAiChange } = controller;

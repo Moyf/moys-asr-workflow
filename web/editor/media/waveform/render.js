@@ -9,10 +9,13 @@ export function createWaveformModule(dependencies) {
   /** @param {import('./waveform-types.js').WaveformInstance} editor */
   function clearTimelineRows(editor) {
     const popup = editor.markerQuickEdit?.element;
-    if (!popup) return editor.content.replaceChildren();
-    // Reattaching an input would blur it and commit an unfinished marker name.
+    const edit = editor.cueQuickEdit;
+    const mergePopup = edit?.mergeTarget && editor.options.getSegments('main')?.includes(edit.mergeTarget)
+      ? edit.element : null;
+    if (!popup && !mergePopup) return editor.content.replaceChildren();
+    // A deferred waveform redraw must not blur a live marker or merged-cue input.
     for (const child of Array.from(editor.content.children)) {
-      if (child !== popup) child.remove();
+      if (child !== popup && child !== mergePopup) child.remove();
     }
   }
 

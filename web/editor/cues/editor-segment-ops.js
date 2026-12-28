@@ -1,3 +1,4 @@
+import { MaweState } from '../state/editor-state.js';
 import { MaweBoot } from '../boot/editor-boot.js';
 import { MawePlaybackLoop } from '../media/editor-playback-loop.js';
 import { MaweCommands } from '../state/editor-commands.js';
@@ -264,6 +265,77 @@ export function mergeContiguousIndices(sorted, syncImpact = null) {
   return mergeContiguousIndicesWithJunction(sorted, syncImpact)?.merged ?? null;
 }
 
+// Only remove the space belonging to this junction. Keep the merged cue, timing and bindings.
+function notifySmartMerge(record, index, result, direct, impactText, speakerText) {
+  const { merged, firstJunctionOffset } = result;
+  const text = merged.text;
+  const tr = value => MAWE_I18N?.translateText?.(value) || value;
+  const title = direct ? 'AI 智能合并（空格分隔）' : 'AI 智能合并（直接合并）';
+  const undoLabel = tr('撤销添加的空格');
+  const undoAction = direct && MaweHistory.issueToastUndo(record, () => {
+    const cue = AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments[index];
+    const offset = firstJunctionOffset - 1;
+    if (cue !== merged || cue.text !== text || text[offset] !== ' ') return false;
+    return MaweCommands.run(undoLabel, command => {
+      cue.text = text.slice(0, offset) + text.slice(offset + 1);
+      // Folded markup may also prefix the second cue's first timed word with the space.
+      if (cue.text === direct.text) cue.items = direct.items;
+      return command.commit({ cueList: true, preview: 'update' });
+    });
+  });
+  const message = [tr(title), impactText, speakerText].filter(Boolean).join(' · ');
+  MaweHint.flashHint(message, impactText ? 'warning' : 'success', {
+    detail: text, undoAction, undoLabel, durationMs: 6500,
+  });
+}
+
+// The local merge already owns the history entry and all linked-track edits.
+// A late answer may only change the junction of that exact, untouched cue.
+function applyMergeSpacing(local, join, direct) {
+  const { merged, record, original, firstJunctionOffset } = local;
+  const { segments } = AsrEditorUtils.getMainTrack(MaweBoot.DATA);
+  const index = segments.indexOf(merged);
+  if (index < 0 || JSON.stringify([merged.text, merged.items, merged.start, merged.end]) !== original) return;
+  const activeEdit = MaweCoreState.waveformEditor?.cueQuickEdit;
+  // Only a live merge popup survives waveform redraw. Never touch a later merge's input.
+  if (activeEdit && (!activeEdit.isCurrent() || !activeEdit.mergeTarget ||
+      !segments.includes(activeEdit.mergeTarget))) return;
+  const popup = activeEdit?.mergeTarget === merged ? activeEdit : null;
+  if (popup && (popup.edited || popup.hasUncommittedText(popup))) return;
+  let owner = record;
+  if (merged.text !== join.text) {
+    const update = () => {
+      merged.text = join.text;
+      merged.items = join.items;
+      merged._dirty = true;
+    };
+    if (MaweHistory.editorHistory.peekUndo() === record) {
+      // Undo still returns to the two original cues. Redo snapshots the final text.
+      update();
+      MaweState.changes.projectImportDirty = true;
+      AsrEditorUtils.refreshSubtitleGroupViews(MaweBoot.DATA);
+      MaweState.markProjectDirty();
+      MaweViewUpdates.invalidate({ cueList: true, preview: 'update', save: true });
+    } else {
+      // An unrelated command is now on top. Never amend its undo record.
+      MaweCommands.run('AI 智能合并', command => {
+        update();
+        command.commit({ cueList: true, preview: 'update' });
+        owner = command.record;
+      });
+    }
+    if (popup && popup === MaweCoreState.waveformEditor?.cueQuickEdit) {
+      const input = popup.textarea;
+      const shift = offset => offset < firstJunctionOffset ? offset : offset + join.firstJunctionOffset - firstJunctionOffset;
+      const range = [shift(input.selectionStart), shift(input.selectionEnd), input.selectionDirection];
+      input.value = join.text;
+      input.setSelectionRange(range[0], range[1], range[2]);
+    }
+  }
+  notifySmartMerge(owner, index, { merged, firstJunctionOffset: join.firstJunctionOffset }, direct, '', '');
+  return owner;
+}
+
 export function mergeSegments(idxs, onMerged = null, sourceIndex = null, review = null) {
   if (idxs.length < 2) { MaweHint.flashHint('请选择至少两个同轨道字幕块！', 'invalid'); return; }
   const sorted = [...new Set(idxs)].sort((a, b) => a - b);
@@ -281,11 +353,13 @@ export function mergeSegments(idxs, onMerged = null, sourceIndex = null, review 
   const sourceEl = MaweCoreState.container.querySelector(`.cue[data-idx="${sorted[0]}"]`);
   const cueListAnchor = captureVisibleCueListVisualAnchor(sourceEl);
   commitCuePanelEdit();
-  if (review && previewMerge(sorted)?.snapshot !== review.snapshot) return false;
+  if (review && !review.onLocalMerge && previewMerge(sorted)?.snapshot !== review.snapshot) return false;
+  const originals = review?.onLocalMerge && collectMainMergeSources(sorted).segs;
+  const keepWhitespace = originals && (/\s$/u.test(originals[0].text) || /^\s/u.test(originals[1].text));
   return MaweCommands.run(review?.text != null ? 'AI 智能合并' : '合并字幕', (command) => {
     clearSelection({ silent: true });
     const syncImpact = {};
-    const result = mergeContiguousIndicesWithJunction(sorted, syncImpact, review?.separator);
+    const result = mergeContiguousIndicesWithJunction(sorted, syncImpact, keepWhitespace ? '' : review?.separator);
     if (!result) { command.cancel(); return false; }
     if (review?.text != null && review.text !== result.merged.text) {
       const previous = result.merged.text;
@@ -301,9 +375,14 @@ export function mergeSegments(idxs, onMerged = null, sourceIndex = null, review 
     const impactText = MaweMultiSubtitleCore.boundSyncImpactText(syncImpact);
     const speakerText = speakerSyncImpactText(syncImpact);
     const message = `已合并 ${sorted.length} 条${impactText ? `，${impactText}` : ''}${speakerText ? `，${speakerText}` : ''}`;
-    MaweHint.flashHint(MAWE_I18N?.translateText?.(message) || message, impactText ? 'warning' : 'success');
+    if (!review?.onLocalMerge || keepWhitespace || impactText || speakerText) {
+      MaweHint.flashHint(MAWE_I18N?.translateText?.(message) || message, impactText ? 'warning' : 'success');
+    }
     if (committed) showForgeSeam(forgeSeam);
-    if (committed) onMerged?.(sorted[0], result.merged, result.firstJunctionOffset);
+    if (committed) {
+      onMerged?.(sorted[0], result.merged, result.firstJunctionOffset);
+      if (originals && !keepWhitespace) review.onLocalMerge(command.record, result, originals);
+    }
     return Boolean(committed);
   }, { captureView: true });
 }
@@ -855,6 +934,7 @@ export function deleteExtensionSegments(indices, track = MaweMultiSubtitleCore.g
 export const MaweSegmentOps = Object.freeze({
   mergeContiguousIndices,
   previewMerge,
+  applyMergeSpacing,
   mergeSegments,
   mergeExtensionSegments,
   parseSubtitleExtendMs,

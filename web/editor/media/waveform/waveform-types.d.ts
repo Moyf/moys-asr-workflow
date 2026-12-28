@@ -313,6 +313,8 @@ export type WaveformInstance = WaveformState & WaveformMethods;
 // 快速编辑气泡的内部状态（字幕/字词共用，见 cue-quick-edit.js）。
 // commit 在关闭与失焦时调用且必须幂等；navigate 响应 Tab / Shift+Tab。
 export interface QuickEditPopupState {
+  mergeTarget?: Cue | null;
+  readonly edited?: boolean;
   isCurrent?: () => boolean;
   element: HTMLElement;
   textarea: HTMLTextAreaElement;

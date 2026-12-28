@@ -217,7 +217,7 @@ function effect(row, loaded, failed) {
 function comparison(row) {
   const box = node('div', 'air-compare');
   const diff = row.op.action === 'replace_text' && row.before.length + row.after.length <= 4000
-    ? AsrEditorUtils?.buildTimedTextDiff?.(row.before, row.after) : null;
+    ? AsrEditorUtils?.buildAiTextDiff?.(row.before, row.after) : null;
   for (const key of ['before', 'after']) {
     const field = node('div');
     const value = node('div', 'air-value', row[key] || '—');

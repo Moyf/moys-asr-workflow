@@ -1,3 +1,4 @@
+import { recordLocalAiChange } from './editor-ai-batch.js';
 // Reuse the Launcher's atom planner on the local server. Only commit complete
 // groups whose original and proposed timing meet again at the same boundary.
 import { MaweBoot } from '../boot/editor-boot.js';
@@ -129,6 +130,7 @@ export async function runCombo(selection, parameters) {
       if (!valid.length) return [];
       return MaweCommands.run('AI 组合处理', command => {
         const all = AsrEditorUtils.subtitleGroupTracks(data).flatMap(track => track.segments);
+        const changes = [];
         for (const row of valid) {
           const { before, after } = groups[row.id];
           const used = new Set();
@@ -141,11 +143,13 @@ export async function runCombo(selection, parameters) {
             used.add(next.id);
             return next;
           });
+          changes.push({ segment: output[0], before: row.before, after: output.map(cue => cue.text).join('\n') });
           currentSegments().splice(row.index, before.length, ...output);
         }
         AsrEditorUtils.refreshSubtitleGroupViews(data);
         MaweSelection.clearSelection({ silent: true });
         command.commit({ cueList: true, waveform: 'full', preview: 'update' });
+        if (command.record) recordLocalAiChange(command.record, 'AI 组合处理', AsrEditorUtils.getMainTrack(data).id, changes.reverse());
         return valid.map(row => row.id);
       });
     };

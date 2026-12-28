@@ -152,7 +152,8 @@ test('default bold keeps raw markup in drafts and restores literal diffs for rew
   await expect(editor).toHaveValue('**风声**与**鸟鸣**');
   await editor.fill('**风声**与**鸟叫**');
   await expect(line.locator('strong')).toHaveCount(0);
-  await expect(line.locator('ins')).toContainText('鸟叫');
+  await expect(line.locator('ins')).toHaveText(['**', '叫**']);
+  await expect(line.locator('del')).toHaveText('鸣');
   await expect(dialog.locator('.aim-accept')).toBeDisabled();
   await editor.fill('**风声**与**鸟鸣**');
   await expect(line).toHaveText('风声与鸟鸣');

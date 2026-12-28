@@ -44,18 +44,14 @@ export function initMaweAiPreview() {
   function hasPending() { return Boolean(pending?.rows.length); }
   function token() { return pending?.identity ?? null; }
 
-  // The entry is a sibling of the task progress box. Task hide timers cannot
-  // remove it, and announcing ready results never changes the current focus.
+  // Keep the review action independent of task progress and the optional mascot.
   function syncEntry() {
     const entry = element('entry');
     if (!entry) return;
     entry.hidden = !hasPending();
     if (!pending) return;
-    element('ready').textContent = text(
-      `${translate(pending.label)} · ${pending.rows.length} 条建议待检查`,
-      `${translate(pending.label)} · ${pending.rows.length} suggestions ready`,
-    );
-    element('open').textContent = text('查看建议', 'Review suggestions');
+    const count = pending.rows.length;
+    element('ready').textContent = text(`${count} 条 AI 处理待查看`, `${count} AI result${count === 1 ? '' : 's'} to review`);
   }
 
   function setStatus(message) { element('status').textContent = message || ''; }
@@ -229,7 +225,7 @@ export function initMaweAiPreview() {
       // Character changes aid correction review. Translation is shown as two
       // complete texts, because cross-language character diffs obscure meaning.
       const diff = !row.translation && row.before.length + row.after.length <= 4000
-        ? AsrEditorUtils?.buildTimedTextDiff?.(row.before, row.after) : null;
+        ? AsrEditorUtils?.buildAiTextDiff?.(row.before, row.after) : null;
       const beforeLine = document.createElement('div');
       appendField(beforeLine, row.translation ? text('已有译文', 'Existing translation') : text('原文', 'Original'), row.before, diff?.before);
       body.appendChild(beforeLine);
@@ -274,7 +270,7 @@ export function initMaweAiPreview() {
         syncSelection();
         if (row.translation) return;
         const updated = row.before.length + row.after.length <= 4000
-          ? AsrEditorUtils?.buildTimedTextDiff?.(row.before, row.after) : null;
+          ? AsrEditorUtils?.buildAiTextDiff?.(row.before, row.after) : null;
         beforeLine.replaceChildren();
         appendField(beforeLine, text('原文', 'Original'), row.before, updated?.before);
       });

@@ -91,12 +91,23 @@ function fixture() {
   return { body, config, context, click, calls, row };
 }
 
+test('AI review keeps separated corrections local and grapheme clusters intact', () => {
+  const { buildAiTextDiff } = createUtilsModule({});
+  const before = '呃，给他吧，来查看PR。', after = '呃，给它吧，来查看 PR。';
+  const diff = buildAiTextDiff(before, after);
+  assert.deepEqual(diff.inline.filter(p => p.kind !== 'equal').map(p => p.text), ['他', '它', ' ']);
+  assert.equal(diff.before.map(p => p.text).join(''), before);
+  assert.equal(diff.after.map(p => p.text).join(''), after);
+  const emoji = buildAiTextDiff('👩‍💻开工', '👩‍🎨开工！');
+  assert.deepEqual(emoji.inline.map(p => p.text), ['👩‍💻', '👩‍🎨', '开工', '！']);
+});
+
 test('default bold manuscript marks only newly emphasized occurrences and falls back losslessly', () => {
   const { context } = fixture();
   context.AsrEditorUtils = createUtilsModule({});
   function painted(before, after, extra = {}) {
     const line = new Element('span');
-    context.paint(line, { before, after, source: before, editable: true, formatPreset: 'ai-bold',
+    context.paintAiChanges(line, { before, after, source: before, editable: true, formatPreset: 'ai-bold',
       conflict: false, ...extra });
     return line;
   }
