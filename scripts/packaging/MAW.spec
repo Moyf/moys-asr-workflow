@@ -289,6 +289,7 @@ a = Analysis(
         "maw.recording_review_server",
         "maw.recording_preparation",
         "maw.gui_web",
+        "maw.webview_startup",
         "maw.gui_config",
         "maw.asr_errors",
         "maw.audio_diagnostics",
