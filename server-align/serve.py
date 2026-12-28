@@ -33,6 +33,7 @@ if str(ROOT) not in os.sys.path:
 
 from maw import quapeaks  # noqa: E402
 from maw.local_http import LocalHTTPServer  # noqa: E402
+from maw.media import requires_source_confirmation  # noqa: E402
 from maw.postprocess_io import read_project  # noqa: E402
 from maw.project import normalize_project  # noqa: E402
 from maw.project_io import (  # noqa: E402
@@ -364,8 +365,14 @@ def load_state(
 ) -> AlignmentState:
     project = read_project(project_path)
     script = script_path.read_text(encoding="utf-8-sig")
-    resolved_media = resolve_media_path(project_path, project, media_path)
-    _load_waveform_cache(project, resolved_media)
+    if requires_source_confirmation(project, project_path):
+        # A replacement with the same name may also have a stale waveform.
+        for key in ("waveform", "spectral", "waveform_reapeaks"):
+            project.pop(key, None)
+        resolved_media = resolve_media_path(project_path, project, media_path) if media_path else None
+    else:
+        resolved_media = resolve_media_path(project_path, project, media_path)
+        _load_waveform_cache(project, resolved_media)
     alignment = align_project_to_script(project, script)
     normalized_gap_remove = (
         normalize_gap_remove_settings(gap_remove_override)
@@ -450,7 +457,9 @@ def _gap_detection_kwargs(state: AlignmentState) -> dict[str, object]:
 
 
 def resolve_media_path(project_path: Path, project: dict[str, object], override: Path | None) -> Path | None:
-    value = str(override or project.get("media") or "").strip()
+    value = str(override or project.get("media") or "")
+    if override is None and "browser_media_reference" not in project:
+        value = value.strip()
     if not value:
         return None
     path = Path(value).expanduser()

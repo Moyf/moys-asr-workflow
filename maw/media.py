@@ -753,6 +753,13 @@ def browser_reference_matches(candidate: Path, record: object) -> bool:
     return sample is not None and sample["sample_sha256"] == record.get("sample_sha256")
 
 
+def requires_source_confirmation(project: Mapping[str, Any], project_path: Path | None) -> bool:
+    """Use the editor's browser import check before a tool follows a filename."""
+    return "browser_media_reference" in project and (
+        project_path is None or not resolve_project_media(project_path, dict(project)).loadable
+    )
+
+
 def resolve_project_media(
     project_path: Path,
     data: dict[str, Any],

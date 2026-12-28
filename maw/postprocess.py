@@ -512,8 +512,10 @@ def _run_llm_postprocess(
         warnings = (*response_warnings, *warnings)
     if degraded_warnings:
         warnings = (*degraded_warnings, *warnings)
-    if proofread_reasons_by_id:
+    if proofread and (proofread_reasons_by_id or degraded_source_ids):
         proofread_review_reasons = {reason for reasons in proofread_reasons_by_id.values() for reason in reasons}
+        if degraded_source_ids:
+            proofread_review_reasons.add("网络/服务请求失败")
         warnings = (f"校对需人工核查：{'、'.join(sorted(proofread_review_reasons))}；已拆批重试或保留原文。", *warnings)
     if preserved_blank_source_ids:
         warnings = (
@@ -1032,14 +1034,14 @@ def _complete_proofread_batch(
             raw = complete(prompt, part)
         except (LlmClientError, PostprocessStepError) as error:
             # Keep the ordinary top-level failure contract (including an all-
-            # failed run). A transient split child must not discard a verified
-            # sibling; retain only that child's original cues for review.
-            if depth == 0 or not _is_transient_llm_failure(error):
+            # failed run). A failed child must not discard a verified sibling.
+            if depth == 0 or (error.category != "protocol" and not _is_transient_llm_failure(error)):
                 raise
+            reason = "回复格式无效" if error.category == "protocol" else "网络/服务请求失败"
             ids = [str(cue["id"]) for cue in part]
             return ({"groups": [], "annotations": []}, set(ids),
-                    [f"第 {batch_number} 批校对重试（{ids[0]}–{ids[-1]}）网络/服务请求失败，该段保留原文。"],
-                    {"网络/服务请求失败"})
+                    [f"第 {batch_number} 批校对重试（{ids[0]}–{ids[-1]}）{reason}，该段保留原文。"],
+                    {reason})
         try:
             cleaned, missing, _details, _ = _sanitize_llm_response(
                 raw, part, batch_number=batch_number, strict_translation=False,

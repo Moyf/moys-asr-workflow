@@ -1472,6 +1472,7 @@
     return {
       projectPath: $("toolboxAlignmentProjectPath").value.trim(),
       ...source,
+      mediaPathAuto: !utilityMediaManual,
       mediaPath: $("toolboxUtilityMediaPath").value.trim(),
     };
   }
@@ -2584,6 +2585,7 @@
       const result = await bridge("run_timestamp_alignment", {
         ...paths,
         mediaPath,
+        mediaPathAuto: !scriptMode && !timestampMediaManual,
         modelId,
         alignmentMode: scriptMode ? "script" : $("toolboxTimestampMode").value,
         device: $("localDevice")?.value || "auto",

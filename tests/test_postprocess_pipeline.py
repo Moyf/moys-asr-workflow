@@ -110,6 +110,20 @@ class PostprocessPipelineTests(CompactContainerAssertions, unittest.TestCase):
         self.assertIn("demo-model", diagnostic)
         self.assertIn("空结果", Path(entry["comparisonPath"]).read_text(encoding="utf-8"))
 
+    def test_partial_provider_failure_marks_proofread_manifest_for_review(self) -> None:
+        failure = LlmClientError("rate limited", category="provider_response", status_code=429)
+        kept = {"groups": [{"id": "c0002", "text": "保留"}]}
+        settings = {"deepseek": {"apiKey": "test", "baseUrl": "https://example.test", "model": "demo", "verified": "1"}}
+        step = {"id": "proofread", "enabled": True, "providerId": "deepseek"}
+        with mock.patch("maw.postprocess.MAX_LLM_CUES_PER_REQUEST", 1), mock.patch(
+            "maw.postprocess_pipeline.complete_subtitle_groups", side_effect=[failure, kept]
+        ):
+            result = run_postprocess_pipeline(self.plan(step, retain=True), media_path=self.media, project_path=self.project,
+                srt_path=self.srt, env_path=self.env_path, ffmpeg_path=None, cancel_event=Event(), llm_settings=settings)
+        entry = json.loads((result.run_directory / "manifest.json").read_text(encoding="utf-8"))["steps"][0]
+        self.assertTrue(entry["reviewRequired"])
+        self.assertIn("网络/服务请求失败", entry["reviewWarnings"][0])
+
     def test_proofread_diagnostic_does_not_prevent_normal_cleanup(self) -> None:
         settings = {"deepseek": {"apiKey": "secret-test-token", "baseUrl": "https://example.test", "model": "demo-model", "verified": "1"}}
         with mock.patch("maw.postprocess_pipeline.complete_subtitle_groups", side_effect=lambda _s, _p, cues: {"groups": [{"id": c["id"], "text": c["text"]} for c in cues]}):

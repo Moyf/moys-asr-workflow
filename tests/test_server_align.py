@@ -27,6 +27,23 @@ SPEC.loader.exec_module(SERVER)
 
 
 class ServerAlignTests(CompactContainerAssertions, unittest.TestCase):
+    def test_unconfirmed_browser_import_ignores_namesake_and_stale_waveform(self) -> None:
+        with TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            media = root / "recording.wav"
+            media.touch()
+            script = root / "script.txt"
+            script.write_text("原文", encoding="utf-8")
+            path = root / "source.mosp"
+            path.write_text(json.dumps({
+                "media": media.name, "browser_media_reference": {"needs_relink": True},
+                "segments": [{"start": 0, "end": 1000, "text": "原文"}],
+            }), encoding="utf-8")
+            with mock.patch.object(SERVER, "_load_waveform_cache") as cache:
+                self.assertIsNone(SERVER.load_state(path, script, None).media_path)
+                self.assertEqual(SERVER.load_state(path, script, media).media_path, media)
+                cache.assert_not_called()
+
     def test_load_state_reads_quapeaks_waveform_for_runtime_gap_detection(self) -> None:
         with TemporaryDirectory() as temporary:
             root = Path(temporary)
