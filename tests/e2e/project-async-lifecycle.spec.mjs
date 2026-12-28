@@ -16,7 +16,8 @@ test.beforeEach(async ({ page }) => {
     }), 'utf8');
   }
   server = await startServer(aPath, join(dir, 'a.wav'), await findFreePort());
-  await disableOnboarding(page);
+  // Project switching and delayed decodes need the real controls unobstructed.
+  await disableOnboarding(page, { skipNewFeatures: true });
   await page.goto(server.url);
   await expect(page.locator('#cues-container')).toBeVisible();
   await page.evaluate(() => MaweSettings.updateEditorSettings({ autoSaveProject: false }));

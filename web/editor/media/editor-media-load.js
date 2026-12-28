@@ -198,11 +198,10 @@ export function initMediaLoadModule() {
     // 释放旧 blob URL（不会影响 file:// 加载的原始媒体——那不是 blob URL）
     if (MaweProjectMediaInputs.currentMediaBlobUrl) URL.revokeObjectURL(MaweProjectMediaInputs.currentMediaBlobUrl);
     MaweProjectMediaInputs.currentMediaBlobUrl = url;
-    MaweProjectMediaInputs.recordLocalFile(file, browserReference);
+    MaweProjectMediaInputs.localMediaSample = browserReference;
     // Save As can run before autosave returns. Associate the native path
     // with this candidate only after it becomes the active media.
     if (importedPath) {
-      MaweProjectMediaInputs.nativeMediaReference = importedPath;
       MaweBoot.SERVER_CONFIG.importedMediaUrl = url;
       MaweBoot.SERVER_CONFIG.autoLoadedMediaPath = importedPath;
     }

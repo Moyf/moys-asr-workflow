@@ -69,6 +69,7 @@ class MediaResolutionTests(unittest.TestCase):
                 source.unlink()
                 self.assertFalse(resolve_project_media(project, data).loadable)
 
+
     def setUp(self) -> None:
         self.temp_dir = tempfile.TemporaryDirectory()
         self.root = Path(self.temp_dir.name).resolve()

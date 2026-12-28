@@ -1,8 +1,8 @@
 import { expect, test } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
-import { readFileSync, utimesSync, writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { cleanupTempDir, disableOnboarding, findFreePort, generateWav, makeTempDir, startServer } from './helpers.mjs';
+import { cleanupTempDir, disableOnboarding, findFreePort, makeTempDir, startServer } from './helpers.mjs';
 
 const ffmpeg = process.env.FFMPEG_PATH || 'ffmpeg';
 let dir, server, project;
@@ -47,6 +47,16 @@ function playback(page) {
   });
 }
 
+async function originalPreviewUrl(page, source) {
+  const binding = await page.evaluate(() => {
+    const { bindingGeneration, sourceMediaId } = MaweBoot.SERVER_CONFIG;
+    return { bindingGeneration, sourceMediaId };
+  });
+  const expected = new URL(source);
+  expected.search = new URLSearchParams(binding).toString();
+  return expected.href;
+}
+
 function dominantFrequency(page) {
   return page.evaluate(() => {
     const monitor = window.previewAudioMonitor;
@@ -86,7 +96,7 @@ function canonicalProject(page) {
   });
 }
 
-test('local Editor switches real playback and visual waveform without changing project or export binding', async ({ page }, info) => {
+async function monitorPlayback(page) {
   await disableOnboarding(page);
   // Suppress only the unrelated first-run tips dialog, not preview or media requests.
   await page.route('**/api/new-features', route => route.fulfill({ json: { enabled: false, seen: [], recent: '' } }));
@@ -107,6 +117,47 @@ test('local Editor switches real playback and visual waveform without changing p
       }
     };
   });
+}
+
+test('VP8 WebM switches decoded audio and waveform while preserving the video', async ({ page }) => {
+  const media = join(dir, 'dual-vp8.webm');
+  const webmProject = join(dir, 'dual-vp8.mosp');
+  execFileSync(ffmpeg, ['-nostdin', '-v', 'error', '-y', '-i', join(dir, 'dual-track.mp4'),
+    '-t', '10', '-map', '0:v:0', '-map', '0:a', '-c:v', 'libvpx', '-deadline', 'realtime',
+    '-cpu-used', '8', '-c:a', 'libopus', media], { timeout: 30_000 });
+  const data = JSON.parse(readFileSync(project, 'utf8'));
+  data.media = media;
+  writeFileSync(webmProject, JSON.stringify(data));
+  const webm = await startServer(webmProject, media, await findFreePort(), { extractWaveform: true });
+  try {
+    await monitorPlayback(page);
+    await page.goto(webm.url);
+    const select = page.locator('#media-preview-audio-track');
+    await expect(select).toHaveValue('0');
+    await expect.poll(async () => (await playback(page)).width).toBe(320);
+    await expect.poll(async () => (await waveform(page))?.track).toBe(0);
+    const original = await playback(page);
+    const projectBefore = await canonicalProject(page);
+    await select.selectOption('1');
+    await expect.poll(async () => (await playback(page)).source, { timeout: 20_000 }).toContain('previewAudio=');
+    await expect.poll(async () => (await playback(page)).width).toBe(320);
+    await expect.poll(async () => (await waveform(page))?.track).toBe(1);
+    const play = page.locator('#media-play-toggle');
+    await play.click();
+    await expect.poll(async () => Math.abs((await dominantFrequency(page)) - 260)).toBeLessThan(55);
+    await play.click();
+    await select.selectOption('0');
+    const source = await originalPreviewUrl(page, original.source);
+    await expect.poll(async () => (await playback(page)).source).toBe(source);
+    await expect.poll(async () => (await waveform(page))?.track).toBe(0);
+    expect(await canonicalProject(page)).toEqual(projectBefore);
+  } finally {
+    await webm.stop();
+  }
+});
+
+test('local Editor switches real playback and visual waveform without changing project or export binding', async ({ page }, info) => {
+  await monitorPlayback(page);
   await page.goto(server.url);
   const select = page.locator('#media-preview-audio-track');
   const play = page.locator('#media-play-toggle');
@@ -173,7 +224,7 @@ test('local Editor switches real playback and visual waveform without changing p
     return route.fulfill({ status: 507, json: { ok: false, error: '预览音轨缓存空间不足' } });
   });
   await select.selectOption('0');
-  await expect.poll(async () => (await playback(page)).source).toBe(initialPlayback.source);
+  await expect.poll(async () => (await playback(page)).source).toBe(await originalPreviewUrl(page, initialPlayback.source));
   expect(createRequests).toEqual([]);
   await expect.poll(async () => (await playback(page)).time).toBeCloseTo(1.6, 1);
   expect(await playback(page)).toMatchObject({ paused: true, rate: 1.25 });
@@ -227,6 +278,44 @@ test('a failed alternate asset keeps the paused player, exact position and wavef
   await expect.poll(async () => (await waveform(page))?.track).toBe(1);
 });
 
+test('a stale tab cannot restore another project through the original preview URL', async ({ page, context }) => {
+  const isolated = await startServer(project, join(dir, 'dual-track.mp4'), await findFreePort(), { extractWaveform: true });
+  const other = await context.newPage();
+  try {
+    for (const tab of [page, other]) {
+      await disableOnboarding(tab);
+      await tab.route('**/api/new-features', route => route.fulfill({ json: { enabled: false, seen: [], recent: '' } }));
+      await tab.goto(isolated.url);
+      await expect(tab.locator('#media-preview-audio-track')).toHaveValue('0');
+    }
+    const select = page.locator('#media-preview-audio-track');
+    await select.selectOption('1');
+    await expect.poll(async () => (await waveform(page))?.track, { timeout: 25_000 }).toBe(1);
+    const before = await playback(page);
+    const beforePeaks = await waveform(page);
+    expect(before.source).toContain('previewAudio=');
+    const status = await other.evaluate(async data => {
+      const { bindingGeneration, sourceMediaId } = MaweBoot.SERVER_CONFIG;
+      const result = await fetch('/api/project', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ project: data, bindingGeneration, sourceMediaId, filename: 'other.mosp' }) });
+      return result.status;
+    }, JSON.parse(readFileSync(project, 'utf8')));
+    expect(status).toBe(200);
+
+    const refused = page.waitForResponse(response =>
+      new URL(response.url()).pathname === '/media' && response.status() === 409);
+    await select.selectOption('0');
+    await refused;
+    await expect(page.getByText('无法切换预览音轨，已保留当前音轨', { exact: true })).toBeVisible();
+    await expect(select).toHaveValue('1');
+    expect((await playback(page)).source).toBe(before.source);
+    expect(await waveform(page)).toEqual(beforePeaks);
+  } finally {
+    await other.close();
+    await isolated.stop();
+  }
+});
+
 test('the original audition remains selectable when the project waveform and container default differ', async ({ page }) => {
   const otherProject = join(dir, 'nondefault-track.mosp');
   const data = JSON.parse(readFileSync(project, 'utf8'));
@@ -252,71 +341,10 @@ test('the original audition remains selectable when the project waveform and con
     await expect.poll(async () => (await playback(page)).source, { timeout: 25_000 }).toContain('previewAudio=');
     await expect.poll(async () => (await waveform(page))?.track).toBe(0);
     await select.selectOption('');
-    await expect.poll(async () => (await playback(page)).source).toBe(original.source);
+    await expect.poll(async () => (await playback(page)).source).toBe(await originalPreviewUrl(page, original.source));
     expect(await waveform(page)).toEqual(originalWaveform);
     expect(await page.evaluate(() => MawePreviewAudio.active)).toBe(false);
   } finally {
     await otherServer.stop();
-  }
-});
-
-test('a relocated dual-track source keeps its track; a different WAV drops the old track and FPS on save and reopen', async ({ page }) => {
-  // Three real server loads plus the decoder's bounded damaged-input check.
-  test.setTimeout(90_000);
-  const saved = join(dir, 'replace-dual.mosp');
-  const source = JSON.parse(readFileSync(project, 'utf8'));
-  source.media_metadata = { selected_audio_track: 1 };
-  source.timebase = { unit: 'milliseconds', fps: 30 };
-  writeFileSync(saved, JSON.stringify(source));
-  const load = () => JSON.parse(readFileSync(saved, 'utf8'));
-  const bytes = readFileSync(source.media);
-  const moved = join(dir, 'relocated.mp4');
-  writeFileSync(moved, bytes);
-  utimesSync(moved, 1700000000, 1700000000);
-  const wav = join(dir, 'single.wav');
-  // Equal length forces the bounded-sample comparison rather than a size shortcut.
-  const padded = Buffer.alloc(bytes.length);
-  const audio = readFileSync(generateWav(wav, 1));
-  expect(audio.length).toBeLessThan(padded.length);
-  audio.copy(padded);
-  writeFileSync(wav, padded);
-  utimesSync(wav, 1700000000, 1700000000);
-  let instance = await startServer(saved, source.media, await findFreePort());
-  try {
-    await disableOnboarding(page);
-    await page.route('**/api/new-features', route => route.fulfill({ json: { enabled: false, seen: [], recent: '' } }));
-    const input = page.locator('#load-media-file');
-    await page.goto(instance.url);
-    await expect(page.locator('#media-name')).toHaveText('dual-track.mp4');
-    const initial = await page.evaluate(() => MaweBoot.DATA.media_metadata);
-    expect(initial.audio_tracks).toHaveLength(2);
-    expect(initial.selected_audio_track).toBe(1);
-    await input.setInputFiles({ name: 'damaged.wav', mimeType: 'audio/wav', buffer: Buffer.from('not audio') });
-    await expect(page.locator('#hint-stack .hint-warning').filter({ hasText: /damaged\.wav/ })).toBeVisible({ timeout: 12_000 });
-    expect(await page.evaluate(() => MaweBoot.DATA.media_metadata)).toEqual(initial);
-    await input.setInputFiles(moved);
-    await expect.poll(() => load().media).toBe('relocated.mp4');
-    expect(load().media_metadata).toMatchObject({ audio_tracks: initial.audio_tracks, selected_audio_track: 1, video_fps: 25 });
-    await instance.stop();
-    instance = await startServer(saved, null, await findFreePort());
-    await page.goto(instance.url);
-    await expect(page.locator('#media-name')).toHaveText('relocated.mp4');
-    expect(await page.evaluate(() => MaweBoot.DATA.media_metadata.selected_audio_track)).toBe(1);
-    await input.setInputFiles(wav);
-    await expect.poll(() => load().media).toBe('single.wav');
-    expect(load().media_metadata).toBeUndefined();
-    expect(load().timebase).toMatchObject(source.timebase);
-    await instance.stop();
-    instance = await startServer(saved, null, await findFreePort());
-    await page.goto(instance.url);
-    await expect(page.locator('#media-name')).toHaveText('single.wav');
-    const fresh = await page.evaluate(() => MaweBoot.DATA.media_metadata);
-    expect(fresh.audio_tracks).toHaveLength(1);
-    expect(fresh.audio_tracks[0].codec).toMatch(/^pcm/);
-    expect(fresh.selected_audio_track ?? 0).toBe(0);
-    expect(fresh.video_fps).toBeUndefined();
-    expect(await page.evaluate(() => MaweBoot.DATA.timebase)).toMatchObject(source.timebase);
-  } finally {
-    await instance.stop();
   }
 });

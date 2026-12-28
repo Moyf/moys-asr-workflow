@@ -52,13 +52,12 @@ export function initMaweJsonRepair() {
   // is safer than copying a relative reference whose base directory has changed.
   // Browser-local replacements have no native path: never reuse the old one.
   if (MaweBoot.DATA.browser_media_reference) out.browser_media_reference = MaweBoot.DATA.browser_media_reference;
-  else delete out.browser_media_reference;
-  if (forFileExport && !MaweBoot.DATA.browser_media_reference
-      && (!MaweProjectMediaInputs.currentMediaBlobUrl
-          || MaweProjectMediaInputs.currentMediaBlobUrl === MaweBoot.SERVER_CONFIG?.importedMediaUrl)
+  if (forFileExport && !MaweBoot.DATA.browser_media_reference && (!MaweProjectMediaInputs.currentMediaBlobUrl
+      || MaweProjectMediaInputs.currentMediaBlobUrl === MaweBoot.SERVER_CONFIG?.importedMediaUrl)
       && MaweBoot.SERVER_CONFIG?.autoLoadedMediaPath) {
-    out.media = MaweBoot.SERVER_CONFIG.sampleSession && MaweBoot.SERVER_CONFIG.sampleExportMedia
-      ? MaweBoot.SERVER_CONFIG.sampleExportMedia : MaweBoot.SERVER_CONFIG.autoLoadedMediaPath;
+    const config = MaweBoot.SERVER_CONFIG;
+    out.media = !MaweProjectMediaInputs.currentMediaBlobUrl && config.sampleSession && config.sampleExportMedia
+      ? config.sampleExportMedia : config.autoLoadedMediaPath;
   }
   if (MaweBoot.DATA.processing_overrides) out.processing_overrides = MaweBoot.DATA.processing_overrides;
   if (typeof MaweBoot.DATA.language_source === 'string') out.language_source = MaweBoot.DATA.language_source;

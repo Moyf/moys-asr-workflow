@@ -108,11 +108,6 @@ function handleBackendEvents(events) {
   flushRuntimeUpdates();
 }
 
-function recoveryStepLabel(step) {
-  if (step === "alignment") return t("recovery_alignment");
-  return ["match", "cleanup", "replace", "proofread", "resegment", "ocr", "translate", "burn"].includes(step)
-    ? t("auto_step_" + step) : "";
-}
 function handleBackendEvent(event) {
   onPreparePlanEvent(event);
   if (event.type === "editorShutdownPending") {
@@ -129,14 +124,7 @@ function handleBackendEvent(event) {
   if (event.type === "log") appendLog(event.message, { quietLatest: Boolean(state.localRuntimeInstalling || state.ocrRuntimeInstalling || state.alignmentPreparing) });
   if (event.type === "postprocess_status") window.MAWLauncher?.onPostprocessStatus?.(event);
   if (event.type === "postprocess_stream") window.MAWLauncher?.onPostprocessStream?.(event);
-  if (state.running && event.type === "transcriptionStage" && event.stage === "alignment") {
-    setStatus(t("recovery_running_step").replace("{step}", t("recovery_alignment")));
-  }
-  if (event.type === "postprocess_pipeline") {
-    window.MAWLauncher?.onPostprocessPipeline?.(event);
-    const step = recoveryStepLabel(event.step);
-    if (state.running && event.stage === "step_start" && step) setStatus(t("recovery_running_step").replace("{step}", step));
-  }
+  if (event.type === "postprocess_pipeline") window.MAWLauncher?.onPostprocessPipeline?.(event);
   if (event.type === "media_tool_log") window.MAWLauncher?.onMediaToolLog?.(event);
   if (event.type === "modelProgress") {
     if (!state.localPreparing) return;
@@ -341,17 +329,13 @@ function handleBackendEvent(event) {
     }
   }
   if (event.type === "error") {
-    const step = recoveryStepLabel(event.failedStep);
     // Downloads can fail while a separate transcription still owns the Stop button.
     if (!downloadKind) {
       notifySingleFailure(event);
       setRunning(false);
-      const retry = $("retryPostprocess");
-      retry.dataset.i18n = event.failedStep === "alignment" ? "retry_alignment" : "retry_postprocess";
-      retry.textContent = t(retry.dataset.i18n);
-      retry.classList.toggle("hidden", !event.canRetry);
+      $("retryPostprocess")?.classList.toggle("hidden", !event.canRetry);
       if (event.originalSrtPath) $("srtPath").value = String(event.originalSrtPath);
-      if (event.originalProjectPath) setJsonPath(String(event.originalProjectPath));
+      if (event.originalProjectPath) $("jsonPath").value = String(event.originalProjectPath);
       if (event.originalSrtPath || event.originalProjectPath) $("openFolder")?.classList.remove("hidden");
     }
     const detail = redactSensitive(event.detail || event.message || "");
@@ -367,9 +351,6 @@ function handleBackendEvent(event) {
     if (diagnostics) appendLog("[diagnostics] " + diagnostics);
     showErrorNotice(message, event.code || "", detail, diagnostics, event.errorContext, {
       localRuntimeInstall: event.code === "local_runtime_install_failed",
-      recoveryProject: String(event.originalProjectPath || ""),
-      failedStep: step,
-      completedSteps: Array.isArray(event.completedSteps) ? event.completedSteps.map(recoveryStepLabel).filter(Boolean) : [],
       downloadKind, downloadTarget: failedTarget,
     });
     renderLocalModelStatus();
@@ -430,10 +411,6 @@ $("errorNoticeFaq").addEventListener("click", () => { void openErrorFaq(); });
 $("errorNoticeIssue").addEventListener("click", () => { void openErrorIssue(); });
 $("errorNoticeAction").addEventListener("click", () => {
   const action = $("errorNotice").dataset.action;
-  if (action === "recover-project" && state.errorReport?.recoveryProject) {
-    setJsonPath(state.errorReport.recoveryProject);
-    void openServerEditor();
-  }
   if (action === "download-retry") { retryDownload(state.errorReport); return; }
   if (action === "ffmpeg-settings") openSettings("ffmpegSettingsSection", "ffmpegPath");
   if (action === "api-key") {

@@ -757,9 +757,7 @@ export function initMaweServerSave() {
           || result.bindingGeneration <= serverBinding.bindingGeneration) return;
       serverBinding = { bindingGeneration: result.bindingGeneration, sourceMediaId: result.sourceMediaId };
       Object.assign(MaweBoot.SERVER_CONFIG, serverBinding);
-      if (detached) {
-        Object.assign(MaweBoot.SERVER_CONFIG, { autoLoadedMediaPath: null, autoLoadedMediaName: null, importedMediaUrl: null });
-      }
+      if (detached) Object.assign(MaweBoot.SERVER_CONFIG, { autoLoadedMediaPath: null, autoLoadedMediaName: null, autoLoadedMediaSample: null, importedMediaUrl: null });
     },
     get nativeProjectReload() { return nativeProjectReload; },
     openNativeProject,

@@ -7,6 +7,7 @@ import tempfile
 import threading
 import unittest
 import urllib.error
+import urllib.parse
 import urllib.request
 import wave
 from dataclasses import replace
@@ -90,6 +91,53 @@ class ProjectBindingLifecycleTests(unittest.TestCase):
         self.assertFalse(self.server.mp3_imports)
         self.assertEqual(self.post("/api/project", payload)[0], 409)
         self.assertEqual(self.post("/api/project", {**payload, **self.server.project_binding_payload()})[0], 200)
+
+
+    def test_pending_conversion_requires_explicit_relink_even_after_repeated_save(self):
+        self.start_http()
+        old = self.server.project_binding_payload()
+        converted = self.root / "matching.m4a"
+        converted.write_bytes(b"server conversion")
+        self.server.mp3_imports[converted.name] = (converted, server_editor._project_file_revision(converted))
+        # The exact sample could match a pending conversion but its provenance
+        # isn't the server-registered import. The client may not know of it.
+        record = {"name": converted.name, **server_editor.browser_media_sample(converted)}
+        project = {**self.server.project.data, "media": converted.name, "browser_media_reference": record}
+        payload = {**old, "project": project, "browserLocalMedia": True}
+        status, reply = self.post("/api/project", payload)
+        self.assertEqual(status, 200)
+        self.assertTrue(reply["browserMediaReference"]["needs_relink"])
+        self.assertIsNone(self.server.project.media_path)
+        self.assertTrue(json.loads(self.paths["a"].read_text())["browser_media_reference"]["needs_relink"])
+        # Simulate a second in-flight save before the client has adopted the
+        # mandatory marker. It must not remove it.
+        status, reply2 = self.post("/api/project", {**payload, **self.server.project_binding_payload()})
+        self.assertEqual(status, 200)
+        self.assertEqual(reply2["bindingGeneration"], reply["bindingGeneration"])
+        self.assertTrue(reply2["browserMediaReference"]["needs_relink"])
+        self.assertFalse(server_editor.resolve_project_media(self.paths["a"],
+                         json.loads(self.paths["a"].read_text())).loadable)
+
+    def test_browser_local_save_without_reference_fails_closed_and_explicit_picker_recovers(self):
+        self.start_http()
+        binding = self.server.project_binding_payload()
+        project = {**self.server.project.data, "media": "a.wav"}
+        status, reply = self.post("/api/project", {**binding, "project": project,
+                                                    "browserLocalMedia": True})
+        self.assertEqual(status, 200)
+        self.assertTrue(reply["browserMediaReference"]["needs_relink"])
+        self.assertIsNone(self.server.project.media_path)
+        disk = json.loads(self.paths["a"].read_text())
+        self.assertFalse(server_editor.resolve_project_media(self.paths["a"], disk).loadable)
+        # Existing Launcher explicit association can reopen it and clear the
+        # marker; no new picker API or automatic same-stem fallback is needed.
+        reopened = server_editor.load_project(
+            self.paths["a"], str(self.root / "a.wav"), str(self.root),
+            no_waveform=True, peaks_per_second=100, remember_media=True,
+        )
+        self.assertEqual(reopened.media_path, self.root / "a.wav")
+        self.assertNotIn("browser_media_reference", reopened.data)
+        self.assertNotIn("browser_media_reference", json.loads(self.paths["a"].read_text()))
 
     def test_stale_or_missing_http_binding_cannot_save_or_create_backup(self):
         binding = self.server.project_binding_payload()
@@ -343,6 +391,42 @@ class ProjectBindingLifecycleTests(unittest.TestCase):
             self.server._load_deferred_reapeaks(project, generation, binding_generation)
         self.assertEqual(self.server.project.data, before)
         self.assertEqual(self.server.project.json_path, self.paths['b'])
+
+    def test_http_save_as_survives_backup_and_recent_write_failures(self):
+        self.start_http()
+        old = self.server.project_binding_payload()
+        data = self.load_data("a")
+        with (mock.patch.object(server_editor, "write_backup", side_effect=OSError()),
+              mock.patch.object(self.server, "persist_settings", side_effect=OSError())):
+            status, saved = self.post("/api/project", {**old, "project": data, "filename": "copy.mosp", "backupLimit": 2})
+        self.assertEqual(status, 200)
+        self.assertEqual(saved["saveWarnings"], ["备份写入失败", "最近工程设置写入失败"])
+        self.assertGreater(saved["bindingGeneration"], old["bindingGeneration"])
+        self.assertEqual(self.server.project.source_media_path, self.root / "a.wav")
+        self.assertEqual(self.post("/api/project", {**old, "project": data})[0], 409)
+        data["segments"][0]["text"] = "edited after warning"
+        self.assertEqual(self.post("/api/project", {**saved, "project": data})[0], 200)
+        self.assertEqual(json.loads((self.root / "copy.mosp").read_text("utf8"))["segments"][0]["text"],
+                         "edited after warning")
+        self.assertEqual(self.load_data("a")["segments"][0]["text"], "a")
+
+    def test_original_preview_media_range_is_pinned_to_its_tab_binding(self):
+        self.start_http()
+        binding = self.server.project_binding_payload()
+        base = f"http://127.0.0.1:{self.server.server_address[1]}/media?"
+        url = base + urllib.parse.urlencode({k: binding[k] for k in ("bindingGeneration", "sourceMediaId")})
+        request = urllib.request.Request(url, headers={"Range": "bytes=0-7"})
+        with urllib.request.urlopen(request, timeout=5) as response:
+            self.assertEqual(response.status, 206)
+            self.assertEqual(response.read(), (self.root / "a.wav").read_bytes()[:8])
+        with self.server.settings_lock:
+            self.server._bind_project_locked(self.load("b"))
+        for target, code in ((request, 409), (base + "bindingGeneration=1", 400),
+                             (url + "&sourceMediaId=duplicate", 400)):
+            with self.assertRaises(urllib.error.HTTPError) as error:
+                urllib.request.urlopen(target, timeout=5)
+            self.assertEqual(error.exception.code, code)
+            error.exception.close()
 
     def test_http_save_as_returns_new_binding_for_followup_save(self):
         self.start_http()

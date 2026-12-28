@@ -8,10 +8,6 @@
 
 ---
 
-### 浏览器导入媒体的定位信息
-
-浏览器拖入的文件不提供目录。新工程可携带可选的 `browser_media_reference`，其中 `name` 为原始文件名，`size` 为字节数，`modified_ms` 为文件修改时间（毫秒）。无目录的引用只匹配工程旁那个确切文件；小文件核对完整 SHA-256，大于 64 KiB 的文件核对修改时间和首尾各 32 KiB 的合并哈希（`sample_sha256`），不是整文件完整性校验。无法核对或替换前后的文件同名时设 `needs_relink: true`，须显式定位，不猜测其他同名素材。「定位原文件」可对本次仍在预览的大文件逐块校验全部内容，校验通过后允许关联修改时间不同的同字节备份。这份证明仅用于该次本地请求，不保存进工程。小文件及旧客户端仍须通过上述指纹校验。缺少指纹时不按名称和大小绑定。若要改用其他素材，在 Launcher 中明确更换关联媒体。不含该记录的旧工程沿用原有定位规则。
-
 ## 一、顶层结构
 
 ```json
@@ -71,6 +67,7 @@
 | `timed_text_edit_view` | `string` | 否 | 纯文本编辑视图：`rows`（逐条，默认）或 `single`（整体）。默认 `rows` 保存时省略；当前字幕含换行而不能整体编辑时，仅在界面暂用逐条视图，不覆盖工程偏好 |
 | `timestamp_granularity` | `string` | 否 | 时间码粒度：`char`、`word`、`segment` 或 `unknown`。只有整段 start/end 的模型使用 `segment`；这类工程的字幕段可以没有 `items`，超长段可能已按标点（连续语言）或单词数（单词型）二次拆分，段内时间是插值近似值（不携带 `items` 冒充词级精度） |
 | `model` | `string` | 否 | ASR 模型名，如 `qwen3-asr`。仅用于显示 |
+| `browser_media_reference` | `object` | 否 | 浏览器导入的文件名不代表原始路径。记录 `name`、`size`、`modified_ms`、可用时首尾各 32 KiB 的 `sample_sha256`；`needs_relink: true` 时需显式指定媒体。仅用于防止错误自动关联，不是完整文件内容证明 |
 | `media_metadata` | `object` | 否 | 源媒体元数据。可包含视频 `video_fps`（1–240 的数字）、`video_fps_ratio`（FFprobe 原始帧率比例字符串）、成对的正整数 `video_width` / `video_height`、非负整数 `selected_audio_track` 和 `audio_tracks` 音轨清单；缺失时按旧工程处理 |
 | `timebase` | `object` | 否 | 字幕编辑时间基准：`unit` 为 `milliseconds` 或 `frames`，`fps` 范围为 1–240。缺失时按毫秒模式兼容读取 |
 | `sticker_root` | `string` | 否 | 工程覆盖的表情包目录绝对路径；缺失或空字符串表示使用本机全局默认目录。有效覆盖目录优先，默认目录不写入工程 |
