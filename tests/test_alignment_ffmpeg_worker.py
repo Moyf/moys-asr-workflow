@@ -930,7 +930,7 @@ class AlignmentFfmpegWorkerTests(unittest.TestCase):
         artifact = SimpleNamespace(project_path=project, srt_path=srt, warnings=())
         report = SimpleNamespace(to_payload=lambda: {})
         counter = iter((1, 2))
-        def align(_request, *, ffmpeg_path=None):
+        def align(_request, *, ffmpeg_path=None, cancel_event=None):
             _extract_audio_span(media, self.root / f"chunk-{next(counter)}.wav", 0, 500, ffmpeg_path=ffmpeg_path)
             return artifact, report
         with mock.patch.dict(os.environ, {"PATH": "", "PYTHONDONTWRITEBYTECODE": "1"}, clear=True), \
