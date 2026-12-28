@@ -551,6 +551,9 @@ def run_timestamp_alignment(
     if media is None:
         raise TimestampAlignmentError("生成字词时间码需要选择原始媒体文件。")
     media = media.expanduser().resolve(strict=False)
+    if source_project and request.media_path and requires_source_confirmation(project):
+        from maw.project_io import update_confirmed_media
+        update_confirmed_media(project, source_project, str(media))
     report = align_project(
         project,
         media_path=media,

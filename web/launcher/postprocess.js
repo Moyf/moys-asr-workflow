@@ -64,7 +64,7 @@ export function initLauncherPostprocess(launcherRuntime) {
   let postprocessSettingsActionVisible = false;
   let inputManual = false;
   const comparisonByInput = new Map();
-  let utilityMediaManual = false;
+  let utilityMediaSource = "launcher";
   let timestampMediaManual = false;
   let subtitleBurnManual = false;
   let alignmentProjectManual = false;
@@ -823,7 +823,7 @@ export function initLauncherPostprocess(launcherRuntime) {
         setFieldError("toolboxInputPath", "");
       }
     }
-    if (!utilityMediaManual) $("toolboxUtilityMediaPath").value = $("mediaPath").value.trim();
+    if (utilityMediaSource === "launcher") $("toolboxUtilityMediaPath").value = $("mediaPath").value.trim();
     if (!timestampMediaManual && $("toolboxTimestampMediaPath").value !== $("mediaPath").value.trim()) {
       $("toolboxTimestampMediaPath").value = $("mediaPath").value.trim();
     }
@@ -1011,6 +1011,20 @@ export function initLauncherPostprocess(launcherRuntime) {
     document.querySelector("#toolboxPanel .toolbox-content")?.scrollTo({ top: 0, behavior: "smooth" });
   }
 
+  function placeUtilityMediaField(tool) {
+    const field = $("toolboxUtilityMediaDropZone");
+    const alignment = tool === "alignment";
+    const override = alignment && $("toolboxRecordingInputMode").value === "project";
+    if (alignment) $("toolboxAlignmentProjectDropZone").after(field);
+    else if (field.parentElement === $("toolboxAlignmentInputs")) $("toolboxUtilitiesView").prepend(field);
+    const label = field.querySelector("label");
+    label.dataset.i18n = override ? "toolbox_alignment_input_media" : "toolbox_utility_media";
+    label.textContent = t(label.dataset.i18n);
+    const input = $("toolboxUtilityMediaPath");
+    input.dataset.i18nPlaceholder = override ? "toolbox_alignment_media_placeholder" : "toolbox_utility_media_placeholder";
+    input.placeholder = t(input.dataset.i18nPlaceholder);
+  }
+
   function syncUtilityMediaFieldState() {
     const disabled = busy || (!$("toolboxBurnSubtitlePanel").classList.contains("hidden")
       && $("toolboxGreenScreen").checked && !$("toolboxGreenScreenIncludeAudio").checked);
@@ -1071,7 +1085,8 @@ export function initLauncherPostprocess(launcherRuntime) {
     if (tool === "timestamps") $("toolboxTimestampsPanel").prepend($("toolboxInputDropZone"));
     else $("toolboxPostprocessView").prepend($("toolboxInputDropZone"));
     $("toolboxInputDropZone").classList.toggle("hidden", section !== "postprocess" || configOnly);
-    $("toolboxUtilityMediaDropZone").classList.toggle("hidden", !["scriptAlignment", "burnSubtitle", "extractAudio", "waveform"].includes(tool) || configOnly);
+    placeUtilityMediaField(tool);
+    $("toolboxUtilityMediaDropZone").classList.toggle("hidden", !["scriptAlignment", "alignment", "burnSubtitle", "extractAudio", "waveform"].includes(tool) || configOnly);
     $("toolboxAudioTrackField").classList.toggle("hidden", !(section === "utilities" && ["waveform", "extractAudio"].includes(tool)));
     $("toolboxChain").classList.toggle("hidden", section !== "postprocess" || !$("toolboxChainList").children.length);
     $("toolboxOutputField").classList.toggle("hidden", section !== "postprocess" || configOnly);
@@ -1401,7 +1416,7 @@ export function initLauncherPostprocess(launcherRuntime) {
     return {
       projectPath: $("toolboxAlignmentProjectPath").value.trim(),
       ...manuscriptInput("toolboxAlignmentScript").source,
-      mediaPathAuto: !utilityMediaManual,
+      mediaPathAuto: utilityMediaSource !== "chosen",
       mediaPath: $("toolboxUtilityMediaPath").value.trim(),
     };
   }
@@ -2844,7 +2859,7 @@ export function initLauncherPostprocess(launcherRuntime) {
     try {
       const result = await bridge("run_ffconcat_rebuild", { mediaPath, ffconcatPath });
       if (result.ok) {
-        utilityMediaManual = true;
+        utilityMediaSource = "generated";
         $("toolboxUtilityMediaPath").value = result.mediaPath;
         syncPaths();
         setResult(`${t("toolbox_media_done")}\n${result.mediaPath}`, "success");
@@ -2956,7 +2971,7 @@ export function initLauncherPostprocess(launcherRuntime) {
         ...burnEncodingPayload(),
       });
       if (result.ok) {
-        utilityMediaManual = true;
+        utilityMediaSource = "generated";
         $("toolboxUtilityMediaPath").value = result.mediaPath;
         syncPaths();
         void refreshAudioTracks();
@@ -3009,7 +3024,7 @@ export function initLauncherPostprocess(launcherRuntime) {
     try {
       const result = await bridge("run_extract_audio", { mediaPath, audioIndex });
       if (result.ok) {
-        utilityMediaManual = true;
+        utilityMediaSource = "generated";
         $("toolboxUtilityMediaPath").value = result.mediaPath;
         syncPaths();
         void refreshAudioTracks();
@@ -3127,6 +3142,7 @@ export function initLauncherPostprocess(launcherRuntime) {
   $("runWaveform").addEventListener("click", () => { void generateWaveformProject(true); });
   $("toolboxRecordingInputMode").addEventListener("change", () => {
     $("toolboxAlignmentProjectDropZone").classList.toggle("hidden", $("toolboxRecordingInputMode").value === "recording");
+    placeUtilityMediaField(activeToolId);
   });
   $("cancelRecordingPreparation").addEventListener("click", () => { void bridge("cancel_recording_review"); });
   $("runToolboxAlignment").addEventListener("click", () => { void runToolboxAlignment(); });
@@ -3203,7 +3219,7 @@ export function initLauncherPostprocess(launcherRuntime) {
   $("pickToolboxUtilityMedia").addEventListener("click", async () => {
     const result = await bridge("choose_file", { kind: "media" });
     if (result.ok) {
-      utilityMediaManual = true;
+      utilityMediaSource = "chosen";
       $("toolboxUtilityMediaPath").value = result.path;
       setFieldError("toolboxUtilityMediaPath", "");
       syncUtilityMediaName();
@@ -3268,7 +3284,7 @@ export function initLauncherPostprocess(launcherRuntime) {
   $("openTranscriptCompare").addEventListener("click", (event) => { void openCompareTool("transcript", event.currentTarget); });
   $("openTimestampCompare").addEventListener("click", (event) => { void openCompareTool("timestamp", event.currentTarget); });
   $("toolboxUtilityMediaPath").addEventListener("input", () => {
-    utilityMediaManual = Boolean($("toolboxUtilityMediaPath").value.trim());
+    utilityMediaSource = $("toolboxUtilityMediaPath").value.trim() ? "chosen" : "launcher";
     setFieldError("toolboxUtilityMediaPath", "");
     syncPaths();
     void refreshAudioTracks();

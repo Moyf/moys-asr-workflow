@@ -280,6 +280,22 @@ class ProofreadDriftGuardTests(CompactContainerAssertions, unittest.TestCase):
                 self.assertEqual(calls, [4, 2, 2])
                 self.assertEqual(path.read_bytes(), original_bytes)
 
+    def test_no_output_when_every_split_request_fails(self):
+        for category in ("protocol", "network"):
+            with self.subTest(category=category), tempfile.TemporaryDirectory() as directory:
+                path = self._write_timed_source(directory, ["校队完成", "保留原句"])
+                before = path.read_bytes()
+
+                def complete(_prompt, cues):
+                    if len(cues) > 1:
+                        return {"groups": []}
+                    raise LlmClientError("failure", category=category)
+
+                with self.assertRaisesRegex(ValueError, "没有可用的校对结果"):
+                    run_llm_postprocess(LlmPostprocessRequest(path, None, OutputMode.JSON, "proofread", ""), complete=complete)
+                self.assertEqual(list(path.parent.glob("*.mosp")), [path])
+                self.assertEqual(path.read_bytes(), before)
+
     def test_invalid_json_after_adapter_retry_preserves_verified_sibling(self):
         from unittest import mock
         from maw.postprocess_llm import LlmSettings, complete_subtitle_groups

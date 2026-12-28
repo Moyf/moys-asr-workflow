@@ -413,6 +413,9 @@ def load_recording_inputs(project_path: Path, script_path: Path, media: Path | N
     if not value.is_file():
         raise RecordingWorkflowError("ASR 工程媒体不存在。")
     validate_media_binding(project, project_path, value)
+    if media is not None and requires_source_confirmation(project):
+        from maw.project_io import update_confirmed_media
+        update_confirmed_media(project, project_path, str(value))
     return project, script, value
 
 
