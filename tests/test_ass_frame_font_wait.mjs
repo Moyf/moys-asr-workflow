@@ -27,6 +27,7 @@ function fixture() {
   const settings = { assMode: true, assFrameAutoRender: false };
   const context = {
     URL, AbortController, console,
+    addEventListener() {},
     document: { getElementById: element, addEventListener() {} },
     location: { href: 'http://localhost/', origin: 'http://localhost' },
     MaweCoreState: { player }, MaweDom: {},

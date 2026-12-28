@@ -6,6 +6,7 @@ import { expect, test } from '@playwright/test';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
+  dismissStartupForSession,
   cleanupTempDir,
   findFreePort,
   buildPortableBlankEditor,
@@ -13,6 +14,8 @@ import {
   makeTempDir,
   startStaticServer,
 } from './helpers.mjs';
+
+test.beforeEach(({ page }) => dismissStartupForSession(page, 'editor'));
 
 let tempDir;
 let server;       // 便携版（SERVER_CONFIG = null）

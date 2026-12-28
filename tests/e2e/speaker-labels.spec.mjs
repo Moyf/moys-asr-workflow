@@ -299,12 +299,45 @@ test('keeps ASS speaker labels in the same style across preview resizing and ful
   // geometry only after both snapshots use the same resolved font families.
   await page.waitForFunction(() => window.MaweAssFontAliases?.loaded());
   await revealSpeakerCue(page);
-  const waitForPreviewHeight = async (height) => {
-    await expect.poll(() => page.evaluate((target) => Math.max(
-      Math.abs(MaweDom.playerStage.getBoundingClientRect().height - target),
-      Math.abs(MaweDom.overlayEl.getBoundingClientRect().height - target),
-    ), height)).toBeLessThan(0.5);
-  };
+  async function simulateFullscreen(fullscreen, width, height) {
+    const transient = await page.evaluate(({ fullscreen, width, height }) => {
+      Object.defineProperty(document, 'fullscreenElement', {
+        configurable: true,
+        get: () => fullscreen ? MaweDom.playerWrap : null,
+      });
+      const stage = MaweDom.playerStage;
+      const wrap = MaweDom.playerWrap;
+      const resize = (element, value) => {
+        element.style.height = element.style.minHeight = element.style.flexBasis = value + 'px';
+      };
+      stage.style.width = width + 'px';
+      resize(stage, 2);
+      resize(wrap, height);
+      document.dispatchEvent(new Event('fullscreenchange'));
+      MawePlaybackLoop.updatePlaybackFrame();
+      const canvas = document.querySelector('.ass-preview-canvas');
+      const overlay = MaweDom.overlayEl.getBoundingClientRect();
+      // Keep a delayed layout recovery on both entry and exit.
+      setTimeout(() => resize(stage, height), 1000);
+      return {
+        stageHeight: stage.getBoundingClientRect().height,
+        overlayWidth: overlay.width, overlayHeight: overlay.height,
+        canvas: [canvas.width, canvas.height],
+      };
+    }, { fullscreen, width, height });
+    // The audio overlay fits the current stage, even below 48px. The backing
+    // Canvas and the speaker label keep their native PlayRes coordinates.
+    expect(transient.stageHeight).toBeCloseTo(2, 1);
+    expect(transient.overlayHeight).toBeCloseTo(transient.stageHeight, 1);
+    expect(transient.overlayWidth).toBeCloseTo(transient.stageHeight * 16 / 9, 1);
+    expect(transient.canvas).toEqual([1920, 1080]);
+    await expect.poll(() => page.evaluate(({ width, height }) => {
+      const stage = MaweDom.playerStage.getBoundingClientRect();
+      const overlay = MaweDom.overlayEl.getBoundingClientRect();
+      return Math.max(Math.abs(stage.width - width), Math.abs(stage.height - height),
+        Math.abs(overlay.width - width), Math.abs(overlay.height - height));
+    }, { width, height })).toBeLessThan(0.5);
+  }
 
   const smallWindow = await page.evaluate(() => {
     MaweBoot.DATA.media_metadata = { video_width: 1920, video_height: 1080 };
@@ -365,32 +398,7 @@ test('keeps ASS speaker labels in the same style across preview resizing and ful
   expect(smallWindow.firstCssSize).toBeGreaterThan(0);
   expect(smallWindow.underlined).toBe(true);
 
-  const enteringFullscreen = await page.evaluate(() => {
-    Object.defineProperty(document, 'fullscreenElement', {
-      configurable: true,
-      get: () => MaweDom.playerWrap,
-    });
-    MaweDom.playerStage.style.height = '2px';
-    MaweDom.playerStage.style.minHeight = '2px';
-    MaweDom.playerStage.style.flexBasis = '2px';
-    MaweDom.playerWrap.style.height = '1080px';
-    MaweDom.playerWrap.style.minHeight = '1080px';
-    MaweDom.playerWrap.style.flexBasis = '1080px';
-    document.dispatchEvent(new Event('fullscreenchange'));
-    // 模拟播放循环在布局过渡期间继续刷新 ASS；瞬态 2px 舞台不能压缩 Canvas。
-    MawePlaybackLoop.updatePlaybackFrame();
-    const transientOverlayHeight = Number.parseFloat(MaweDom.overlayEl.style.height) || 0;
-    // Keep the transition longer than the old fixed wait, so the test also
-    // covers a delayed layout without sampling the transient stage.
-    setTimeout(() => {
-      MaweDom.playerStage.style.height = '1080px';
-      MaweDom.playerStage.style.minHeight = '1080px';
-      MaweDom.playerStage.style.flexBasis = '1080px';
-    }, 1000);
-    return { transientOverlayHeight };
-  });
-  expect(enteringFullscreen.transientOverlayHeight).toBeCloseTo(540, 0);
-  await waitForPreviewHeight(1080);
+  await simulateFullscreen(true, 1920, 1080);
   const fullscreen = await page.evaluate(() => {
     const track = window.MaweAssCanvas.lastRender.tracks[0];
     const items = track.lines.flatMap((line) => line.items);
@@ -416,29 +424,7 @@ test('keeps ASS speaker labels in the same style across preview resizing and ful
   expect(fullscreen.speakerText).toBe('Host：');
   expect(fullscreen.painted).toBeGreaterThan(50);
 
-  const leavingFullscreen = await page.evaluate(() => {
-    Object.defineProperty(document, 'fullscreenElement', {
-      configurable: true,
-      get: () => null,
-    });
-    MaweDom.playerStage.style.height = '2px';
-    MaweDom.playerStage.style.minHeight = '2px';
-    MaweDom.playerStage.style.flexBasis = '2px';
-    MaweDom.playerWrap.style.height = '540px';
-    MaweDom.playerWrap.style.minHeight = '540px';
-    MaweDom.playerWrap.style.flexBasis = '540px';
-    document.dispatchEvent(new Event('fullscreenchange'));
-    MawePlaybackLoop.updatePlaybackFrame();
-    const transientOverlayHeight = Number.parseFloat(MaweDom.overlayEl.style.height) || 0;
-    setTimeout(() => {
-      MaweDom.playerStage.style.height = '540px';
-      MaweDom.playerStage.style.minHeight = '540px';
-      MaweDom.playerStage.style.flexBasis = '540px';
-    }, 1000);
-    return { transientOverlayHeight };
-  });
-  expect(leavingFullscreen.transientOverlayHeight).toBeCloseTo(1080, 0);
-  await waitForPreviewHeight(540);
+  await simulateFullscreen(false, 960, 540);
   const windowedAgain = await page.evaluate(() => ({
     fullscreen: MaweDom.playerWrap.classList.contains('fullscreen-preview'),
     overlayHeight: MaweDom.overlayEl.getBoundingClientRect().height,

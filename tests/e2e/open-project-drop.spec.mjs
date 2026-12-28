@@ -4,6 +4,7 @@ import { expect, test } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
+  dismissStartupForSession,
   cleanupTempDir,
   findFreePort,
   buildPortableBlankEditor,
@@ -13,6 +14,8 @@ import {
   openSettingsPage,
   startStaticServer,
 } from './helpers.mjs';
+
+test.beforeEach(({ page }) => dismissStartupForSession(page, 'editor'));
 
 let tempDir;
 let server;

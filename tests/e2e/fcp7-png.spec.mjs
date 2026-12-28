@@ -1,13 +1,13 @@
 import { test, expect } from '@playwright/test';
-import { writeFileSync, readFileSync, existsSync, mkdirSync, realpathSync } from 'node:fs';
+import { stubAssFontCoverage } from './ass-font-readiness.mjs';
+import { writeFileSync, readFileSync, existsSync, mkdirSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { cleanupTempDir, disableOnboarding, findFreePort, generateWaveformPayload,
   generateWav, makeTempDir, startServer } from './helpers.mjs';
 
 let tempDir, server;
 test.beforeAll(async () => {
-  // Match the server's canonical path, including Windows 8.3 aliases.
-  tempDir = realpathSync.native(makeTempDir('fcp7-png'));
+  tempDir = makeTempDir('fcp7-png');
   const media = join(tempDir, 'source.wav');
   generateWav(media, 3);
   const project = join(tempDir, 'project.json');
@@ -111,23 +111,19 @@ test('font notices keep the published folder action available', async ({ page })
 
 for (const format of ['png', 'webp']) test(`real ${format} job publishes subtitle-only XML and preserves a static hold`, async ({ page }) => {
   test.setTimeout(120000);
+  await stubAssFontCoverage(page);
   await open(page, format);
   await expect(page.locator('#fcp7-export-confirm')).toHaveText('导出 XML + 图片');
   await expect(page.locator('#fcp7-export-custom-size')).toBeVisible();
   await page.locator('#fcp7-export-custom-width').fill('320');
   await page.locator('#fcp7-export-custom-height').fill('180');
-  const spacing = await page.evaluate(() => {
-    const form = document.getElementById('fcp7-export-format').closest('.modal');
-    const fieldset = [...form.querySelectorAll('fieldset')]
-      .find(el => el.querySelector('legend')?.textContent.includes('导出时间线模式'));
-    const columns = form.querySelector('.fcp7-columns');
-    return {
-      beforeTimeline: fieldset.getBoundingClientRect().top - fieldset.previousElementSibling.getBoundingClientRect().bottom,
-      beforeColumns: columns.getBoundingClientRect().top - fieldset.getBoundingClientRect().bottom,
-    };
+  // Timeline selection moved to the toolbar. The columns now follow the size controls.
+  await expect(page.locator('#fcp7-export-modal input[name$="timeline-mode"]')).toHaveCount(0);
+  const beforeColumns = await page.locator('#fcp7-export-custom-size').evaluate(size => {
+    const columns = size.closest('.modal').querySelector('.fcp7-columns');
+    return columns.getBoundingClientRect().top - size.getBoundingClientRect().bottom;
   });
-  expect(spacing.beforeTimeline).toBeGreaterThanOrEqual(8);
-  expect(spacing.beforeColumns).toBeGreaterThanOrEqual(8);
+  expect(beforeColumns).toBeGreaterThanOrEqual(8);
   const columns = await page.locator('#fcp7-export-fps').evaluate(el => {
     const left = el.getBoundingClientRect();
     const right = document.getElementById('fcp7-export-subtitle-tracks').getBoundingClientRect();

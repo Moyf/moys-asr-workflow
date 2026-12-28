@@ -73,11 +73,18 @@ test('transcript compare retains reference and data across filter reset and them
     {name:'after.mosp',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(project))},
   ]);
   await page.getByRole('button',{name:'设为基准'}).first().click();
+  const reference = await page.evaluate(() => window.MAWCompare.state.refId);
+  expect(reference).toBeTruthy();
   await page.locator('#search').fill('no-match');
-  await expect(page.locator('.tool-empty')).toBeVisible();
-  await page.locator('.tool-empty button').click();
+  const empty = page.locator('#tableWrap .tool-empty');
+  await expect(page.locator('#hiddenEmpty')).toBeHidden();
+  await expect(empty).toBeVisible();
+  await expect(empty).toContainText('当前筛选下没有字幕');
+  await empty.getByRole('button', { name: '重置筛选' }).click();
   await expect(page.locator('#search')).toHaveValue('');
-  expect(await page.evaluate(()=>window.MAWCompare.state.refId)).not.toBeNull();
+  await expect(empty).toBeHidden();
+  expect(await page.evaluate(() => window.MAWCompare.state.refId)).toBe(reference);
+  expect(await page.evaluate(() => window.MAWCompare.state.files.length)).toBe(2);
   await captureStates(page,testInfo,'compare');
   expect(errors).toEqual([]);
 });

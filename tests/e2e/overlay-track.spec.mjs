@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { join } from 'node:path';
 import {
+  dismissStartupForSession,
   cleanupTempDir,
   buildPortableBlankEditor,
   findFreePort,
@@ -10,6 +11,8 @@ import {
   closeSettingsPanels,
   openSettingsPage,
 } from './helpers.mjs';
+
+test.beforeEach(({ page }) => dismissStartupForSession(page, 'editor'));
 
 let tempDir;
 let server;
@@ -497,7 +500,7 @@ test('keeps the cue color on a Shift+drag conversion and colors the overlay prev
   // 自己的颜色快照（默认下划线样式：叠加轨绿色、主字幕红色）。
   const colors = await page.evaluate(() => {
     document.getElementById('overlay-toggle').checked = true;
-    MaweCoreState.player.currentTime = 0.8;
+    MaweCoreState.waveformEditor.options.seek(0.8);
     MawePlaybackLoop.update();
     const palette = Object.fromEntries(window.ASR_EDITOR_PALETTE.map((c) => [c.name, c.value]));
     const rgbOf = (hex) => {
@@ -511,6 +514,7 @@ test('keeps the cue color on a Shift+drag conversion and colors the overlay prev
     const track = document.getElementById('overlay-track-text');
     const main = document.getElementById('overlay-main-text');
     return {
+      time: MaweMediaPlayback.timelineTimeMs(),
       greenRgb: rgbOf(palette.green),
       redRgb: rgbOf(palette.red),
       trackLine: getComputedStyle(track).textDecorationLine,
@@ -519,6 +523,7 @@ test('keeps the cue color on a Shift+drag conversion and colors the overlay prev
       mainDeco: getComputedStyle(main).textDecorationColor,
     };
   });
+  expect(colors.time).toBe(800);
   expect(colors.trackLine).toBe('underline');
   expect(colors.trackDeco).toBe(colors.greenRgb);
   expect(colors.mainLine).toBe('underline');
@@ -821,7 +826,6 @@ for (const track of ['main', 'overlay']) for (const indices of [[1], [0, 2]]) {
       ...(i === 0 ? { sticker: { name, filename: `${name}.png`, start: 0, end: 3000 } }
         : { sticker_ref: { name, headIdx: 0 } }),
     }));
-    await page.addInitScript(() => sessionStorage.setItem('maw.new-features.editor.session.v1', 'done'));
     await page.goto(server.url);
     await dropProject(page, { segments: group('main'), overlay_track: { enabled: true, segments: group('overlay') }, waveform: generateWaveformPayload(4000) });
     await expect(page.locator('.cue[data-idx="2"]')).toHaveCount(1);

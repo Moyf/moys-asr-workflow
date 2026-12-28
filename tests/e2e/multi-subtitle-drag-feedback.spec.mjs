@@ -132,8 +132,8 @@ test('cross-track snapping changes the landing point independently of binding fo
 });
 
 for (const [action, delta, label, message, modifier] of [
-  ['shorten', 950, '将裁短', '已裁短 1 条副字幕'],
-  ['remove', 2000, 'Will remove and unbind', 'Removed 1 secondary subtitle · Unbound 1 secondary subtitle', 'Alt'],
+  ['shorten', 950, '将裁短', '已移动 2 条字幕，已裁短 1 条副字幕'],
+  ['remove', 2000, 'Will remove and unbind', 'Moved 2 subtitles, Removed 1 secondary subtitle, Unbound 1 secondary subtitle', 'Alt'],
 ]) {
   test(`previews, commits and undoes a bound drag that would ${action} another translation`, async ({ page }) => {
     await load(page, { language: action === 'remove' ? 'en' : 'zh' });
@@ -167,7 +167,9 @@ for (const [action, delta, label, message, modifier] of [
     await drag.release();
     await expect(panel).toBeHidden();
     await expect(page.locator('.waveform-drag-impact-range')).toHaveCount(0);
-    await expect(page.locator('.hint-card.hint-warning')).toHaveText(message);
+    const notice = page.locator('.hint-card.hint-warning');
+    await expect(notice.locator('.hint-message')).toHaveText(message);
+    await expect(notice.locator('.hint-undo')).toHaveText(action === 'remove' ? 'Undo' : '撤销');
     const after = await readProject(page);
     expect(after).toEqual(preview);
     const { start, end } = after.main[0];
@@ -271,9 +273,10 @@ test('previews and reports shortening caused by moving a selected pair with Alt'
   await drag.release();
   await expect(panel).toBeHidden();
   await expect(mark).toHaveCount(0);
-  await expect(page.locator('.hint-card.hint-warning')).toHaveText('已裁短 1 条副字幕');
+  const notice = page.locator('.hint-card.hint-warning');
+  await expect(notice.locator('.hint-message')).toHaveText('已移动 2 条字幕，已裁短 1 条副字幕');
   expect(await readProject(page)).toEqual(preview);
-  await page.keyboard.press('ControlOrMeta+z');
+  await notice.locator('.hint-undo').click();
   expect(await readProject(page)).toEqual(before);
 });
 
@@ -318,7 +321,10 @@ test('does not report an intermediate shortening overwritten by another bound fo
     await expect(page.locator('.waveform-drag-feedback')).toBeHidden();
     await expect(page.locator('.waveform-drag-impact-range')).toHaveCount(0);
     await drag.release();
-    await expect(page.locator('.hint-card', { hasText: '已移动 3 条字幕' })).toBeVisible();
+    // Include the two bound followers as well as the three selected cues.
+    const message = page.locator('.hint-card.hint-success .hint-message');
+    await expect(message).toBeVisible();
+    await expect(message).toHaveText('已移动 5 条字幕');
     await expect(page.locator('.hint-card.hint-warning')).toHaveCount(0);
     expect(await readProject(page)).toEqual(preview);
     await page.keyboard.press('ControlOrMeta+z');
@@ -620,7 +626,9 @@ test('keeps the total of affected subtitles visible when a small waveform clips 
     await expect(summary).toHaveText('Will affect 26 subtitles');
     await commit.release();
     await expect(panel).toBeHidden();
-    await expect(page.locator('.hint-card.hint-warning')).toHaveText('Removed 26 secondary subtitles · Unbound 1 secondary subtitle');
+    await expect(page.locator('.hint-card.hint-warning .hint-message')).toHaveText(
+      'Moved 2 subtitles, Removed 26 secondary subtitles, Unbound 1 secondary subtitle',
+    );
     const after = await readProject(page);
     expect(before.extension.length - after.extension.length).toBe(26);
     expect(after.extension.map(({ id }) => id)).toEqual([extension[0].id]);

@@ -2,6 +2,9 @@ import { expect, test } from '@playwright/test';
 import { mkdir } from 'node:fs/promises';
 import path from 'node:path';
 import { completeStaticLauncherDiscovery } from './launcher-ready.mjs';
+import { dismissStartupForSession } from './helpers.mjs';
+
+test.beforeEach(({ page }) => dismissStartupForSession(page, 'launcher'));
 
 test('manuscript source switch keeps both inputs and uses only the selected one', async ({ page }, testInfo) => {
   await page.goto(new URL('../../web/launcher/index.html', import.meta.url).href);

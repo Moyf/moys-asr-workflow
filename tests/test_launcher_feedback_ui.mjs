@@ -311,7 +311,15 @@ function providerOwnershipHarness({ remembered = {} } = {}) {
   const noop = () => {};
   const storage = new Map([["maw.launcher.llm.provider_by_task", JSON.stringify(remembered)]]);
   const context = vm.createContext({
-    $: element, window: { MAWLauncher: { config: { postprocessProviders: providers } }, localStorage: { getItem: key => storage.get(key), setItem: (key, value) => storage.set(key, value) } },
+    $: element,
+    window: {
+      MAWLauncher: {
+        config: { postprocessProviders: providers },
+        setInputSourceMode(prefix, mode) { element(`${prefix}Mode`).value = mode; },
+      },
+      localStorage: { getItem: key => storage.get(key), setItem: (key, value) => storage.set(key, value) },
+    },
+    SCRIPT_EXTS: new Set([".txt", ".md", ".markdown"]),
     Option: function Option(text, value) { this.textContent = text; this.value = value; },
     t: key => key, postprocessApiKeyRequest: 0, llmProviderByTask: remembered,
     LLM_PROVIDER_TASK_GROUPS: { proofread: "proofread", ai_cleanup: "cleanup" },
@@ -335,7 +343,8 @@ function providerOwnershipHarness({ remembered = {} } = {}) {
     "fillProviderSelects", "syncProviderOptionLabels", "providerLabel", "providerKeyStatusText",
     "renderProviderKeyStatus", "loadPostprocessApiKey",
     "updateCustomDisplayName", "renderProvider", "knownProviderId", "llmTaskGroup",
-    "loadLlmProviderByTask", "saveLlmProviderByTask", "providerIdForTask", "rememberProviderForTask", "stepProviderId", "applyAutoPostprocessPlan", "initializeAutoPostprocess", "autoPlanFromControls",
+    "loadLlmProviderByTask", "saveLlmProviderByTask", "providerIdForTask", "rememberProviderForTask", "stepProviderId",
+    "extension", "manuscriptInput", "setManuscriptMode", "applyAutoPostprocessPlan", "initializeAutoPostprocess", "autoPlanFromControls",
   ];
   vm.runInContext(functions.map(launcherFunction).join("\n"), context);
   context.fillProviderSelects("deepseek");
@@ -418,11 +427,16 @@ test("old automatic cleanup plans restore their provider without new task memory
 });
 
 test("cleanup restoration keeps current task memory and falls back to a visible provider", () => {
-  for (const remembered of [{ cleanup: "deepseek" }, { cleanup: "custom2" }]) {
-    const ui = providerOwnershipHarness({ remembered });
+  for (const [saved, current, expected] of [
+    ["deepseek", "custom", "deepseek"],
+    ["custom2", "deepseek", "deepseek"],
+    ["custom2", "custom", "custom"],
+  ]) {
+    const ui = providerOwnershipHarness({ remembered: { cleanup: saved } });
+    ui.element("postprocessProvider").value = current;
     ui.context.applyAutoPostprocessPlan({ steps: [{ id: "match", aiCleanup: true, providerId: "qwen" }] });
-    assert.equal(ui.context.stepProviderId("cleanup"), "deepseek");
-    assert.equal(ui.context.stepProviderId("cleanup"), "deepseek");
+    assert.equal(ui.context.stepProviderId("cleanup"), expected);
+    assert.equal(ui.context.autoPlanFromControls().steps.find(step => step.id === "cleanup").providerId, expected);
   }
 });
 

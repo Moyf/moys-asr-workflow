@@ -32,7 +32,7 @@ test('command palette searches and executes, persists recents, and isolates edit
     const toolbar = el.closest('.main-toolbar');
     const bounds = el.getBoundingClientRect();
     return [bounds.top - toolbar.previousElementSibling.getBoundingClientRect().bottom,
-      el.nextElementSibling.getBoundingClientRect().left - bounds.right];
+      toolbar.querySelector('#project-settings-toggle').getBoundingClientRect().left - bounds.right];
   });
   expect(Math.min(...toolbarGaps)).toBeGreaterThanOrEqual(8);
   await info.attach('command-palette-entry', { body: await page.screenshot(), contentType: 'image/png' });

@@ -2,6 +2,7 @@ import { expect, test } from '@playwright/test';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
+  dismissStartupForSession,
   cleanupTempDir,
   findFreePort,
   generateWav,
@@ -14,6 +15,7 @@ let tempDir;
 let server;
 
 test.beforeEach(async ({ page }) => {
+  await dismissStartupForSession(page, 'editor');
   // Tests share one server fixture; a view-only change is now a project edit.
   // Keep automatic saves from leaking one test's draft/project into the next.
   await page.addInitScript(() => {

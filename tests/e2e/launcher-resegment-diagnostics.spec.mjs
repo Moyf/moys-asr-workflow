@@ -1,5 +1,8 @@
 import { completeStaticLauncherDiscovery, dismissLauncherIntro } from './launcher-ready.mjs';
 import { test, expect } from '@playwright/test';
+import { dismissStartupForSession } from './helpers.mjs';
+
+test.beforeEach(({ page }) => dismissStartupForSession(page, 'launcher'));
 
 const launcherUrl = new URL('../../web/launcher/index.html', import.meta.url).href;
 

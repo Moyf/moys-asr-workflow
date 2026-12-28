@@ -177,7 +177,7 @@ test('manual cues do not move, shrink or obstruct automatic main/overlay and fix
   assert.ok(frame.find(item => item.role === 'extension').scale === 1);
 });
 
-test('secondary tracks ignore positioning metadata, but track swaps retain it for return to main', () => {
+test('secondary tracks render positioning metadata and track swaps retain it', () => {
   const override = { pos: { x: 123, y: 456 } };
   const project = { segments: [{ id: 'a', start: 0, end: 1000, text: 'Main', assOverride: override }],
     multi_subtitle: { enabled: true, tracks: [{ id: 'e', segments: [{ id: 'e1', start: 0, end: 1000, text: 'Ext' }] }] } };
@@ -187,8 +187,12 @@ test('secondary tracks ignore positioning metadata, but track swaps retain it fo
   h.swapMainAndExtensionSubtitle(project, 'e');
   assert.deepEqual(plain(project.segments[0].assOverride), override);
   let plan;
-  h.buildAssPayload([], { assProfile: {}, assExtensionStyle: {}, extensionSegments: [{ start: 0, end: 1000, text: 'Ext', assOverride: override }], onAssPlan: value => { plan = value; } });
-  assert.ok(plan.slices[0].items.every(item => !item.manual));
+  const output = h.buildAssPayload([], { assProfile: {}, assExtensionStyle: {},
+    extensionSegments: [{ start: 0, end: 1000, text: 'Ext', assOverride: override }],
+    onAssPlan: value => { plan = value; } });
+  assert.equal(plan.slices[0].items[0].manual, true);
+  assert.deepEqual(plain(h.assStackFrame(plan, 500).items[0].anchor), override.pos);
+  assert.match(output, /^Dialogue: 1,.*\\pos\(123,456\).*Ext/m);
 });
 
 test('copy split makes independent overrides and merge preserves the leftmost value', () => {
@@ -337,6 +341,7 @@ test('real overlay merge retains only leftmost override as an independent copy',
     // Overlay merges use the real group-splitting helper with the overlay array.
     vm.runInNewContext(initModuleSource('editor/cues/editor-segment-ops.js'), context);
     context.MaweSegmentOps = context.window.MaweSegmentOps;
+    vm.runInNewContext(plainModuleSource('editor/cues/editor-merge-separator.js'), context);
     vm.runInNewContext(plainModuleSource('editor/ui/editor-forge.js'), context);
     vm.runInNewContext(plainModuleSource('editor/cues/overlay-track.js'), context);
     vm.runInNewContext(initModuleSource('editor/cues/editor-wiring-overlay-split-merge.js'), context);

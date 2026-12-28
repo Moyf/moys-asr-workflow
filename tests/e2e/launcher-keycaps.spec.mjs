@@ -2,6 +2,9 @@ import { completeStaticLauncherDiscovery } from './launcher-ready.mjs';
 import { test, expect } from '@playwright/test';
 import fs from 'node:fs';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { dismissStartupForSession } from './helpers.mjs';
+
+test.beforeEach(({ page }) => dismissStartupForSession(page, 'launcher'));
 
 const launcherUrl = pathToFileURL(fileURLToPath(new URL('../../web/launcher/index.html', import.meta.url))).href;
 const headings = ['mediaTitle', 'settingsTitle', 'autoPostprocessTitle', 'logTitle', 'serverTitle'];
@@ -28,10 +31,11 @@ test('section badges survive language changes and follow light/dark themes with 
         const geometry = await heading.evaluate(element => {
           const badge = element.querySelector('svg.keycap'), text = element.querySelector('span');
           const badgeRect = badge.getBoundingClientRect(), textRect = text.getBoundingClientRect();
-          const headingRect = element.getBoundingClientRect();
-          let next = element.nextElementSibling;
+          const header = element.closest('.server-card-heading') || element;
+          const headingRect = header.getBoundingClientRect();
+          let next = header.nextElementSibling;
           while (next && !next.getClientRects().length) next = next.nextElementSibling;
-          const style = getComputedStyle(element), keycapStyle = getComputedStyle(badge);
+          const style = getComputedStyle(header), keycapStyle = getComputedStyle(badge);
           const symbol = document.querySelector(badge.querySelector('use').getAttribute('href'));
           return {
             width: badgeRect.width, height: badgeRect.height,

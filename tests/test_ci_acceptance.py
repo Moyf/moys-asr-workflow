@@ -401,7 +401,9 @@ with mock.patch.object(ci_acceptance.subprocess, 'run', side_effect=command):
                 acceptance, 'inventory', side_effect=lambda: original(discovered=set(baseline) | {extra})):
             root = Path(temporary)
             acceptance.write(root / 'plan.json', plan)
-            with mock.patch.object(sys, 'argv', ['ci_acceptance.py', 'validate', '--plan', str(root / 'plan.json')]):
+            # A manual inspection may check out a different revision from the workflow itself.
+            with mock.patch.dict(os.environ, GITHUB_SHA=head), mock.patch.object(
+                    sys, 'argv', ['ci_acceptance.py', 'validate', '--plan', str(root / 'plan.json')]):
                 acceptance.main()
             self.assertEqual(json.loads((root / 'inventory.json').read_text(encoding='utf-8'))[extra],
                              'unreviewed observation/full inspection')

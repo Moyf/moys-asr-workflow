@@ -530,14 +530,25 @@ for (const cancel of ['pointercancel', 'blur']) {
   });
 }
 
-test('a snap to a fractional playhead keeps all selected times on the timing grid', async ({ page }) => {
+test('a snap to an off-grid playhead preserves its millisecond position on every selected track', async ({ page }) => {
   await seed(page);
   await page.evaluate(() => { MaweCoreState.waveformEditor.currentTimeMs = () => 2517; });
   const drag = await grab(page, '.waveform-cue-block[data-track="main"]');
+  // Free movement uses the 10 ms grid. An explicit snap keeps the playhead's exact time.
+  await page.mouse.move(drag.x + 1003 / drag.msPerPixel, drag.y, { steps: 4 });
+  const free = (await ranges(page)).map(track => track[0].start);
+  const delta = free[0] - 1000;
+  expect(Math.abs(delta - 1003)).toBeLessThanOrEqual(drag.msPerPixel + 5);
+  expect(delta % 10).toBe(0);
+  expect(free).toEqual([1000, 1300, 1100].map(start => start + delta));
   await page.mouse.move(drag.x + 1480 / drag.msPerPixel, drag.y, { steps: 5 });
   const after = await ranges(page);
-  expect(after.map((track) => track[0].start)).toEqual([2520, 2820, 2620]);
+  const starts = [2517, 2817, 2617];
+  expect(after).toEqual(starts.map(start => [{ start, end: start + 1000, items: [[start, start + 1000]] }]));
   await page.mouse.up();
+  expect(await ranges(page)).toEqual(after);
+  await page.locator('#undo-btn').click();
+  expect((await ranges(page)).map(track => track[0].start)).toEqual([1000, 1300, 1100]);
 });
 
 for (const [id, handle] of [['point', ''], ['region', ' .waveform-marker-handle.left']]) {
