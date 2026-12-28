@@ -16,6 +16,7 @@ function fixture({accept = true, failure = new TypeError('Failed to fetch'), rep
     TypeError,
     document: {getElementById: () => null},
     confirm: () => {calls.confirmed += 1; return accept;},
+    MaweProjectMediaInputs: {nativeMediaPath: ''},
     MaweBoot: {DATA: data, SERVER_CONFIG: {saveUrl: '/api/project', contentRevision: 'initial'}, FILENAME_BASE: 'captions'},
     MaweSettings: {EDITOR_SETTINGS: {projectBackupEnabled: false}},
     MaweInlineEdit: {}, MaweDom: {}, MaweCuePanel: {commitCuePanelEdit() {}},

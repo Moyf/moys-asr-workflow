@@ -246,7 +246,7 @@ test('settings search finds interface controls outside label wrappers and update
   const search = page.locator('#editor-settings-search');
   for (const [query, control] of [['主题', '[data-editor-theme="light"]'], ['显示语言', '#language-toggle'], ['消息提示显示位置', '#editor-toast-position']]) {
     await search.fill(query);
-    const result = page.locator('#editor-settings-search-results button').filter({ hasText: query });
+    const result = page.locator('#editor-settings-search-results button[data-settings-search-tab="interface"]').filter({ hasText: query });
     await expect(result).toHaveCount(1);
     await result.click();
     await expect(page.locator(control)).toBeFocused();
@@ -263,6 +263,7 @@ test('settings search reaches style fields, external label controls and export o
   const search = page.locator('#editor-settings-search');
   for (const [query, tab, control] of [
     ['背景不透明度', 'subtitle-style', '#subtitle-background-alpha'],
+    ['主题与背景', 'project-ai', '#project-ai-topic'],
     ['默认目录', 'sticker', '#sticker-root-input'],
     ['工程目录', 'project-sticker', '#project-sticker-root-input'],
     ['Lottie 导出参数', 'export-more', '[data-settings-export="download-lottie"]'],

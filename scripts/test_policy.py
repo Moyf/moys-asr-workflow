@@ -10,6 +10,8 @@ WINDOWS_FFMPEG_TESTS = (
     "tests.test_ffmpeg.FfmpegResolverTests.test_windows_scripts_are_not_accepted_as_ffmpeg_executables",
 )
 WINDOWS_RUNTIME_SKIP_REASONS = {
+    "test_editor_webview.EditorWebviewTests.test_blank_editor_uses_windowed_python_and_no_console_fallback":
+        "Windows console handling",
     "test_runtime_pathwin.Win32RealApiSmokeTests.test_existing_temp_dir_converts_and_points_to_same_dir":
         "真实 Windows API 冒烟",
     "test_editor_recovery_drafts.RecoveryDraftTests.test_new_directory_does_not_inherit_read_access_from_its_parent":
