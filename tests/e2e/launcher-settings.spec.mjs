@@ -102,7 +102,7 @@ test('general settings keep preview tiles, grouped preferences and switches usab
     expect(metrics.tabOverflow).toBeLessThanOrEqual(1);
     expect(metrics.previewHeight).toBe(44);
     expect(Math.min(...metrics.cards, metrics.tileGap, metrics.localeGap, metrics.startupGap)).toBeGreaterThanOrEqual(8);
-    expect(metrics.rows).toHaveLength(8);
+    expect(metrics.rows).toHaveLength(9);
     for (const row of metrics.rows) {
       expect(row.gap).toBeGreaterThanOrEqual(8);
       expect(row.offset).toBeLessThan(1);
