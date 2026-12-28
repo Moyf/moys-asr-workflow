@@ -221,6 +221,43 @@ class ProofreadDriftGuardTests(CompactContainerAssertions, unittest.TestCase):
                 self.assertEqual(calls, [4, 2, 2])
                 self.assertEqual(path.read_bytes(), original_bytes)
 
+    def test_no_output_when_every_split_request_fails(self):
+        for category in ("protocol", "network"):
+            with self.subTest(category=category), tempfile.TemporaryDirectory() as directory:
+                path = self._write_timed_source(directory, ["校队完成", "保留原句"])
+                before = path.read_bytes()
+
+                def complete(_prompt, cues):
+                    if len(cues) > 1:
+                        return {"groups": []}
+                    raise LlmClientError("failure", category=category)
+
+                with self.assertRaisesRegex(ValueError, "没有可用的校对结果"):
+                    run_llm_postprocess(LlmPostprocessRequest(path, None, OutputMode.JSON, "proofread", ""), complete=complete)
+                self.assertEqual(list(path.parent.glob("*.mosp")), [path])
+                self.assertEqual(path.read_bytes(), before)
+
+    def test_invalid_json_after_adapter_retry_preserves_verified_sibling(self):
+        from unittest import mock
+        from maw.postprocess_llm import LlmSettings, complete_subtitle_groups
+
+        settings = LlmSettings(provider_id="custom", api_key="test", base_url="https://example.test/v1", model="demo")
+        replies = ['{"groups":[{"id":"c0001","text":"校队完成"}]}',
+                   '{"groups":[{"id":"c0001","text":"校对完成"}]}', "not-json", "still not-json"]
+        with tempfile.TemporaryDirectory() as directory, mock.patch(
+            "maw.postprocess_llm._request_completion",
+            side_effect=[{"choices": [{"message": {"content": reply}}]} for reply in replies],
+        ) as adapter:
+            path = self._write_timed_source(directory, ["校队完成", "保留原句"])
+            artifact = run_llm_postprocess(
+                LlmPostprocessRequest(path, None, OutputMode.JSON, "proofread", ""),
+                complete=lambda prompt, cues: complete_subtitle_groups(settings, prompt, cues),
+            )
+            self.assertEqual(adapter.call_count, 4)
+            result = read_project(artifact.project_path)
+            self.assertEqual([cue["text"] for cue in result["segments"]], ["校对完成", "保留原句"])
+            self.assertIn("回复格式无效", "".join(artifact.warnings))
+
     def test_local_review_reason_survives_long_model_annotation(self):
         with tempfile.TemporaryDirectory() as directory:
             path = self._write_timed_source(directory, ["先校对原文。", "再核对时间。"])

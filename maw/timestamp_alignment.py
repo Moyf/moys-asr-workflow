@@ -43,6 +43,7 @@ from maw.language import (
     timestamp_granularity_for_items,
     timestamp_items_cover_text,
 )
+from maw.media import requires_source_confirmation
 from maw.postprocess_io import SubtitleArtifact, read_project, read_srt, write_artifacts
 from maw.project_preview import JsonDict
 
@@ -541,6 +542,8 @@ def run_timestamp_alignment(
     project, source_project, source_srt = _load_input(request.project_path, request.srt_path)
     media = request.media_path
     if media is None:
+        if requires_source_confirmation(project, source_project):
+            raise TimestampAlignmentError("请在字词时间码工具中重新选择原始媒体文件。")
         raw_media = project.get("media")
         if isinstance(raw_media, str) and raw_media.strip():
             media = Path(raw_media).expanduser()
@@ -549,6 +552,11 @@ def run_timestamp_alignment(
     if media is None:
         raise TimestampAlignmentError("生成字词时间码需要选择原始媒体文件。")
     media = media.expanduser().resolve(strict=False)
+    if request.media_path and "browser_media_reference" in project:
+        from maw.project_io import strip_inline_caches
+        project = strip_inline_caches(project)
+        project.pop("browser_media_reference")
+        project["media"] = str(media)
     report = align_project(
         project,
         media_path=media,

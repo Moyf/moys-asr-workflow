@@ -397,6 +397,7 @@ def _run_llm_postprocess(
     degraded_warnings: list[str] = []
     degraded_batches = 0
     degraded_source_ids: set[str] = set()
+    failed_proofread_ids: set[str] = set()
     proofread_reasons_by_id: dict[str, set[str]] = {}
     for index, batch in enumerate(batches, 1):
         _raise_if_cancelled(is_cancelled)
@@ -413,7 +414,7 @@ def _run_llm_postprocess(
                 response_mode = "cues"
             elif proofread:
                 clean_response, batch_skipped, batch_warnings, signals = _complete_proofread_batch(
-                    complete, system_prompt, batch, cues, batch_number=index,
+                    complete, system_prompt, batch, cues, batch_number=index, failed_ids=failed_proofread_ids,
                     is_cancelled=is_cancelled,
                 )
                 response_mode = "cues"
@@ -467,6 +468,10 @@ def _run_llm_postprocess(
         raise ValueError(f"翻译结果仍有遗漏，未写出输出产物。{detail}")
     _notify_status(on_status, "toolbox_status_reorganizing")
     response = _combine_llm_responses(responses)
+    # A response that needs human review is still distinct from every
+    # request failing before it yielded a decision.
+    if failed_proofread_ids and failed_proofread_ids >= source_ids:
+        raise ValueError("校对请求失败，没有可用的校对结果，未写出输出产物。")
     if item_aware_resegment and all(mode == "atoms" for mode in response_modes):
         processed, warnings = _apply_llm_atom_groups_with_warnings(
             project,
@@ -512,8 +517,10 @@ def _run_llm_postprocess(
         warnings = (*response_warnings, *warnings)
     if degraded_warnings:
         warnings = (*degraded_warnings, *warnings)
-    if proofread_reasons_by_id:
+    if proofread and (proofread_reasons_by_id or degraded_source_ids):
         proofread_review_reasons = {reason for reasons in proofread_reasons_by_id.values() for reason in reasons}
+        if degraded_source_ids:
+            proofread_review_reasons.add("网络/服务请求失败")
         warnings = (f"校对需人工核查：{'、'.join(sorted(proofread_review_reasons))}；已拆批重试或保留原文。", *warnings)
     if preserved_blank_source_ids:
         warnings = (
@@ -1021,6 +1028,7 @@ def _complete_proofread_batch(
     context: Sequence[dict[str, JsonValue]],
     *,
     batch_number: int,
+    failed_ids: set[str],
     is_cancelled: Callable[[], bool] | None,
 ) -> tuple[JsonDict, frozenset[str], tuple[str, ...], set[str]]:
     from maw.proofread_guard import review_signals
@@ -1032,14 +1040,15 @@ def _complete_proofread_batch(
             raw = complete(prompt, part)
         except (LlmClientError, PostprocessStepError) as error:
             # Keep the ordinary top-level failure contract (including an all-
-            # failed run). A transient split child must not discard a verified
-            # sibling; retain only that child's original cues for review.
-            if depth == 0 or not _is_transient_llm_failure(error):
+            # failed run). A failed child must not discard a verified sibling.
+            if depth == 0 or (error.category != "protocol" and not _is_transient_llm_failure(error)):
                 raise
+            reason = "回复格式无效" if error.category == "protocol" else "网络/服务请求失败"
             ids = [str(cue["id"]) for cue in part]
+            failed_ids.update(ids)
             return ({"groups": [], "annotations": []}, set(ids),
-                    [f"第 {batch_number} 批校对重试（{ids[0]}–{ids[-1]}）网络/服务请求失败，该段保留原文。"],
-                    {"网络/服务请求失败"})
+                    [f"第 {batch_number} 批校对重试（{ids[0]}–{ids[-1]}）{reason}，该段保留原文。"],
+                    {reason})
         try:
             cleaned, missing, _details, _ = _sanitize_llm_response(
                 raw, part, batch_number=batch_number, strict_translation=False,

@@ -247,3 +247,35 @@ test('script matching guidance is bilingual, spaced and opens the standalone too
   await expect(page.locator('#toolboxInputPath')).toHaveValue('/tmp/existing.mosp');
   await expect(page.locator('#postprocessScriptPath')).toHaveValue('/tmp/corrected.txt');
 });
+
+test('review only treats media as chosen after a pick or direct input, not after extraction', async ({ page }) => {
+  await openScriptMode(page);
+  await page.evaluate(() => {
+    const original = window.MAWLauncher.callBackend;
+    window.mediaChoices = [];
+    window.MAWLauncher.callBackend = async (method, payload) => {
+      if (method === 'probe_audio_tracks') return { ok: true, tracks: [{ audioIndex: 0 }] };
+      if (method === 'run_extract_audio') return { ok: true, mediaPath: '/tmp/extracted.wav' };
+      if (method === 'start_alignment_server') {
+        window.mediaChoices.push([payload.mediaPath, payload.mediaPathAuto]);
+        return { ok: true, url: 'http://127.0.0.1:8260/' };
+      }
+      if (method === 'open_url') return { ok: true };
+      return original(method, payload);
+    };
+  });
+  await page.locator('#toolboxExtractAudioTab').click();
+  await page.locator('#toolboxUtilityMediaPath').fill('/tmp/first.mp4');
+  await expect(page.locator('#toolboxAudioTrack option[value="0"]')).toHaveCount(1);
+  await page.locator('#runExtractAudio').click();
+  await expect(page.locator('#toolboxUtilityMediaPath')).toHaveValue('/tmp/extracted.wav');
+  await page.locator('#toolboxAlignmentTab').click();
+  await page.locator('#toolboxRecordingInputMode').selectOption('project');
+  await page.locator('#toolboxAlignmentProjectPath').fill('/tmp/original.mosp');
+  await page.locator('#toolboxAlignmentScriptPath').fill('/tmp/script.txt');
+  await page.locator('#runToolboxAlignment').click();
+  await expect.poll(() => page.evaluate(() => window.mediaChoices)).toEqual([['/tmp/extracted.wav', true]]);
+  await page.locator('#toolboxUtilityMediaPath').fill('/tmp/original.wav');
+  await page.locator('#runToolboxAlignment').click();
+  await expect.poll(() => page.evaluate(() => window.mediaChoices.at(-1))).toEqual(['/tmp/original.wav', false]);
+});

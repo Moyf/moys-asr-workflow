@@ -1290,6 +1290,10 @@ class LauncherApi:
         self._emit_postprocess_status("toolbox_status_reading")
         temporary = None
         try:
+            if not script_mode and project_path and media_path and payload.get("mediaPathAuto") is True:
+                project = read_project(project_path)
+                if "browser_media_reference" in project:
+                    media_path = None
             self._emit_postprocess_status("toolbox_status_aligning")
             alignment_mode = str(payload.get("alignmentMode") or "fill")
             # 字词时间码只存在于工程 items；SRT 没有字词字段，产出内容与
@@ -2542,7 +2546,7 @@ class LauncherApi:
                 str(project_path),
             )
         try:
-            read_project(project_path)
+            project = read_project(project_path)
         except (OSError, UnicodeError, ValueError) as error:
             return _error_result("toolboxAlignmentProjectPath", "alignment_project_invalid", str(error))
 
@@ -2556,6 +2560,8 @@ class LauncherApi:
         script_name = str(script_path or "")
 
         media_path = _optional_path(payload.get("mediaPath"))
+        if payload.get("mediaPathAuto") is True and "browser_media_reference" in project:
+            media_path = None
         if media_path is not None:
             media_path = media_path.expanduser()
             if not media_path.is_file() or media_path.suffix.lower() not in MEDIA_EXTS:

@@ -2110,7 +2110,7 @@ class GuiWebBridgeTests(CompactContainerAssertions, unittest.TestCase):
         self.assertIn('function selectToolboxSection(section)', script)
         self.assertIn('function moveToolFocus(event)', script)
         self.assertIn('if (!open && wasOpen) $("toolboxFab").focus();', script)
-        self.assertIn('let utilityMediaManual = false;', script)
+        self.assertIn('mediaPathAuto:', script)
         self.assertIn('$("toolboxUtilityMediaPath").value = $("mediaPath").value.trim();', script)
         self.assertIn('bridge("choose_file", { kind: "media" })', script)
         self.assertIn('bridge("run_timestamp_alignment"', script)
