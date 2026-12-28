@@ -1,3 +1,5 @@
+import { execFileSync } from 'node:child_process';
+import { pathToFileURL } from 'node:url';
 import { test, expect } from '@playwright/test';
 import { launcherFixtureUrl } from '../helpers/launcher-browser-fixture.mjs';
 import { completeStaticLauncherDiscovery } from './launcher-ready.mjs';
@@ -305,4 +307,24 @@ test('about spacing, small viewport, and dark/light appearance', async ({ page }
   await page.locator('#supportersContact').scrollIntoViewIfNeeded();
   await expect(page.locator('#supportersContact')).toBeVisible();
   await page.screenshot({ animations: 'disabled', path: '.artifacts/supporters/about-narrow-contact.png' });
+});
+
+test('generated supporters preview opens About offline without a global bridge', async ({ page }, info) => {
+  const file = info.outputPath("preview.html");
+  execFileSync(process.env.MAW_E2E_PYTHON || 'python',
+    ['scripts/preview_supporters.py', '--count', '38', '--output', file], { timeout: 20000 });
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.message));
+  await page.route(/^https?:/, route => { errors.push('Unexpected network request'); return route.abort(); });
+  await page.goto(pathToFileURL(file).href);
+  await expect(page.locator('#settingsAboutPanel')).toBeVisible();
+  await expect(page.locator('#supportersCount')).toContainText('38');
+  await page.locator('#supportersFullToggle').click();
+  await page.locator('#supportersFullFilter').fill('00025');
+  await expect(page.locator('#supportersFullList')).toHaveValue('示例赞助者 00025');
+  await page.locator('#supportersFullFilter').clear();
+  await page.locator('#supportersRefresh').click();
+  await expect(page.locator('#supportersFullList')).toHaveValue(/00038/);
+  expect(await page.evaluate(() => typeof window.MAWLauncher)).toBe('undefined');
+  expect(errors).toEqual([]);
 });
