@@ -114,7 +114,7 @@ from maw.local_models import (
 from maw.local_prepare_plan import model_prepare_plan, usable_cached_main, vad_path
 from maw.script_match_review import ScriptMatchReview, ScriptMatchReviewApi
 from maw.tool_windows import open_comparison_window, timestamp_compare_payload, transcript_compare_payload
-from maw.media import MediaStatus, probe_audio_tracks, project_mp3_m4a, resolve_project_media
+from maw.media import MediaStatus, probe_audio_tracks, project_mp3_m4a, requires_source_confirmation, resolve_project_media
 from maw.native_burn_host import BurnDialogBusy, BurnHost
 from maw.native_burn_output import BurnDestination
 from maw.notify import send_system_notification
@@ -1346,6 +1346,10 @@ class LauncherApi:
         self._emit_postprocess_status("toolbox_status_reading")
         temporary = None
         try:
+            if not script_mode and project_path and media_path and payload.get("mediaPathAuto") is True:
+                project = read_project(project_path)
+                if requires_source_confirmation(project):
+                    media_path = None
             self._emit_postprocess_status("toolbox_status_aligning")
             alignment_mode = str(payload.get("alignmentMode") or "fill")
             # 字词时间码只存在于工程 items；SRT 没有字词字段，产出内容与
@@ -2621,7 +2625,7 @@ class LauncherApi:
                 str(project_path),
             )
         try:
-            read_project(project_path)
+            project = read_project(project_path)
         except (OSError, UnicodeError, ValueError) as error:
             return _error_result("toolboxAlignmentProjectPath", "alignment_project_invalid", str(error))
 
@@ -2634,6 +2638,8 @@ class LauncherApi:
             return _error_result(script_field, "alignment_script_missing", str(error))
 
         media_path = _optional_path(payload.get("mediaPath"))
+        if payload.get("mediaPathAuto") is True and requires_source_confirmation(project):
+            media_path = None
         if media_path is not None:
             media_path = media_path.expanduser()
             if not media_path.is_file() or media_path.suffix.lower() not in MEDIA_EXTS:

@@ -458,3 +458,23 @@ test('can use a dropped project subtitle as an extension and preserve optional i
     { text: '带字词时间码的副字幕', start: 100, end: 1900 },
   ]);
 });
+
+test('deferring media on a browser import does not show unconfirmed analysis', async ({ page }) => {
+  await page.goto(server.url);
+  await page.waitForFunction(() => window.MaweBoot?.DATA && window.MaweCoreState?.waveformEditor);
+  const incoming = {
+    media: 'missing.wav', browser_media_reference: { needs_relink: true },
+    segments: [{ start: 100, end: 1100, text: '保留文字' }],
+    waveform: { stale: true }, spectral: { stale: true }, loudness: { stale: true },
+  };
+  await dropFiles(page, [projectFileSpec('pending.mosp', incoming)]);
+  await expect(page.locator('#json-name')).toHaveText('pending.mosp');
+  await page.locator('#project-media-later').click();
+  await expect(page.locator('#project-media-modal')).not.toHaveClass(/show/);
+  const status = await page.evaluate(() => {
+    const data = MaweBoot.DATA;
+    return [data.browser_media_reference?.needs_relink, Boolean(data.waveform || data.spectral || data.loudness),
+      AsrEditorUtils.getMainTrack(data).segments[0].text];
+  });
+  expect(status).toEqual([true, false, '保留文字']);
+});

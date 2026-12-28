@@ -169,7 +169,7 @@ test('tool-specific shared inputs and output modes match the prototype', async (
   await expect(page.locator('#toolboxInputDropZone')).toBeHidden();
   await expect(page.locator('#toolboxOutputField')).toBeHidden();
   await page.locator('#toolboxAlignmentTab').click();
-  await expect(page.locator('#toolboxUtilityMediaDropZone')).toBeHidden();
+  await expect(page.locator('#toolboxAlignmentInputs #toolboxUtilityMediaDropZone')).toBeVisible();
   await expect(page.locator('#toolboxAlignmentProjectDropZone')).toBeVisible();
   await page.locator('#toolboxTimestampsTab').click();
   await expect(page.locator('#toolboxTimestampsPanel #toolboxInputDropZone')).toBeVisible();

@@ -53,6 +53,20 @@ class MediaResolutionTests(unittest.TestCase):
     def tearDown(self) -> None:
         self.temp_dir.cleanup()
 
+    def test_legacy_browser_sample_does_not_grant_v2_source_association(self) -> None:
+        candidate = self.root / "same.wav"
+        candidate.write_bytes(b"new recording")
+        self.project.with_suffix(".wav").write_bytes(b"other recording")
+        for reference in (None, {}, {"needs_relink": True}, {"name": candidate.name, "size": 12}):
+            data = {"browser_media_reference": reference, "media": candidate.name}
+            for preflight in (True, False):
+                with self.subTest(reference=reference, preflight=preflight):
+                    found = resolve_project_media(self.project, data, preflight=preflight)
+                    self.assertFalse(found.loadable)
+                    self.assertIn(candidate, found.candidates)
+                    explicit = resolve_project_media(self.project, data, str(candidate), preflight=preflight)
+                    self.assertEqual(explicit.resolved_path, candidate)
+
     def test_equal_sample_and_restored_mtime_never_authorize_other_bytes(self) -> None:
         path = self.root / "same.mp4"
         content = bytearray(BLOCK_SIZE * 2 + 463)
