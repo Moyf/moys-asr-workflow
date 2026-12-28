@@ -32,7 +32,7 @@ from maw.timestamp_alignment import (
     AlignmentBackend, QwenForcedAlignerBackend, _check_cancel,
 )
 from maw.ffmpeg import resolve_ffmpeg_tool
-from maw.media import resolve_default_audio_track
+from maw.media import requires_source_confirmation, resolve_default_audio_track
 
 
 class RecordingWorkflowError(ValueError):
@@ -52,6 +52,9 @@ def input_signature(project_path: Path, script_path: Path, media: Path) -> str:
 
 
 def validate_media_binding(project: Mapping[str, Any], project_path: Path, media: Path) -> None:
+    if requires_source_confirmation(project):
+        # The project filename cannot disprove an explicit choice of the original.
+        return
     declared = str(project.get("media") or "").strip()
     if declared:
         expected = Path(declared).expanduser()
@@ -401,6 +404,8 @@ def load_recording_inputs(project_path: Path, script_path: Path, media: Path | N
     from maw.postprocess_io import read_project
     project = read_project(project_path)
     script = "\n".join(read_script_lines(script_path))
+    if media is None and requires_source_confirmation(project):
+        raise RecordingWorkflowError("请重新选择原始录音。")
     value = media or Path(str(project.get("media", "")))
     if not value.is_absolute():
         value = project_path.parent / value
@@ -408,6 +413,9 @@ def load_recording_inputs(project_path: Path, script_path: Path, media: Path | N
     if not value.is_file():
         raise RecordingWorkflowError("ASR 工程媒体不存在。")
     validate_media_binding(project, project_path, value)
+    if media is not None and requires_source_confirmation(project):
+        from maw.project_io import update_confirmed_media
+        update_confirmed_media(project, project_path, str(value))
     return project, script, value
 
 

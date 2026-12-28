@@ -106,6 +106,10 @@ function applyCanonicalProject(data, filename, { repaired = false, loadGeneratio
   requiresMigrationSaveAs = data?.schema !== AsrEditorUtils.PROJECT_TRACKS_SCHEMA || !Array.isArray(data?.speakers) } = {}) {
   const imported = AsrEditorUtils.importProject(data);
   data = imported.project;
+  if (Object.hasOwn(data, 'browser_media_reference') || data.media_metadata?.source_confirmation_required) {
+    // Do not display another recording's analysis while waiting for an explicit relink.
+    for (const key of ['waveform', 'spectral', 'waveform_reapeaks', 'loudness', 'media_time_reference']) delete data[key];
+  }
   repaired ||= imported.changes.length > 0;
   const timebase = MaweTimeline.normalizeTimelineTimebase(data.timebase);
   // DATA is replaced in place below. Retire old popup callbacks before any

@@ -634,6 +634,18 @@ def _same_name_candidates(project_path: Path, expected_stem: str) -> tuple[Path,
     return tuple(sorted(candidates, key=lambda path: path.name.casefold()))
 
 
+def requires_source_confirmation(project: Mapping[str, Any]) -> bool:
+    """A 1.x browser filename and sample do not prove the full recording.
+
+    Only an explicit relink replaces this legacy record with v2 evidence.
+    Its presence matters even when the record is empty or malformed.
+    """
+    metadata = project.get("media_metadata")
+    return "browser_media_reference" in project or (
+        isinstance(metadata, Mapping) and bool(metadata.get("source_confirmation_required"))
+    )
+
+
 def resolve_project_media(
     project_path: Path,
     data: dict[str, Any],
@@ -666,7 +678,7 @@ def resolve_project_media(
     metadata = data.get("media_metadata")
     metadata = metadata if isinstance(metadata, Mapping) else {}
     recorded = metadata.get("source_fingerprint")
-    needs_confirmation = bool(metadata.get("source_confirmation_required"))
+    needs_confirmation = requires_source_confirmation(data)
     can_verify = not needs_confirmation and is_content_id(recorded)
     candidates: list[Path] = []
 

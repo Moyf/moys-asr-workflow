@@ -469,6 +469,38 @@ class ProjectBindingLifecycleTests(unittest.TestCase):
         with self.assertRaises(server_editor.MediaResolutionError):
             self.load("a")
 
+    def test_browser_reference_requires_explicit_relink_before_v2_upgrade(self):
+        source = self.root / "b.wav"
+        path = self.paths["b"]
+        for record in ({"name": "b.wav", "needs_relink": True}, {"name": "b.wav", "size": 5}, None):
+            with self.subTest(record=record):
+                old = {"media": source.name, "browser_media_reference": record,
+                       "segments": [{"start": 0, "end": 100, "text": "原文"}]}
+                path.write_text(json.dumps(old), encoding="utf-8")
+                original = path.read_bytes()
+                with self.assertRaises(server_editor.MediaResolutionError):
+                    self.load("b")
+                self.assertEqual(path.read_bytes(), original)
+                confirmed = server_editor.load_project(path, str(source), str(self.root),
+                                                       no_waveform=True, peaks_per_second=100)
+                self.assertNotIn("browser_media_reference", confirmed.data)
+                self.assertTrue(confirmed.data["media_metadata"]["source_fingerprint"].startswith("content-v1:"))
+                self.assertEqual(path.read_bytes(), original)
+                server_editor.remember_project_media(path, source.name)
+                saved = self.load_data("b")
+                self.assertNotIn("browser_media_reference", saved)
+                self.assertNotIn("tracks", saved)
+                self.assertEqual(saved["segments"], old["segments"])
+                self.assertEqual(self.load("b").source_media_path, source)
+
+    def test_browser_only_reference_never_attaches_to_open_source(self):
+        binding = self.server.project_binding_payload()
+        browser = self.load_data("a")
+        browser["browser_media_reference"] = {"needs_relink": True}
+        with self.assertRaises(server_editor.AttachProjectError):
+            self.server.attach_project("a.mosp", browser, binding=binding)
+        self.assertEqual(self.server.project_binding_payload(), binding)
+
     def test_same_name_browser_attach_rejects_mismatched_source_or_track(self):
         binding = self.server.project_binding_payload()
         for metadata in ({"source_fingerprint": "content-v1:" + "b" * 64}, {"selected_audio_track": 1},

@@ -33,7 +33,7 @@ if str(ROOT) not in os.sys.path:
 
 from maw import quapeaks  # noqa: E402
 from maw.local_http import LocalHTTPServer  # noqa: E402
-from maw.media import resolve_project_media  # noqa: E402
+from maw.media import requires_source_confirmation, resolve_project_media  # noqa: E402
 from maw.media_identity import source_fingerprint  # noqa: E402
 from maw.postprocess_io import read_project  # noqa: E402
 from maw.project import normalize_project  # noqa: E402
@@ -470,6 +470,8 @@ def resolve_media_path(project_path: Path, project: dict[str, object], override:
     resolution = resolve_project_media(project_path, project, str(override) if override else None)
     media = resolution.resolved_path
     if media is None:
+        if requires_source_confirmation(project):
+            isolate_source_caches(project)
         return None
     # A manual override bypasses saved identity checks. Never lend old peaks
     # to it, even when file name, size and mtime still match. Alignment does
@@ -479,7 +481,7 @@ def resolve_media_path(project_path: Path, project: dict[str, object], override:
         metadata = project.get("media_metadata") or {}
         proof = metadata.get("source_fingerprint")
         reference = str(project.get("media") or "").replace("\\", "/")
-        relocated = (not proof or metadata.get("source_confirmation_required")
+        relocated = (not proof or requires_source_confirmation(project)
                      or (project_path.parent / reference).resolve() != media
                      or source_fingerprint(media) != proof)
     if relocated:

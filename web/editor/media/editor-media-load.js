@@ -156,7 +156,8 @@ async function loadMediaFile(file) {
     && Boolean(MaweCoreState.waveformEditor?.getPayload?.());
   // A converted M4A is the new single-track project source, not an audition proxy.
   const metadata = mp3 ? { selected_audio_track: 0 } : { ...MaweBoot.DATA.media_metadata };
-  const replaced = !fingerprint || metadata.source_fingerprint !== fingerprint;
+  const replaced = !fingerprint || metadata.source_fingerprint !== fingerprint
+    || Object.hasOwn(MaweBoot.DATA, 'browser_media_reference');
   if (fingerprint) delete metadata.source_confirmation_required;
   else metadata.source_confirmation_required = true;
   if (replaced) {
@@ -195,6 +196,8 @@ async function loadMediaFile(file) {
   MaweMediaPlayback.bindPlayerEvents(candidatePlayer);
   MaweNavPreview.seekWarned = false;
   MaweNavPreview.pendingMediaSeekTimeSec = null;
+  // Only the successful switch supersedes a legacy browser-only association.
+  delete MaweBoot.DATA.browser_media_reference;
   if (Object.keys(metadata).length) MaweBoot.DATA.media_metadata = metadata;
   else delete MaweBoot.DATA.media_metadata;
   if (isVideo) MaweTimeline.captureProjectVideoDimensions(candidatePlayer);
