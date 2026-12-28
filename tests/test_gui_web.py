@@ -6081,6 +6081,81 @@ class _FakeLauncherWindow:
 
 @final
 class LauncherRuntimeTests(unittest.TestCase):
+    def test_windows_rejects_missing_webview_before_creating_window(self) -> None:
+        from maw.webview_startup import WebView2Unavailable
+
+        fake_webview = mock.Mock()
+        with (
+            mock.patch.dict(sys.modules, {"webview": fake_webview}),
+            mock.patch("maw.gui_web.sys.platform", "win32"),
+            mock.patch("maw.webview_startup.require_webview2", side_effect=WebView2Unavailable("missing")),
+        ):
+            with self.assertRaises(WebView2Unavailable):
+                run_app()
+        fake_webview.create_window.assert_not_called()
+        fake_webview.start.assert_not_called()
+
+    def test_windows_launcher_forces_edge_and_cleans_diagnostic_handler(self) -> None:
+        import logging
+        from maw.webview_startup import InitializationLogHandler
+
+        paths = LauncherPaths(root=Path("launcher-root"), env_path=Path("launcher-root/.env"),
+                              launcher_html=Path("launcher-root/launcher.html"))
+        logger = logging.getLogger("pywebview")
+        original_handlers = list(logger.handlers)
+        for mode in ("success", "callback_failure", "startup_failure"):
+            with self.subTest(mode=mode):
+                fake_webview = mock.Mock()
+                fake_webview.settings = {"OPEN_DEVTOOLS_IN_DEBUG": False}
+                fake_webview.create_window.return_value = None
+                message_box = mock.Mock()
+                ctypes = SimpleNamespace(windll=SimpleNamespace(user32=SimpleNamespace(MessageBoxW=message_box)))
+                sink = mock.Mock(directory=Path("logs"))
+
+                def start(*_args, **kwargs):
+                    self.assertEqual(kwargs["gui"], "edgechromium")
+                    self.assertEqual(kwargs["debug"], True)
+                    handlers = [handler for handler in logger.handlers if handler not in original_handlers]
+                    self.assertEqual(len(handlers), 1)
+                    self.assertIsInstance(handlers[0], InitializationLogHandler)
+                    ordinary = logging.LogRecord("pywebview", logging.ERROR, "", 0, "ordinary error", (), None)
+                    handlers[0].handle(ordinary)
+                    message_box.assert_not_called()
+                    if mode == "callback_failure":
+                        record = logging.LogRecord("pywebview", logging.ERROR, "", 0,
+                                                   "WebView2 initialization failed with exception: synthetic", (), None)
+                        handlers[0].handle(record)
+                        handlers[0].handle(record)
+                    if mode == "startup_failure":
+                        raise RuntimeError("synthetic start failure")
+
+                fake_webview.start.side_effect = start
+                with (
+                    mock.patch.dict(sys.modules, {"webview": fake_webview, "ctypes": ctypes}),
+                    mock.patch("maw.gui_web.sys.platform", "win32"),
+                    mock.patch("maw.gui_web.default_paths", return_value=paths),
+                    mock.patch("maw.gui_web.LauncherApi"),
+                    mock.patch("maw.gui_web.LocalLogSink", return_value=sink),
+                    mock.patch("maw.gui_web.install_stdio_tee"),
+                    mock.patch("maw.gui_web.asset_path", return_value=Path("missing.ico")),
+                    mock.patch("maw.webview_startup.require_webview2") as require,
+                ):
+                    if mode == "startup_failure":
+                        with self.assertRaisesRegex(RuntimeError, "synthetic start failure"):
+                            run_app(debug=True, devtools=True)
+                    else:
+                        run_app(debug=True, devtools=True)
+                require.assert_called_once_with()
+                fake_webview.create_window.assert_called_once()
+                fake_webview.start.assert_called_once()
+                self.assertEqual(logger.handlers, original_handlers)
+                self.assertTrue(fake_webview.settings["OPEN_DEVTOOLS_IN_DEBUG"])
+                if mode == "callback_failure":
+                    message_box.assert_called_once()
+                    sink.write_text.assert_any_call("WebView2 initialization failed with exception: synthetic", label="webview2")
+                else:
+                    message_box.assert_not_called()
+
     def test_launcher_icon_uses_bundle_icns_in_frozen_macos_app(self) -> None:
         """打包版 macOS Launcher 使用 App 内的 ICNS 图标。"""
 
@@ -6121,6 +6196,7 @@ class LauncherRuntimeTests(unittest.TestCase):
                 mock.patch("maw.gui_web.LauncherApi") as launcher_api_cls,
                 mock.patch("maw.gui_web.install_stdio_tee") as install_tee,
                 mock.patch("maw.gui_web.asset_path", return_value=Path("missing.ico")),
+                mock.patch("maw.webview_startup.require_webview2"),
             ):
                 run_app(debug=debug, devtools=devtools)
 
@@ -6151,6 +6227,7 @@ class LauncherRuntimeTests(unittest.TestCase):
             mock.patch("maw.gui_web.install_stdio_tee"),
             mock.patch("maw.gui_web.asset_path", return_value=Path("missing.ico")),
             mock.patch("maw.gui_web.apply_dark_title_bar"),
+            mock.patch("maw.webview_startup.require_webview2"),
         ):
             run_app()
 
