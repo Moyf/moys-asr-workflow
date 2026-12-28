@@ -23,6 +23,36 @@ from maw.project_io import (
 
 
 class ProjectIoTests(CompactContainerAssertions, unittest.TestCase):
+    def test_explicit_browser_relink_invalidates_caches_even_with_the_same_fingerprint(self) -> None:
+        from maw.project_io import confirm_source
+        from maw.project_tracks import make_project
+        data = make_project([{"start": 0, "end": 900, "text": "原文"}])
+        proof = "content-v1:" + "a" * 64
+        data.update(browser_media_reference={"needs_relink": True}, waveform={"stale": True},
+                    media_metadata={"source_fingerprint": proof, "video_fps": 12})
+        self.assertTrue(confirm_source(data, Path("chosen.wav"), identity=proof))
+        self.assertNotIn("browser_media_reference", data)
+        self.assertNotIn("waveform", data)
+        self.assertNotIn("video_fps", data["media_metadata"])
+        self.assertEqual(data["media_metadata"]["source_fingerprint"], proof)
+
+    def test_browser_record_is_not_replaced_by_probing_a_same_name_mp3(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "clip.mp3").write_bytes(b"unrelated")
+            data = {"media": "clip.mp3", "browser_media_reference": {"needs_relink": True},
+                    "segments": [{"start": 0, "end": 1000, "text": "Hello"}]}
+            with mock.patch("maw.project_io.project_mp3_m4a") as mp3, \
+                    mock.patch("maw.project_io.source_fingerprint") as identify, \
+                    mock.patch("maw.project_io.probe_audio_tracks") as probe:
+                path = write_mosp(root / "out.mosp", data)
+            mp3.assert_not_called()
+            identify.assert_not_called()
+            probe.assert_not_called()
+            result = json.loads(path.read_text(encoding="utf-8"))
+            self.assertEqual(result["browser_media_reference"], data["browser_media_reference"])
+            self.assertNotIn("source_fingerprint", result.get("media_metadata", {}))
+
     def test_vbr_project_keeps_source_reuses_m4a_and_rechecks_content(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

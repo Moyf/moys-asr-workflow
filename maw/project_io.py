@@ -10,7 +10,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
-from maw.media import MediaConversionError, probe_audio_tracks, probe_video_fps, project_media_reference, project_mp3_m4a
+from maw.media import MediaConversionError, probe_audio_tracks, probe_video_fps, project_media_reference, project_mp3_m4a, requires_source_confirmation
 from maw.media_identity import source_fingerprint
 from maw.project import normalize_project
 
@@ -122,8 +122,9 @@ def confirm_source(project: dict[str, Any], path: Path, *, identity: str | None 
     if not identity:
         raise ValueError("无法确认媒体内容，请重新选择完整文件")
     metadata = dict(project.get("media_metadata") or {})
-    if metadata.get("source_fingerprint") == identity and not metadata.get("source_confirmation_required"):
+    if metadata.get("source_fingerprint") == identity and not requires_source_confirmation(project):
         return False
+    project.pop("browser_media_reference", None)
     for key in ("video_width", "video_height", "video_fps", "video_fps_ratio",
                 "audio_tracks", "source_confirmation_required"):
         metadata.pop(key, None)
@@ -160,13 +161,14 @@ def enrich_project_media_metadata(
 
     enriched = dict(project)
     existing_metadata = enriched.get("media_metadata")
+    if requires_source_confirmation(enriched):
+        return enriched
     if existing_metadata is not None and not isinstance(existing_metadata, Mapping):
         return enriched
     metadata = dict(existing_metadata) if isinstance(existing_metadata, Mapping) else {}
     # Only a known native path is evidence; never sample relative to CWD.
     # Do not silently bless a stale same-name file over a stored identity.
-    if (media_path and enriched.get("media") and "source_fingerprint" not in metadata
-            and not metadata.get("source_confirmation_required")):
+    if media_path and enriched.get("media") and "source_fingerprint" not in metadata:
         identity = source_fingerprint(Path(media_path))
         if identity:
             metadata["source_fingerprint"] = identity
@@ -245,7 +247,7 @@ def write_mosp(
         probe_media_path = Path(raw_media.strip()).expanduser()
         if not probe_media_path.is_absolute():
             probe_media_path = target.resolve().parent / probe_media_path
-    if probe_media_path and Path(probe_media_path).suffix.lower() == ".mp3":
+    if probe_media_path and not requires_source_confirmation(portable) and Path(probe_media_path).suffix.lower() == ".mp3":
         try:
             converted = project_mp3_m4a(
                 Path(probe_media_path), target.parent, ffmpeg_path=Path(ffprobe_path) if ffprobe_path else None,

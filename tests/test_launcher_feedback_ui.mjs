@@ -45,15 +45,18 @@ function launcherFunction(name) {
   return source.slice(start, start + 1 + next);
 }
 
-test("resegmentation validates optional character limits before starting", () => {
+test("resegmentation validates only the independent custom limit", () => {
   const field = { value: "" };
-  const context = vm.createContext({ $: () => field });
+  const mode = { value: "inherit" };
+  const context = vm.createContext({ $: id => id === "postprocessResegmentLimitMode" ? mode : field });
   vm.runInContext(launcherFunction("resegmentMaxCharsValid"), context);
-  for (const value of ["", "1", "18", "500"]) {
+  assert.equal(context.resegmentMaxCharsValid(), true);
+  mode.value = "custom";
+  for (const value of ["1", "18", "500"]) {
     field.value = value;
     assert.equal(context.resegmentMaxCharsValid(), true, value);
   }
-  for (const value of ["0", "-1", "501", "1.5", "1e2", "invalid"]) {
+  for (const value of ["", "0", "-1", "501", "1.5", "1e2", "invalid"]) {
     field.value = value;
     assert.equal(context.resegmentMaxCharsValid(), false, value);
   }
@@ -71,6 +74,7 @@ function aiLifecycleHarness() {
       elements.set(id, {
         textContent: "", value: fields[id] || "", checked: true, disabled: false,
         scrollTop: 0, scrollHeight: 0,
+        replaceChildren() { this.textContent = ""; },
         classList: {
           add: (...names) => names.forEach((name) => classes.add(name)),
           remove: (...names) => names.forEach((name) => classes.delete(name)),
@@ -92,7 +96,7 @@ function aiLifecycleHarness() {
   let cancelResult = { ok: true, active: true, cancelled: true };
   const context = vm.createContext({
     $: element, busy: false, activeToolId: "llm", runningToolId: "", toolboxResultTool: "", toolboxStreamTool: "",
-    activePostprocessOperationId: "",
+    activePostprocessOperationId: "", lastResegmentSummary: null,
     displayedPostprocessOperationId: "", postprocessOperationReady: false,
     postprocessOperationSequence: 0, postprocessCancelling: false,
     postprocessSettingsActionVisible: false,
@@ -123,7 +127,7 @@ function aiLifecycleHarness() {
     },
   });
   const functions = [
-    "renderPostprocessResultActions", "setResult", "newPostprocessOperationId",
+    "renderPostprocessResultActions", "renderResegmentSummary", "setResult", "newPostprocessOperationId",
     "beginAiPostprocessOperation", "finishAiPostprocessOperation", "cancelAiPostprocess",
     "renderPostprocessStatus", "resetStreamOutput", "beginStreamOutput", "appendStreamText",
     "renderPostprocessStream", "syncSharedOutputVisibility", "toolIdentity", "resultOwningTool",
@@ -295,7 +299,8 @@ function providerOwnershipHarness({ remembered = {} } = {}) {
       const options = [];
       const classes = new Set();
       elements.set(id, {
-        id, options, dataset: {}, textContent: "", placeholder: "", checked: false,
+        id, options, textContent: "", placeholder: "", checked: false, dataset: {},
+        querySelector: () => null,
         get value() { return value; },
         set value(next) { value = !selects.has(id) || options.some(option => option.value === next) ? next : ""; },
         set innerHTML(_next) { options.length = 0; value = ""; },
@@ -305,6 +310,8 @@ function providerOwnershipHarness({ remembered = {} } = {}) {
     }
     return elements.get(id);
   }
+  element("autoTranslateTarget").add({ value: "zh" });
+  element("autoTranslateTarget").add({ value: "en" });
   const providers = [
     { id: "deepseek", label: "DeepSeek", maskedApiKey: "deepseek-mask" },
     { id: "qwen", label: "Qwen", maskedApiKey: "qwen-mask" },
@@ -332,7 +339,7 @@ function providerOwnershipHarness({ remembered = {} } = {}) {
     AUTO_STEP_ORDER: ["match", "cleanup"], AUTO_STEP_CHECKBOXES: { match: "autoStepMatch", cleanup: "autoStepCleanup" },
     llmPrompts: {}, activeLlmOperation: "", ocrVideoManual: false, redesignUI: null,
     defaultAutoPlan: () => ({ enabled: false, steps: [] }),
-    renderAiCleanupMode: noop, validateMatchPunctuation: noop, refreshScriptPreview: noop,
+    setManuscriptMode: noop, renderAiCleanupMode: noop, validateMatchPunctuation: noop, refreshScriptPreview: noop,
     syncReplacementSeparator: noop, renderReplacementPreview: noop,
     autoLlmOperation: value => value, saveLlmPrompts: noop, loadLlmPrompt: noop,
     renderOcrRegion: noop, setAutoStepsExpanded: noop, renderAutoPostprocessState: noop,
@@ -343,6 +350,7 @@ function providerOwnershipHarness({ remembered = {} } = {}) {
     extension: path => path.slice(path.lastIndexOf(".")),
   });
   const functions = [
+    "resegmentLimitPayload", "renderResegmentLimit",
     "provider", "isCustomSlot", "customSlotLabelKey", "customSlotVisibleInToolbox",
     "fillProviderSelects", "syncProviderOptionLabels", "providerLabel", "providerKeyStatusText",
     "renderProviderKeyStatus", "loadPostprocessApiKey",
@@ -376,6 +384,22 @@ test("Chat Completions reasoning profiles prefer explicit levels and isolate loo
   assert.equal(select.value, "auto");
   syncReasoningSelect(select, manual, "xhigh");
   assert.equal(select.value, "xhigh");
+});
+
+test("older numeric limits stay custom and unlimited stays explicit on reload", () => {
+  const ui = providerOwnershipHarness();
+  for (const [saved, expected] of [
+    [{}, "inherit"], [{ maxChars: 0 }, "inherit"], [{ maxChars: 16 }, "custom"],
+    [{ maxChars: 0, limitMode: "unlimited" }, "unlimited"],
+  ]) {
+    ui.context.applyAutoPostprocessPlan({ steps: [{ id: "resegment", ...saved }] });
+    const plan = ui.context.autoPlanFromControls();
+    const step = plan.steps.find(s => s.id === "resegment");
+    assert.equal(step.limitMode, expected);
+    if (expected === "custom") assert.equal(step.maxChars, "16");
+    ui.context.applyAutoPostprocessPlan(plan);
+    assert.equal(ui.element("postprocessResegmentLimitMode").value, expected);
+  }
 });
 
 test("editing an unconfigured settings slot preserves the toolbox provider and loads its own key", async () => {

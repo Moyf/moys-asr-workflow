@@ -116,6 +116,7 @@ function initializeLauncherWorkflow() {
   let footerPage = "transcribe";
   const pageStatusNodes = { transcribe: [], batch: [] };
   const artifacts = [];
+  let resegmentSummary = null;
   const footer = document.querySelector("#pageTranscribe > .actions");
   const singleScroll = document.querySelector("#pageTranscribe > .shell-scroll");
   const batchScroll = document.querySelector("#pageBatch > .page-scroll");
@@ -337,6 +338,7 @@ function initializeLauncherWorkflow() {
       item.title = [artifact.projectName, artifact.srtName].filter(Boolean).join(" · ");
     });
     chain.classList.toggle("hidden", !artifacts.length);
+    launcherRuntime.renderResegmentSummary?.($("transcriptionResegmentSummary"), resegmentSummary);
   }
   function onEvent(event) {
     if (event.type === "transcription_stage" || event.type === "transcription_frames") {
@@ -353,6 +355,7 @@ function initializeLauncherWorkflow() {
       phase = cancelled ? "ready" : "failed";
       refresh();
     } else if (event.type === "postprocess_pipeline" && phase === "running") {
+      if (event.stage === "done") resegmentSummary = event.resegmentSummary || null;
       activeStep = event.step;
       if (progress) {
         progress.postprocess = true;
@@ -417,6 +420,7 @@ function initializeLauncherWorkflow() {
         taskErrorNode = null;
         activeStep = "";
         artifacts.length = 0;
+        resegmentSummary = null;
       }
       refresh();
     },

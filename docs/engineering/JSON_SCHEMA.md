@@ -128,6 +128,7 @@ v1.5 是历史输入，使用顶层 `segments`、`overlay_track`、`multi_subtit
   "language": "en",
   "language_source": "detected",
   "split_mode": "word",
+  "asr_limits": {"max_len": 18, "max_words": 13},
   "timestamp_granularity": "word",
   "model": "...",
   "preserve_punctuation": true,
@@ -175,6 +176,7 @@ v1.5 是历史输入，使用顶层 `segments`、`overlay_track`、`multi_subtit
 | `language_source` | `string` | 否 | 语言来源：`detected`（模型返回）、`hint`（用户提示）、`inferred`（从文字脚本推断）或 `unknown`（未知）。中文翻译预过滤仅信任前两种来源，并在全文有假名或谚文时停用 |
 | `preserve_punctuation` | `boolean` | 否 | 历史兼容字段，继续读取与保存；文稿驱动对齐仍写入 `true`。当前 MAWE 打开所有工程均保留标点，不论此字段为 `true`、`false` 或缺省，都不自动改写字幕与 items 原文；用户主动编辑 / 文本处理仍有效。此字段是 v1 的可选扩展，不改变整数毫秒契约 |
 | `split_mode` | `string` | 否 | 切句计量方式：`continuous`（字符型，如中文）或 `word`（单词型，如英文） |
+| `asr_limits` | `object` | 否 | 转写时的长度设置。存在时含正整数 `max_len`（正文字数，不计空白与标点）和 `max_words`（单词数）。AI 重新断句默认复用，不随自定义断句上限改变。旧工程可省略 |
 | `timed_text_edit_view` | `string` | 否 | 纯文本编辑视图：`rows`（逐条，默认）或 `single`（整体）。默认 `rows` 保存时省略；切换视图计入工程修改，切回保存值恢复干净；非法类型或枚举在导入边界拒绝。当前字幕含换行而不能整体编辑时，仅在界面暂用逐条视图，不覆盖工程偏好 |
 | `timestamp_granularity` | `string` | 否 | 时间码粒度：`char`、`word`、`segment` 或 `unknown`。只有整段 start/end 的模型使用 `segment`；这类工程的字幕段可以没有 `items`，超长段可能已按标点（连续语言）或单词数（单词型）二次拆分，段内时间是插值近似值（不携带 `items` 冒充词级精度） |
 | `model` | `string` | 否 | ASR 模型名，如 `qwen3-asr`。仅用于显示 |
@@ -193,6 +195,8 @@ v1.5 是历史输入，使用顶层 `segments`、`overlay_track`、`multi_subtit
 `media_metadata.source_fingerprint` 是可选的原片全内容摘要：`content-v1:` 加 64 个小写十六进制字符。按顺序将每 4 MiB（尾块按实际长度）的 SHA-256 原始 32 字节结果，接在文件大小（8 字节无符号大端）之后，再计算一次 SHA-256。浏览器与本机算法相同，所有原片字节都参与，播放代理和试听轨不参与。`sample-v1` 等历史抽样结果不能作为自动重连的凭据。
 
 工程 `media` 指向实际用于处理和导出的源媒体。优先解析工程相对路径；有摘要时，即使原路径仍存在也须核对。旧工程未记摘要时仍可用明确且存在的原路径，但不能自动认领同名候选。原路径失效后，只有同扩展名且全内容相符的本地候选可自动重连。浏览器换片时若无法计算摘要，`media_metadata.source_confirmation_required: true` 使旧关联失效，需手动重连。打开不会自动修改磁盘文件；保存或明确记住关联时记录新证据，旧格式无须提前升级。
+
+1.x 浏览器拖入的文件可能只有文件名和 `browser_media_reference` 抽样记录。2.0 打开这样的工程时会请用户重新确认原片，即使目录里有同名媒体也不自动关联。确认后以完整内容指纹替代旧记录，取消、失败或仅打开时不覆盖原工程。旧工程首次保存 v2 时仍须另存。
 
 变码率 MP3 成功转换后，工程目录中的 M4A 是新工程保存的音频源。文件引用、内容摘要和运行时校验信息都指向同一个 M4A，处理音轨为 0。原 MP3 保留。需要首次另存的旧工程若显式记住重连，只记住用户选择的原 MP3，另存时才把 M4A 引用写入新工程。
 

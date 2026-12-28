@@ -115,7 +115,7 @@ from maw.local_models import (
 from maw.local_prepare_plan import model_prepare_plan, usable_cached_main, vad_path
 from maw.script_match_review import ScriptMatchReview, ScriptMatchReviewApi
 from maw.tool_windows import open_comparison_window, timestamp_compare_payload, transcript_compare_payload
-from maw.media import MediaStatus, probe_audio_tracks, project_mp3_m4a, resolve_project_media
+from maw.media import MediaStatus, probe_audio_tracks, project_mp3_m4a, requires_source_confirmation, resolve_project_media
 from maw.native_burn_host import BurnDialogBusy, BurnHost
 from maw.native_burn_output import BurnDestination
 from maw.notify import send_system_notification
@@ -1347,6 +1347,10 @@ class LauncherApi:
         self._emit_postprocess_status("toolbox_status_reading")
         temporary = None
         try:
+            if not script_mode and project_path and media_path and payload.get("mediaPathAuto") is True:
+                project = read_project(project_path)
+                if requires_source_confirmation(project):
+                    media_path = None
             self._emit_postprocess_status("toolbox_status_aligning")
             alignment_mode = str(payload.get("alignmentMode") or "fill")
             # 字词时间码只存在于工程 items；SRT 没有字词字段，产出内容与
@@ -1643,9 +1647,10 @@ class LauncherApi:
     ) -> dict[str, object]:
         preset = preset_by_id(str(payload.get("providerId") or "deepseek"))
         operation = str(payload.get("operation") or "proofread")
-        from maw.postprocess_resegment import complete_boundaries, normalize_max_chars
+        from maw.postprocess_resegment import complete_boundaries, fallback_limit, limit_mode, normalize_max_chars
         try:
             max_chars = normalize_max_chars(payload.get("maxChars")) if operation == "resegment" else 0
+            mode = limit_mode(payload.get("limitMode"), max_chars) if operation == "resegment" else ""
         except ValueError as error:
             return _error_result("postprocessResegmentMaxChars", "invalid_max_chars", str(error))
         custom_prompt = str(payload.get("customPrompt") or "").strip()
@@ -1719,6 +1724,11 @@ class LauncherApi:
                     skip_target_language=payload.get("skipTargetLanguage") is not False,
                     generate_comparison=bool(payload.get("generateComparison")),
                     max_chars=max_chars,
+                    limit_mode=mode,
+                    asr_max_len=fallback_limit(payload.get("asrMaxLen"), 18),
+                    asr_max_words=fallback_limit(payload.get("asrMaxWords"), 13),
+                    boundary_profile=(settings.provider_id, settings.model, settings.base_url, settings.reasoning_mode)
+                    if operation == "resegment" else (),
                 ),
                 complete=complete,
                 on_status=emit_status,
@@ -2616,7 +2626,7 @@ class LauncherApi:
                 str(project_path),
             )
         try:
-            read_project(project_path)
+            project = read_project(project_path)
         except (OSError, UnicodeError, ValueError) as error:
             return _error_result("toolboxAlignmentProjectPath", "alignment_project_invalid", str(error))
 
@@ -2629,6 +2639,8 @@ class LauncherApi:
             return _error_result(script_field, "alignment_script_missing", str(error))
 
         media_path = _optional_path(payload.get("mediaPath"))
+        if payload.get("mediaPathAuto") is True and requires_source_confirmation(project):
+            media_path = None
         if media_path is not None:
             media_path = media_path.expanduser()
             if not media_path.is_file() or media_path.suffix.lower() not in MEDIA_EXTS:
@@ -4306,7 +4318,13 @@ class LauncherApi:
                 if name
             )
             skipped = event.get("skippedSteps") or []
-            summary = f"处理完成，跳过 {len(skipped)} 个失败的 AI 步骤" if skipped else "全部完成"
+            fallback = event.get("fallbackBatches") or 0
+            details = []
+            if skipped:
+                details.append(f"跳过 {len(skipped)} 个失败的 AI 步骤")
+            if fallback:
+                details.append(f"重新断句有 {fallback} 批改用本地规则，请复核")
+            summary = "部分完成，" + "，".join(details) if details else "全部完成"
             self._emit({"type": "log", "message": f"[后处理] {summary}：{artifacts}"})
             for warning in event.get("warnings") or []:
                 self._emit({"type": "log", "message": f"[后处理报告] {warning}"})
@@ -5178,6 +5196,10 @@ def _request_from_payload(payload: Mapping[str, object], env_path: Path) -> Tran
                     str(first_error.get("step") or ""),
                 )
             if active_auto_steps:
+                for step in candidate_plan["steps"]:
+                    if step["id"] == "resegment":
+                        step["asrMaxLen"] = int(max_len or 18)
+                        step["asrMaxWords"] = int(max_words or 13)
                 auto_plan = candidate_plan
                 auto_llm_settings = snapshot_postprocess_llm_settings(env_path, candidate_plan)
     return TranscriptionRequest(

@@ -1,5 +1,10 @@
 import { launcherFixtureUrl } from '../helpers/launcher-browser-fixture.mjs';
 import { test, expect } from '@playwright/test';
+import { disableLauncherStartupCard } from './launcher-ready.mjs';
+
+test.beforeEach(async ({ page }) => {
+  await disableLauncherStartupCard(page);
+});
 
 async function openScriptMode(page) {
   await page.goto(launcherFixtureUrl());
@@ -200,7 +205,7 @@ test('input check needs no model, keeps current project and invalidates on input
   await page.locator('#toolboxUtilityMediaPath').fill('/tmp/audio.wav');
   await page.locator('#toolboxTimestampScriptPath').fill('/tmp/script.txt');
   await page.locator('#checkScriptAlignment').click();
-  await expect(page.locator('#toolboxTimestampCheckResult')).toContainText('未加载模型、未生成字幕');
+  await expect(page.locator('#toolboxTimestampCheckResult')).toContainText('输入与分块检查通过，请继续生成并听审。');
   await expect(page.locator('#toolboxTimestampCheckResult')).toContainText('整段对齐 · 2 行 · 1 个块');
   await expect(page.locator('#jsonPath')).toHaveValue('/tmp/existing.mosp');
   expect(await page.evaluate(() => window.scriptCheckPayload.projectPath)).toBeUndefined();
@@ -248,10 +253,11 @@ test('script matching guidance is bilingual, spaced and opens the standalone too
   await page.locator('#toolboxInputPath').fill('/tmp/existing.mosp');
   await page.locator('#postprocessScriptPath').fill('/tmp/corrected.txt');
   const guidance = page.locator('#toolboxScriptAlignmentGuidance');
-  await expect(guidance).toContainText('如果不需要生成转录结果，可以直接使用');
+  await expect(guidance).toContainText('只有录音和文稿？试试');
   await expect(guidance).toHaveRole('note');
-  await expect(guidance).toHaveCSS('border-left-width', '2px');
-  await expect(guidance.locator('xpath=preceding-sibling::*[1]')).toHaveText('使用文稿来匹配和修正转录后的字幕文本。');
+  const above = await guidance.evaluate((element) => element.getBoundingClientRect().top - element.previousElementSibling.getBoundingClientRect().bottom);
+  expect(above).toBeGreaterThanOrEqual(8);
+  await expect(guidance.locator('xpath=preceding-sibling::*[1]')).toHaveText('文稿文字会替换字幕文字；原字幕时间保持不变。');
   const gap = await guidance.evaluate((element) => element.nextElementSibling.getBoundingClientRect().top - element.getBoundingClientRect().bottom);
   expect(gap).toBeGreaterThanOrEqual(8);
   console.log(`Script guidance bottom spacing: ${gap}px`);
@@ -271,4 +277,49 @@ test('script matching guidance is bilingual, spaced and opens the standalone too
   await page.locator('#toolboxMatchTab').click();
   await expect(page.locator('#toolboxInputPath')).toHaveValue('/tmp/existing.mosp');
   await expect(page.locator('#postprocessScriptPath')).toHaveValue('/tmp/corrected.txt');
+});
+
+test('review only treats media as chosen after a pick or direct input, not after extraction', async ({ page }) => {
+  await openScriptMode(page);
+  await page.evaluate(() => {
+    const original = window.MAWLauncher.callBackend;
+    window.mediaChoices = [];
+    window.MAWLauncher.callBackend = async (method, payload) => {
+      if (method === 'probe_audio_tracks') return { ok: true, tracks: [{ audioIndex: 0 }] };
+      if (method === 'run_extract_audio') return { ok: true, mediaPath: '/tmp/extracted.wav' };
+      if (method === 'start_alignment_server') {
+        window.mediaChoices.push([payload.mediaPath, payload.mediaPathAuto]);
+        return { ok: true, url: 'http://127.0.0.1:8260/' };
+      }
+      if (method === 'open_url') return { ok: true };
+      return original(method, payload);
+    };
+  });
+  await page.locator('#toolboxExtractAudioTab').click();
+  await page.locator('#toolboxUtilityMediaPath').fill('/tmp/first.mp4');
+  await expect(page.locator('#toolboxAudioTrack option[value="0"]')).toHaveCount(1);
+  await page.locator('#runExtractAudio').click();
+  await expect(page.locator('#toolboxUtilityMediaPath')).toHaveValue('/tmp/extracted.wav');
+  await page.locator('#toolboxAlignmentTab').click();
+  await page.locator('#toolboxRecordingInputMode').selectOption('project');
+  const originalField = page.locator('#toolboxAlignmentInputs #toolboxUtilityMediaDropZone');
+  await expect(originalField.locator('label')).toContainText('媒体覆盖');
+  const gaps = await originalField.evaluate(el => [
+    el.getBoundingClientRect().top - el.previousElementSibling.getBoundingClientRect().bottom,
+    el.nextElementSibling.getBoundingClientRect().top - el.getBoundingClientRect().bottom,
+  ]);
+  expect(Math.min(...gaps)).toBeGreaterThanOrEqual(8);
+  console.log('Alignment media spacing', gaps);
+  await page.locator('#toolboxAlignmentInputs').screenshot({ path: test.info().outputPath('original-media.png') });
+  await page.locator('#toolboxAlignmentProjectPath').fill('/tmp/original.mosp');
+  await page.locator('#toolboxAlignmentScriptPath').fill('/tmp/script.txt');
+  await page.locator('#runToolboxAlignment').click();
+  await expect.poll(() => page.evaluate(() => window.mediaChoices)).toEqual([['/tmp/extracted.wav', true]]);
+  await page.locator('#toolboxUtilityMediaPath').fill('/tmp/original.wav');
+  await page.locator('#runToolboxAlignment').click();
+  await expect.poll(() => page.evaluate(() => window.mediaChoices.at(-1))).toEqual(['/tmp/original.wav', false]);
+  await page.locator('#toolboxRecordingInputMode').selectOption('recording');
+  await expect(originalField.locator('label')).toHaveText('媒体文件');
+  await page.locator('#toolboxExtractAudioTab').click();
+  await expect(page.locator('#toolboxUtilitiesView > #toolboxUtilityMediaDropZone')).toBeVisible();
 });

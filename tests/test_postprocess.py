@@ -624,7 +624,8 @@ class PostprocessTests(unittest.TestCase):
         self.assertEqual(project_segments(read_project(self.project_path))[0], original)
         self.assertEqual(list(self.root.glob('*.mosp')), [self.project_path])
 
-    def test_resegment_network_failure_preserves_source_with_both_success_protocols(self) -> None:
+    @mock.patch('maw.postprocess_resegment._backoff')
+    def test_resegment_network_failure_preserves_source_with_both_success_protocols(self, delay) -> None:
         for mode, failed_batch in [(mode, batch) for mode in ["cues", "atoms"] for batch in [1, 2]]:
             with self.subTest(mode=mode, failed_batch=failed_batch):
                 project = sample_project(self.media)
@@ -641,7 +642,7 @@ class PostprocessTests(unittest.TestCase):
                 def complete(_prompt, cues):
                     nonlocal calls
                     calls += 1
-                    if calls == failed_batch:
+                    if failed_batch <= calls < failed_batch + 3:
                         raise LlmClientError('timeout', category='network')
                     if mode == 'cues':
                         return {'groups': [{'id': cue['id'], 'text': text} for cue in cues

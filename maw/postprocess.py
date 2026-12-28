@@ -74,6 +74,12 @@ class LlmPostprocessRequest:
     diagnostic_model: str = ""
     diagnostic_reasoning_mode: str = ""
     diagnostic_secret: str = field(default="", repr=False)
+    # Non-secret transport identity. Legacy callbacks use the original cue protocol.
+    boundary_profile: tuple[str, ...] = ()
+    pack_boundaries: bool = False
+    limit_mode: str = ""
+    asr_max_len: int = 18
+    asr_max_words: int = 13
 
 
 class PostprocessStepError(RuntimeError):
@@ -393,6 +399,7 @@ def _run_llm_postprocess(
     degraded_warnings: list[str] = []
     degraded_batches = 0
     degraded_source_ids: set[str] = set()
+    failed_proofread_ids: set[str] = set()
     proofread_reasons_by_id: dict[str, set[str]] = {}
     proofread_offset = 0
     for index, batch in enumerate(batches, 1):
@@ -415,7 +422,7 @@ def _run_llm_postprocess(
                 proofread_offset += len(batch)
                 context = cues[start:proofread_offset + 1]
                 clean_response, batch_skipped, batch_warnings, signals = _complete_proofread_batch(
-                    complete, system_prompt, batch, context, batch_number=index,
+                    complete, system_prompt, batch, context, batch_number=index, failed_ids=failed_proofread_ids,
                     is_cancelled=is_cancelled,
                 )
                 response_mode = "cues"
@@ -469,6 +476,10 @@ def _run_llm_postprocess(
         raise ValueError(f"翻译结果仍有遗漏，未写出输出产物。{detail}")
     _notify_status(on_status, "toolbox_status_reorganizing")
     response = _combine_llm_responses(responses)
+    # A response that needs human review is still distinct from every
+    # request failing before it yielded a decision.
+    if failed_proofread_ids and failed_proofread_ids >= source_ids:
+        raise ValueError("校对请求失败，没有可用的校对结果，未写出输出产物。")
     if item_aware_resegment and all(mode == "atoms" for mode in response_modes):
         processed, warnings = _apply_llm_atom_groups_with_warnings(
             project,
@@ -1034,6 +1045,7 @@ def _complete_proofread_batch(
     context: Sequence[dict[str, JsonValue]],
     *,
     batch_number: int,
+    failed_ids: set[str],
     is_cancelled: Callable[[], bool] | None,
 ) -> tuple[JsonDict, frozenset[str], tuple[str, ...], set[str]]:
     from maw.proofread_guard import review_signals
@@ -1050,6 +1062,7 @@ def _complete_proofread_batch(
                 raise
             reason = "回复格式无效" if error.category == "protocol" else "网络/服务请求失败"
             ids = [str(cue["id"]) for cue in part]
+            failed_ids.update(ids)
             return ({"groups": [], "annotations": []}, set(ids),
                     [f"第 {batch_number} 批校对重试（{ids[0]}–{ids[-1]}）{reason}，该段保留原文。"],
                     {reason})
@@ -1131,6 +1144,9 @@ def _sanitize_llm_response(
             raw_id = raw_group.get("id")
             raw_source_ids = raw_group.get("source_ids")
             if isinstance(raw_id, str) and raw_id:
+                if "source_ids" in raw_group and raw_source_ids != [raw_id]:
+                    reject(group_index, "翻译 id 与 source_ids 不一致", [raw_id])
+                    continue
                 raw_ids: object = [raw_id]
             elif isinstance(raw_source_ids, list):
                 # Qwen models commonly use the generic source_ids schema even
