@@ -106,6 +106,9 @@ function initializeLauncherWorkflow() {
       const stages = mainStages();
       if (stages.indexOf(next) < stages.indexOf(progress.current)) return;
       if (event.stage === "waveform_skipped") progress.waveformSkipped = true;
+      if (event.stage === "align" && progress.align === "after_write") {
+        setStatus(t("recovery_running_step").replace("{step}", t("recovery_alignment")));
+      }
       progress.current = next;
       progress.detail = event.stage;
     }
@@ -410,8 +413,12 @@ function initializeLauncherWorkflow() {
         startedAt = performance.now();
         phase = "running";
         if (mediaPath === undefined && progress) {
-          progress.current = progress.detail = "post";
-          progress.postprocess = true;
+          if (progress.current === "align" && progress.align === "after_write") {
+            setStatus(t("recovery_running_step").replace("{step}", t("recovery_alignment")));
+          } else {
+            progress.current = progress.detail = "post";
+            progress.postprocess = true;
+          }
         } else {
           progress = { current: "prepare", detail: "prepare", local: isLocalProvider(),
             frames: false, frameState: "waiting" };
