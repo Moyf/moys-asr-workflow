@@ -362,14 +362,21 @@ def _run_llm_postprocess(
     cues = _llm_cues(project, include_items=item_aware_resegment, include_merge_boundaries=proofread)
     preserved_blank_source_ids: set[str] = set()
     preserved_target_source_ids: set[str] = set()
-    if strict_translation:
+    if strict_translation or proofread:
         preserved_blank_source_ids = {
             str(cue["id"])
             for cue in cues
             if not str(cue.get("text") or "").strip()
         }
         if preserved_blank_source_ids:
+            if proofread:
+                for previous, current in zip(cues, cues[1:]):
+                    if previous["id"] in preserved_blank_source_ids:
+                        current["no_merge_before"] = True
             cues = [cue for cue in cues if str(cue["id"]) not in preserved_blank_source_ids]
+    if proofread and not cues:
+        raise ValueError("工程没有可校对的字幕，未写出输出产物。")
+    if strict_translation:
         if cues and request.skip_target_language:
             source_is_chinese = _can_prefilter_chinese(project, cues)
             preserved_target_source_ids = {
@@ -522,9 +529,11 @@ def _run_llm_postprocess(
         if degraded_source_ids:
             proofread_review_reasons.add("网络/服务请求失败")
         warnings = (f"校对需人工核查：{'、'.join(sorted(proofread_review_reasons))}；已拆批重试或保留原文。", *warnings)
+    elif proofread and any(note["kind"] == "review" for note in response.get("annotations", [])):
+        warnings = ("校对需人工核查：模型已标记待确认的字幕。", *warnings)
     if preserved_blank_source_ids:
         warnings = (
-            f"翻译时已跳过并原样保留 {len(preserved_blank_source_ids)} 条空字幕。",
+            f"{'校对' if proofread else '翻译'}时已跳过并原样保留 {len(preserved_blank_source_ids)} 条空字幕。",
             *warnings,
         )
     if preserved_target_source_ids:
@@ -1339,7 +1348,10 @@ def _apply_llm_groups_with_warnings(
         safe_groups = []
         blocked_ranges = []
         for ids, text in parsed:
-            if len(ids) > 1 and _unsafe_proofread_merge([source_segments[index_by_id[id_]] for id_ in ids]):
+            if len(ids) > 1 and (
+                index_by_id[ids[-1]] - index_by_id[ids[0]] + 1 != len(ids)
+                or _unsafe_proofread_merge([source_segments[index_by_id[id_]] for id_ in ids])
+            ):
                 preserved.update(ids)
                 blocked_ranges.append(f"{ids[0]}–{ids[-1]}")
             else:
@@ -1349,7 +1361,7 @@ def _apply_llm_groups_with_warnings(
             if len(blocked_ranges) > 3:
                 examples += "等"
             warnings.append(
-                f"校对有 {len(blocked_ranges)} 组拟合并字幕跨较长停顿或合并后显示过久，已保留原文与时间码（{examples}）。"
+                f"校对有 {len(blocked_ranges)} 组拟合并字幕跨空字幕、较长停顿或合并后显示过久，已保留原文与时间码（{examples}）。"
             )
         parsed = safe_groups
         expected = [id_ for id_ in expected if id_ not in preserved]

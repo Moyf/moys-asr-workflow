@@ -44,6 +44,62 @@ class BatchRunnerTests(unittest.TestCase):
             items.append(BatchItem(str(index), TranscriptionRequest(media, self.root / f"clip-{index}.srt")))
         return tuple(items)
 
+    def test_moss_batch_aligns_before_postprocessing_and_propagates_output(self):
+        item, = self._items(1)
+        plan = {"enabled": True, "steps": [{"id": "proofread", "enabled": True}]}
+        request = replace(item.request, provider="local", engine="moss", alignment_model="fixture", postprocess_plan=plan)
+        before = TranscriptionResult(self.root / "before.srt", self.root / "before.mosp", None)
+        aligned = TranscriptionResult(self.root / "words.srt", self.root / "words.mosp", None)
+        recognize, align, process = mock.Mock(return_value=before), mock.Mock(return_value=aligned), mock.Mock(return_value=None)
+        cancel = threading.Event()
+        output = run_batch([replace(item, request=request)], settings={}, manifest_path=self.root / "manifest.json",
+                           cancel_event=cancel, transcribe=recognize, align=align, postprocess=process)
+        recognize.assert_called_once()
+        align.assert_called_once_with(recognize.call_args.args[0], before, cancel)
+        self.assertEqual(process.call_args.kwargs["project_path"], aligned.json_path)
+        self.assertEqual(output["outcomes"][0]["srtPath"], str(aligned.srt_path))
+
+    def test_failed_or_cancelled_moss_alignment_never_delivers_unaligned_subtitles(self):
+        from maw.postprocess_io import ARTIFACT_PAIR_PARTIAL_PUBLISH
+        from maw.timestamp_alignment import TimestampAlignmentCancelled
+
+        item, = self._items(1)
+        request = replace(item.request, provider="local", engine="moss", alignment_model="fixture")
+        for error, status, code in [(OSError(ARTIFACT_PAIR_PARTIAL_PUBLISH), "failed", "alignment_output_incomplete"),
+                                    (ValueError("failure"), "failed", "alignment_failed"),
+                                    (TimestampAlignmentCancelled("stopped"), "cancelled", None)]:
+            with self.subTest(status=status, code=code):
+                before = TranscriptionResult(self.root / "before.srt", self.root / "before.mosp", None)
+                output = run_batch([replace(item, request=request)], settings={}, manifest_path=self.root / "manifest.json",
+                                   cancel_event=threading.Event(), transcribe=mock.Mock(return_value=before),
+                                   align=mock.Mock(side_effect=error))
+                row, = output["outcomes"]
+                self.assertEqual((row["status"], row.get("code")), (status, code))
+                self.assertNotIn("srtPath", row)
+
+    def test_srt_only_proofread_review_is_visible_and_does_not_retry(self):
+        item, = self._items(1)
+        plan = {"enabled": True, "retainIntermediate": False, "steps": [{"id": "proofread", "enabled": True}]}
+        request = replace(item.request, postprocess_plan=plan, srt_only=True)
+        before = TranscriptionResult(self.root / "before.srt", self.root / "before.mosp", None)
+        events = []
+        process = mock.Mock(return_value=PipelineResult(self.root / "after.mosp", self.root / "after.srt",
+                            self.root / "work", ("proofread",), warnings=("private diagnostic",), proofread_review=True))
+        manifest = self.root / "batch.json"
+        output = run_batch([replace(item, request=request)], settings={}, manifest_path=manifest,
+                           cancel_event=threading.Event(), transcribe=mock.Mock(return_value=before),
+                           postprocess=process, on_event=events.append)
+        process.assert_called_once()
+        row, = output["outcomes"]
+        self.assertEqual((row["status"], row["postprocessStatus"], row["jsonPath"]), ("done", "partial", ""))
+        saved = json.loads(manifest.read_text(encoding="utf-8"))["items"][0]
+        self.assertTrue(saved["reviewRequired"])
+        self.assertEqual(saved["postprocessRunDirectory"], str(self.root / "work"))
+        logs = [event["message"] for event in events if "校对需人工核查" in event.get("message", "")]
+        self.assertIn("/work", logs[0])
+        self.assertNotIn(str(self.root), logs[0])
+        self.assertNotIn("private diagnostic", str(events))
+
     def test_runner_is_fifo_and_never_overlaps(self) -> None:
         active = 0
         max_active = 0
