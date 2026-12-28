@@ -23,22 +23,70 @@ class JevTests(unittest.TestCase):
         payload = {"expectedModel": "jev-latest", "left": "New", "right": "York", "project": "private", **overrides}
         return TASK_RUNNERS["jev-spacing"](self.path, payload, Mock(), cancel)
 
-    def test_default_bailian_and_legacy_typesafe_selection(self):
+    def test_default_deepseek_and_legacy_typesafe_selection(self):
         with patch.dict(os.environ, {}, clear=True):
             config = jev.settings(self.path)
             self.assertEqual((config["provider"], config["model"], config["hasApiKey"]),
-                             ("bailian", "decision-model", False))
+                             ("deepseek", "deepseek-flash", False))
             jev.save_env(self.path, {"DASHSCOPE_API_KEY": "fake-dashscope"})
             config = jev.settings(self.path)
-            self.assertTrue(config["hasApiKey"])
+            self.assertFalse(config["hasApiKey"])
+            self.assertTrue(config["hasBailianKey"])
+            jev.save_env(self.path, {jev.KEY: "fake-legacy"})
+            self.assertEqual(jev.settings(self.path)["provider"], "typesafe")
+            config = jev.save_settings(self.path, {"provider": "bailian"})
             self.run_choice("space", expectedProvider="bailian", expectedModel="decision-model",
                             expectedHost=config["bailianHost"])
             self.assertEqual(self.post.call_args.kwargs["headers"]["Authorization"], "Bearer fake-dashscope")
-            jev.save_env(self.path, {jev.KEY: "fake-legacy"})
-            self.assertEqual(jev.settings(self.path)["provider"], "typesafe")
-            jev.save_settings(self.path, {"provider": "bailian"})
+            self.assertEqual(config["model"], "decision-model")
             self.assertEqual(jev.settings(self.path)["provider"], "bailian")
             self.assertTrue(jev.settings(self.path)["hasTypeSafeKey"])
+
+    def test_shared_llm_is_scoped_to_saved_target_and_uses_only_separator(self):
+        with patch.dict(os.environ, {}, clear=True):
+            jev.save_env(self.path, {"MAW_POSTPROCESS_DEEPSEEK_API_KEY": "fake-shared",
+                                    "MAW_POSTPROCESS_LAST_PROVIDER": "custom"})
+            initial = jev.settings(self.path)
+            self.assertFalse(initial["autoSpacing"])
+            options = dict(provider="deepseek", model="deepseek-v4-flash", reasoningMode="low",
+                           autoSpacing=True, expectedBaseUrl=initial["baseUrl"])
+            config = jev.save_settings(self.path, options)
+            self.assertNotIn("fake-shared", str(config))
+            self.assertTrue(config["autoSpacing"])
+            self.assertEqual(jev.load_env(self.path)["MAW_POSTPROCESS_LAST_PROVIDER"], "custom")
+            payload = dict(expectedModel=options["model"], expectedProvider="deepseek", automatic=True,
+                           expectedBaseUrl=initial["baseUrl"], expectedReasoningMode="low",
+                           left="New", right="York", project="private")
+            for result, expected in [("space", {"separator": " "}), ("join", {"separator": ""}),
+                                     ("unsure", {"useLocal": True}), ("rewritten text", {"useLocal": True})]:
+                self.response.json.return_value = {"choices": [{"message": {"content": result}}]}
+                self.assertEqual(jev.run_spacing(self.path, payload, Mock(), lambda: False), expected)
+            args, opts = self.post.call_args
+            self.assertEqual(args, ("https://api.deepseek.com/chat/completions",))
+            self.assertEqual(opts["headers"]["Authorization"], "Bearer fake-shared")
+            self.assertEqual(opts["json"]["reasoning_effort"], "low")
+            self.assertFalse(opts["allow_redirects"])
+            self.assertNotIn("private", str(opts["json"]))
+            self.assertEqual(jev.json.loads(opts["json"]["messages"][1]["content"]), {"left": "New", "right": "York"})
+            jev.save_env(self.path, {"MAW_POSTPROCESS_DEEPSEEK_BASE_URL": "https://changed.invalid"})
+            self.assertFalse(jev.settings(self.path)["autoSpacing"])
+            with self.assertRaises(ValueError):
+                jev.run_spacing(self.path, payload, Mock(), lambda: False)
+            with self.assertRaises(ValueError):
+                jev.save_settings(self.path, options)
+            self.assertEqual(self.post.call_count, 4)
+
+    def test_custom_local_llm_does_not_require_a_key(self):
+        with patch.dict(os.environ, {}, clear=True):
+            url = "http://127.0.0.1:4444/v1"
+            jev.save_env(self.path, {"MAW_POSTPROCESS_CUSTOM_BASE_URL": url})
+            saved = jev.save_settings(self.path, dict(provider="custom", model="local/test", autoSpacing=True,
+                                                      expectedBaseUrl=url, reasoningMode="auto"))
+            self.assertTrue(saved["ready"])
+            self.assertFalse(saved["hasApiKey"])
+            self.assertTrue(saved["autoSpacing"])
+            self.assertFalse(jev.save_settings(self.path, dict(provider="custom", model="local/test",
+                                                               expectedBaseUrl=url))["autoSpacing"])
 
     def test_only_boundary_fragments_leave_the_app(self):
         self.assertEqual(self.run_choice("space"), {"separator": " "})

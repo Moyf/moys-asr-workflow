@@ -101,7 +101,12 @@
   line-height: 1.6;
   margin: 0;
 }
-.jev-auto { display: grid; gap: 8px; }
+.jev-auto { display: grid; gap: 8px; padding-block-start: 14px; border-top: 1px solid var(--border); }
+#jev-llm { align-self: center; color: var(--text-secondary); font-size: 12px; line-height: 1.5; overflow-wrap: anywhere; }
+#jev-url { color: var(--text-muted); }
+#jev-llm-missing { color: var(--red); }
+#jev-settings #jev-reasoning { height: 34px; background-color: var(--bg-input); color: var(--text-primary);
+  border: 1px solid var(--border); border-radius: var(--radius-md); padding-inline: 8px; }
 #jev-settings .jev-auto label {
   display: flex;
   align-items: center;

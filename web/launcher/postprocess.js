@@ -2189,7 +2189,7 @@ export function initLauncherPostprocess(launcherRuntime) {
     const providers = launcherRuntime.config?.postprocessProviders || [];
     if (!fresh.size || providers.some(item => !fresh.has(item.id))) return false;
     providerStatusApplied = request;
-    refreshJev(result.jev);
+    refreshJev(result.jev, false, result.postprocessProviders);
     const previous = providers.find(item => item.selected)?.id;
     providers.forEach((item) => {
       const next = fresh.get(String(item?.id || ""));
@@ -3391,7 +3391,7 @@ export function initLauncherPostprocess(launcherRuntime) {
 
   function initialize() {
     const config = launcherRuntime.config;
-    refreshJev(config?.jev, launcherRuntime.backend !== "real");
+    refreshJev(config?.jev, launcherRuntime.backend !== "real", config?.postprocessProviders);
     if (!config?.postprocessProviders?.length) return;
     const selectedProvider = config.postprocessProviders.find((item) => item.selected)?.id || config.postprocessProviders[0].id;
     fillProviderSelects(selectedProvider);

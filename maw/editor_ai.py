@@ -31,7 +31,6 @@ from maw.editor_assistant import context_block, run_chat, run_combo
 from maw.editor_speech import run_speech_range
 from maw.gui_config import load_env, save_env
 from maw.postprocess_llm import (
-    DEFAULT_REASONING_MODE,
     PRESETS,
     LlmClientError,
     LlmSettings,
@@ -39,6 +38,7 @@ from maw.postprocess_llm import (
     normalize_reasoning_mode,
     postprocess_api_key_required,
     preset_by_id,
+    provider_values,
     test_llm_connection,
 )
 
@@ -66,19 +66,7 @@ def provider_env_prefix(provider_id: str) -> str:
 
 
 def _provider_values(env_path: Path, provider_id: str) -> dict[str, str]:
-    # 与 Launcher 的 _postprocess_values / postprocess_pipeline._llm_values
-    # 保持同一优先级：进程环境变量优先，其次 .env 文件，最后预设默认值。
-    prefix = provider_env_prefix(provider_id)
-    values = load_env(env_path)
-    api_key = os.environ.get(f"{prefix}_API_KEY") or values.get(f"{prefix}_API_KEY", "")
-    if provider_id == "qwen" and not api_key:
-        api_key = os.environ.get("DASHSCOPE_API_KEY") or values.get("DASHSCOPE_API_KEY", "")
-    return {
-        "apiKey": api_key,
-        "baseUrl": os.environ.get(f"{prefix}_BASE_URL") or values.get(f"{prefix}_BASE_URL", "") or preset_by_id(provider_id).base_url,
-        "model": os.environ.get(f"{prefix}_MODEL") or values.get(f"{prefix}_MODEL", "") or preset_by_id(provider_id).model,
-        "reasoningMode": os.environ.get(f"{prefix}_REASONING_MODE") or values.get(f"{prefix}_REASONING_MODE", "") or DEFAULT_REASONING_MODE,
-    }
+    return provider_values(load_env(env_path), provider_id)
 
 
 def provider_payloads(env_path: Path) -> list[dict[str, Any]]:

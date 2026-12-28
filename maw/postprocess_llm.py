@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+import os
 import ipaddress
 import json
 import re
@@ -264,6 +265,22 @@ def postprocess_api_key_required(provider_id: str, base_url: str) -> bool:
 
 def preset_by_id(provider_id: str) -> LlmProviderPreset:
     return next((preset for preset in PRESETS if preset.id == provider_id), PRESETS[0])
+
+
+def provider_values(values: Mapping[str, str], provider_id: str) -> dict[str, str]:
+    # 与 Launcher 的 _postprocess_values / postprocess_pipeline._llm_values
+    # 保持同一优先级：进程环境变量优先，其次 .env 文件，最后预设默认值。
+    preset = preset_by_id(provider_id)
+    prefix = preset.env_prefix
+    api_key = os.environ.get(f"{prefix}_API_KEY") or values.get(f"{prefix}_API_KEY", "")
+    if provider_id == "qwen" and not api_key:
+        api_key = os.environ.get("DASHSCOPE_API_KEY") or values.get("DASHSCOPE_API_KEY", "")
+    return {
+        "apiKey": api_key,
+        "baseUrl": os.environ.get(f"{prefix}_BASE_URL") or values.get(f"{prefix}_BASE_URL", "") or preset.base_url,
+        "model": os.environ.get(f"{prefix}_MODEL") or values.get(f"{prefix}_MODEL", "") or preset.model,
+        "reasoningMode": os.environ.get(f"{prefix}_REASONING_MODE") or values.get(f"{prefix}_REASONING_MODE", "") or DEFAULT_REASONING_MODE,
+    }
 
 
 def complete_subtitle_groups(
