@@ -26,7 +26,8 @@ test.beforeEach(async ({ page }) => {
   await page.locator('#editor-settings-toggle').click();
   await page.locator('#editor-settings-tab-shortcuts').click();
 });
-const keyButton = (page, id) => page.locator(`[data-shortcut-id="${id}"][data-shortcut-control="key"]`);
+const keyButtons = (page, id) => page.locator(`[data-shortcut-id="${id}"][data-shortcut-control="key"]`);
+const keyButton = (page, id) => keyButtons(page, id).first();
 async function record(page, id, key) {
   const button = keyButton(page, id);
   if (!await button.evaluate(el => el.closest('details').open)) {
@@ -375,7 +376,20 @@ test('records, checks conflicts, cancels, persists and resets with real command 
   await page.locator('#editor-settings-toggle').click();
   await page.locator('#editor-settings-tab-shortcuts').click();
   await expect(keyButton(page, 'nav-d')).toHaveText('P');
-  await page.locator('#shortcuts-reset').click();
+  const reset = page.locator('#shortcuts-reset');
+  const dialog = page.locator('#shortcuts-reset-dialog');
+  const before = await storedShortcuts(page);
+  await reset.click();
+  await expect(dialog.locator('[value="cancel"]')).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
+  await expect(reset).toBeFocused();
+  expect(await storedShortcuts(page)).toEqual(before);
+  await reset.click();
+  await dialog.locator('[value="cancel"]').click();
+  expect(await storedShortcuts(page)).toEqual(before);
+  await reset.click();
+  await dialog.locator('[value="reset"]').click();
   await expect(keyButton(page, 'nav-d')).toHaveText('D');
   await expect(page.locator('.shortcut-settings-row').filter({has: keyButton(page, 'nav-d')})).not.toHaveClass(/is-customized/);
   await closeSettings(page);
@@ -831,10 +845,10 @@ async function searchByKey(page, key) {
 }
 test('grouped layout uses smaller labels, collapses and preserves expanded groups across filters', async ({ page }, testInfo) => {
   const groups = page.locator('.shortcut-settings-group');
-  await expect(groups).toHaveCount(7);
-  expect(await groups.evaluateAll(els => els.filter(el => el.open).map(el => el.dataset.shortcutGroup))).toEqual(['playback', 'navigation', 'timing', 'editing', 'bilingual', 'appearance', 'project']);
+  await expect(groups).toHaveCount(8);
+  expect(await groups.evaluateAll(els => els.filter(el => el.open).map(el => el.dataset.shortcutGroup))).toEqual(['settings', 'playback', 'navigation', 'timing', 'editing', 'bilingual', 'appearance', 'project']);
   const ids = await displayedIds(page);
-  expect(ids).toHaveLength(68);
+  expect(ids).toHaveLength(71);
   expect(ids.filter(id => id.startsWith('format-'))).toEqual(['format-emphasis', 'format-italic', 'format-muted']);
   await expect(page.locator('.shortcut-settings-label').first()).toHaveCSS('font-size', '13px');
   const metrics = await page.locator('[data-shortcut-group="playback"]').evaluate(group => {
@@ -848,7 +862,7 @@ test('grouped layout uses smaller labels, collapses and preserves expanded group
   await page.screenshot({ path: testInfo.outputPath('maw-shortcuts-grouped.png') });
   await page.locator('[data-shortcut-group="playback"] > summary').click();
   await expect(page.locator('[data-shortcut-group="playback"]')).not.toHaveAttribute('open');
-  for (const id of ['timing', 'editing', 'bilingual', 'appearance', 'project']) {
+  for (const id of ['settings', 'timing', 'editing', 'bilingual', 'appearance', 'project']) {
     await page.locator(`[data-shortcut-group="${id}"] > summary`).click();
   }
   await expect(page.locator('[data-shortcut-group="navigation"]')).toHaveAttribute('open');
@@ -900,7 +914,7 @@ test('key search matches current chords exactly, cancels safely and never execut
   expect(await displayedIds(page)).toEqual(['play']);
   expect(await page.evaluate(() => MaweCoreState.player.paused)).toBe(true);
   await page.locator('#shortcuts-filter-clear').click();
-  await expect(page.locator('.shortcut-settings-group')).toHaveCount(7);
+  await expect(page.locator('.shortcut-settings-group')).toHaveCount(8);
 });
 test('only customized or cleared shortcuts show an individual reset button', async ({ page }) => {
   const reset = page.locator('[data-shortcut-control="reset"]');
@@ -1093,11 +1107,11 @@ test('shifted playback and delete conflicts show and transfer only the actual ow
   await record(page, 'preview', 'Shift+F2');
   await expect(prompt).toContainText(/Shift\+F2.*将实际解除：[^。]+：F2。/);
   await prompt.getByRole('button', { name: '取消', exact: true }).click();
-  expect(await storedShortcuts(page)).toEqual({ reverse: ['F2'], delete: ['F6'] });
+  expect(await storedShortcuts(page)).toEqual({ reverse: ['F2'], delete: ['F6', 'Backspace'] });
   await record(page, 'preview', 'Shift+F6');
   await expect(prompt).toContainText(/Shift\+F6.*将实际解除：[^。]+：F6。/);
   await prompt.getByRole('button', { name: '解除并分配' }).click();
-  expect(await storedShortcuts(page)).toEqual({ reverse: ['F2'], delete: [], preview: ['Shift+F6'] });
+  expect(await storedShortcuts(page)).toEqual({ reverse: ['F2'], delete: ['Backspace'], preview: ['Shift+F6'] });
 });
 
 test('shifted space and delete follow their remapped keys', async ({ page }) => {
@@ -1235,13 +1249,13 @@ test('arrow keys remain reserved for their original commands in recording and mi
   await record(page, 'delete', 'ArrowUp');
   await expect(page.locator('#shortcuts-status')).toContainText('方向键');
   await page.keyboard.press('Escape');
-  await expect(keyButton(page, 'delete')).toHaveText('Delete / Backspace');
+  await expect(keyButtons(page, 'delete')).toHaveText(['Delete', 'Backspace']);
   await page.evaluate(() => localStorage.setItem('moy.asr.editor.shortcuts.v1', JSON.stringify({ 'track-up': [], delete: ['ArrowUp'], play: ['p'] })));
   await page.reload();
   await expect(page.locator('#hint-stack .hint-warning').last()).toContainText('方向键');
   await page.locator('#editor-settings-toggle').click();
   await page.locator('#editor-settings-tab-shortcuts').click();
-  await expect(keyButton(page, 'delete')).toHaveText('Delete / Backspace');
+  await expect(keyButtons(page, 'delete')).toHaveText(['Delete', 'Backspace']);
   await expect(keyButton(page, 'play')).toHaveText('P');
 });
 
@@ -1376,7 +1390,7 @@ test('clipboard shortcuts are rejected when recording in Chinese and English', a
         await record(page, 'delete', `${modifier}+${key}`);
         await expect(page.locator('#shortcuts-status')).toContainText(message);
         await page.keyboard.press('Escape');
-        await expect(keyButton(page, 'delete')).toHaveText('Delete / Backspace');
+        await expect(keyButtons(page, 'delete')).toHaveText(['Delete', 'Backspace']);
       }
     }
   }
@@ -1536,4 +1550,46 @@ test('saved derived conflicts keep the other binding on the same command', async
   const count = await page.evaluate(() => AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments.length);
   await page.keyboard.press('F2');
   expect(await page.evaluate(() => AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments.length)).toBe(count - 1);
+});
+
+test('settings shortcuts support multiple independent keys and open the right panels', async ({ page }, testInfo) => {
+  const panel = page.locator('#editor-settings-panel');
+  const global = keyButtons(page, 'settings-global');
+  await expect(global).toHaveText([/^(Ctrl|Cmd)\+Alt\+S$/, /^(Ctrl|Cmd)\+,$/]);
+  await expect(keyButton(page, 'settings-project')).toHaveText('未分配');
+  await expect(keyButton(page, 'settings-shortcuts')).toHaveText('未分配');
+  for (const theme of ['dark', 'light']) {
+    await page.evaluate(value => { document.documentElement.dataset.theme = value; }, theme);
+    await panel.screenshot({ path: testInfo.outputPath('shortcuts-' + theme + '.png') });
+  }
+  await page.evaluate(() => { document.documentElement.dataset.theme = 'dark'; });
+  await record(page, 'settings-project', 'F2');
+  await record(page, 'settings-shortcuts', 'F4');
+  await page.locator('[data-shortcut-id="settings-global"][data-shortcut-control="add"]').click();
+  await page.keyboard.press('F6');
+  await expect(global).toHaveCount(3);
+  await page.locator('#shortcuts-reset').click();
+  await page.locator('#shortcuts-reset-dialog').screenshot({ path: testInfo.outputPath('reset-dialog.png') });
+  await page.keyboard.press('Escape');
+  await page.reload();
+  for (const key of ['Control+Alt+s', 'Control+,', 'F6']) {
+    await page.keyboard.press(key);
+    await expect(panel).toBeVisible();
+    await closeSettings(page);
+  }
+  await page.keyboard.press('F2');
+  await expect(page.locator('#project-settings-panel')).toBeVisible();
+  await page.locator('#project-settings-close').click();
+  await page.keyboard.press('F4');
+  await expect(page.locator('#editor-settings-page-shortcuts')).toBeVisible();
+  await global.nth(1).click();
+  await page.keyboard.press('F7');
+  await page.locator('[data-shortcut-id="settings-global"][data-shortcut-control="clear"]').first().click();
+  await expect(global).toHaveText(['F7', 'F6']);
+  expect((await storedShortcuts(page))['settings-global']).toEqual(['F7', 'F6']);
+  await closeSettings(page);
+  await page.keyboard.press('Control+Alt+s');
+  await expect(panel).toBeHidden();
+  await page.keyboard.press('F7');
+  await expect(panel).toBeVisible();
 });

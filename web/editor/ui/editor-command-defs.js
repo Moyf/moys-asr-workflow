@@ -48,6 +48,7 @@ export function registerBuiltinCommands(palette, editor, doc, fileActions = {}) 
     run: () => changeSelection(byId('workspace-preset')(), preset),
   });
   const bindings = {
+    'settings.project': 'settings-project', 'settings.global': 'settings-global', 'settings.shortcuts': 'settings-shortcuts',
     'file.save': 'save', 'file.save-as': 'save-as', 'playback.toggle': 'play',
     'playback.start': 'home', 'playback.end': 'end', 'playback.cue-start': 'cue-start',
     'playback.cue-end': 'cue-end', 'view.select-tool': 'select-tool', 'view.razor-tool': 'razor-tool',

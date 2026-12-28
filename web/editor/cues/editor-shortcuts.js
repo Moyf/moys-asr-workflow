@@ -7,7 +7,7 @@ import { isNativeActivationTarget, isTextEditingTarget } from './editor-keyboard
 
 export function isShortcutRecordingTarget(event) {
   return Boolean(event.target?.closest?.(
-    '[data-shortcut-control="key"][aria-pressed="true"], #shortcuts-key-search[aria-pressed="true"]',
+    '[data-shortcut-control][aria-pressed="true"], #shortcuts-key-search[aria-pressed="true"]',
   ));
 }
 
@@ -112,11 +112,15 @@ export function initMaweShortcuts() {
   command('format-emphasis', '选中文字切换强调', 'Mod+b');
   command('format-italic', '选中文字切换斜体', 'Mod+i');
   command('format-muted', '选中文字切换弱化', 'Mod+/');
+  command('settings-project', '工程设置');
+  command('settings-global', '全局设置', 'Mod+Alt+s', 'Mod+,');
+  command('settings-shortcuts', '快捷键设置');
   Object.freeze(commands);
 
   function chord(event) {
     let key = event.key;
     if (key === ' ' || key === 'Spacebar') key = 'Space';
+    if (event.code === 'Comma' && (event.ctrlKey || event.metaKey)) key = ',';
     if (/^Digit[0-9]$/.test(event.code || '')) key = event.code.slice(5);
     else if ((event.altKey || key?.length === 1 && !/^[a-z]$/i.test(key)) && /^Key[A-Z]$/.test(event.code || '')) key = event.code.slice(3);
     if (key?.length === 1) key = key.toLowerCase();
@@ -126,7 +130,7 @@ export function initMaweShortcuts() {
 
   function validChord(value) {
     return typeof value === 'string'
-      && /^(Mod\+)?(Alt\+)?(Shift\+)?([a-z0-9/]|Space|Enter|Delete|Backspace|ArrowLeft|ArrowRight|ArrowUp|ArrowDown|Home|End|PageUp|PageDown|F[1-9]|F1[0-2])$/.test(value);
+      && /^(Mod\+)?(Alt\+)?(Shift\+)?([a-z0-9/,]|Space|Enter|Delete|Backspace|ArrowLeft|ArrowRight|ArrowUp|ArrowDown|Home|End|PageUp|PageDown|F[1-9]|F1[0-2])$/.test(value);
   }
 
   function addModifiers(value, additions) {
@@ -163,7 +167,7 @@ export function initMaweShortcuts() {
       const result = [];
       const mapped = new Map();
       for (const value of active) {
-        const target = entry.defaults.includes(value) ? value : entry.defaults[0];
+        const target = entry.defaults.includes(value) ? value : entry.defaults[0] || 'Unidentified';
         const variants = [[value, target]];
         if (preserveAltSemantics) variants.push([
           addModifiers(value, ['Alt']),
@@ -346,11 +350,10 @@ export function initMaweShortcuts() {
         if (Object.hasOwn(saved, entry.id)) {
           const value = saved[entry.id];
           try {
-            if (!Array.isArray(value) || value.length > 2) throw new Error('保存格式无效');
-            // A legacy command may have two bindings. Discard a forbidden
-            // chord independently so its valid sibling remains usable.
+            if (!Array.isArray(value)) throw new Error('保存格式无效');
+            // Keep valid siblings when one of several shortcuts is unavailable.
             const accepted = [];
-            for (const chordValue of value) {
+            for (const chordValue of new Set(value)) {
               try {
                 if (!validChord(chordValue)) throw invalidChordError();
                 for (const binding of effectiveBindings(entry, { [entry.id]: [...accepted, chordValue] })) {
@@ -396,6 +399,13 @@ export function initMaweShortcuts() {
           break;
         } catch (error) {
           const conflict = error.shortcutConflict;
+          // Preserve older custom shortcuts and keep any unclaimed settings default.
+          if (conflict?.currentId === 'settings-global' && !Object.hasOwn(saved, conflict.currentId)
+              && Object.hasOwn(candidate, conflict.previousId)) {
+            const entry = commands.find(item => item.id === conflict.currentId);
+            candidate[entry.id] = bindings(entry, candidate).filter(value => value !== conflict.chord);
+            continue;
+          }
           if ((conflict?.currentId === 'command-palette' || conflict?.currentId?.startsWith('format-'))
               && !Object.hasOwn(candidate, conflict.currentId)
               && Object.hasOwn(candidate, conflict.previousId)) {
@@ -439,13 +449,17 @@ export function initMaweShortcuts() {
   const shortcutSnapshots = new WeakMap();
   function setBinding(id, value, { transfer = false, expectedState = null } = {}) {
     const snapshot = expectedState && shortcutSnapshots.get(expectedState);
-    if (expectedState && (snapshot?.overrides !== overrides || snapshot?.id !== id || snapshot?.value !== value)) {
+    if (expectedState && (snapshot?.overrides !== overrides || snapshot?.id !== id || snapshot?.value !== JSON.stringify(value))) {
       throw shortcutSettingsChanged();
     }
     if (!commands.some(entry => entry.id === id)) throw new Error('Unknown shortcut');
     const next = { ...overrides };
-    if (value === null || (id === 'edit' && (value === '' || value === 'Enter'))) delete next[id];
-    else next[id] = value === '' ? [] : [value];
+    if (value === null) delete next[id];
+    else {
+      const selected = [...new Set(Array.isArray(value) ? value : value === '' ? [] : [value])];
+      next[id] = id === 'edit' ? selected.filter(key => key !== 'Enter') : selected;
+      if (id === 'edit' && !next[id].length) delete next[id];
+    }
     const competitors = new Map();
     while (true) {
       try {
@@ -476,7 +490,7 @@ export function initMaweShortcuts() {
       const shortcutReleased = [...competitors.values()];
       const shortcutCompetitors = shortcutReleased.map(item => item.label);
       const shortcutState = {};
-      shortcutSnapshots.set(shortcutState, { overrides, id, value });
+      shortcutSnapshots.set(shortcutState, { overrides, id, value: JSON.stringify(value) });
       throw Object.assign(new Error('快捷键冲突：' + shortcutCompetitors.join('、')), { shortcutCompetitors, shortcutReleased, shortcutState });
     }
     // A denied write must leave the live binding unchanged, too.
@@ -489,6 +503,7 @@ export function initMaweShortcuts() {
     return new Error('快捷键设置已在其他地方变更。请重新打开编辑器后再试。');
   }
   function resetBindings() {
+    if (MaweHost.storage.getItem(BINDINGS_KEY) !== loadedBindingSource) throw shortcutSettingsChanged();
     MaweHost.storage.setItem(BINDINGS_KEY, '{}');
     loadedBindingSource = '{}';
     overrides = {};
@@ -505,8 +520,8 @@ export function initMaweShortcuts() {
   }
   function splitVariantLabel(target) {
     const entry = commands.find(item => item.id === 'split');
-    const binding = effectiveBindings(entry).find(item => item.target === target);
-    return binding ? displayChord(binding.chord) : '';
+    return effectiveBindings(entry).filter(item => item.target === target)
+      .map(binding => displayChord(binding.chord)).join(' / ');
   }
   const resolvedEvents = new WeakMap();
   const projectedEvents = new WeakMap();
@@ -567,7 +582,7 @@ export function initMaweShortcuts() {
         // Other text inputs retain their existing modifier-based save behavior.
         else if (!textEditing || (event.ctrlKey || event.metaKey) && (entry?.id === 'save' || entry?.id === 'save-as'
             || commands.some(item => ['save', 'save-as'].includes(item.id) && item.defaults.includes(physical)))) {
-          if (entry) result = projectedEvent(event, entry.id === 'command-palette' || entry.id.startsWith('format-') ? 'Unidentified' : match.target);
+          if (entry) result = projectedEvent(event, entry.id === 'command-palette' || entry.id.startsWith('settings-') || entry.id.startsWith('format-') ? 'Unidentified' : match.target);
           else if (overridden) result = projectedEvent(event, 'Unidentified');
         }
       }

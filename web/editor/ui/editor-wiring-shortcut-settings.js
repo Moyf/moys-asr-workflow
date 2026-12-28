@@ -1,5 +1,6 @@
 import { MAWE_I18N } from '../../shared/editor-i18n.js';
-import { MaweShortcuts } from '../cues/editor-shortcuts.js';
+import { isNativeActivationTarget, isTextEditingTarget } from '../cues/editor-keyboard-targets.js';
+import { isShortcutRecordingTarget, MaweShortcuts } from '../cues/editor-shortcuts.js';
 import { refreshSplitKeyHelp } from '../cues/editor-split-mode.js';
 import { MaweHint } from './editor-hint.js';
 import { MaweSettingsPanels } from './editor-settings-panels.js';
@@ -12,6 +13,7 @@ export function initMaweShortcutSettingsWiring() {
   const status = document.getElementById('shortcuts-status');
   if (!list || !status) return;
   let recording = null;
+  let recordingIndex = 0;
   let proposal = null;
   let searching = false;
   let keyFilter = null;
@@ -31,12 +33,14 @@ export function initMaweShortcutSettingsWiring() {
     MaweHint.flashHint(notice, 'warning', { durationMs: 8000 });
   }
   const groups = [
+    ['settings', '设置'],
     ['playback', '播放控制'], ['navigation', '导航与选择'], ['timing', '时间微调'],
     ['editing', '字幕编辑'], ['bilingual', '主副字幕'], ['appearance', '颜色与表情包'], ['project', '工程保存'],
   ];
   const openGroups = new Set(groups.map(([id]) => id));
   let renderedFiltering = false;
   function groupFor(entry) {
+    if (entry.id.startsWith('settings-')) return 'settings';
     if (['play', 'reverse', 'stop', 'forward'].includes(entry.id)) return 'playback';
     if (/^(nav-|extend-|track-)/.test(entry.id) || ['home', 'end', 'select-all', 'deselect', 'preview', 'cue-start', 'cue-end', 'command-palette'].includes(entry.id)) return 'navigation';
     if (/^(seek-|snap-|start-|end-|independent-|trim-)/.test(entry.id)) return 'timing';
@@ -53,11 +57,12 @@ export function initMaweShortcutSettingsWiring() {
   }
   function keyTitle(entry) {
     return entry.id === 'edit' ? translate('裸 Enter 固定用于激活字幕编辑区')
-      : translate('默认：') + entry.defaults.map(displayChord).join(' / ');
+      : translate('默认：') + (entry.defaults.map(displayChord).join(' / ') || translate('未分配'));
   }
   function focusKey(id) {
     const key = list.querySelector(`[data-shortcut-id="${id}"][data-shortcut-control="key"]`);
-    if (key?.getClientRects().length) key.focus();
+    if (key?.disabled) list.querySelector(`[data-shortcut-id="${id}"][data-shortcut-control="add"]`)?.focus();
+    else if (key?.getClientRects().length) key.focus();
     else filter.focus();
   }
   function removeProposal(restoreFocus = false) {
@@ -85,16 +90,16 @@ export function initMaweShortcutSettingsWiring() {
     const key = parts.pop();
     return key === 'F5' || (key === 'r' && parts.includes('Mod'));
   }
-  function change(id, value, approve = null) {
+  function change(id, value, next = value, approve = null) {
     removeProposal();
     try {
       try {
-        MaweShortcuts.setBinding(id, value, approve ? {
+        MaweShortcuts.setBinding(id, next, approve ? {
           transfer: true, expectedState: approve.state,
         } : undefined);
       } catch (error) {
         if (approve || !error.shortcutCompetitors) throw error;
-        proposal = { id, value, occupants: error.shortcutCompetitors,
+        proposal = { id, value, next, occupants: error.shortcutCompetitors,
           released: error.shortcutReleased, state: error.shortcutState };
         recording = null;
         searching = false;
@@ -107,12 +112,12 @@ export function initMaweShortcutSettingsWiring() {
       document.dispatchEvent(new Event('mawe:shortcutchange'));
       recording = null;
       render();
-      if (approve) focusKey(id);
+      if (approve || !list.contains(document.activeElement)) focusKey(id);
       const entry = MaweShortcuts.commands.find(item => item.id === id);
       const reload = entry && MaweShortcuts.effectiveBindings(entry).some(binding => mayReload(binding.chord));
       message(value ? (reload
-        ? '快捷键已保存。按键可能被系统或浏览器截获，也可能刷新页面；保存成功不代表一定能收到按键。'
-        : '快捷键已保存。按键可能被系统或浏览器截获；保存成功不代表一定能收到按键。') : '快捷键已保存');
+        ? '快捷键已保存。按键可能被系统或浏览器截获，也可能刷新页面。'
+        : '快捷键已保存。按键可能被系统或浏览器截获。') : '快捷键已保存');
     } catch (error) {
       if (approve) focusKey(id);
       const messageText = error.message || '';
@@ -157,7 +162,7 @@ export function initMaweShortcutSettingsWiring() {
     const actions = document.createElement('div');
     actions.className = 'shortcut-settings-transfer-actions';
     for (const [kind, label, handler] of [
-      ['confirm', '解除并分配', () => change(pending.id, pending.value, pending)],
+      ['confirm', '解除并分配', () => change(pending.id, pending.value, pending.next, pending)],
       ['cancel', '取消', () => removeProposal(true)],
     ]) {
       const button = document.createElement('button');
@@ -185,6 +190,7 @@ export function initMaweShortcutSettingsWiring() {
     const focused = document.activeElement;
     const focusId = focused?.dataset.shortcutId;
     const focusKind = focused?.dataset.shortcutControl;
+    const focusIndex = focused?.dataset.shortcutIndex;
     // Native details toggle events are queued; snapshot the current DOM before
     // filtering so a just-clicked group is retained even before toggle fires.
     if (!renderedFiltering) {
@@ -236,32 +242,56 @@ export function initMaweShortcutSettingsWiring() {
         }
         const controls = document.createElement('div');
         controls.className = 'shortcut-settings-controls';
-        for (const [kind, title, action] of [
-          ['key', MaweShortcuts.bindings(entry).map(displayChord).join(' / ') || translate('未分配'), () => {
-            removeProposal();
-            recording = entry.id;
-            render();
-            list.querySelector(`[data-shortcut-id="${entry.id}"][data-shortcut-control="key"]`).focus();
-            message('请按下新快捷键，Esc 取消');
-          }],
-          ...(entry.id !== 'edit' || customized ? [['clear', translate('清除'), () => change(entry.id, '')]] : []),
-          ...(customized ? [['reset', translate('恢复默认'), () => change(entry.id, null)]] : []),
-        ]) {
+        function control(kind, index, title, action) {
           const button = document.createElement('button');
           button.type = 'button';
           button.dataset.shortcutId = entry.id;
           button.dataset.shortcutControl = kind;
-          button.textContent = recording === entry.id && kind === 'key' ? translate('请按键…') : title;
-          button.setAttribute('aria-label', translate(entry.label) + ' — ' + button.textContent);
+          button.dataset.shortcutIndex = String(index);
+          button.title = title;
+          button.setAttribute('aria-label', translate(entry.label) + ' — ' + title);
+          button.addEventListener('click', action);
+          return button;
+        }
+        function recorder(kind, index, title) {
+          const active = recording === entry.id && recordingIndex === index;
+          const button = control(kind, index, title, () => {
+            removeProposal();
+            recording = entry.id;
+            recordingIndex = index;
+            render();
+            list.querySelector('[aria-pressed="true"]')?.focus();
+            message('请按下新快捷键，Esc 取消');
+          });
+          button.setAttribute('aria-pressed', String(active));
           if (kind === 'key') {
             button.className = 'shortcut-settings-key';
-            button.setAttribute('aria-pressed', String(recording === entry.id));
-            if (proposal?.id !== entry.id) {
-              button.title = keyTitle(entry);
-            }
+            button.title = keyTitle(entry);
           }
-          button.addEventListener('click', action);
-          controls.append(button);
+          button.textContent = active ? translate('请按键…') : kind === 'add' ? '+' : title;
+          return button;
+        }
+        current.forEach((value, index) => {
+          const pair = document.createElement('div');
+          pair.className = 'shortcut-binding';
+          const key = recorder('key', index, displayChord(value));
+          pair.append(key);
+          if (entry.id === 'edit' && value === 'Enter') key.disabled = true;
+          else {
+            const clear = control('clear', index, translate('清除') + ' ' + displayChord(value),
+              () => change(entry.id, '', current.filter((_, i) => i !== index)));
+            clear.textContent = '×';
+            pair.append(clear);
+          }
+          controls.append(pair);
+        });
+        controls.append(current.length
+          ? recorder('add', current.length, translate('添加快捷键'))
+          : recorder('key', 0, translate('未分配')));
+        if (customized) {
+          const reset = control('reset', 0, translate('恢复默认'), () => change(entry.id, null));
+          reset.textContent = translate('恢复默认');
+          controls.append(reset);
         }
         row.append(label, controls);
         if (proposal?.id === entry.id) row.append(renderProposal(entry));
@@ -274,7 +304,7 @@ export function initMaweShortcutSettingsWiring() {
       empty.textContent = translate('没有匹配的快捷键');
       list.append(empty);
     }
-    if (focusId) list.querySelector(`[data-shortcut-id="${focusId}"][data-shortcut-control="${focusKind}"]`)?.focus();
+    if (focusId) list.querySelector(`[data-shortcut-id="${focusId}"][data-shortcut-control="${focusKind}"][data-shortcut-index="${focusIndex}"]`)?.focus();
   }
   document.addEventListener('keydown', event => {
     if (proposal && event.key === 'Escape' && list.contains(event.target)) {
@@ -299,7 +329,7 @@ export function initMaweShortcutSettingsWiring() {
       return;
     }
     if (!recording) return;
-    const button = event.target.closest?.('[data-shortcut-control="key"]');
+    const button = event.target.closest?.('[data-shortcut-control][aria-pressed="true"]');
     if (!button || button.dataset.shortcutId !== recording) { cancel(); return; }
     if (event.key === 'Tab') { cancel(); message('已取消录入'); return; }
     event.preventDefault();
@@ -308,7 +338,14 @@ export function initMaweShortcutSettingsWiring() {
     if (event.isComposing || event.repeat) return;
     const value = MaweShortcuts.chord(event);
     if (!value) return;
-    change(recording, value);
+    const entry = MaweShortcuts.commands.find(item => item.id === recording);
+    const next = [...MaweShortcuts.bindings(entry)];
+    if (next.some((key, index) => key === value && index !== recordingIndex)) {
+      message('此操作已绑定该快捷键', true);
+      return;
+    }
+    next[recordingIndex] = value;
+    change(recording, value, next);
   }, true);
   function dismissOutsideProposal(event) {
     const activeRow = list.querySelector('.shortcut-settings-transfer')?.closest('.shortcut-settings-row');
@@ -337,23 +374,52 @@ export function initMaweShortcutSettingsWiring() {
     message('');
     filter.focus();
   });
+  const resetDialog = document.getElementById('shortcuts-reset-dialog');
   document.getElementById('shortcuts-reset').addEventListener('click', () => {
+    cancel();
+    resetDialog.returnValue = 'cancel';
+    resetDialog.showModal();
+  });
+  resetDialog.addEventListener('close', () => {
+    document.getElementById('shortcuts-reset').focus({ preventScroll: true });
+    if (resetDialog.returnValue !== 'reset') return;
     try {
       MaweShortcuts.resetBindings();
       refreshSplitKeyHelp();
       document.dispatchEvent(new Event('mawe:shortcutchange'));
       cancel();
       message('已恢复默认快捷键');
-    } catch (_) { message('无法保存快捷键，请检查浏览器存储权限', true); }
+    } catch (error) {
+      message(error.message === '快捷键设置已在其他地方变更。请重新打开编辑器后再试。'
+        ? error.message : '无法保存快捷键，请检查浏览器存储权限', true);
+    }
   });
-  document.getElementById('help-custom-shortcuts').addEventListener('click', () => {
-    MaweSettingsPanels.editorSettingsFloatingPanel.open();
-    MaweSettingsPanels.setEditorSettingsActiveTab(document.getElementById('editor-settings-tab-shortcuts'));
-  });
+  const openShortcuts = () => MaweSettingsPanels.openEditorSettingsAtTab('editor-settings-tab-shortcuts');
+  document.getElementById('help-custom-shortcuts').addEventListener('click', openShortcuts);
+  const settingsActions = {
+    'settings-project': () => MaweSettingsPanels.projectFloatingPanel.open(),
+    'settings-global': () => MaweSettingsPanels.editorSettingsFloatingPanel.open(),
+    'settings-shortcuts': openShortcuts,
+  };
+  const settingsCommands = MaweShortcuts.commands.filter(entry => Object.hasOwn(settingsActions, entry.id));
+  window.addEventListener('keydown', event => {
+    if (event.defaultPrevented || event.isComposing || event.keyCode === 229
+        || isShortcutRecordingTarget(event) || event.getModifierState('AltGraph')) return;
+    const value = MaweShortcuts.chord(event);
+    const entry = settingsCommands.find(item => MaweShortcuts.bindings(item).includes(value));
+    if (!entry || MaweShortcuts.isModalOpen() || (value === 'Space' && isNativeActivationTarget(event))
+        || (isTextEditingTarget(event) && !entry.defaults.includes(value))) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    if (!event.repeat) settingsActions[entry.id]();
+  }, true);
   const settingsPanel = list.closest('#editor-settings-panel');
   const shortcutsPage = list.closest('[role="tabpanel"]');
   const visibility = new MutationObserver(() => {
-    if (settingsPanel?.getAttribute('aria-hidden') === 'true' || shortcutsPage?.hidden) removeProposal();
+    if (settingsPanel?.getAttribute('aria-hidden') === 'true' || shortcutsPage?.hidden) {
+      if (recording || searching) { cancel(); message(''); }
+      else removeProposal();
+    }
   });
   if (settingsPanel) visibility.observe(settingsPanel, { attributes: true, attributeFilter: ['aria-hidden'] });
   if (shortcutsPage) visibility.observe(shortcutsPage, { attributes: true, attributeFilter: ['hidden'] });

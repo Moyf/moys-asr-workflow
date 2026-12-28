@@ -630,3 +630,16 @@ test('saved cross-command and derived conflicts drop only the conflicting siblin
   assert.deepEqual([...derived.bindings(derived.commands.find(item => item.id === 'play'))], ['Shift+F3']);
   assert.equal(derived.takeSavedBindingWarnings().length, 1);
 });
+
+test('global settings keeps unclaimed defaults and respects existing shortcuts', () => {
+  const { api, stored } = setup('{"play":["Mod+Alt+s"]}');
+  assert.equal(api.shortcutLabel('play'), 'Ctrl+Alt+S');
+  assert.equal(api.shortcutLabel('settings-global'), 'Ctrl+,');
+  assert.deepEqual(api.takeSavedBindingWarnings(), []);
+  api.setBinding('settings-project', ['F2', 'F3', 'F4']);
+  assert.equal(setup(stored()).api.shortcutLabel('settings-project'), 'F2 / F3 / F4');
+  api.resetBindings();
+  assert.equal(api.shortcutLabel('settings-global'), 'Ctrl+Alt+S / Ctrl+,');
+  assert.equal(api.shortcutLabel('settings-project'), '');
+  assert.equal(setup('{}', false, 'MacIntel').api.shortcutLabel('settings-global'), 'Cmd+Alt+S / Cmd+,');
+});

@@ -727,15 +727,12 @@ test('legacy view preference requires migration save-as without overwriting its 
     expect(await page.evaluate(() => MaweServerSave.requiresMigrationSaveAs)).toBe(true);
     await page.locator('#timed-text-edit-btn').click();
     await page.locator('#timed-text-edit-view [data-view="single"]').click();
-    await page.evaluate(() => {
-      window.prompt = (_message, suggested) => {
-        window.__migrationName = suggested;
-        return suggested;
-      };
-    });
-    expect(await page.evaluate(() => MaweProjectSave.saveProjectToServer())).toBe(true);
-    const saved = await page.evaluate(() => ({ name: window.__migrationName,
-      pending: MaweServerSave.requiresMigrationSaveAs, dirty: MaweServerSave.hasUnsavedProjectChanges() }));
+    const saving = page.evaluate(() => MaweProjectSave.saveProjectToServer());
+    const name = await page.locator('#project-filename').inputValue();
+    await page.locator('#project-filename').press('Enter');
+    expect(await saving).toBe(true);
+    const saved = await page.evaluate(name => ({ name,
+      pending: MaweServerSave.requiresMigrationSaveAs, dirty: MaweServerSave.hasUnsavedProjectChanges() }), name);
     expect(saved.name).toBe('timed-text-legacy_v2.mosp');
     const file = JSON.parse(readFileSync(join(tempDir, saved.name), 'utf8'));
     expect(file.schema).toBe('moy.asr.project.v2');
