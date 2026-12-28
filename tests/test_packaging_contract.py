@@ -322,6 +322,7 @@ class PackagingContractTests(CompactContainerAssertions, unittest.TestCase):
         self.assertIn('"maw.console"', spec)
         self.assertIn("pyinstaller_utf8.py", spec)
         self.assertIn("maw.gui_web", spec)
+        self.assertIn('"maw.webview_startup"', spec)
         self.assertIn("maw.cli", spec)
         self.assertIn("maw.script_alignment", spec)
         self.assertNotIn('collect_all("rapidocr")', spec)
