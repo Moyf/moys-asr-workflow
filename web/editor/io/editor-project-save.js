@@ -257,8 +257,7 @@ markProjectSaved(handle.name, null, { silent, fingerprint, contentFingerprint })
 
   async function prepareSampleMedia(current) {
     const config = MaweBoot.SERVER_CONFIG;
-    if (!config?.sampleSession || (MaweProjectMediaInputs.currentMediaBlobUrl
-        && MaweProjectMediaInputs.currentMediaBlobUrl !== config.importedMediaUrl)) return;
+    if (!config?.sampleSession || MaweProjectMediaInputs.currentMediaBlobUrl) return;
     const controller = new AbortController();
     let timer;
     const timeout = new Promise((_, reject) => {

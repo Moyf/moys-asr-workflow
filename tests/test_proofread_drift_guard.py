@@ -5,8 +5,9 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from maw.postprocess import LlmPostprocessRequest, OutputMode, run_llm_postprocess
-from maw.postprocess_io import read_project
+from maw.postprocess import LlmPostprocessRequest, OutputMode, PostprocessStepError, run_llm_postprocess
+from maw.postprocess_llm import LlmClientError
+from maw.postprocess_io import read_project, read_srt
 from maw.proofread_guard import review_signals
 from maw.postprocess_llm_diagnostics import LlmFailureTrace, record_raw_response
 from tests.compact_assertions import CompactContainerAssertions
@@ -39,6 +40,205 @@ class ProofreadDriftGuardTests(CompactContainerAssertions, unittest.TestCase):
             self.assertEqual(len(result["markers"]["items"]), 4)
             self.assertTrue(all(m["review"]["status"] == "pending" for m in result["markers"]["items"]))
             self.assertIn("空结果", artifact.comparison_path.read_text(encoding="utf-8"))
+
+    def test_forty_cues_with_wrong_ids_and_eight_missing_preserve_complete_timing(self):
+        # Distinct source strings and timecodes make positional reuse visible.
+        texts = [f"第{i:02d}条测试用字幕原文" for i in range(40)]
+        source = {"segments": [{"id": f"original-{i}", "start": i * 1000, "end": i * 1000 + 900,
+                                 "text": text, "items": [{"start": i * 1000, "end": i * 1000 + 900,
+                                                          "text": text}]} for i, text in enumerate(texts)]}
+        calls = []
+
+        def complete(_prompt, cues):
+            calls.append(len(cues))
+            if len(cues) == 40:
+                # Legal IDs, shifted content, and eight omitted cue IDs.
+                return {"groups": [{"source_ids": [cue["id"]], "text": texts[i + 1]}
+                                   for i, cue in enumerate(cues[:32])]}
+            return {"groups": [{"source_ids": [cue["id"]], "text": cue["text"]} for cue in cues]}
+
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "source.mosp"
+            path.write_text(json.dumps(source, ensure_ascii=False), encoding="utf-8")
+            original = read_project(path)
+            original_bytes = path.read_bytes()
+            artifact = run_llm_postprocess(LlmPostprocessRequest(
+                path, None, OutputMode.BOTH, "proofread", "", generate_comparison=True), complete=complete)
+            result = read_project(artifact.project_path)
+            self.assertEqual(calls, [40, 20, 20])
+            self.assertEqual(result["segments"], original["segments"])
+            self.assertEqual(path.read_bytes(), original_bytes)
+            self.assertEqual(len(result["markers"]["items"]), 40)
+            self.assertEqual([(cue["start"], cue["end"], cue["text"]) for cue in read_srt(artifact.srt_path)["segments"]],
+                             [(cue["start"], cue["end"], cue["text"]) for cue in original["segments"]])
+
+    def test_empty_normalized_text_cannot_erase_or_invent_words(self):
+        cases = [("今天我们检查字幕内容。", "……", "今天我们检查字幕内容。", True),
+                 ("……", "凭空出现的文字。", "……", True),
+                 ("……", "！", "！", False)]
+        for source, candidate, expected, review in cases:
+            with self.subTest(source=source, candidate=candidate), tempfile.TemporaryDirectory() as directory:
+                path = Path(directory) / "source.mosp"
+                path.write_text(json.dumps({"segments": [{"id": "original", "start": 0, "end": 1000,
+                                                          "text": source}]}), encoding="utf-8")
+                artifact = run_llm_postprocess(LlmPostprocessRequest(path, None, OutputMode.JSON, "proofread", ""),
+                    complete=lambda _prompt, cues: {"groups": [{"source_ids": [cues[0]["id"]], "text": candidate}]})
+                result = read_project(artifact.project_path)
+                self.assertEqual([(cue["id"], cue["start"], cue["end"], cue["text"]) for cue in result["segments"]],
+                                 [("original", 0, 1000, expected)])
+                self.assertEqual(bool(result.get("markers", {}).get("items")), review)
+
+    def _write_timed_source(self, directory, texts):
+        path = Path(directory) / "source.mosp"
+        path.write_text(json.dumps({"segments": [
+            {"id": f"original-{i}", "start": i * 1000, "end": i * 1000 + 900,
+             "text": text, "items": [{"start": i * 1000, "end": i * 1000 + 900, "text": text}]}
+            for i, text in enumerate(texts)]}, ensure_ascii=False), encoding="utf-8")
+        return path
+
+    def test_declared_merge_cannot_omit_complete_source_and_lossless_merge_still_works(self):
+        texts = ["先备份原始字幕文件。", "再另存工程。"]
+        for lossless in (False, True):
+            with self.subTest(lossless=lossless), tempfile.TemporaryDirectory() as directory:
+                path = self._write_timed_source(directory, texts)
+                original = read_project(path)["segments"]
+                calls = []
+
+                def complete(_prompt, cues):
+                    calls.append(len(cues))
+                    if len(cues) == 2:
+                        return {"groups": [{"source_ids": [cue["id"] for cue in cues],
+                                            "text": "".join(texts) if lossless else texts[0]}]}
+                    return {"groups": [{"source_ids": [cue["id"]], "text": cue["text"]} for cue in cues]}
+
+                artifact = run_llm_postprocess(LlmPostprocessRequest(path, None, OutputMode.JSON, "proofread", ""),
+                                               complete=complete)
+                result = read_project(artifact.project_path)
+                if lossless:
+                    self.assertEqual(calls, [2])
+                    self.assertEqual([(cue["start"], cue["end"], cue["text"]) for cue in result["segments"]],
+                                     [(0, 1900, "".join(texts))])
+                    self.assertFalse(result.get("markers", {}).get("items"))
+                else:
+                    self.assertEqual(calls, [2, 1, 1])
+                    self.assertEqual(result["segments"], original)
+                    self.assertEqual(len(result["markers"]["items"]), 2)
+                    self.assertTrue(all("疑似整句遗漏" in m["review"]["reason"] for m in result["markers"]["items"]))
+
+    def test_repeated_complete_source_groups_cannot_duplicate_cue(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = self._write_timed_source(directory, ["原始内容"])
+            original = read_project(path)["segments"]
+            calls = []
+
+            def complete(_prompt, cues):
+                calls.append(len(cues))
+                return {"groups": [{"source_ids": [cues[0]["id"]], "text": cues[0]["text"]} for _ in range(2)]}
+
+            artifact = run_llm_postprocess(LlmPostprocessRequest(path, None, OutputMode.JSON, "proofread", ""),
+                                           complete=complete)
+            result = read_project(artifact.project_path)
+            self.assertEqual(calls, [1])
+            self.assertEqual(result["segments"], original)
+            self.assertIn("疑似整句重复", result["markers"]["items"][0]["review"]["reason"])
+
+    def test_exact_short_neighbor_swap_is_flagged_but_identical_neighbours_are_not(self):
+        for texts in (["蓝色花瓣", "绿色花瓣"], ["蓝色花瓣", "蓝色花瓣"]):
+            with self.subTest(texts=texts), tempfile.TemporaryDirectory() as directory:
+                path = self._write_timed_source(directory, texts)
+                original = read_project(path)["segments"]
+                calls = []
+
+                def complete(_prompt, cues):
+                    calls.append(len(cues))
+                    if len(cues) == 2:
+                        return {"groups": [{"source_ids": [cue["id"]], "text": text}
+                                           for cue, text in zip(cues, reversed(texts))]}
+                    return {"groups": [{"source_ids": [cue["id"]], "text": cue["text"]} for cue in cues]}
+
+                artifact = run_llm_postprocess(LlmPostprocessRequest(path, None, OutputMode.JSON, "proofread", ""),
+                                               complete=complete)
+                result = read_project(artifact.project_path)
+                self.assertEqual(result["segments"], original)
+                markers = result.get("markers", {}).get("items", [])
+                if texts[0] == texts[1]:
+                    self.assertEqual(calls, [2])
+                    self.assertFalse(markers)
+                else:
+                    self.assertEqual(calls, [2, 1, 1])
+                    self.assertEqual(len(markers), 2)
+                    self.assertTrue(all("疑似 ID 漂移" in marker["review"]["reason"] for marker in markers))
+
+    def test_canonical_unicode_equivalents_do_not_trigger_drift(self):
+        for source, candidate in (("が", "か\u3099"), ("한", "한")):
+            with self.subTest(source=source), tempfile.TemporaryDirectory() as directory:
+                path = self._write_timed_source(directory, [source])
+                artifact = run_llm_postprocess(LlmPostprocessRequest(path, None, OutputMode.JSON, "proofread", ""),
+                    complete=lambda _prompt, cues: {"groups": [{"source_ids": [cues[0]["id"]], "text": candidate}]})
+                result = read_project(artifact.project_path)
+                self.assertEqual(result["segments"][0]["text"], candidate)
+                self.assertEqual((result["segments"][0]["start"], result["segments"][0]["end"]), (0, 900))
+                self.assertFalse(result.get("markers", {}).get("items"))
+
+    def test_split_retry_transient_child_preserves_verified_sibling_and_fatal_errors_abort(self):
+        cases = [LlmClientError("temporary network timeout", category="network"),
+                 LlmClientError("temporary server unavailable", category="provider_response", status_code=503),
+                 LlmClientError("unauthorized", category="provider_response", status_code=401),
+                 LlmClientError("operation cancelled", category="cancelled")]
+        texts = ["先检查字幕。", "再保存副本。", "确认新文件。", "恢复初始内容。"]
+        for error in cases:
+            with self.subTest(category=error.category, code=error.status_code), tempfile.TemporaryDirectory() as directory:
+                path = self._write_timed_source(directory, texts)
+                original = read_project(path)["segments"]
+                original_bytes = path.read_bytes()
+                calls = []
+
+                def complete(_prompt, cues):
+                    calls.append(len(cues))
+                    if len(calls) == 1:
+                        return {"groups": []}
+                    if len(calls) == 3:
+                        raise error
+                    return {"groups": [{"source_ids": [cue["id"]], "text": cue["text"].replace("。", "！")}
+                                       for cue in cues]}
+
+                request = LlmPostprocessRequest(path, None, OutputMode.JSON, "proofread", "")
+                if error.status_code == 401 or error.category == "cancelled":
+                    with self.assertRaises((LlmClientError, PostprocessStepError)) as caught:
+                        run_llm_postprocess(request, complete=complete)
+                    self.assertEqual(caught.exception.category, error.category)
+                    self.assertEqual(list(Path(directory).glob("*.mosp")), [path])
+                else:
+                    artifact = run_llm_postprocess(request, complete=complete)
+                    result = read_project(artifact.project_path)
+                    self.assertEqual([cue["text"] for cue in result["segments"]],
+                                     [text.replace("。", "！") for text in texts[:2]] + texts[2:])
+                    self.assertEqual(result["segments"][2:], original[2:])
+                    self.assertEqual([(cue["id"], cue["start"], cue["end"]) for cue in result["segments"]],
+                                     [(cue["id"], cue["start"], cue["end"]) for cue in original])
+                    self.assertIn("网络/服务请求失败", "\n".join(artifact.warnings))
+                    self.assertTrue(any("网络/服务请求失败" in m["review"]["reason"] for m in result["markers"]["items"]))
+                self.assertEqual(calls, [4, 2, 2])
+                self.assertEqual(path.read_bytes(), original_bytes)
+
+    def test_local_review_reason_survives_long_model_annotation(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = self._write_timed_source(directory, ["先校对原文。", "再核对时间。"])
+
+            def complete(_prompt, cues):
+                if len(cues) == 2:
+                    return {"groups": []}
+                cue = cues[0]
+                return {"groups": [{"source_ids": [cue["id"]], "text": cue["text"]}],
+                        "annotations": [{"source_ids": [cue["id"]], "kind": "review", "message": "注" * 300}]}
+
+            artifact = run_llm_postprocess(LlmPostprocessRequest(path, None, OutputMode.JSON, "proofread", ""),
+                                           complete=complete)
+            result = read_project(artifact.project_path)
+            self.assertEqual(len(result["markers"]["items"]), 2)
+            for marker in result["markers"]["items"]:
+                self.assertTrue(marker["review"]["reason"].startswith("校对异常信号：空结果"))
+                self.assertIn("注", marker["review"]["reason"])
 
     def test_lossless_three_way_split_preserves_output_and_time_windows(self):
         parts = ["先把原始工程备份，", "再检查校对结果，", "最后保存到新文件。"]

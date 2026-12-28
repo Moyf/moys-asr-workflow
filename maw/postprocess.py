@@ -498,7 +498,7 @@ def _run_llm_postprocess(
         )
     if skipped_source_ids:
         warnings = (
-            (f"校对空结果已保留原文并标记待核查：{len(skipped_source_ids)} 条。" if proofread else _format_skip_summary(skipped_source_ids)),
+            (f"校对未采用结果已保留原文并标记待核查：{len(skipped_source_ids)} 条。" if proofread else _format_skip_summary(skipped_source_ids)),
             *_format_skip_report_lines(response_warnings),
             *warnings,
         )
@@ -523,11 +523,14 @@ def _run_llm_postprocess(
     if len(batches) > 1:
         warnings = (f"字幕较长，已分批处理（共 {len(batches)} 批）。",) + warnings
     sources_for_notes = {f"c{i:04d}": segment for i, segment in enumerate(_segments(project), 1)}
-    task_annotations = list(response.get("annotations", []))
+    # The marker message has a length limit. Local safety/recovery reasons
+    # must remain visible even if the model supplies a full-length review.
+    task_annotations = []
     for source_id in sorted(degraded_source_ids):
         task_annotations.append({"source_ids": [source_id], "kind": "review", "message": "网络/服务请求失败，本段保留原文，需重试处理。"})
     for source_id, reasons in sorted(proofread_reasons_by_id.items()):
         task_annotations.append({"source_ids": [source_id], "kind": "review", "message": f"校对异常信号：{'、'.join(sorted(reasons))}；请核查本批字幕。"})
+    task_annotations.extend(response.get("annotations", []))
     note_warnings = write_annotations(processed, sources_for_notes, task_annotations, request.operation)
     warnings = (*warnings, *note_warnings)
     translation_snapshot = copy.deepcopy(processed) if strict_translation else None
@@ -1019,7 +1022,18 @@ def _complete_proofread_batch(
     # A full binary tree of depth three caps each original batch at 15 calls.
     def attempt(part: list[dict[str, JsonValue]], depth: int) -> tuple[JsonDict, set[str], list[str], set[str]]:
         _raise_if_cancelled(is_cancelled)
-        raw = complete(prompt, part)
+        try:
+            raw = complete(prompt, part)
+        except (LlmClientError, PostprocessStepError) as error:
+            # Keep the ordinary top-level failure contract (including an all-
+            # failed run). A transient split child must not discard a verified
+            # sibling; retain only that child's original cues for review.
+            if depth == 0 or not _is_transient_llm_failure(error):
+                raise
+            ids = [str(cue["id"]) for cue in part]
+            return ({"groups": [], "annotations": []}, set(ids),
+                    [f"第 {batch_number} 批校对重试（{ids[0]}–{ids[-1]}）网络/服务请求失败，该段保留原文。"],
+                    {"网络/服务请求失败"})
         try:
             cleaned, missing, _details, _ = _sanitize_llm_response(
                 raw, part, batch_number=batch_number, strict_translation=False,

@@ -65,6 +65,7 @@
         <div class="hero-home-links">
           <button id="homeLink" class="text-link" type="button" data-i18n="github_link">Github</button>
           <button id="websiteLink" class="text-link" type="button" data-i18n="website_link">官网</button>
+          <button id="aboutLink" class="text-link" type="button" data-i18n="about_link">关于</button>
           <button id="supportLink" class="text-link" type="button" data-i18n="support_link">支持 ❤️</button>
         </div>
       </div>
@@ -1785,6 +1786,55 @@
       <div class="modal-actions">
         <button id="batchConfirmYes" class="primary" type="button" data-i18n="batch_confirm_yes">是</button>
         <button id="batchConfirmNo" class="ghost" type="button" data-i18n="batch_confirm_no">否</button>
+      </div>
+    </section>
+  </div>
+  <div id="aboutModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="aboutTitle" aria-describedby="aboutDescription">
+    <div id="aboutBackdrop" class="modal-backdrop"></div>
+    <section class="modal-card about-card">
+      <header class="modal-header">
+        <h2 id="aboutTitle" data-i18n="about_title">关于 MAW</h2>
+        <button id="aboutClose" class="ghost small" type="button" data-i18n-aria-label="about_close" aria-label="关闭关于页">×</button>
+      </header>
+      <div class="about-body">
+        <div class="about-brand">
+          <img src="../../assets/show.webp" alt="" width="56" height="56">
+          <div><h3>Moy's ASR Workflow</h3><span id="aboutVersion" class="version"></span></div>
+        </div>
+        <p id="aboutDescription" class="about-description" data-i18n="about_description">从识别到校对，让字幕制作变得轻松。</p>
+        <section class="about-credits" aria-labelledby="aboutCreditsTitle">
+          <h3 id="aboutCreditsTitle" data-i18n="about_credits_title">特别感谢</h3>
+          <p><span data-i18n="about_credits_development">协助开发：</span><span>荆轲剑术精、量子猫</span></p>
+          <p><span data-i18n="about_credits_stickers">表情包：</span><span>刘大狗</span></p>
+        </section>
+        <section class="supporters-section" aria-labelledby="supportersTitle">
+          <div class="supporters-heading">
+            <h3 id="supportersTitle" data-i18n="supporters_title">感谢每一份支持</h3>
+            <button id="supportersRefresh" class="ghost small" type="button" data-i18n="supporters_refresh">刷新名单</button>
+          </div>
+          <p class="supporters-intro" data-i18n="supporters_intro">这些朋友的支持，让 MAW 能继续变得更好。</p>
+          <p id="supportersCount" class="supporters-count hint"></p>
+          <ul id="supportersList" class="supporters-list" aria-busy="false"></ul>
+          <div id="supportersFullSection" class="supporters-full-section hidden">
+            <div class="supporters-full-controls">
+              <button id="supportersFullToggle" class="ghost small" type="button" aria-expanded="false" aria-controls="supportersFullPanel supportersFullFilter">显示完整名单</button>
+              <input id="supportersFullFilter" class="hidden" type="text" data-i18n-placeholder="supporters_full_filter_hint" data-i18n-aria-label="supporters_full_filter_label" aria-label="过滤公开昵称" placeholder="过滤公开昵称…">
+            </div>
+            <div id="supportersFullPanel" class="supporters-full-panel hidden">
+              <p class="hint" data-i18n="supporters_full_hint">完整昵称名单，可选中复制；按赞助金额排序。</p>
+              <textarea id="supportersFullList" readonly rows="7" data-i18n-aria-label="supporters_full_label" aria-label="完整赞助者昵称名单"></textarea>
+            </div>
+          </div>
+          <p id="supportersEmpty" class="supporters-empty" data-i18n="supporters_empty">感谢每一位支持 MAW 的朋友，赞助名单正在整理中。</p>
+          <p id="supportersStatus" class="supporters-status" role="status" aria-live="polite"></p>
+          <p class="supporters-contact"><span data-i18n="supporters_contact_before">如果你想要显示出名称，可以B站联系</span><button id="supportersContact" class="text-link" type="button">Moy</button><span data-i18n="supporters_contact_after">！</span></p>
+          <p class="supporters-contact"><span data-i18n="supporters_source_before">名单由B站小店购买记录生成，如果你通过其他方式捐赠并且没列在上面，同样请联系</span><button id="supportersContactSource" class="text-link" type="button">Moy</button><span data-i18n="supporters_source_after">！</span></p>
+          <p id="supportersPrivacy" class="supporters-status" data-i18n="supporters_privacy">名单仅展示公开展示名，默认打码；如需修改或移除，请联系 Moy。</p>
+        </section>
+        <footer class="about-footer">
+          <p data-i18n="about_support_hint">如果 MAW 帮到了你，也欢迎支持它的后续开发。</p>
+          <button id="aboutSupport" class="primary" type="button" data-i18n="support_link">支持 ❤️</button>
+        </footer>
       </div>
     </section>
   </div>

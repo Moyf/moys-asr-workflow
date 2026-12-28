@@ -83,6 +83,7 @@ datas = [
     (str(ROOT / "assets" / "sample-project" / "sample.mosp"), "assets/sample-project"),
     (str(ROOT / "assets" / "sample-project" / "sample.mp4"), "assets/sample-project"),
     (str(ROOT / "web"), "web"),
+    (str(ROOT / "supporters" / "supporters.json"), "supporters"),
     (str(ROOT / "tools" / "compare.html"), "tools"),
     (str(ROOT / "tools" / "timestamp-compare.html"), "tools"),
     (str(ROOT / "tools" / "shared" / "tool-page.css"), "tools/shared"),
