@@ -8,6 +8,7 @@ import { MaweJsonRepair } from '../io/editor-json-repair.js';
 import { MaweProjectSave, promptProjectFilename } from '../io/editor-project-save.js';
 import { MaweServerConnection } from '../io/editor-server-connection.js';
 import { MaweServerSave } from '../io/editor-server-save.js';
+import { MaweStickerRoot } from '../io/editor-sticker-root.js';
 import { MaweWaveformInit } from '../media/editor-waveform-init.js';
 import { MaweCoreState } from '../state/editor-core-state.js';
 import { MaweCuePanelState } from '../state/editor-cue-panel-state.js';
@@ -274,6 +275,7 @@ if (new URLSearchParams(window.location.search).get('maw-webview') === '1') {
     try {
       if (await window.pywebview?.api?.editor_close_available?.() !== true) return;
       MaweServerSave.configureServerSaveControls();
+      MaweStickerRoot.enableNativePicker();
       window.MAWE_WINDOW_CLOSE = Object.freeze({
         request: requestWindowClose,
         cancel: cancelWindowClose,

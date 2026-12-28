@@ -18,6 +18,7 @@ function fixture() {
     MaweBoot: { DATA: data, SERVER_CONFIG: { saveUrl: '/api/project', contentRevision: 'initial' }, PROJECT_NAME: 'old', FILENAME_BASE: 'old' },
     MaweInlineEdit: {}, MaweDom: {}, MaweCuePanel: { commitCuePanelEdit() {} },
     MaweCoreState: {}, MaweHint: { flashHint() {} },
+    MaweProjectMediaInputs: { nativeMediaPath: '' },
     MaweProjectLoad: { projectBindingEpoch: 0 },
     MaweSettings: { EDITOR_SETTINGS: { projectBackupEnabled: true } },
     MaweServerSave: { serverProjectSavingEnabled: () => true, showProjectSaveError() {}, configureServerSaveControls() {}, scheduleAutoSave() {} },

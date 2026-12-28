@@ -139,7 +139,8 @@ function initializeEditorRuntime() {
   initMaweState();
   initMaweViewUpdates();
   initMaweCommands();
-  initEditorHost(initEditorPreferences(MaweBoot.SERVER_CONFIG));
+  const preferences = initEditorPreferences(MaweBoot.SERVER_CONFIG);
+  initEditorHost(preferences);
   initEditorUtils({
     getNavigator: () => MaweHost.runtime.getNavigator(),
     getProject: () => MaweBoot.DATA,

@@ -346,10 +346,23 @@ def run_editor_window(
         except Exception:
             return {"error": True}
 
+    def editor_pick_sticker_root():
+        if not editor_close_available():
+            return None
+        try:
+            selected = window.create_file_dialog(webview.FileDialog.FOLDER)
+            if not selected or not editor_close_available():
+                return None
+            return {"path": str(selected[0])}
+        except Exception:
+            return {"error": True}
+
     # Individually exposed functions avoid giving pywebview an object whose
     # arbitrary dotted attributes can be resolved by the JS API dispatcher.
     try:
-        window.expose(editor_close_available, editor_title_locale, window_frame, editor_pick_draft_save)
+        window.expose(
+            editor_close_available, editor_title_locale, window_frame, editor_pick_draft_save, editor_pick_sticker_root
+        )
     except Exception:
         restore_settings()
         serve_window()

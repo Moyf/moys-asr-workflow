@@ -269,6 +269,7 @@ interface MaweCommandsApi {
 
 interface Window {
   pywebview?: { api?: {
+    editor_pick_sticker_root?: () => Promise<null | { error: true } | { path: string }>;
     editor_pick_draft_save?: (suggested: string) => Promise<null | { error: true } | {
       name: string; path: string; ticket: string;
     }>;

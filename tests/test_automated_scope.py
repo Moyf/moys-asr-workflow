@@ -68,6 +68,15 @@ class AutomatedScopeTests(unittest.TestCase):
         with mock.patch.object(os, "name", "nt"):
             self.assertFalse(test_policy.allowed_platform_skip(identity, reason))
 
+    def test_windowed_python_skip_only_applies_outside_windows(self):
+        identity = "tests.test_editor_webview.EditorWebviewTests.test_blank_editor_uses_windowed_python_and_no_console_fallback"
+        with mock.patch.object(os, "name", "posix"):
+            self.assertTrue(test_policy.allowed_platform_skip(identity, "Windows console handling"))
+            self.assertFalse(test_policy.allowed_platform_skip(identity, "Missing dependency"))
+            self.assertFalse(test_policy.allowed_platform_skip(identity + "_other", "Windows console handling"))
+        with mock.patch.object(os, "name", "nt"):
+            self.assertFalse(test_policy.allowed_platform_skip(identity, "Windows console handling"))
+
     def test_protocol_skip_only_applies_to_known_native_windows_cases(self):
         identity = "tests.test_protocol_uri.EditorProtocolInboxTests.test_normal_editor_registration_waits_past_the_dispatch_deadline"
         reason = "Windows file locks"

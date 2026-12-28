@@ -21,6 +21,7 @@ function compositionFixture() {
     MaweBoot: { DATA: data, SERVER_CONFIG: { saveUrl: '/api/project', contentRevision: 'initial' }, PROJECT_NAME: 'original', FILENAME_BASE: 'original' },
     MaweInlineEdit: {}, MaweDom: {}, MaweCuePanel: { commitCuePanelEdit() {} },
     MaweCoreState: { player: null }, MaweHint: { flashHint() {} },
+    MaweProjectMediaInputs: { nativeMediaPath: '' },
     MaweProjectLoad: { projectBindingEpoch: 0 },
     MaweSettings: { EDITOR_SETTINGS: { projectBackupEnabled: true, assMode: true } },
     MaweServerSave: {
