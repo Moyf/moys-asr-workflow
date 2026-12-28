@@ -66,7 +66,7 @@ export function initLauncherBatch(launcherRuntime) {
       if (item.status === "failed") state.progress.failed += 1;
       const index = item.index + 1;
       const name = fileName(item.mediaPath);
-      const key = item.status === "done" ? "batch_item_done" : item.status === "failed" ? "batch_item_failed" : "batch_item_cancelled";
+      const key = item.status === "done" ? (item.partial ? "batch_item_partial" : "batch_item_done") : item.status === "failed" ? "batch_item_failed" : "batch_item_cancelled";
       const message = t(key).replace("{index}", String(index)).replace("{name}", name);
       launcherRuntime.appendLog?.(message);
     }
@@ -74,6 +74,7 @@ export function initLauncherBatch(launcherRuntime) {
   }
 
   function statusLabel(item) {
+    if (item.status === "done" && item.partial) return t("batch_status_partial");
     const key = {
       queued: "batch_status_queued",
       running: "batch_status_running",
@@ -132,6 +133,12 @@ export function initLauncherBatch(launcherRuntime) {
       path.textContent = item.mediaPath;
       path.title = item.mediaPath;
       body.append(heading, path);
+      if (item.status === "done" && item.resegmentSummary) {
+        const summary = document.createElement("div");
+        summary.className = "resegment-summary";
+        launcherRuntime.renderResegmentSummary?.(summary, item.resegmentSummary);
+        body.append(summary);
+      }
 
       if (item.detail || item.logs.length) {
         const details = document.createElement("details");
@@ -261,7 +268,7 @@ export function initLauncherBatch(launcherRuntime) {
       $("status").textContent = t("batch_complete");
       return;
     }
-    itemsToRun.forEach((item) => { item.status = "queued"; item.detail = ""; item.rawDetail = ""; item.errorCode = ""; item.logs = []; item.result = null; });
+    itemsToRun.forEach((item) => { item.status = "queued"; item.partial = false; item.detail = ""; item.rawDetail = ""; item.errorCode = ""; item.logs = []; item.result = null; item.resegmentSummary = null; });
     state.progress = { total: itemsToRun.length, finished: 0, done: 0, failed: 0 };
     state.running = true;
     state.cancelling = false;
@@ -333,6 +340,8 @@ export function initLauncherBatch(launcherRuntime) {
       item.result = event.result || nested.result || ((event.srtPath || event.jsonPath || event.htmlPath || event.videoPath) ? { srtPath: event.srtPath || "", jsonPath: event.jsonPath || "", htmlPath: event.htmlPath || "", videoPath: event.videoPath || "" } : item.result);
       const detail = event.error || event.detail || nested.error || nested.detail || "";
       const code = event.code || nested.code || "";
+      item.partial = (event.postprocessStatus || nested.postprocessStatus) === "partial";
+      item.resegmentSummary = event.resegmentSummary || nested.resegmentSummary || null;
       const nextStatus = event.status || nested.status || (item.result ? "done" : item.status);
       if (nextStatus === "done" && item.result?.jsonPath) launcherRuntime.rememberRecentProject?.(item.result.jsonPath);
       if (nextStatus === "running") {
@@ -358,6 +367,8 @@ export function initLauncherBatch(launcherRuntime) {
         if (srtPath || jsonPath || htmlPath || videoPath) item.result = { srtPath, jsonPath, htmlPath, videoPath };
         if (outcome.status === "done" && jsonPath) launcherRuntime.rememberRecentProject?.(jsonPath);
         item.status = outcome.status || item.status;
+        item.partial = (outcome.postprocessStatus || outcome.postprocess_status) === "partial";
+        item.resegmentSummary = outcome.resegmentSummary || null;
         setItemDetail(item, outcome.error || outcome.detail || "", outcome.code || "");
       });
       // batchDone 是终态真源：未被 outcomes 覆盖、仍停在 queued/running 的行必须落到终态。
@@ -372,7 +383,11 @@ export function initLauncherBatch(launcherRuntime) {
       if (!cancelled) {
         state.progress.done = state.items.filter((item) => item.status === "done").length;
         state.progress.failed = state.items.filter((item) => item.status === "failed").length;
-        $("status").textContent = t("batch_progress_done").replace("{done}", String(state.progress.done)).replace("{failed}", String(state.progress.failed));
+        const partial = state.items.filter((item) => item.status === "done" && item.partial).length;
+        $("status").textContent = t(partial ? "batch_progress_partial" : "batch_progress_done")
+          .replace("{done}", String(state.progress.done - partial))
+          .replace("{partial}", String(partial))
+          .replace("{failed}", String(state.progress.failed));
         launcherRuntime.appendLog?.($("status").textContent);
       } else {
         $("status").textContent = t("batch_cancelled");

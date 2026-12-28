@@ -1646,9 +1646,10 @@ class LauncherApi:
     ) -> dict[str, object]:
         preset = preset_by_id(str(payload.get("providerId") or "deepseek"))
         operation = str(payload.get("operation") or "proofread")
-        from maw.postprocess_resegment import complete_boundaries, normalize_max_chars
+        from maw.postprocess_resegment import complete_boundaries, fallback_limit, limit_mode, normalize_max_chars
         try:
             max_chars = normalize_max_chars(payload.get("maxChars")) if operation == "resegment" else 0
+            mode = limit_mode(payload.get("limitMode"), max_chars) if operation == "resegment" else ""
         except ValueError as error:
             return _error_result("postprocessResegmentMaxChars", "invalid_max_chars", str(error))
         custom_prompt = str(payload.get("customPrompt") or "").strip()
@@ -1722,6 +1723,11 @@ class LauncherApi:
                     skip_target_language=payload.get("skipTargetLanguage") is not False,
                     generate_comparison=bool(payload.get("generateComparison")),
                     max_chars=max_chars,
+                    limit_mode=mode,
+                    asr_max_len=fallback_limit(payload.get("asrMaxLen"), 18),
+                    asr_max_words=fallback_limit(payload.get("asrMaxWords"), 13),
+                    boundary_profile=(settings.provider_id, settings.model, settings.base_url, settings.reasoning_mode)
+                    if operation == "resegment" else (),
                 ),
                 complete=complete,
                 on_status=emit_status,
@@ -4311,7 +4317,13 @@ class LauncherApi:
                 if name
             )
             skipped = event.get("skippedSteps") or []
-            summary = f"处理完成，跳过 {len(skipped)} 个失败的 AI 步骤" if skipped else "全部完成"
+            fallback = event.get("fallbackBatches") or 0
+            details = []
+            if skipped:
+                details.append(f"跳过 {len(skipped)} 个失败的 AI 步骤")
+            if fallback:
+                details.append(f"重新断句有 {fallback} 批改用本地规则，请复核")
+            summary = "部分完成，" + "，".join(details) if details else "全部完成"
             self._emit({"type": "log", "message": f"[后处理] {summary}：{artifacts}"})
             for warning in event.get("warnings") or []:
                 self._emit({"type": "log", "message": f"[后处理报告] {warning}"})
@@ -5156,6 +5168,10 @@ def _request_from_payload(payload: Mapping[str, object], env_path: Path) -> Tran
                     str(first_error.get("step") or ""),
                 )
             if active_auto_steps:
+                for step in candidate_plan["steps"]:
+                    if step["id"] == "resegment":
+                        step["asrMaxLen"] = int(max_len or 18)
+                        step["asrMaxWords"] = int(max_words or 13)
                 auto_plan = candidate_plan
                 auto_llm_settings = snapshot_postprocess_llm_settings(env_path, candidate_plan)
     return TranscriptionRequest(

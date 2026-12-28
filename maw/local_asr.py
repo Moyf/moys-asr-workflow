@@ -2523,6 +2523,8 @@ def write_local_outputs(
     transcription: LocalTranscription,
     segments: list[dict[str, Any]],
     write_json: bool,
+    max_len: int = 18,
+    max_words: int = DEFAULT_MAX_WORDS,
     generate_html: bool,
     with_waveform: bool,
     speaker_colors: bool = False,
@@ -2561,6 +2563,7 @@ def write_local_outputs(
             'model': transcription.model,
         },
         project_fields={
+            "asr_limits": {"max_len": max_len, "max_words": max_words},
             'media': str(input_path),
         },
     )

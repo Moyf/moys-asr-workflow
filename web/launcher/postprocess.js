@@ -81,6 +81,7 @@ export function initLauncherPostprocess(launcherRuntime) {
   let activeToolId = "";
   let runningToolId = "";
   let toolboxResultTool = "";
+  let lastResegmentSummary = null;
   let toolboxStreamTool = "";
   let artifactMenuTarget = null;
   let batchMode = false;
@@ -99,9 +100,36 @@ export function initLauncherPostprocess(launcherRuntime) {
     return launcherRuntime.translate(key);
   }
 
+  function resegmentLimitPayload() {
+    const limitMode = $("postprocessResegmentLimitMode").value;
+    const limit = (field, fallback) => {
+      const raw = $(field).value.trim();
+      return /^\d{1,9}$/.test(raw) && Number(raw) > 0 ? String(Number(raw)) : fallback;
+    };
+    return {
+      limitMode,
+      maxChars: limitMode === "custom" ? $("postprocessResegmentMaxChars").value.trim() : 0,
+      asrMaxLen: limit("maxLen", 18),
+      asrMaxWords: limit("maxWords", 13),
+    };
+  }
+
+  function renderResegmentLimit() {
+    const mode = $("postprocessResegmentLimitMode").value;
+    $("postprocessResegmentCustom").classList.toggle("hidden", mode !== "custom");
+    const { asrMaxLen, asrMaxWords } = resegmentLimitPayload();
+    const settings = $("openResegmentSettings");
+    settings.classList.toggle("hidden", mode !== "inherit");
+    settings.textContent = t("resegment_settings").replace("{chars}", asrMaxLen).replace("{words}", asrMaxWords);
+    const hint = $("postprocessResegmentLimitHint");
+    hint.dataset.i18n = `toolbox_resegment_${mode}_hint`;
+    hint.textContent = t(hint.dataset.i18n);
+  }
+
   function resegmentMaxCharsValid() {
+    if ($("postprocessResegmentLimitMode").value !== "custom") return true;
     const raw = $("postprocessResegmentMaxChars").value.trim();
-    return !raw || (/^\d+$/.test(raw) && Number(raw) >= 1 && Number(raw) <= 500);
+    return /^\d+$/.test(raw) && Number(raw) >= 1 && Number(raw) <= 500;
   }
 
   function taskPromptText(operation = $("postprocessOperation").value) {
@@ -111,6 +139,9 @@ export function initLauncherPostprocess(launcherRuntime) {
 
   function renderTaskPrompt(operation = $("postprocessOperation").value) {
     const prompt = taskPromptText(operation);
+    const hint = $("toolboxLlmHint");
+    hint.dataset.i18n = operation === "resegment" ? "resegment_hint" : "toolbox_llm_hint";
+    hint.textContent = t(hint.dataset.i18n);
     const display = $("postprocessTaskPrompt");
     display.textContent = prompt || t("toolbox_task_none");
     display.classList.toggle("empty", !prompt);
@@ -118,6 +149,7 @@ export function initLauncherPostprocess(launcherRuntime) {
     if (promptLabel) promptLabel.textContent = t(operation === "custom" ? "redesign_custom_prompt" : "toolbox_prompt");
     $("postprocessCleanupOptions")?.classList.toggle("hidden", operation !== "ai_cleanup");
     $("postprocessResegmentOptions")?.classList.toggle("hidden", operation !== "resegment");
+    if (operation === "resegment") renderResegmentLimit();
     const translateOperation = ["translate_zh", "translate_en"].includes(operation);
     $("postprocessTranslationOptions")?.classList.toggle("hidden", !translateOperation);
     $("postprocessBilingualOrder")?.classList.toggle("hidden", !(translateOperation && $("postprocessMergeBilingual")?.checked));
@@ -1130,6 +1162,10 @@ export function initLauncherPostprocess(launcherRuntime) {
     toolboxResultTool = resultOwningTool();
     syncSharedOutputVisibility();
     $("toolboxResultText").textContent = message;
+    lastResegmentSummary = options.resegment || null;
+    $("toolboxResultText").classList.toggle("hidden", Boolean(lastResegmentSummary));
+    $("toolboxResultActions").classList.toggle("hidden", Boolean(lastResegmentSummary));
+    renderResegmentSummary($("toolboxResegmentSummary"), lastResegmentSummary);
     postprocessSettingsActionVisible = Boolean(options.showAiSettings);
     result.classList.toggle("success", kind === "success");
     result.classList.toggle("error", kind === "error");
@@ -1308,7 +1344,7 @@ export function initLauncherPostprocess(launcherRuntime) {
     $("toolboxProgress").classList.toggle("hidden", !busy);
     ["toolboxScriptAlignmentModel", "runScriptAlignment"].forEach((id) => { $(id).disabled = busy; });
     ["toolboxTimestampScriptPath", "toolboxTimestampScriptText", "toolboxTimestampScriptModeText", "toolboxTimestampScriptModeFile", "pickToolboxTimestampScript", "toolboxTimestampLanguage", "toolboxTimestampSilenceMs", "toolboxTimestampSilenceDb", "toolboxTimestampAnchorsPath", "pickToolboxTimestampAnchors", "toolboxTimestampAudioTrack", "toolboxTimestampOutputDirectory", "pickToolboxTimestampOutput", "checkScriptAlignment"].forEach((id) => { $(id).disabled = busy; });
-    ["generateWaveform", "runWaveform", "toolboxGenerateSpectral", "runScriptMatch", "runTimestampAlignment", "runOcrDedup", "runLlmPostprocess", "runFixedProcess", "runFfconcatRebuild", "runBurnSubtitle", "runExtractAudio", "runToolboxAlignment", "stopToolboxAlignment", "saveLlmSettings", "testLlmConnection", "getLlmModels", "toolboxInputPath", "pickToolboxInput", "toolboxUtilityMediaPath", "pickToolboxUtilityMedia", "toolboxTimestampModel", "toolboxTimestampMode", "toolboxTimestampMediaPath", "pickToolboxTimestampMedia", "toolboxBurnSubtitlePath", "pickToolboxBurnSubtitle", "toolboxGreenScreen", "toolboxGreenScreenIncludeAudio", "toolboxGreenScreenSize", "toolboxAudioTrack", "toolboxAlignmentProjectPath", "pickToolboxAlignmentProject", "toolboxAlignmentScriptPath", "toolboxAlignmentScriptText", "toolboxAlignmentScriptModeText", "toolboxAlignmentScriptModeFile", "pickToolboxAlignmentScript", "toolboxAlignmentGapMinimum", "toolboxAlignmentGapThreshold", "toolboxAlignmentGapLeadIn", "toolboxAlignmentGapLeadOut", "postprocessProvider", "postprocessCleanupScriptPath", "pickPostprocessCleanupScript", "postprocessResegmentMaxChars", "postprocessGenerateComparison", "llmProvider", "llmApiKey", "llmBaseUrl", "llmModel", "llmModelChoicesToggle", "llmReasoningMode", "llmCustomDisplayName", "ocrModel", "openOcrSettings", "ocrVideoPath", "pickOcrVideo", "ocrRegionMode", "ocrRegionX1", "ocrRegionY1", "ocrRegionX2", "ocrRegionY2", "ocrThreshold", "ocrThresholdRange", "ocrThresholdReset", "ocrReport", "postprocessConversion"].forEach((id) => {
+    ["generateWaveform", "runWaveform", "toolboxGenerateSpectral", "runScriptMatch", "runTimestampAlignment", "runOcrDedup", "runLlmPostprocess", "runFixedProcess", "runFfconcatRebuild", "runBurnSubtitle", "runExtractAudio", "runToolboxAlignment", "stopToolboxAlignment", "saveLlmSettings", "testLlmConnection", "getLlmModels", "toolboxInputPath", "pickToolboxInput", "toolboxUtilityMediaPath", "pickToolboxUtilityMedia", "toolboxTimestampModel", "toolboxTimestampMode", "toolboxTimestampMediaPath", "pickToolboxTimestampMedia", "toolboxBurnSubtitlePath", "pickToolboxBurnSubtitle", "toolboxGreenScreen", "toolboxGreenScreenIncludeAudio", "toolboxGreenScreenSize", "toolboxAudioTrack", "toolboxAlignmentProjectPath", "pickToolboxAlignmentProject", "toolboxAlignmentScriptPath", "toolboxAlignmentScriptText", "toolboxAlignmentScriptModeText", "toolboxAlignmentScriptModeFile", "pickToolboxAlignmentScript", "toolboxAlignmentGapMinimum", "toolboxAlignmentGapThreshold", "toolboxAlignmentGapLeadIn", "toolboxAlignmentGapLeadOut", "postprocessProvider", "postprocessCleanupScriptPath", "pickPostprocessCleanupScript", "postprocessResegmentLimitMode", "postprocessResegmentMaxChars", "postprocessGenerateComparison", "llmProvider", "llmApiKey", "llmBaseUrl", "llmModel", "llmModelChoicesToggle", "llmReasoningMode", "llmCustomDisplayName", "ocrModel", "openOcrSettings", "ocrVideoPath", "pickOcrVideo", "ocrRegionMode", "ocrRegionX1", "ocrRegionY1", "ocrRegionX2", "ocrRegionY2", "ocrThreshold", "ocrThresholdRange", "ocrThresholdReset", "ocrReport", "postprocessConversion"].forEach((id) => {
       $(id).disabled = busy;
     });
     syncLlmActionButtons();
@@ -1789,6 +1825,58 @@ export function initLauncherPostprocess(launcherRuntime) {
     if (result.srtPath) comparisonByInput.set(result.srtPath, comparison);
   }
 
+  function renderResegmentSummary(container, summary) {
+    const stats = summary?.stats;
+    container.replaceChildren();
+    // A resumed older pipeline may only have request and retry counts.
+    const present = stats && [stats.sourceCues, stats.outputCues, stats.localChanges, stats.aiChanges].every(Number.isInteger);
+    container.classList.toggle("hidden", !present);
+    if (!present) return;
+    const add = (parent, tag, text, className = "") => {
+      const node = document.createElement(tag);
+      node.textContent = text;
+      node.className = className;
+      parent.append(node);
+      return node;
+    };
+    const heading = add(container, "div", "", "resegment-summary-row");
+    add(heading, "strong", t(stats.fallbackBatches ? "resegment_partial" : "resegment_done"));
+    add(heading, "span", t("resegment_counts").replace("{before}", stats.sourceCues).replace("{after}", stats.outputCues));
+    const { comparisonPath, paths } = summary;
+    if (comparisonPath || (paths?.length === 2 && paths.every(Boolean) && paths[0] !== paths[1])) {
+      const compare = add(heading, "button", t("resegment_compare"), "inline-link");
+      compare.type = "button";
+      compare.addEventListener("click", async () => {
+        compare.disabled = true;
+        container.querySelector('[role="alert"]')?.remove();
+        try {
+          const result = comparisonPath
+            ? await bridge("open_file", { path: comparisonPath })
+            : await bridge("open_compare_tool", { tool: "transcript", paths, lang: document.documentElement.lang });
+          if (!result.ok) throw new Error(result.detail || result.error || t("failed"));
+        } catch (error) {
+          add(container, "div", error.message || t("failed"), "review").setAttribute("role", "alert");
+        } finally {
+          compare.disabled = false;
+        }
+      });
+    }
+    const counts = add(container, "div", "", "resegment-summary-row");
+    add(counts, "span", t("resegment_local").replace("{count}", stats.localChanges));
+    add(counts, "span", t("resegment_ai").replace("{count}", stats.aiChanges));
+    const review = stats.reviewBatches && t("resegment_review").replace("{count}", stats.reviewBatches);
+    if (summary.notes?.length) {
+      const details = add(counts, "details", "");
+      add(details, "summary", review || t("resegment_details"), review ? "review" : "");
+      add(details, "div", summary.notes.join("\n"), "notes");
+      details.addEventListener("toggle", () => {
+        if (details.open) details.scrollIntoView({ block: "nearest" });
+      });
+    } else if (review) {
+      add(counts, "span", review, "review");
+    }
+  }
+
   function applySubtitleResult(result, chain, input) {
     rememberComparison(input, result);
     if (result.projectPath) {
@@ -1816,6 +1904,19 @@ export function initLauncherPostprocess(launcherRuntime) {
       const overlaps = warnings.filter(warning => warning.includes("与匹配结果重叠") || warning.includes("与匹配结果完全重叠"));
       setResult([t("toolbox_done"), t("toolbox_match_source").replace("{path}", () => chain.scriptPath || t("input_source_text")),
         t("toolbox_match_compare_hint"), ...overlaps].join("\n"), "success", { revealWarning: warnings.length > 0 });
+      return;
+    }
+    if (chain?.operation === "resegment" && Number.isInteger(result.stats?.sourceCues)) {
+      if (result.diagnosticPath) warnings.push(`${t("toolbox_resegment_record_path")} ${result.diagnosticPath}`);
+      const partial = Boolean(result.stats.fallbackBatches);
+      setResult(t(partial ? "resegment_partial" : "resegment_done"), partial ? "" : "success", {
+        resegment: {
+          stats: result.stats, comparisonPath: result.comparisonPath, notes: warnings,
+          paths: [result.sourceProjectPath || result.sourceSrtPath || input.projectPath || input.srtPath,
+            result.projectPath || result.srtPath],
+        },
+      });
+      if (!$("toolboxResult").classList.contains("hidden")) $("toolboxResult").scrollIntoView({ block: "nearest" });
       return;
     }
     if (result.comparisonPath) warnings.push(`${t("toolbox_comparison_path")} ${result.comparisonPath}`);
@@ -1926,9 +2027,16 @@ export function initLauncherPostprocess(launcherRuntime) {
     if (["cleanup", "proofread", "resegment", "translate"].includes(stepId)) {
       const item = provider(stepProviderId(stepId));
       const parts = [providerLabel(item), item?.model || ""];
-      if (stepId === "resegment" && $("postprocessResegmentMaxChars").value.trim()) parts.push(t("redesign_max_chars").replace("{count}", $("postprocessResegmentMaxChars").value.trim()));
+      if (stepId === "resegment") {
+        const { limitMode, maxChars, asrMaxLen, asrMaxWords } = resegmentLimitPayload();
+        if (limitMode === "custom" && maxChars) parts.push(t("redesign_max_chars").replace("{count}", maxChars));
+        else if (limitMode === "inherit") parts.push(t("resegment_settings").replace("{chars}", asrMaxLen).replace("{words}", asrMaxWords));
+        else if (limitMode === "unlimited") parts.push(t("toolbox_resegment_unlimited"));
+      }
       if (stepId === "translate") {
-        parts.push(t($("autoTranslateTarget").value === "en" ? "auto_translate_en" : "auto_translate_zh"));
+        const target = $("autoTranslateTarget");
+        parts.push(t(target.selectedOptions[0]?.disabled ? "auto_target_unavailable"
+          : target.value === "en" ? "auto_translate_en" : "auto_translate_zh"));
         if ($("autoTranslateMergeBilingual").checked) parts.push(t("auto_merge_bilingual"));
       }
       if (stepId === "cleanup" && $("postprocessCleanupScriptPath").value.trim()) parts.push(fileName($("postprocessCleanupScriptPath").value));
@@ -1960,7 +2068,7 @@ export function initLauncherPostprocess(launcherRuntime) {
         { id: "cleanup", enabled: Boolean($("autoStepCleanup")?.checked), scriptPath: $("postprocessCleanupScriptPath").value.trim(), providerId: stepProviderId("cleanup"), customPrompt: getLlmPrompt("ai_cleanup"), generateComparison: Boolean($("postprocessGenerateComparison")?.checked), reviewEnabled: Boolean($("postprocessCleanupReviewEnabled")?.checked) },
         { id: "replace", enabled: Boolean($("autoStepReplace")?.checked), replacements: parseReplacements(), replacementSeparator: $("postprocessReplacementSeparator").value, replacementTrim: $("postprocessReplacementTrim").checked, replacementCustomSeparator: $("postprocessReplacementCustomSeparator").value, conversion: $("postprocessConversion").value },
         { id: "proofread", enabled: Boolean($("autoStepProofread")?.checked), providerId: stepProviderId("proofread"), customPrompt: getLlmPrompt("proofread"), generateComparison: Boolean($("postprocessGenerateComparison")?.checked) },
-        { id: "resegment", maxChars: $("postprocessResegmentMaxChars").value.trim(), enabled: Boolean($("autoStepResegment")?.checked), providerId: stepProviderId("resegment"), customPrompt: getLlmPrompt("resegment"), generateComparison: Boolean($("postprocessGenerateComparison")?.checked) },
+        { id: "resegment", ...resegmentLimitPayload(), enabled: Boolean($("autoStepResegment")?.checked), providerId: stepProviderId("resegment"), customPrompt: getLlmPrompt("resegment"), generateComparison: Boolean($("postprocessGenerateComparison")?.checked) },
         { id: "ocr", enabled: Boolean($("autoStepOcr")?.checked), videoPath: ocrVideoManual ? $("ocrVideoPath").value.trim() : "", videoPathMode: ocrVideoManual ? "manual" : "auto", ...ocr, threshold: Number($("ocrThreshold").value), report: Boolean($("ocrReport").checked) },
         { id: "translate", enabled: Boolean($("autoStepTranslate")?.checked), providerId: stepProviderId("translate"), target: $("autoTranslateTarget").value || "zh", mergeBilingual: Boolean($("autoTranslateMergeBilingual")?.checked), embedTranslations: Boolean($("autoTranslateBackfill")?.checked), bilingualLineOrder: $("autoTranslateBilingualOrder")?.value || "", customPrompt: getLlmPrompt(autoLlmOperation("translate")), generateComparison: Boolean($("postprocessGenerateComparison")?.checked), skipTargetLanguage: $("autoTranslateSkipTarget").checked },
         { id: "burn", enabled: Boolean($("autoStepBurn")?.checked), videoEncoder: "auto" },
@@ -2097,7 +2205,8 @@ export function initLauncherPostprocess(launcherRuntime) {
       } else if (["match", "cleanup"].includes(stepId) && checkbox) {
         checkbox.disabled = false;
       }
-      const ready = autoStepReady(stepId);
+      const invalidTarget = stepId === "translate" && $("autoTranslateTarget").selectedOptions[0]?.disabled;
+      const ready = !invalidTarget && autoStepReady(stepId);
       if (enabled && available) selected.push(stepId);
       if (enabled && available && !ready) invalid.push(stepId);
       if (status) {
@@ -2107,7 +2216,7 @@ export function initLauncherPostprocess(launcherRuntime) {
       }
       const hint = $(`autoStep${stepId[0].toUpperCase()}${stepId.slice(1)}Hint`);
       if (hint) {
-        hint.textContent = autoStepHint(stepId);
+        hint.textContent = invalidTarget ? t("auto_target_unavailable") : autoStepHint(stepId);
         hint.title = hint.textContent;
       }
       row?.classList.toggle("needs-config", available && enabled && !ready);
@@ -2248,7 +2357,10 @@ export function initLauncherPostprocess(launcherRuntime) {
     $("postprocessExtraSplitPunctuation").value = Array.isArray(match.extraSplitPunctuation) ? match.extraSplitPunctuation.join("\n") : "";
     $("postprocessPreservePunctuation").value = Array.isArray(match.preservePunctuation) ? match.preservePunctuation.join("\n") : "";
     $("postprocessCleanMarkdownSymbols").checked = match.cleanMarkdownSymbols === true;
-    $("postprocessResegmentMaxChars").value = String(byId.get("resegment")?.maxChars || "");
+    const resegment = byId.get("resegment") || {};
+    $("postprocessResegmentLimitMode").value = resegment.limitMode || (Number(resegment.maxChars) > 0 ? "custom" : "inherit");
+    $("postprocessResegmentMaxChars").value = String(resegment.maxChars || "");
+    renderResegmentLimit();
     const cleanup = byId.get("cleanup") || {};
     $("postprocessCleanupScriptPath").value = String(cleanup.scriptPath || "");
     $("postprocessCleanupReviewEnabled").checked = Boolean(cleanup.reviewEnabled);
@@ -2289,7 +2401,17 @@ export function initLauncherPostprocess(launcherRuntime) {
     $("ocrThreshold").value = String(ocr.threshold ?? 0.5);
     $("ocrReport").checked = Boolean(ocr.report);
     const translate = byId.get("translate") || {};
-    $("autoTranslateTarget").value = String(translate.target || "zh");
+    const target = $("autoTranslateTarget");
+    const savedTarget = String(translate.target || "zh");
+    target.querySelector("[data-unsupported]")?.remove();
+    if (!Array.from(target.options).some(option => option.value === savedTarget)) {
+      const unavailable = new Option(t("auto_target_unavailable"), savedTarget);
+      unavailable.disabled = true;
+      unavailable.dataset.unsupported = "true";
+      unavailable.dataset.i18n = "auto_target_unavailable";
+      target.add(unavailable);
+    }
+    target.value = savedTarget;
     $("autoTranslateMergeBilingual").checked = Boolean(translate.mergeBilingual);
     const savedOrder = String(translate.bilingualLineOrder || "");
     $("autoTranslateBilingualOrder").value = ["translation_first", "original_first"].includes(savedOrder)
@@ -2769,6 +2891,10 @@ export function initLauncherPostprocess(launcherRuntime) {
       await runAiCleanup(paths, $("postprocessCleanupScriptPath").value.trim());
       return;
     }
+    if (operation.startsWith("translate_") && $("autoTranslateTarget").selectedOptions[0]?.disabled) {
+      setResult(t("auto_target_unavailable"), "error");
+      return;
+    }
     if (operation === "resegment" && !resegmentMaxCharsValid()) {
       setFieldError("postprocessResegmentMaxChars", t("toolbox_resegment_max_invalid"));
       setResult(t("toolbox_resegment_max_invalid"), "error");
@@ -2794,7 +2920,7 @@ export function initLauncherPostprocess(launcherRuntime) {
         operationId,
         operation,
         taskPrompt: taskPromptText(operation),
-        maxChars: operation === "resegment" ? $("postprocessResegmentMaxChars").value.trim() : 0,
+        ...(operation === "resegment" ? resegmentLimitPayload() : { maxChars: 0 }),
         generateComparison: Boolean($("postprocessGenerateComparison")?.checked),
         customPrompt,
         // Read the saved effort alongside this provider's model on the backend.
@@ -3161,7 +3287,21 @@ export function initLauncherPostprocess(launcherRuntime) {
   $("postprocessMatchMode").addEventListener("change", () => { validateMatchPunctuation(); void refreshScriptPreview(); persistAutoPlanSoon(); });
   $("postprocessCleanupScriptPath").addEventListener("input", () => { renderAutoPostprocessState(); persistAutoPlanSoon(); });
   $("postprocessGenerateComparison").addEventListener("change", persistAutoPlanSoon);
+  $("openResegmentSettings").addEventListener("click", () => launcherRuntime.openSettings("segmentationSettingsSection", "maxLen"));
+  launcherRuntime.onSegmentationSettingsChanged = () => {
+    renderResegmentLimit();
+    renderAutoPostprocessState();
+  };
+  for (const field of ["maxLen", "maxWords"]) {
+    $(field).addEventListener("input", launcherRuntime.onSegmentationSettingsChanged);
+  }
   $("postprocessCleanupReviewEnabled").addEventListener("change", persistAutoPlanSoon);
+  $("postprocessResegmentLimitMode").addEventListener("change", () => {
+    setFieldError("postprocessResegmentMaxChars", "");
+    renderResegmentLimit();
+    renderAutoPostprocessState();
+    persistAutoPlanSoon();
+  });
   $("postprocessResegmentMaxChars").addEventListener("input", () => { setFieldError("postprocessResegmentMaxChars", ""); renderAutoPostprocessState(); persistAutoPlanSoon(); });
   $("pickPostprocessCleanupScript").addEventListener("click", async () => {
     const result = await bridge("choose_file", { kind: "script" });
@@ -3475,6 +3615,7 @@ export function initLauncherPostprocess(launcherRuntime) {
     if (toolboxOpenMode === "auto-config" && launcherRuntime.getActivePage() === "toolbox") setOpen(false);
   });
   window.addEventListener("mawpagechange", (event) => {
+    if (["toolbox", "transcribe"].includes(launcherRuntime.getActivePage())) launcherRuntime.onSegmentationSettingsChanged();
     // 离开工具箱页即退出「仅配置」模式，下次从导航进入是普通工具箱。
     if (event.detail.previous === "toolbox" && toolboxOpenMode === "auto-config") {
       toolboxOpenMode = "manual";
@@ -3483,6 +3624,7 @@ export function initLauncherPostprocess(launcherRuntime) {
     }
   });
   window.addEventListener("mawlauncherready", initialize, { once: true });
+  launcherRuntime.renderResegmentSummary = renderResegmentSummary;
   launcherRuntime.onPostprocessStatus = renderPostprocessStatus;
   launcherRuntime.onMediaToolLog = renderMediaToolLog;
   launcherRuntime.onPostprocessStream = renderPostprocessStream;
@@ -3490,7 +3632,13 @@ export function initLauncherPostprocess(launcherRuntime) {
     if (postprocessCancelling) return;
     if (event.stage === "step_start") setResult(`${autoStepLabel(event.step)}：${t("toolbox_running")}`);
     if (event.stage === "step_done") setResult(`${autoStepLabel(event.step)}：${t("toolbox_done")}`, "success");
-    if (event.stage === "done" && event.warnings?.length) setResult(`${t("toolbox_done")}\n${event.warnings.join("\n")}`, "success", { revealWarning: true });
+    if (event.stage === "done") {
+      const partial = Boolean(event.fallbackBatches || event.skippedSteps?.length);
+      if (partial || event.warnings?.length) {
+        const title = t(partial ? "batch_status_partial" : "toolbox_done");
+        setResult([title, ...(event.warnings || [])].join("\n"), partial ? "" : "success", { revealWarning: true });
+      }
+    }
   };
   launcherRuntime.getAutoPostprocessPayload = autoPlanFromControls;
   launcherRuntime.openDroppedMosp = (path) => {
@@ -3522,6 +3670,8 @@ export function initLauncherPostprocess(launcherRuntime) {
     }
   };
   launcherRuntime.onLanguageChanged = () => {
+    renderResegmentLimit();
+    renderResegmentSummary($("toolboxResegmentSummary"), lastResegmentSummary);
     syncInputName();
     syncUtilityMediaName();
     clearScriptAlignmentCheck();

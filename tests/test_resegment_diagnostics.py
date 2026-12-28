@@ -53,7 +53,7 @@ class ResegmentDiagnosticsTests(CompactContainerAssertions, unittest.TestCase):
                 self.assertFalse(list(self.root.glob("*.md")))
             return {"draft": f"[{rows[-1]['items'][-1]['id']}]"}
         with mock.patch("maw.postprocess.MAX_LLM_CUES_PER_REQUEST", 1):
-            artifact = self.run_case([timed("演示方法", ["演示", "方法"]), timed("结束", ["结束"], 500)], complete,
+            artifact = self.run_case([timed("演示方法", ["演示", "方法"]), timed("结束", ["结", "束"], 500)], complete,
                                      on_status=lambda key, details: statuses.append((key, details)))
         attempts = [(d["current"], d["attempt"]) for k, d in statuses if k == "toolbox_status_llm_batch" and "attempt" in d]
         self.assertEqual(attempts, [(1, 1), (1, 2), (2, 1)])
@@ -81,7 +81,7 @@ class ResegmentDiagnosticsTests(CompactContainerAssertions, unittest.TestCase):
         def complete(_p, _r):
             return {"draft": "```wrong\ntoken=private-token\n```"}
         with self.assertRaises(ValueError):
-            self.run_case([timed("内容", ["内容"])], complete)
+            self.run_case([timed("内容", ["内", "容"])], complete)
         report = next(self.root.glob("*.md")).read_text(encoding="utf-8")
         self.assertNotIn("private-token", report)
         self.assertIn("\\u0060", report)
@@ -93,7 +93,7 @@ class ResegmentDiagnosticsTests(CompactContainerAssertions, unittest.TestCase):
         calls = []
         def complete(_settings, _prompt, _rows, **kwargs):
             calls.append(_rows)
-            draft = "[c0001a0001]" if len(calls) == 1 else "[c0001a0002]"
+            draft = '{"add":[2],"remove":[]}' if len(calls) == 1 else '{"add":[],"remove":[]}'
             kwargs["on_delta"]("reset", "")
             kwargs["on_delta"]("content", draft)
             return {"draft": draft}
@@ -111,7 +111,7 @@ class ResegmentDiagnosticsTests(CompactContainerAssertions, unittest.TestCase):
         media = self.root / "clip.wav"
         media.write_bytes(b"test")
         def complete(_settings, _prompt, rows, **kwargs):
-            return {"draft": f"[{rows[-1]['items'][-1]['id']}]"}
+            return {"draft": '{"add":[],"remove":[]}'}
         with mock.patch("maw.output_naming.subfolder_prefs", return_value=(False, False)), mock.patch("maw.postprocess_pipeline.complete_boundaries", side_effect=complete):
             result = run_postprocess_pipeline(
                 {"enabled": True, "retainIntermediate": False, "steps": [{"id": "resegment", "enabled": True, "providerId": "deepseek"}]},
