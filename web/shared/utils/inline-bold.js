@@ -42,11 +42,17 @@ export function checkedInlineBoldRanges(text, ranges) {
   return merged.every(([start, end]) => safeBoundary(chars, start) && safeBoundary(chars, end)) ? merged : null;
 }
 
+export function validInlineBold(segment) {
+  const data = segment?.inline_bold;
+  if (typeof segment?.text !== 'string' || data?.schema !== 'maw.inline-bold.v1'
+      || typeof data.text_crc32 !== 'string' || data.text_crc32 !== inlineBoldCrc32(segment.text)) return [];
+  return checkedInlineBoldRanges(segment.text, data.ranges) || [];
+}
+
 export function applyInlineBold(text, runs, data) {
-  if (typeof text !== 'string' || !Array.isArray(runs) || !data || data.schema !== 'maw.inline-bold.v1'
-      || typeof data.text_crc32 !== 'string' || data.text_crc32 !== inlineBoldCrc32(text)) return runs;
-  const ranges = checkedInlineBoldRanges(text, data.ranges);
-  if (!ranges?.length) return runs;
+  if (!Array.isArray(runs) || !data) return runs;
+  const ranges = validInlineBold({ text, inline_bold: data });
+  if (!ranges.length) return runs;
   const source = Array.from(text), visible = [], sourceIndexes = [], visibleBySource = new Map();
   let implicit = 0;
   const direct = runs.map(run => String(run.text ?? '')).join('') === text;

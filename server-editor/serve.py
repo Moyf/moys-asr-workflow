@@ -1762,6 +1762,10 @@ def load_project(
     )
     if attach_expected is not None and not _attach_segments_match(data, attach_expected):
         raise AttachProjectError("媒体同目录的同名工程与打开的副本内容不一致，未接管")
+    # A desktop open can return a subtitle-only page before resolving media.
+    # Do not derive even the audio track from an unconfirmed source's peaks.
+    if requires_source_confirmation(data):
+        isolate_source_caches(data)
     payload_audio_track = audio_track_from_payloads(
         data.get("waveform"),
         data.get("spectral"),

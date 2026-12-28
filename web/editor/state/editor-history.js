@@ -535,6 +535,7 @@ export function initMaweHistory() {
 
   function applyToastUndo(record) {
     const current = snapshotCurrentForKind(record.kind, record.label, record);
+    if (!current) return false;
     const version = editorHistory.version();
     try {
       if (!applyHistoryRecord(record) || editorHistory.version() !== version) {
@@ -580,7 +581,8 @@ export function initMaweHistory() {
   MaweState.observeProjectLoad(() => undoNotice.refresh());
 
   function notifyChange(record, { text, type = 'success', undo = false }) {
-    const undoAction = undo && record?.kind === 'segments' ? undoNotice.issue(record) : null;
+    const eligible = record?.kind === 'segments' || (record?.kind === 'annotation' && record.type === 'color');
+    const undoAction = undo && eligible ? undoNotice.issue(record) : null;
     MaweHint.flashHint(text, type, undoAction ? { undoAction } : {});
   }
 

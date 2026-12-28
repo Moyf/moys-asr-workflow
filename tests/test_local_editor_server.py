@@ -1311,6 +1311,25 @@ class LocalEditorServerTests(CompactContainerAssertions, unittest.TestCase):
         self.assertIsNone(project.sticker_root)
         self.assertEqual(project.stickers, [])
 
+    def test_missing_media_hides_only_unconfirmed_source_caches(self) -> None:
+        path = self.root / "offline-cache.mosp"
+        waveform = {"peaks": [0.2, 0.5], "peaks_per_second": 100, "audio_track": 1}
+        for marker in ({}, {"media_metadata": {"source_confirmation_required": True}},
+                       {"browser_media_reference": {"needs_relink": True}}):
+            with self.subTest(marker=marker):
+                source = {"media": "offline/no-track.mp3", "segments": [], "waveform": waveform, **marker}
+                path.write_text(json.dumps(source), encoding="utf-8")
+                project = server_editor.load_project(path, None, None, no_waveform=True,
+                                                     peaks_per_second=100, allow_missing_media=True)
+                self.assertIsNone(project.media_path)
+                if marker:
+                    self.assertTrue(server_editor.requires_source_confirmation(project.data))
+                    self.assertNotIn("waveform", project.data)
+                    self.assertEqual(project.audio_track, 0)
+                else:
+                    self.assertEqual(project.data["waveform"], waveform)
+                self.assertEqual(json.loads(path.read_text(encoding="utf-8")), source)
+
     def test_launcher_missing_source_preserves_the_project_reference_and_rejects_ambiguous_relinks(self) -> None:
         path = self.root / "missing-source.mosp"
         original = json.dumps({"media": "original/unlinked-track.mp3", "segments": []})

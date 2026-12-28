@@ -1,5 +1,6 @@
 // 多重字幕 MVP 的浏览器回归：导入/匹配、列表开关、联动拆分和双 lane 操作。
 import { expect, test } from '@playwright/test';
+import { inlineBoldCrc32 } from '../../web/shared/utils/inline-bold.js';
 import { stubAssFontCoverage, waitForAssFonts } from './ass-font-readiness.mjs';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -6406,16 +6407,18 @@ test.describe('selected subtitle roles', () => {
       const [sub, other] = MaweMultiSubtitleCore.getActiveExtensionTrack().segments;
       return JSON.parse(JSON.stringify({ primary, second, sub, other }, (key, value) => ['_dirty', 'start_frame', 'end_frame'].includes(key) ? undefined : value));
     });
-    await page.evaluate(() => {
+    await page.evaluate(crc => {
       const [p, next] = AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments;
       const [s] = MaweMultiSubtitleCore.getActiveExtensionTrack().segments;
       p.items = [{ text: p.text, start: 55, end: 900 }];
       s.items = [{ text: s.text, start: 1000, end: 1500 }];
+      p.inline_bold = { schema: 'maw.inline-bold.v1', text_crc32: crc, ranges: [[0, 5]] };
+      p.inline_color = { schema: 'maw.inline-color.v1', text_crc32: crc, ranges: [[6, 11, '#168A69']] };
       p.assOverride = { scale: 1.22, pos: { x: 320, y: 240 } };
       AsrEditorUtils.assignSubtitleGroup(MaweBoot.DATA, AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments, [0],
         'color', { name: 'yellow', value: '#c4a019' });
       next.items = [{ text: next.text, start: 3250, end: 4750 }];
-    });
+    }, inlineBoldCrc32('Hello world.'));
     const before = await data();
     await cue(page, '你好，世界。').click();
     await cue(page, 'unmatched').click({ modifiers: ['ControlOrMeta'] });
@@ -6430,6 +6433,9 @@ test.describe('selected subtitle roles', () => {
     expect(merged.primary).toMatchObject({ id: before.primary.id, start: 0, end: 2000,
       text: 'Hello world.\n你好，世界。', color_group_id: before.primary.color_group_id, assOverride: before.primary.assOverride,
       items: [before.primary.items[0], { ...before.sub.items[0], text: '\n你好，世界。' }] });
+    const crc = inlineBoldCrc32(merged.primary.text);
+    expect(merged.primary.inline_bold).toEqual({ ...before.primary.inline_bold, text_crc32: crc });
+    expect(merged.primary.inline_color).toEqual({ ...before.primary.inline_color, text_crc32: crc });
     expect(merged.second).toEqual(before.second);
     expect(merged.sub).toEqual(before.other);
     expect((await read(page)).links).toBe(1);
@@ -6440,7 +6446,8 @@ test.describe('selected subtitle roles', () => {
     expect(await data()).toEqual(merged);
     await reopen(page);
     const after = await data();
-    expect(after.primary).toMatchObject({ id: merged.primary.id, text: merged.primary.text, items: merged.primary.items });
+    expect(after.primary).toMatchObject({ id: merged.primary.id, text: merged.primary.text, items: merged.primary.items,
+      inline_bold: merged.primary.inline_bold, inline_color: merged.primary.inline_color });
     expect((await read(page)).links).toBe(1);
   });
 

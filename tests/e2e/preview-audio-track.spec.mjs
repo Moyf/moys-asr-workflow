@@ -124,8 +124,20 @@ test('desktop sibling Save As keeps a live preview and can switch back to projec
     await expect(menu).toHaveValue('1');
     await expect.poll(async () => (await waveform(page))?.track).toBe(1);
     await menu.selectOption('0');
-    await expect.poll(async () => (await playback(page)).source).toBe(source);
+    const restored = await originalPreviewUrl(page, source);
+    await expect.poll(async () => (await playback(page)).source).toBe(restored);
     await expect.poll(async () => (await waveform(page))?.track).toBe(0);
+    expect(await page.evaluate(() => MaweProjectSave.saveProjectAsToFile({
+      promptForFilename: () => 'preview-restored.mosp',
+    }))).toBe(true);
+    const refreshed = await originalPreviewUrl(page, source);
+    expect(refreshed).not.toBe(restored);
+    await expect.poll(async () => (await playback(page)).source).toBe(refreshed);
+    await expect(menu).toHaveValue('0');
+    const rangeStatus = url => page.evaluate(async src =>
+      (await fetch(src, { headers: { Range: 'bytes=0-15' }, cache: 'no-store' })).status, url);
+    expect(await rangeStatus(restored)).toBe(409);
+    expect(await rangeStatus(refreshed)).toBe(206);
     expect(readFileSync(original)).toEqual(before);
     expect(JSON.parse(readFileSync(join(dir, 'preview-after.mosp'), 'utf8')).media_metadata.selected_audio_track).toBe(0);
   } finally { await local.stop(); }
