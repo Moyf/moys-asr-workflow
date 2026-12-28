@@ -32,6 +32,10 @@ def rebase_project_media(
     """
     result = dict(project)
     raw = result.get("media")
+    if media_path is None and "browser_media_reference" in result:
+        return result
+    if media_path is not None:
+        result.pop("browser_media_reference", None)
     source = media_path
     if source is None and isinstance(raw, str) and raw.strip():
         source = Path(raw.strip()).expanduser()

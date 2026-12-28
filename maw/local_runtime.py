@@ -473,6 +473,7 @@ def run_timestamp_alignment_in_runtime(
     model_id: str,
     output_mode: str = "both",
     alignment_mode: str = "fill",
+    skip_output_on_total_failure: bool = False,
     model_path: str | Path | None = None,
     output_directory: str | Path | None = None,
     device: str = "auto",
@@ -512,6 +513,8 @@ def run_timestamp_alignment_in_runtime(
         "--device",
         device,
     ]
+    if skip_output_on_total_failure:
+        command.append("--skip-output-on-total-failure")
     if recording_request_path:
         command.extend(["--recording-request-path", str(recording_request_path)])
     if script_path:

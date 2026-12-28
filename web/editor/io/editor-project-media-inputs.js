@@ -21,7 +21,7 @@ export function initMaweProjectMediaInputs() {
   const loadLrcFileInput = document.getElementById('load-lrc-file');
 
 
-  let currentMediaBlobUrl = null;
+  let currentMediaBlobUrl = null, localMediaSample = null;
 
     // 跟踪 blob URL，便于切换时 revoke 防泄漏
   let pendingProjectMediaSelection = null;
@@ -47,7 +47,9 @@ export function initMaweProjectMediaInputs() {
     loadSrtFileInput,
     loadLrcFileInput,
     get currentMediaBlobUrl() { return currentMediaBlobUrl; },
-    set currentMediaBlobUrl(v) { currentMediaBlobUrl = v; },
+    set currentMediaBlobUrl(v) { currentMediaBlobUrl = v; localMediaSample = null; },
+    get localMediaSample() { return localMediaSample; },
+    set localMediaSample(v) { localMediaSample = v; },
     get pendingProjectMediaSelection() { return pendingProjectMediaSelection; },
     set pendingProjectMediaSelection(v) { pendingProjectMediaSelection = v; },
     closeProjectMediaModal,

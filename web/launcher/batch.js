@@ -66,7 +66,7 @@
       if (item.status === "failed") state.progress.failed += 1;
       const index = item.index + 1;
       const name = fileName(item.mediaPath);
-      const key = item.status === "done" ? "batch_item_done" : item.status === "failed" ? "batch_item_failed" : "batch_item_cancelled";
+      const key = item.status === "done" ? (item.partial ? "batch_item_partial" : "batch_item_done") : item.status === "failed" ? "batch_item_failed" : "batch_item_cancelled";
       const message = t(key).replace("{index}", String(index)).replace("{name}", name);
       window.MAWLauncher.appendLog?.(message);
     }
@@ -74,6 +74,7 @@
   }
 
   function statusLabel(item) {
+    if (item.status === "done" && item.partial) return t("batch_status_partial");
     const key = {
       queued: "batch_status_queued",
       running: "batch_status_running",
@@ -254,7 +255,7 @@
       $("status").textContent = t("batch_complete");
       return;
     }
-    itemsToRun.forEach((item) => { item.status = "queued"; item.detail = ""; item.rawDetail = ""; item.errorCode = ""; item.logs = []; item.result = null; });
+    itemsToRun.forEach((item) => { item.status = "queued"; item.partial = false; item.detail = ""; item.rawDetail = ""; item.errorCode = ""; item.logs = []; item.result = null; });
     state.progress = { total: itemsToRun.length, finished: 0, done: 0, failed: 0 };
     state.running = true;
     state.cancelling = false;
@@ -326,6 +327,7 @@
       item.result = event.result || nested.result || ((event.srtPath || event.jsonPath || event.htmlPath || event.videoPath) ? { srtPath: event.srtPath || "", jsonPath: event.jsonPath || "", htmlPath: event.htmlPath || "", videoPath: event.videoPath || "" } : item.result);
       const detail = event.error || event.detail || nested.error || nested.detail || "";
       const code = event.code || nested.code || "";
+      item.partial = (event.postprocessStatus || nested.postprocessStatus) === "partial";
       const nextStatus = event.status || nested.status || (item.result ? "done" : item.status);
       if (nextStatus === "running") {
         $("status").textContent = t("batch_progress").replace("{current}", String(item.index + 1)).replace("{total}", String(state.progress.total)).replace("{name}", fileName(item.mediaPath));
@@ -349,6 +351,7 @@
         const videoPath = outcome.videoPath || outcome.video_path || result.videoPath || result.video_path || "";
         if (srtPath || jsonPath || htmlPath || videoPath) item.result = { srtPath, jsonPath, htmlPath, videoPath };
         item.status = outcome.status || item.status;
+        item.partial = (outcome.postprocessStatus || outcome.postprocess_status) === "partial";
         setItemDetail(item, outcome.error || outcome.detail || "", outcome.code || "");
       });
       // batchDone 是终态真源：未被 outcomes 覆盖、仍停在 queued/running 的行必须落到终态。
@@ -363,7 +366,11 @@
       if (!cancelled) {
         state.progress.done = state.items.filter((item) => item.status === "done").length;
         state.progress.failed = state.items.filter((item) => item.status === "failed").length;
-        $("status").textContent = t("batch_progress_done").replace("{done}", String(state.progress.done)).replace("{failed}", String(state.progress.failed));
+        const partial = state.items.filter((item) => item.status === "done" && item.partial).length;
+        $("status").textContent = t(partial ? "batch_progress_partial" : "batch_progress_done")
+          .replace("{done}", String(state.progress.done - partial))
+          .replace("{partial}", String(partial))
+          .replace("{failed}", String(state.progress.failed));
         window.MAWLauncher.appendLog?.($("status").textContent);
       } else {
         $("status").textContent = t("batch_cancelled");
