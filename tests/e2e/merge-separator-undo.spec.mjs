@@ -187,7 +187,7 @@ test('拆分预览开启时不允许提示撤销改变预览中的字幕', async
 test('不插字符或合并三条时只显示合并结果，不显示分隔操作', async ({page}) => {
   await page.evaluate(()=>MaweSettings.updateEditorSettings({mergeJoinTextWord:'',mergeJoinTextContinuous:''}));
   await mergeMain(page);
-  await expect(toast(page,'已合并 2 条')).toBeVisible();
+  await expect(toast(page,'已合并两条字幕')).toBeVisible();
   await expect(page.locator('.hint-undo')).toHaveCount(0);
   await page.keyboard.press('Escape');
   await page.keyboard.press('Control+z');
@@ -231,6 +231,10 @@ test('自定义中间字符的英文按钮可键盘操作；原有空白不删�
   const english=action(page,'Inserted a separator at the join');
   await expect(english).toHaveText('Undo');
   await english.focus();
+  await page.evaluate(() => {
+    for (let i = 0; i < 3; i++) MaweHint.flashHint('Status ' + i);
+  });
+  await expect(english).toBeFocused();
   await page.keyboard.press('Enter');
   await expect.poll(()=>justMain(page)).toEqual([mergedWithout,main[2].text]);
 });
@@ -278,7 +282,7 @@ test('真实 ASS 会误把接缝星号解释为加粗时，不提供删除分隔
     MaweCuePanel.renderAll();
   });
   await mergeMain(page);
-  await expect(toast(page,'已合并 2 条')).toBeVisible();
+  await expect(toast(page,'已合并两条字幕')).toBeVisible();
   await expect(page.locator('.hint-undo')).toHaveCount(0);
   expect((await justMain(page))[0]).toBe('Intro* *worth**');
   const styles=await page.evaluate(()=>{

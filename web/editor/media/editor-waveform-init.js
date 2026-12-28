@@ -294,6 +294,7 @@ const CUE_DRAG_OVERLAP_HINT_SEEN = 'maw.editor.cue-drag-overlap-hint-seen.v1';
       return mainIndex;
     },
     showOverlayContextMenu: (x, y, idx) => showOverlayContextMenu(x, y, idx),
+    captureBoundSelectionHint: (track, idx, event) => MaweSelection.captureBoundSelectionHint(track, idx, event),
     selectCue: (idx) => {
       selectCueByClick(idx);
       MaweSelection.lastClickedIdx = idx;

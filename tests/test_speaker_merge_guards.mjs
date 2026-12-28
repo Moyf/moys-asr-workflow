@@ -261,7 +261,7 @@ for (const speaker of ['a', undefined]) {
 test('matching secondary identity adds no unnecessary speaker notice', () => {
   const f = fixture({ main: [cue('m0', 'a'), cue('m1', 'a', 1000)], secondary: [cue('s0', 'a', 0, 2000)] });
   f.api.mergeSegments([0, 1]);
-  assert.deepEqual(f.effects.hints, ['已合并 2 条']);
+  assert.deepEqual(f.effects.hints, ['已合并两条字幕']);
 });
 
 test('unassigned main merges clear all differing secondary identities with a success notice', () => {

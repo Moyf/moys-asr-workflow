@@ -1,5 +1,6 @@
 // 提示卡系统（flashHint / dismissHintCard）与波形缩放限位提示状态。
 // 由 split-cluster codemod 自 editor.js 拆出。
+import { MaweHost } from '../boot/editor-host.js';
 import { MAWE_I18N } from '../../shared/editor-i18n.js';
 import { createUtilsModule as createConsoleMirrorModule } from '../../shared/utils/console-mirror.js';
 export let MaweHint;
@@ -25,6 +26,23 @@ export function initMaweHint() {
   const hintUndoActions = new WeakMap();
   const hintStacks = new WeakMap();
   const transientStates = new WeakMap();
+  const shifts = new WeakMap();
+  function capturePositions(lane) {
+    if (!lane || !lane.children.length || !window.matchMedia ||
+        window.matchMedia('(prefers-reduced-motion: reduce)').matches) return () => {};
+    const positions = liveHints(lane).map(card => [card, card.getBoundingClientRect().top]);
+    return () => {
+      for (const [card, top] of positions) {
+        if (!card.isConnected || !card.animate || card.dataset.dismissed) continue;
+        shifts.get(card)?.cancel();
+        const distance = top - card.getBoundingClientRect().top;
+        if (Math.abs(distance) < 1) continue;
+        shifts.set(card, card.animate([
+          { transform: `translateY(${distance}px)` }, { transform: 'translateY(0)' },
+        ], { duration: 160, easing: 'ease-out' }));
+      }
+    };
+  }
   const stackIds = ['hint-stack', 'hint-stack-bottom-right'];
 
   function applyHintPosition(position) {
@@ -100,14 +118,9 @@ export function initMaweHint() {
     stack.appendChild(lane);
 
     function update() {
-      // Let messages that arrive while reading remain visible until reading ends.
-      if (!state.hovering && !state.focused) {
-        const cards = liveHints(lane);
-        for (const card of cards.slice(0, Math.max(0, cards.length - HINT_MAX_VISIBLE))) {
-          dismissHintCard(card, { animate: false });
-        }
-      }
+      const animate = capturePositions(lane);
       refreshTransientLane(lane);
+      animate();
     }
     lane.addEventListener('mouseenter', () => { state.hovering = true; update(); });
     lane.addEventListener('mouseleave', () => { state.hovering = false; update(); });
@@ -266,13 +279,15 @@ export function initMaweHint() {
     // 回退用卡片文本兜底，保证保存失败这类富卡片报错不漏镜像。
     consoleMirror.mirrorFeedback(String(msg || card.textContent || ''), type, options);
     const lane = durationMs > 0 && !options.dismissible && !options.contentBuilder ? getTransientLane(stack) : null;
+    const animate = capturePositions(lane);
     if (lane) {
       for (const child of Array.from(lane.children)) {
         if (child.dataset.dismissed && !child.inert) child.remove();
       }
-      if (lane.dataset.expanded !== 'true') {
-        const oldest = liveHints(lane);
-        while (oldest.length >= HINT_MAX_VISIBLE) dismissHintCard(oldest.shift(), { animate: false });
+      const cards = liveHints(lane);
+      if (cards.length >= HINT_MAX_VISIBLE) {
+        const oldest = cards.find(item => !item.matches('.hint-with-undo:is(:hover, :focus-within)'));
+        dismissHintCard(oldest, { animate: false });
       }
     }
     (lane || stack).appendChild(card);
@@ -280,6 +295,7 @@ export function initMaweHint() {
       hintTimers.set(card, { remaining: durationMs });
       if (lane) {
         refreshTransientLane(lane);
+        animate();
         return card;
       }
       let hovering = false;
@@ -317,7 +333,22 @@ export function initMaweHint() {
     mediaSuccessCard = flashHint(message, 'success');
   }
 
+  const contextHintsShown = new Set();
+  function flashContextHintOnce(id, message) {
+    if (contextHintsShown.has(id)) return;
+    contextHintsShown.add(id);
+    try {
+      const key = `maw.editor.context-hint.${id}.v1`;
+      if (MaweHost.storage.getItem(key) === '1') return;
+      MaweHost.storage.setItem(key, '1');
+    } catch (_) {
+      // Keep the once-per-page guard if this browser does not permit storage.
+    }
+    flashHint(MAWE_I18N?.translateText?.(message) || message, 'info', { dismissible: true });
+  }
+
   MaweHint = Object.freeze({
+    flashContextHintOnce,
     HINT_MAX_VISIBLE,
     HINT_DURATION_MS,
     HINT_FADE_OUT_MS,
