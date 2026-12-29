@@ -788,9 +788,9 @@ export function initMaweTimedTextEdit() {
 
 
 
-  function flushTimedTextEditReport() {
+  function flushTimedTextEditReport(options = {}) {
     cancelTimedTextEditReport();
-    updateTimedTextEditReport();
+    updateTimedTextEditReport(options);
   }
 
 
@@ -816,7 +816,7 @@ export function initMaweTimedTextEdit() {
 
 
 
-  function updateTimedTextEditReport() {
+  function updateTimedTextEditReport({ rebuildRows = false } = {}) {
     if (!MaweDom.timedTextEditDraft) return;
     const draftTexts = timedTextEditEffectiveTexts();
     // 传入上一轮报告供逐行复用：draft.report 每轮整体替换，此刻仍是上一轮结果。
@@ -828,7 +828,7 @@ export function initMaweTimedTextEdit() {
     );
     MaweDom.timedTextEditDraft.report = report;
     const { stats } = report;
-    if (MaweDom.timedTextEditRows.childElementCount !== MaweDom.timedTextEditDraft.texts.length) {
+    if (rebuildRows || MaweDom.timedTextEditRows.childElementCount !== MaweDom.timedTextEditDraft.texts.length) {
       renderTimedTextEditRows();
     }
     MaweDom.timedTextEditReportSummary.replaceChildren();
