@@ -1,0 +1,206 @@
+/* Shared list, button and card proportions from the early batch and project views. */
+.revised :is(#pageBatch,#pageProjects) {
+  --accent:#ff8f3f;--review-success:rgba(87,201,147,.13);--review-caution:rgba(242,189,92,.13);
+  line-height:1.55
+}
+.revised[data-theme=light] :is(#pageBatch,#pageProjects) {
+  --accent:#c8322f;--review-success:rgba(29,138,87,.09);--review-caution:rgba(217,154,30,.13)
+}
+.revised :is(#pageBatch,#pageProjects) [hidden] {display:none!important}
+.revised :is(#pageBatch,#pageProjects) .page-scroll {padding-inline:max(24px,calc((100% - 760px)/2))}
+.revised :is(#pageBatch,#pageProjects) .page-header {display:block;margin:4px 0 14px}
+.revised :is(#pageBatch,#pageProjects) .card {padding:18px 20px;container-type:inline-size;margin:0 0 14px}
+.revised :is(#pageBatch,#pageProjects) .card h2,.revised #batchQueueCard .batch-toolbar strong {
+  margin:0;font-size:15px;line-height:1.55;font-weight:650
+}
+.revised :is(#pageBatch,#pageProjects) .card button:is(.ghost,.primary,.review-icon-btn,.inline-link) {
+  display:inline-flex;align-items:center;justify-content:center;gap:7px;min-height:30px;height:30px;
+  padding:0 10px;font-size:13px;border-radius:9px;white-space:nowrap
+}
+.revised :is(#pageBatch,#pageProjects) .card button.review-icon-btn,
+.revised #pageProjects .recent-project-actions button.project-more {
+  width:30px;flex:none;padding:0;border:0;background:none;color:var(--text-secondary)
+}
+.revised :is(#pageBatch,#pageProjects) .card button.review-icon-btn:hover {
+  color:var(--text-primary);background:var(--bg-raised)
+}
+.review-library-heading,.revised #batchQueueCard .batch-toolbar,.revised #batchQueueCard .batch-toolbar>div {
+  display:flex;align-items:center;gap:10px;flex-flow:row wrap;min-width:0
+}
+.review-library-heading,.revised #batchQueueCard .batch-toolbar {justify-content:space-between}
+.revised #batchQueueCard .batch-toolbar-actions {margin-left:auto}
+.revised #batchQueueCard .batch-toolbar button {width:auto;flex:none}
+.revised #batchQueueCard #batchClear {padding-inline:8px;background:none;border-color:transparent}
+.revised #batchQueueCard #batchClear:hover {background:var(--bg-raised)}
+.revised #batchQueueCard :is(#batchQueueCount,#batchEmpty,[data-i18n=batch_drop_hint]),
+.revised #pageBatch :is(#batchRecognitionSummary,#batchPostprocessSummary) {display:none}
+.revised #batchMediaFields {display:grid;gap:12px;margin:0}
+.revised #batchQueueMount,.revised #batchQueueCard #batchDropNotice {margin:0}
+.revised #batchQueue {display:block;border:1px solid var(--border-subtle);border-radius:12px;max-height:330px}
+.revised #batchQueue:empty {display:none}
+.revised #batchQueue .batch-row {
+  display:grid;grid-template-columns:20px 34px minmax(0,1fr) auto;align-items:center;
+  padding:10px 14px 10px 10px;gap:10px;border:0;border-radius:0;background:transparent
+}
+.revised #batchQueue .batch-row+.batch-row {border-top:1px solid var(--border-subtle)}
+.revised #batchQueue .batch-row.review-drag-over {background:var(--accent-tint)}
+.revised #batchQueue .review-grip {
+  display:grid;place-items:center;background:none;color:var(--text-muted);border:0;padding:0;
+  width:20px;height:32px;min-height:0;cursor:grab;border-radius:6px;touch-action:none;user-select:none
+}
+.revised #batchQueue .review-grip:disabled {cursor:default}
+.revised #batchQueue .review-grip:active {cursor:grabbing}
+.revised #batchQueue .review-grip:not(:disabled):hover {color:var(--text-primary);background:var(--bg-raised)}
+.review-file-thumb {
+  flex:none;display:grid;place-items:center;width:34px;height:34px;color:var(--accent);border-radius:9px;
+  background:var(--bg-panel);border:1px solid var(--border-subtle)
+}
+.revised #batchQueue .batch-file-name {font-size:14px;font-weight:600}
+.revised #batchQueue .batch-path {font:inherit;font-size:13px;color:var(--text-muted);margin:0}
+.revised #batchQueue .batch-row-actions {align-items:center;justify-content:flex-end;gap:8px;grid-column:auto;flex-wrap:nowrap}
+.revised #batchQueue .batch-row-actions progress {appearance:none;width:min(120px,20cqw);height:6px;border:0;background:none}
+.revised #batchQueue progress::-webkit-progress-bar {border-radius:5px;background:var(--bg-raised)}
+.revised #batchQueue progress::-webkit-progress-value {border-radius:5px;background:var(--accent)}
+.revised #pageBatch .review-chip {
+  display:inline-flex;align-items:center;justify-content:center;gap:5px;font-size:13px;color:var(--text-secondary);
+  border:1px solid var(--border-subtle);background:var(--bg-raised);border-radius:20px;padding:4px 10px;line-height:20px
+}
+.revised #pageBatch .review-chip .i {width:13px;height:13px}
+.revised #pageBatch .review-chip:is(.done,.success) {color:var(--green);background:var(--review-success);border-color:transparent}
+.revised #pageBatch .review-chip:is(.failed,.caution) {color:var(--amber);background:var(--review-caution);border-color:transparent}
+.revised :is(#batchDropZone,#reviewProjectDrop) {
+  display:flex;align-items:center;justify-content:center;gap:8px;flex-wrap:wrap;min-height:54px;padding:12px;
+  height:auto;margin:12px 0 0;border-radius:12px;border:1px dashed var(--border);color:var(--text-secondary);
+  font-size:13px;background:var(--bg-raised);cursor:pointer
+}
+.revised :is(#batchDropZone,#reviewProjectDrop) .i {color:var(--accent)}
+.revised :is(#batchDropZone,#reviewProjectDrop):is(:hover,:focus-visible,.dragging) {border-color:var(--accent);background:var(--accent-tint)}
+.revised #batchDropZone[aria-disabled=true] {display:none}
+.revised #reviewBatchSource {font-size:13px;width:auto;max-width:min(100%,236px);height:32px;min-height:32px;padding-block:0}
+.review-batch-summary {
+  display:grid;grid-template-columns:96px minmax(0,1fr);align-items:center;gap:10px 16px;
+  margin:14px 0;padding-bottom:14px;border-bottom:1px solid var(--border-subtle);font-size:13px;color:var(--text-secondary)
+}
+.review-batch-summary>strong,.revised #pageBatch .batch-srt-only strong {font-size:14px;font-weight:600;color:var(--text-primary)}
+.review-batch-summary>div,.review-batch-summary>span:last-child {display:flex;gap:8px;align-items:center;flex-wrap:wrap;min-width:0}
+.review-batch-summary>div>span:first-child {color:var(--text-primary)}
+.review-batch-summary code {overflow-wrap:anywhere;font:13px var(--font-mono)}
+.review-batch-summary code::before {content:"/";margin-right:8px;color:var(--border)}
+.revised #pageBatch .review-batch-summary .review-chip {padding:3px 10px;gap:6px;font-weight:500}
+.revised #pageBatch .review-batch-summary .review-chip::before {content:"";width:6px;height:6px;border-radius:50%;background:currentColor}
+.revised #pageBatch .card #batchEditSettings {margin-left:auto;padding:0 2px}
+.revised #pageBatch .batch-srt-only {
+  display:flex;align-items:center;justify-content:space-between;gap:12px;margin:0;padding:0;height:auto;
+  border:0;background:none;cursor:pointer;white-space:normal
+}
+.revised #pageBatch .batch-srt-only:has(:disabled) {cursor:default}
+.revised #batchSrtOnly {width:32px;height:18px;margin:0;padding:0}
+.revised #pageBatch .review-pipeline {display:none}
+.revised #pageBatch .batch-srt-only small {display:block;font-size:13px;font-weight:400;color:var(--text-muted)}
+.revised #pageBatch #batchManuscriptNotice {
+  display:flex;align-items:center;gap:10px;border:0;border-radius:10px;background:var(--bg-raised);color:var(--text-secondary);
+  padding:10px 12px;margin:14px 0 0;font-size:13px
+}
+@media(max-width:650px) {
+  .revised :is(#pageBatch,#pageProjects) .page-scroll {padding-inline:12px}
+  .revised :is(#pageBatch,#pageProjects) .card {padding:14px}
+}
+@container (max-width:500px) {
+  .revised #batchQueue .batch-row {gap:8px;grid-template-columns:18px 30px minmax(0,1fr) auto;padding:10px 8px}
+  .revised #batchQueue .review-file-thumb {width:30px;height:30px}
+  .revised #batchQueue .batch-row-actions:has(button+button) {grid-column:3/-1;flex-wrap:wrap}
+  .revised #batchQueue .batch-row-actions:has(button+button) .review-chip {margin-right:auto}
+  .review-batch-summary {grid-template-columns:74px minmax(0,1fr);gap:10px 8px}
+  .revised #pageBatch .card #batchEditSettings {margin-left:0}
+}
+@container (max-width:370px) {
+  .revised #batchQueue .batch-row {grid-template-columns:18px minmax(0,1fr) auto}
+  .revised #batchQueue .review-file-thumb {display:none}
+  .revised #batchQueue .batch-row-actions:has(button+button) {grid-column:2/-1}
+}
+
+/* Projects: service first, then searchable history and the inline open form. */
+.revised #pageProjects .project-server-strip {gap:10px;padding:11px 16px;line-height:1.5}
+.revised #projectServerState {min-width:min(220px,100%);font-size:13px;color:var(--text-secondary)}
+.revised #projectServerState strong {color:var(--text-primary);font-weight:650}
+.revised #projectServerState::before {
+  display:inline-block;content:"";width:8px;height:8px;margin:0 10px 1px 0;
+  border-radius:50%;background:var(--text-faint);box-shadow:0 0 0 3px var(--bg-raised)
+}
+.revised .review-online #projectServerState::before {background:var(--green);box-shadow:0 0 0 3px var(--review-success)}
+.revised #pageProjects :is(#projectStopServer,#projectOpenBlank,#openSampleProject,#refreshServerStatus) {
+  border-color:transparent;background:none;font-weight:550
+}
+.revised #pageProjects :is(#projectStopServer,#projectOpenBlank,#openSampleProject,#refreshServerStatus):hover {background:var(--bg-raised)}
+.revised #pageProjects .review-project-notice {margin:-4px 0 10px;overflow-wrap:anywhere}
+.revised #pageProjects .review-project-notice:empty,.revised #projectCount {display:none}
+.revised #pageProjects .recent-projects-heading {margin-bottom:12px;gap:10px;flex-wrap:wrap}
+.review-search {position:relative;display:flex;align-items:center;max-width:100%;width:200px;margin-left:auto}
+.review-search .i {position:absolute;left:11px;width:14px;height:14px;pointer-events:none;color:var(--text-faint)}
+.revised #recentProjectSearch {font-size:13px;height:32px;width:100%;padding:0 10px 0 32px}
+.revised #recentProjectList {border-top:0}
+.revised #pageProjects .recent-project-row {align-items:center;flex-wrap:nowrap;padding:9px 6px;gap:12px;border-radius:9px}
+.revised #pageProjects .recent-project-meta {min-width:0;flex:1 1 0}
+.revised #pageProjects .recent-project-meta strong {font-size:14px;font-weight:600;color:var(--text-primary)}
+.revised #pageProjects .recent-project-meta p {font-size:13px;margin:0;line-height:1.5}
+.revised #pageProjects .recent-project-active {margin-left:8px;background:var(--review-success);padding:2px 6px;border-radius:6px}
+.revised #pageProjects .recent-project-actions {flex:none;width:auto;max-width:100%;gap:8px;flex-wrap:nowrap}
+.revised #pageProjects .recent-project-actions button {font-weight:550}
+.revised #pageProjects .recent-project-actions .primary {background:var(--accent);color:var(--accent-text);border-color:transparent;box-shadow:var(--shadow-1)}
+.revised #pageProjects .recent-project-actions .primary:hover {filter:brightness(1.08)}
+.revised #pageProjects .recent-project-actions .project-more:hover {background:var(--bg-raised)}
+.revised #pageProjects .missing .recent-project-actions button.ghost:first-child {background:none;border-color:transparent}
+.revised #pageProjects .recent-projects-note {margin-top:10px;padding:0;border-top:0;gap:8px;line-height:1.6}
+.revised #pageProjects .recent-projects-note .hint {font-size:13px}
+.revised #pageProjects .card :is(#manageHistory,#reviewShowProjects,#projectChoose) {padding:0 4px}
+.revised #pageProjects .card #manageHistory {min-height:0;height:auto;display:inline}
+.revised #reviewShowProjects {margin-left:auto}
+.revised #pageProjects #serverCard {margin-top:0}
+.revised #pageProjects .server-card-heading {display:flex;align-items:center;justify-content:space-between;gap:8px}
+.revised #reviewProjectDrop {display:flex;width:100%;font-weight:400;white-space:normal;gap:6px}
+.revised #reviewProjectDrop span:last-child {color:var(--accent);text-decoration:underline;text-underline-offset:3px}
+.revised #reviewProjectDrop:has(~ .field #jsonPath.drag-over) {border-color:var(--accent);background:var(--accent-tint)}
+.revised #pageProjects #serverBody>.field {margin-top:14px;min-width:0;gap:8px}
+.revised #pageProjects #serverBody .path-row {display:flex;gap:8px;align-items:center}
+.revised #pageProjects #serverBody .path-row input {flex:1;min-width:0}
+.revised #pageProjects #serverBody .path-row :is(input,button) {height:36px;font-size:13px}
+.revised #pageProjects #serverBody .path-row button {flex:none}
+.revised #pageProjects #serverBody label {font-size:13px}
+.revised #pageProjects #serverBody .field>label:first-child {display:block;margin:0}
+.revised #pageProjects #serverMediaField:has(#serverMediaPathError:not(:empty)) #serverMediaHint {display:none}
+.revised #pageProjects #serverMediaField.review-media-idle {display:grid!important}
+.revised #pageProjects #serverMediaField.review-media-idle :is(.hint,.check-field) {display:none}
+.revised #pageProjects #serverMediaField.review-media-idle :disabled {opacity:1;color:var(--text-muted);cursor:not-allowed}
+.revised #pageProjects #serverMediaHint {margin:0;color:var(--text-muted)}
+.revised #pageProjects #serverMediaField:has(#serverMediaPath:placeholder-shown) :is(.check-field,[data-i18n=server_remember_media_hint]),
+.revised #pageProjects #serverMediaField:has(#serverMediaPath:not(:placeholder-shown)) #serverMediaHint {display:none}
+.revised #pageProjects .project-open-actions {gap:8px;margin-top:14px}
+.revised #pageProjects .project-open-actions>button:first-child {padding-left:0}
+.revised #pageProjects .review-port {display:flex;align-items:center;gap:8px;margin:0 0 0 auto;flex-wrap:wrap}
+.revised #pageProjects .review-port .port-row {align-items:center}
+.revised #pageProjects .review-port>label {margin:0;color:var(--text-muted)}
+.revised #pageProjects .port-row {display:flex;gap:8px}
+.revised #pageProjects #serverBody #port {height:30px;min-height:30px;width:84px;font-size:13px}
+.revised #pageProjects .review-port #portError:not(:empty) {flex-basis:100%}
+@container (max-width:510px) {
+  .review-batch-summary {align-items:baseline}
+  .review-batch-summary code::before {content:none}
+  .revised #pageProjects .recent-project-row {padding:10px 0;gap:8px}
+  .revised #pageProjects .recent-project-meta strong {display:flex;align-items:start;flex-direction:column}
+  .revised #pageProjects .recent-project-active {margin:3px 0 0}
+  .revised #pageProjects .recent-project-actions {gap:8px}
+  .revised #pageProjects .review-port {margin-left:0}
+  .revised #pageProjects .project-open-actions {flex-wrap:wrap}
+  .revised #projectStopServer {margin-left:auto}
+}
+@container (max-width:410px) {
+  .revised #pageProjects .recent-project-row {display:grid;grid-template-columns:34px minmax(0,1fr) auto}
+  .revised #pageProjects .recent-project-meta {grid-column:2/-1}
+  .revised #pageProjects .recent-project-meta strong {display:block}
+  .revised #pageProjects .recent-project-active {margin-left:8px}
+  .revised #pageProjects .recent-project-actions {grid-column:2/-1;justify-content:flex-end}
+  .revised #pageProjects .recent-projects-heading .review-search {flex:1 1 150px}
+  .revised #pageProjects #serverBody #port {width:72px}
+  .revised #pageProjects .review-port .port-row {min-width:0}
+  .revised #pageProjects .recent-projects-note .hint {margin-right:0}
+}

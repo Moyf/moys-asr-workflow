@@ -223,7 +223,34 @@ test('unequal edits sync when the changed region stays inside one item span', ()
   assert.deepEqual(plain(replaced.items.map(item => [item.start, item.end])), [[0, 25], [25, 50], [50, 100], [100, 200]]);
 });
 
-test('unequal edits only warn when the changed region crosses timed spans', () => {
+test('cross-item corrections reuse the plain text mapping and both outer frame bounds', () => {
+  const previous = '那最近用欧卡这款软件用了很久';
+  const text = previous.replace('欧卡', 'Orca');
+  const items = ['那', '最近', '用', '欧', '卡', '这款软件', '用了', '很久'].map((text, i) => ({
+    text, start: i * 200, end: (i + 1) * 200, start_frame: i * 6, end_frame: (i + 1) * 6,
+  }));
+  const original = structuredClone(items);
+  const expected = [...items.slice(0, 3), { text: 'Orca', start: 600, end: 1000, start_frame: 18, end_frame: 30 }, ...items.slice(5)];
+  const result = utils.planWordTimingTextSync({ text, items }, previous);
+  assert.deepEqual(plain(result.items), expected);
+  assert.deepEqual(plain(result.details), [{ before: '欧卡', after: 'Orca' }]);
+  assert.deepEqual(plain(utils.reconcileTimedTextItems(previous, items, text).items), expected);
+  assert.deepEqual(items, original);
+  delete items[4].end_frame;
+  const merged = utils.planWordTimingTextSync({ text, items }, previous).items[3];
+  assert.deepEqual(plain(merged), { text: 'Orca', start: 600, end: 1000 });
+  items[4].speaker = 'B';
+  assert.equal(utils.planWordTimingTextSync({ text, items }, previous).warn, true);
+});
+
+test('unalignable rewrites keep word timings untouched and warn', () => {
+  const source = sentence();
+  const plan = utils.planWordTimingTextSync({ ...source, text: 'a different sentence' }, source.text);
+  assert.equal(plan.warn, true);
+  assert.equal(plan.items, undefined);
+});
+
+test('deletions warn when the changed region crosses timed spans', () => {
   const source = sentence();
   // 删除的字完整吃掉一个块的 audible 文字 → 该块失去时间意义，提示未同步
   assert.deepEqual(plain(utils.planWordTimingTextSync({ ...source, text: '很喜欢！' }, source.text)), {

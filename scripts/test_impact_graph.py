@@ -463,8 +463,14 @@ def bundles_consumed(root: Path, tests: set[str]) -> set[str]:
             for node in ast.walk(tree):
                 if isinstance(node, ast.Call):
                     name_ = node.func.attr if isinstance(node.func, ast.Attribute) else node.func.id if isinstance(node.func, ast.Name) else ''
-                    if name_ in {'render_empty_editor_page', 'ensure_editor_bundle'}:
+                    if name_ in {'render_editor_html', 'render_empty_editor_page', 'ensure_editor_bundle'}:
                         needed.add('editor')
+                    # Running MAW.spec checks both bundles before invoking the
+                    # packaging builders. Reading its source alone needs neither.
+                    if (name_ == 'run_path' and node.args
+                            and any(isinstance(part, ast.Constant) and isinstance(part.value, str)
+                                    and Path(part.value).name == 'MAW.spec' for part in ast.walk(node.args[0]))):
+                        needed.update(components)
                 if isinstance(node, ast.BinOp):
                     parts = list(ast.walk(node))
                     if any(isinstance(part, ast.Name) and part.id in roots for part in parts):
@@ -660,12 +666,23 @@ def _js_python_fixtures(source: str, name: str = '') -> frozenset[str]:
 
 @lru_cache(maxsize=128)
 def browser_ffmpeg_consumed(source: str) -> bool:
-    """Find direct media commands and the Python helper that renders with libass."""
+    """Find media commands, server waveform extraction and libass fixtures."""
     if ASS_PIXEL_ORACLE in _js_python_fixtures(source):
         return True
-    if not any(name in source for name in ('ffmpeg', 'ffprobe', 'FFMPEG_PATH')):
+    if not any(name in source for name in ('ffmpeg', 'ffprobe', 'FFMPEG_PATH', 'extractWaveform')):
         return False
     tokens = _js_tokens(source)
+    if 'extractWaveform' in source:
+        # The E2E helper normally passes --no-waveform. Conditional opt-ins
+        # also need FFmpeg when the spec reaches the extraction branch.
+        for i, token in enumerate(tokens[:-1]):
+            if token != 'startServer' or tokens[i + 1] != '(':
+                continue
+            args = tokens[i + 2:_js_end(tokens, i + 1)]
+            for j, name in enumerate(args[:-2]):
+                if (name in {'extractWaveform', '"extractWaveform"', "'extractWaveform'"}
+                        and args[j + 1] == ':' and args[j + 2] != 'false'):
+                    return True
     bindings = {name for name, argument in _js_const_bindings(tokens) if _js_ffmpeg_executable(argument)}
     for i, token in enumerate(tokens[:-2]):
         if token not in JS_PROCESS_CALLS or tokens[i + 1] != '(':

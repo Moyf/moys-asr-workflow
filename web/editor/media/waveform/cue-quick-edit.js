@@ -96,7 +96,7 @@ export function createWaveformModule(dependencies) {
     /** @this {import('./waveform-types.js').WaveformInstance} */
     _openQuickEditPopup({
       caption, value, rows = 2, ariaLabel,
-      anchorElement, event, caret = 'click', commit, hasUncommittedText = null, navigate = null, split = null, merge = null, formatCueText = false,
+      anchorElement, event, caret = 'click', mergeTarget = null, commit, hasUncommittedText = null, navigate = null, split = null, merge = null, formatCueText = false,
     }) {
       const projectSession = this.options.getProjectSession?.();
       const generation = this._cueQuickEditGeneration || 0;
@@ -149,6 +149,8 @@ export function createWaveformModule(dependencies) {
       };
       const state = {
         element: popup,
+        mergeTarget,
+        get edited() { return edited; },
         textarea,
         anchor,
         isCurrent,
@@ -324,6 +326,7 @@ export function createWaveformModule(dependencies) {
         anchorElement,
         event,
         caret: caretOffset ?? (caretAtEnd ? 'end' : 'click'),
+        mergeTarget: typeof caretOffset === 'number' ? segment : null,
         formatCueText: true,
         commit: (state) => this._commitCueQuickEditState({ ...state, track, index: actualIndex, segmentId: segment.id || null }),
         hasUncommittedText: (state) => {

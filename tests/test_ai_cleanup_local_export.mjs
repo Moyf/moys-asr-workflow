@@ -13,6 +13,24 @@ const source = () => ({ id: 'main-001', start: 0, end: 2000, text: '啊，我这
 const localGap = () => ({ detector: 'audio_gate', provenance: { sources: { ai_cleanup: [{ start: 0, end: 770,
   cleanup_scope: { segment_id: 'main-001', item_start: 0, item_end: 2, text: '啊，我这……' } }] } } });
 
+test('cleanup groups cuts by cue and verifies each scope against its own items', () => {
+  const { core } = runtime();
+  const first = source();
+  const second = { ...source(), id: 'other' };
+  const gap = localGap();
+  gap.provenance.sources.ai_cleanup.push({
+    start: 900, end: 2000,
+    cleanup_scope: { segment_id: first.id, item_start: 2, item_end: 3, text: '我这个功能呢' },
+  });
+  const projected = core.projectCleanupRetainedSegments([second, first], gap);
+  assert.equal(projected[0], second);
+  assert.equal(projected[1].disabled, true);
+  assert.equal(projected[1].text, '');
+  assert.deepEqual(first, source());
+  gap.provenance.sources.ai_cleanup[1].cleanup_scope.text = 'stale';
+  assert.equal(core.projectCleanupRetainedSegments([first], gap)[0].text, '我这个功能呢');
+});
+
 test('swapped legacy identity upgrade keeps authorized secondary cleanup in real exports', () => {
   const { context, utils, srt, main } = runtime();
   const project = context.MaweBoot.DATA;

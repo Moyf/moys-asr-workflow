@@ -6,6 +6,7 @@ import { writeFileSync, readFileSync, existsSync, rmSync, mkdirSync } from 'node
 import { dirname, join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { createServer } from 'node:net';
+import { saveReceipt } from '../helpers/editor-save-receipt.mjs';
 import { randomBytes } from 'node:crypto';
 import { spawnServerProcess, stopServerProcess, serverHasExited, serverRequest } from './server-process.mjs';
 import { createOutputTail } from './output-tail.mjs';
@@ -16,12 +17,33 @@ export const { getMainTrack, getExtensionTrack, getOverlayTrack } = createProjec
 export const { importProject } = createProjectTracks();
 export const { materializeTrackSegments } = createSubtitleGroups({ cloneJsonValue: structuredClone });
 
+// A WebView has no usable File System Access picker. Exercise the server route
+// here while browser-specific cases keep exercising the real handle path.
+export async function mockBoundProjectWrite(page, onWrite = () => {}) {
+  await page.evaluate(() => { window.showSaveFilePicker = undefined; });
+  const config = await page.evaluate(() => MaweBoot.SERVER_CONFIG);
+  await page.route(new URL(config.saveUrl, page.url()).href, async route => {
+    const body = route.request().postDataJSON();
+    await onWrite(body);
+    await route.fulfill({ json: saveReceipt(body, body.filename || 'saved.mosp') });
+  });
+}
+
+export async function downloadProjectCopy(page) {
+  await page.evaluate(() => { window.showSaveFilePicker = undefined; });
+  const [download] = await Promise.all([
+    page.waitForEvent('download'),
+    page.locator('#download-json').click(),
+  ]);
+  return JSON.parse(readFileSync(await download.path(), 'utf8'));
+}
+
 // E2E tests exercise Python-backed editor servers and edit.py. Use the
 // repository's locked uv environment by default so the runner cannot silently
 // fall back to a system interpreter with an incomplete dependency set. Set
 // MAW_E2E_PYTHON only when deliberately testing with a specific interpreter.
 const configuredPython = String(process.env.MAW_E2E_PYTHON || '').trim();
-const PYTHON_RUNNER = configuredPython
+export const PYTHON_RUNNER = configuredPython
   ? { command: configuredPython, prefixArgs: [] }
   : { command: 'uv', prefixArgs: ['run', '--no-sync', 'python'] };
 
@@ -31,7 +53,7 @@ function pythonCommandArgs(args) {
 
 function buildE2EProcessEnv(extra = {}, { isolateAiSettings = false } = {}) {
   const inherited = isolateAiSettings ? Object.fromEntries(Object.keys(process.env)
-    .filter((key) => !/^(MAW_POSTPROCESS_|DASHSCOPE_API_KEY$|MAW_ENV_FILE$)/i.test(key))
+    .filter((key) => !/^(MAW_POSTPROCESS_|MAW_JEV_|MAW_MERGE_|DASHSCOPE_|MAW_ENV_FILE$)/i.test(key))
     .map((key) => [key, process.env[key]])) : process.env;
   const environment = { ...inherited, ...extra };
   // An inherited PYTHONPATH can reintroduce packages from a different
@@ -367,7 +389,9 @@ export function generateProjectJson(filePath) {
 // Returns { url, proc, stop } where stop() returns a Promise that resolves
 // when the process has fully exited.
 // ---------------------------------------------------------------------------
-async function launchServerProcess(pythonArgs, port, env, { waitForStartup = false, readinessTimeoutMs = 30_000 } = {}) {
+async function launchServerProcess(pythonArgs, port, env, {
+  waitForStartup = false, readinessTimeoutMs = 30_000, readinessPath = '/',
+} = {}) {
   if (!Number.isFinite(readinessTimeoutMs) || readinessTimeoutMs <= 0) throw new RangeError('readinessTimeoutMs must be finite and positive');
   const instance = randomBytes(16).toString('hex');
   const proc = spawnServerProcess(PYTHON_RUNNER.command, pythonCommandArgs(pythonArgs), {
@@ -405,7 +429,7 @@ async function launchServerProcess(pythonArgs, port, env, { waitForStartup = fal
 
       const poll = async () => {
         try {
-          const res = await serverRequest(url, { instance });
+          const res = await serverRequest(new URL(readinessPath, url), { instance });
           if (res.ok && !serverHasExited(proc)) {
             finish(resolve);
             return;
@@ -459,7 +483,7 @@ async function launchServerProcess(pythonArgs, port, env, { waitForStartup = fal
 
 export async function startServer(projectJsonPath, mediaPath, port, {
   readinessTimeoutMs = 30_000, extractWaveform = false, waitForStartup = true,
-  entrypoint = null, env = {}, sampleSession = false, sampleExportMedia = null,
+  entrypoint = null, env = {}, sampleSession = false, sampleExportMedia = null, readinessPath = '/',
 } = {}) {
   const settingsRoot = join(dirname(projectJsonPath), '.settings');
   mkdirSync(settingsRoot, { recursive: true });
@@ -484,12 +508,12 @@ export async function startServer(projectJsonPath, mediaPath, port, {
     ...(entrypoint && process.env.MAW_E2E_EDITOR_FIXTURE
       ? { MAW_E2E_EDITOR_FIXTURE: process.env.MAW_E2E_EDITOR_FIXTURE } : {}),
     ...env,
-  }), { waitForStartup, readinessTimeoutMs });
+  }), { waitForStartup, readinessTimeoutMs, readinessPath });
 }
 
 // 空白服务器（--blank）：用于「浏览器打开工程后由服务器接管」的回归测试。
 // settingsRoot 隔离本机最近工程记录，保证每次都以空白状态启动。
-export async function startBlankServer(port, settingsRoot, { production = false, isolateAiSettings = false } = {}) {
+export async function startBlankServer(port, settingsRoot, { production = false, isolateAiSettings = false, env = {} } = {}) {
   mkdirSync(settingsRoot, { recursive: true });
   const pythonArgs = [
     ...editorServerEntry(production),
@@ -504,7 +528,26 @@ export async function startBlankServer(port, settingsRoot, { production = false,
     XDG_CONFIG_HOME: settingsRoot,
     MAW_APP_DATA_ROOT: settingsRoot,
     ...(isolateAiSettings ? { MAW_ENV_FILE: join(settingsRoot, 'fixture.env') } : {}),
-  }, { isolateAiSettings }));
+    ...env,
+  }, { isolateAiSettings }), { readinessPath: '/api/startup-status' });
+}
+
+export function startProtocolEditor(port, settingsRoot, uri) {
+  const entry = [
+    'import os, sys, webbrowser',
+    'sys.path.insert(0, "server-editor")',
+    'import maw_gui, serve',
+    'serve.DEFAULT_EDITOR_PORT = int(sys.argv[1])',
+    'os.startfile = lambda url: None',
+    'def unexpected_browser(url): raise AssertionError("Protocol startup must not wait for BROWSER")',
+    'webbrowser.open = unexpected_browser',
+    'raise SystemExit(maw_gui.run_entrypoint(["--protocol-uri", sys.argv[2]]))',
+  ].join('\n');
+  return launchServerProcess(['-B', '-c', entry, String(port), uri], port, buildE2EProcessEnv({
+    PYTHONUNBUFFERED: '1',
+    MAW_APP_DATA_ROOT: settingsRoot,
+    MAW_ENV_FILE: join(settingsRoot, 'fixture.env'),
+  }, { isolateAiSettings: true }));
 }
 
 export function editorServerEntry(production = false) {

@@ -194,7 +194,7 @@ jobs:
         env:
           MAW_E2E_PYTHON: '${{ github.workspace }}/.venv/Scripts/python.exe'
           PLAYWRIGHT_JSON_OUTPUT_FILE: .artifacts/editor-display-results.json
-        run: uv run --no-sync python scripts/run_check.py --timeout 540 -- node node_modules/@playwright/test/cli.js test --config=tests/config/playwright.config.mjs --project=chromium --workers=1 --retries=0 --forbid-only --reporter=line,json --output=test-results/editor-display tests/e2e/ass-stacking-boundaries.spec.mjs tests/e2e/editor-i18n-save.spec.mjs tests/e2e/shared-tooltip.spec.mjs
+        run: uv run --no-sync python scripts/run_check.py --timeout 540 -- node node_modules/@playwright/test/cli.js test --config=tests/config/playwright.config.mjs --project=chromium --workers=1 --retries=0 --forbid-only --reporter=line,json --output=test-results/editor-display tests/e2e/ass-stacking-boundaries.spec.mjs tests/e2e/editor-i18n-save.spec.mjs tests/e2e/shared-tooltip.spec.mjs tests/e2e/editor-protocol-links.spec.mjs
 
       - name: Require complete display regression results
         if: ${{ !cancelled() && steps.display.outcome == 'success' }}
@@ -434,7 +434,11 @@ jobs:
           $PrNumber = '${{ github.event.pull_request.number || 'manual' }}'
           $BuildSha = '${{ github.event.pull_request.head.sha || github.sha }}'
           $Archive = "MAW-lite-Windows-x64-pr-$PrNumber-$BuildSha.zip"
-          Compress-Archive -LiteralPath 'dist\MAW' -DestinationPath $Archive -Force
+          Rename-Item -LiteralPath 'dist\MAW\MAW.exe' -NewName 'MAW-Starlight-Portable.exe'
+          Rename-Item -LiteralPath 'dist\MAW' -NewName 'MAW-Starlight-Lite'
+          & ./scripts/packaging/compress-windows-archive.ps1 -Source 'dist\MAW-Starlight-Lite' -Destination $Archive
+          python -c "import sys, zipfile; zipfile.ZipFile(sys.argv[1]).getinfo('MAW-Starlight-Lite/MAW-Starlight-Portable.exe')" $Archive
+          if ($LASTEXITCODE -ne 0) { throw 'Portable launcher missing from Windows preview ZIP.' }
 
       - name: Upload MAW-lite release preview
         if: ${{ !cancelled() && steps.archive.outcome == 'success' }}

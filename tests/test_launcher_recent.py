@@ -37,6 +37,18 @@ class RecentProjectsTests(unittest.TestCase):
         self.assertEqual(len(store.get()["entries"]), 1)
         self.assertEqual(store.update({"action": "enabled", "enabled": False})["entries"], [])
 
+    def test_other_history_writer_cannot_resurrect_hidden_editor_entries(self):
+        old, new = self.project("old.mosp"), self.project("new.mosp")
+        for action in ("clear", "remove"):
+            with self.subTest(action=action):
+                editor = [{"path": old}]
+                store = RecentProjects(self.root / (action + ".json"), lambda: editor)
+                store.update({"action": action, "path": old})
+                self.assertEqual(store.get()["entries"], [])
+                editor.insert(0, {"path": new})
+                RecentProjects(store.path).update({"action": "remember", "path": new})
+                self.assertEqual([e["path"] for e in store.get()["entries"]], [new])
+
     def test_editor_only_missing_project_can_be_relocated(self):
         old = str((self.root / "old.mosp").resolve())
         store = RecentProjects(self.store.path, lambda: [{"path": old}])
@@ -46,7 +58,10 @@ class RecentProjectsTests(unittest.TestCase):
         self.assertEqual([e["path"] for e in store.get()["entries"]], [new])
 
     def test_empty_history_defaults_to_enabled_without_creating_a_file(self):
-        self.assertEqual(self.store.get(), {"ok": True, "enabled": True, "entries": [], "limit": 30})
+        self.assertEqual(self.store.get(), {
+            "ok": True, "enabled": True, "entries": [], "limit": 30,
+            "reopenLast": True, "lastEditedPath": "",
+        })
         self.assertFalse(self.store.path.exists())
 
     def test_remember_deduplicates_moves_to_front_and_stores_only_path_and_time(self):
@@ -60,6 +75,43 @@ class RecentProjectsTests(unittest.TestCase):
         self.assertEqual(set(raw["entries"][0]), {"path", "openedAt"})
         self.assertNotIn("must not be copied", self.store.path.read_text(encoding="utf-8"))
         self.assertNotIn(b"\r", self.store.path.read_bytes())
+
+    def test_only_actual_opens_can_restore_even_after_generation_or_clearing(self):
+        last = self.project("opened.mosp")
+        newer = self.project("generated.json")
+        editor = [{"path": last}]
+        store = RecentProjects(self.store.path, lambda: editor)
+        result = store.update({"action": "remember", "path": newer})
+        self.assertEqual(result["entries"][0]["path"], newer)
+        self.assertEqual(result["lastEditedPath"], last)
+        self.assertEqual(store.update({"action": "enabled", "enabled": False})["lastEditedPath"], "")
+        store.update({"action": "enabled", "enabled": True})
+        self.assertEqual(store.update({"action": "clear"})["lastEditedPath"], "")
+        self.assertEqual(store.update({"action": "remember", "path": last})["lastEditedPath"], "")
+        RecentProjects(store.path).update({"action": "opened", "path": last})
+        self.assertEqual(store.get()["lastEditedPath"], last)
+        self.assertEqual(store.update({"action": "remove", "path": last})["lastEditedPath"], "")
+        editor.insert(0, {"path": str(self.root / "missing.mosp")})
+        self.assertEqual(store.get()["lastEditedPath"], "")
+
+    def test_reopen_setting_is_shared_with_editor_and_preserves_unknown_fields(self):
+        settings = self.root / "settings.json"
+        store = RecentProjects(self.store.path, editor_settings=settings)
+        self.assertTrue(store.get()["reopenLast"])
+        original = {"recent_projects": [{"path": "saved"}], "extra": {"a": 42}}
+        settings.write_text(json.dumps(original), encoding="utf-8")
+        self.assertFalse(store.update({"action": "reopenLast", "enabled": False})["reopenLast"])
+        self.assertEqual(json.loads(settings.read_text(encoding="utf-8")), {**original, "auto_open_last_project": False})
+        self.assertFalse(RecentProjects(store.path, editor_settings=settings).get()["reopenLast"])
+        store.update({"action": "enabled", "enabled": False})
+        with self.assertRaises(ValueError):
+            store.update({"action": "reopenLast", "enabled": True})
+        store.update({"action": "enabled", "enabled": True})
+        settings.write_text("malformed", encoding="utf-8")
+        with self.assertRaises(ValueError):
+            store.update({"action": "reopenLast", "enabled": True})
+        self.assertEqual(settings.read_text(encoding="utf-8"), "malformed")
+        self.assertFalse(store.get()["reopenLast"])
 
     def test_retains_at_most_thirty_projects(self):
         for index in range(33):

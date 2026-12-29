@@ -190,20 +190,28 @@ export function initAssStyleTransfer() {
   let imported = null, baseRevision = 0, proposed = null;
   let importing = false;
   const english = () => MAWE_I18N?.language === 'en';
-  const translated = text => english() ? translateAssTransferMessage(text) : text;
+  const translated = text => english() ? translateAssTransferMessage(text) : (MAWE_I18N?.translateText?.(text) ?? text);
+  // Style names and font names are user data: interpolate them only after
+  // translating the corresponding UI frame, never by translating the name.
+  const frame = (source, ...values) => MAWE_I18N?.formatText?.(source, values)
+    ?? source.replace(/\{(\d+)\}/g, (_, n) => String(values[n]));
   const message = text => MaweHint.flashHint(text, 'warning');
   const mode = () => dialog.querySelector('input[name="ass-style-import-mode"]:checked')?.value || 'merge';
   function render() {
     try {
       proposed = mode() === 'merge' ? MaweAssTransfer.merge(getAssStyleLibrary(), imported.library) : { library: imported.library };
       const source = imported.library;
+      const displayItem = item => {
+        const prefix = ['样式：', '方案：'].find(value => item.startsWith(value));
+        return prefix ? frame(prefix + '{0}', item.slice(prefix.length)) : item;
+      };
       const englishItem = item => item.replace(/^样式：/u, 'Style: ').replace(/^方案：/u, 'Profile: ');
       const slotNames = library => {
         const a = library.assignments;
         const name = (items, id) => items.find(item => item.id === id)?.name || id;
         return english()
           ? `SRT: ${name(library.styles, a.srtBurnStyleId)}; ASS: ${name(library.assProfiles, a.assExportProfileId)}; Secondary: ${name(library.styles, a.assExtensionStyleId)}`
-          : `SRT：${name(library.styles, a.srtBurnStyleId)}；ASS：${name(library.assProfiles, a.assExportProfileId)}；副字幕：${name(library.styles, a.assExtensionStyleId)}`;
+          : frame('SRT：{0}；ASS：{1}；副字幕：{2}', name(library.styles, a.srtBurnStyleId), name(library.assProfiles, a.assExportProfileId), name(library.styles, a.assExtensionStyleId));
       };
       const summary = english() ? (mode() === 'merge'
         ? [`Add ${proposed.added.length}, reuse ${proposed.reused.length}; current defaults stay unchanged.`, ...proposed.added.map(x => `＋ ${englishItem(x)}`), ...proposed.reused.map(x => `＝ ${englishItem(x)}`)]
@@ -212,19 +220,19 @@ export function initAssStyleTransfer() {
           ...getAssStyleLibrary().styles.map(x => `Current style: ${x.name}`), ...getAssStyleLibrary().assProfiles.map(x => `Current profile: ${x.name}`),
           `Restore ${source.styles.length} styles and ${source.assProfiles.length} profiles.`,
           ...source.styles.map(x => `Style: ${x.name}`), ...source.assProfiles.map(x => `Profile: ${x.name}`)]) : (mode() === 'merge'
-        ? [`新增 ${proposed.added.length} 项，复用 ${proposed.reused.length} 项；保留当前默认设置。`, ...proposed.added.map(x => `＋ ${x}`), ...proposed.reused.map(x => `＝ ${x}`)]
-        : [`将替换当前全部 ${getAssStyleLibrary().styles.length} 个样式、${getAssStyleLibrary().assProfiles.length} 个方案及全部默认设置。`,
-          `当前默认：${slotNames(getAssStyleLibrary())}`, `恢复后默认：${slotNames(source)}`,
-          ...getAssStyleLibrary().styles.map(x => `当前样式：${x.name}`), ...getAssStyleLibrary().assProfiles.map(x => `当前方案：${x.name}`),
-          `恢复 ${source.styles.length} 个样式、${source.assProfiles.length} 个方案。`,
-          ...source.styles.map(x => `样式：${x.name}`), ...source.assProfiles.map(x => `方案：${x.name}`)]);
+        ? [frame('新增 {0} 项，复用 {1} 项；保留当前默认设置。', proposed.added.length, proposed.reused.length), ...proposed.added.map(x => `＋ ${displayItem(x)}`), ...proposed.reused.map(x => `＝ ${displayItem(x)}`)]
+        : [frame('将替换当前全部 {0} 个样式、{1} 个方案及全部默认设置。', getAssStyleLibrary().styles.length, getAssStyleLibrary().assProfiles.length),
+          frame('当前默认：{0}', slotNames(getAssStyleLibrary())), frame('恢复后默认：{0}', slotNames(source)),
+          ...getAssStyleLibrary().styles.map(x => frame('当前样式：{0}', x.name)), ...getAssStyleLibrary().assProfiles.map(x => frame('当前方案：{0}', x.name)),
+          frame('恢复 {0} 个样式、{1} 个方案。', source.styles.length, source.assProfiles.length),
+          ...source.styles.map(x => frame('样式：{0}', x.name)), ...source.assProfiles.map(x => frame('方案：{0}', x.name))]);
       const fonts = [...new Set(source.styles.map(style => style.fontName))].join('、');
       const unchanged = JSON.stringify(proposed.library) === JSON.stringify(getAssStyleLibrary());
       summaryText.textContent = summary[0];
       preview.textContent = [...summary.slice(1), ...imported.warnings.map(translated),
-        english() ? `Fonts not checked; verify on the destination: ${fonts}` : `字体未检查，请在目标电脑确认：${fonts}`,
-        unchanged ? (english() ? 'The library is unchanged; the previous backup is retained.' : '当前内容无需更改，保留之前的恢复副本。')
-          : (english() ? 'A backup of the current library will be kept.' : '导入前的库会保存为恢复副本。')].join('\n');
+        english() ? `Fonts not checked; verify on the destination: ${fonts}` : frame('字体未检查，请在目标电脑确认：{0}', fonts),
+        unchanged ? (english() ? 'The library is unchanged; the previous backup is retained.' : translated('当前内容无需更改，保留之前的恢复副本。'))
+          : (english() ? 'A backup of the current library will be kept.' : translated('导入前的库会保存为恢复副本。'))].join('\n');
       confirmButton.disabled = unchanged;
     } catch (error) { proposed = null; summaryText.textContent = ''; preview.textContent = translated(error.message); confirmButton.disabled = true; }
   }
@@ -262,6 +270,7 @@ export function initAssStyleTransfer() {
       await openImport(backup, 'restore');
     } catch (error) { message(`${english() ? 'Cannot restore: ' : '无法恢复：'}${translated(error.message || error)}`); }
   });
+  document.addEventListener('mawe:languagechange', () => { if (dialog.open && imported && !importing) render(); });
   modeControls.forEach(el => el.addEventListener('change', render));
   dialog.addEventListener('cancel', event => { if (importing) event.preventDefault(); });
   cancelButton?.addEventListener('click', () => { if (!importing) dialog.close(); });

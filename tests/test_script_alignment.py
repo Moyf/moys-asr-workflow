@@ -30,6 +30,16 @@ def gap_shape(gap: dict[str, object]) -> tuple[int, int, bool]:
 
 
 class ScriptAlignmentTests(unittest.TestCase):
+    def test_long_ordered_matches_survive_a_substitution(self) -> None:
+        for length in (63, 65, 512, 513):
+            with self.subTest(length=length):
+                target = "".join(chr(0x4E00 + i) for i in range(length))
+                source = target[:31] + "x" + target[32:]
+                project = {"segments": [segment("source", 0, 1000, source)]}
+                candidates = align_project_to_script(project, target)["candidatesByLine"][0]
+                self.assertEqual([(c["status"], c["sourceCueIds"]) for c in candidates], [("match", ["source"])])
+
+
     def setUp(self) -> None:
         self.project = {
             "media": "demo.wav",

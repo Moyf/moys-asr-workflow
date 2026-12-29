@@ -2,11 +2,28 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
 import test from 'node:test';
+import { plainModuleSource } from './helpers/init-module-source.mjs';
 import { exposeWindowGlobals } from './helpers/vm-window-globals.mjs';
 
 const read = path => fs.readFileSync(new URL(`../web/${path}`, import.meta.url), 'utf8');
 const factory = (source, dependencies, globals = {}) => vm.runInNewContext(
   source.replace('export function createWaveformModule', 'function createWaveformModule') + '\ncreateWaveformModule', globals)(dependencies);
+
+test('main label refresh keeps every visible waveform tooltip in sync when text changes back', () => {
+  const methods = factory(plainModuleSource('editor/media/waveform/cue-blocks.js'), {});
+  const cue = { text: 'before' };
+  const labels = [{ parentElement: {} }, { parentElement: {} }];
+  const instance = { settings: { showCueTooltip: true }, options: { getSegments: () => [cue] },
+    content: { querySelectorAll: () => labels } };
+  for (const value of ['after\nedit', 'before', 'after\nedit']) {
+    cue.text = value;
+    methods.refreshCueLabel.value.call(instance, 0);
+    for (const label of labels) {
+      assert.equal(label.textContent, value.replace('\n', ' '));
+      assert.equal(label.parentElement.title, label.textContent);
+    }
+  }
+});
 
 function checkSettings(source) {
   let stored = '{}';
@@ -34,14 +51,16 @@ function checkBadge(source) {
   const refresh = vm.runInNewContext(`(badge, speaker) => {${body}}`, {
     speakerName: s => s?.name || 'Unassigned', speakerDescription: s => s?.name || 'Unassigned',
   });
-  const badge = { hidden: false, classList: { toggle() {} }, style: { setProperty() {}, removeProperty() {} } };
+  const badge = { hidden: false, dataset: {}, getAttribute(name) { return this[name] ?? null; }, classList: { toggle() {} }, style: { setProperty() {}, removeProperty() {} } };
   refresh(badge, null);
   assert.equal(badge.hidden, true);
-  refresh(badge, { name: 'Alice', color: '#ffffff' });
+  refresh(badge, { id: 'a', name: 'Alice', color: '#ffffff' });
+  assert.equal(badge.dataset.speakerId, 'a');
   assert.equal(badge.hidden, false);
   assert.equal(badge.textContent, 'Alice');
   refresh(badge, null);
   assert.equal(badge.hidden, true);
+  assert.equal(badge.dataset.speakerId, undefined);
 }
 test('speaker badges hide unassigned identities on every refresh; removed guard fails', () => {
   const source = read('editor/cues/editor-cue-elements.js');
@@ -106,7 +125,7 @@ function checkExtension(source) {
   }
 }
 test('secondary blocks use shared display color only when enabled; fixed neutral fails', () => {
-  const source = read('editor/media/waveform/cue-blocks.js');
+  const source = plainModuleSource('editor/media/waveform/cue-blocks.js');
   checkExtension(source);
   assert.throws(() => checkExtension(source.replace("this.settings.showExtensionColors === true ? colorForSegment(segment) : '#7a9fc5'", "'#7a9fc5'")), assert.AssertionError);
 });
@@ -158,7 +177,7 @@ function checkOverlayThresholds(source) {
   assert.equal(overlayGeometry(source, { mode: 'basic', contentHeight: 181 }), false);
 }
 test('overlay separation uses client-box height, both 3px gaps, 35px block and both insets; old threshold fails', () => {
-  const source = read('editor/media/waveform/cue-blocks.js');
+  const source = plainModuleSource('editor/media/waveform/cue-blocks.js');
   checkOverlayThresholds(source);
   assert.throws(() => checkOverlayThresholds(source.replace(
     'rowHeightPx < resolvedOverlayBottom + 35 + inset',

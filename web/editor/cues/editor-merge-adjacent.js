@@ -1,3 +1,4 @@
+import { MaweAi } from '../ai/editor-wiring-ai.js';
 import { MaweBoot } from '../boot/editor-boot.js';
 import { MaweCoreState } from '../state/editor-core-state.js';
 import { MaweSettings } from '../state/editor-settings.js';
@@ -27,6 +28,7 @@ export function mergeSubtitlesFromUser(indices, { kind = 'main', track = null, d
   if (kind === 'overlay') {
     return detachPanel ? mergeOverlayCues(indices, onMerged, sourceIndex) : mergeOverlaySegments(indices, { onMerged, sourceIndex });
   }
+  if (indices.length === 2 && MaweAi?.tryAutoMerge(indices, onMerged, sourceIndex)) return true;
   return mergeSegments(indices, onMerged, sourceIndex);
 }
 

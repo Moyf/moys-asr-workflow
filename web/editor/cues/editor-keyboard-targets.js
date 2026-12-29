@@ -46,7 +46,7 @@ export function initMaweKeyboardTargets() {
 
   function isNativeKeyboardControl(event) {
     const target = event.target instanceof Element ? event.target : document.activeElement;
-    return Boolean(target?.closest?.('button, input, select, textarea, a'));
+    return Boolean(target?.closest?.('button, input, select, textarea, a, summary'));
   }
 
   // Closing a tool must not leave focus in hidden controls or on its trigger:

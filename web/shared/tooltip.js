@@ -17,6 +17,7 @@ export function initMaweTooltip(global = window) {
   const FORCE_NATIVE_SELECTOR = '[data-tooltip-force-native]';
   const TITLE_SOURCE_ATTR = 'title';
   const TITLE_STORE_ATTR = 'data-title';
+  const COACH_TARGET = 'data-maw-coach-target';
   const SHOW_DELAY_MS = 350;
   const HIDE_DELAY_MS = 80;
   const EDGE_GAP = 8;
@@ -59,9 +60,15 @@ export function initMaweTooltip(global = window) {
   // 外部代码写 title（i18n 翻译、波形模块动态提示）会被持续转存；
   // 若改的正是当前显示中的元素，气泡文本与位置同步刷新。
   function absorbTitleChanges(records) {
+    const owner = target || pendingTarget;
+    if (owner && (!owner.isConnected || owner.closest('.hidden, [hidden]'))) hideNow();
     records.forEach((record) => {
       if (record.type === 'attributes') {
         const element = record.target;
+        if (record.attributeName === COACH_TARGET) {
+          if (element.hasAttribute(COACH_TARGET)) hideNow();
+          return;
+        }
         if (record.attributeName === TITLE_SOURCE_ATTR) {
           storeTitle(element);
           return;
@@ -95,7 +102,7 @@ export function initMaweTooltip(global = window) {
       subtree: true,
       childList: true,
       attributes: true,
-      attributeFilter: [TITLE_SOURCE_ATTR, TITLE_STORE_ATTR],
+      attributeFilter: [TITLE_SOURCE_ATTR, TITLE_STORE_ATTR, COACH_TARGET],
     });
   }
 
@@ -196,12 +203,19 @@ export function initMaweTooltip(global = window) {
 
   function show(element) {
     pendingTarget = null;
-    if (!element.isConnected || element.closest('[data-maw-coach-target]')
-      || element.querySelector('[data-maw-coach-target]')) return;
+    // Closing the gallery can leave a different button under the pointer.
+    if (!element.isConnected || document.querySelector(`[${COACH_TARGET}]`)) return;
     const text = currentTitleText(element);
     target = null;
     if (!text) return;
+    const caption = element.matches('.nav-item') ? element.querySelector('span[data-i18n]') : element;
+    if (caption && !caption.childElementCount && caption.innerText?.trim() === text.trim()
+        && caption.clientWidth && caption.scrollWidth <= caption.clientWidth
+        && caption.scrollHeight <= caption.clientHeight) return hideNow();
     ensureDom();
+    // Dialogs and popovers are painted above every z-index in the document.
+    const host = element.closest('dialog[open], [popover]:popover-open') || document.body;
+    if (root.parentElement !== host) host.append(root);
     target = element;
     bubble.textContent = text;
     placement();
@@ -259,6 +273,13 @@ export function initMaweTooltip(global = window) {
     // 保证第一个 pointerover 之前原生气泡就无文本可采样。
     ensureDom();
     storeTitlesInTree(document.documentElement);
+    const closeLayer = event => {
+      if (event.newState === 'open' || !root || root.parentElement !== event.target) return;
+      hideNow();
+      document.body.append(root);
+    };
+    document.addEventListener('beforetoggle', closeLayer, true);
+    document.addEventListener('close', closeLayer, true);
     document.addEventListener('pointerover', onPointerOver, true);
     document.addEventListener('pointerout', onPointerOut, true);
     document.addEventListener('focusin', (event) => {

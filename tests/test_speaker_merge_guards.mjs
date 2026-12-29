@@ -106,10 +106,20 @@ for (const linked of [true, false]) {
       bindings: linked ? [0, 1].map(i => ({ id: `b${i}`, source: { track_id: 'main', segment_id: `m${i}` },
         target: { track_id: 'secondary', segment_id: `s${i}` }, start_offset_ms: 4000, end_offset_ms: 4000 })) : [],
     });
+    const main = baseUtils.getMainTrack(f.data);
+    const secondary = baseUtils.getExtensionTrack(f.data);
+    f.data.cue_styles = [
+      { id: 'main-style', style: { fontSize: 64 } },
+      { id: 'secondary-style', style: { fontSize: 48 } },
+    ];
+    main.segments[0].cue_style_id = 'main-style';
+    secondary.segments[0].cue_style_id = 'secondary-style';
     f.api.mergeSegments([0, 1]);
-    assert.equal(baseUtils.getMainTrack(f.data).segments.length, 1);
-    assert.equal(baseUtils.getExtensionTrack(f.data).segments.length, 1);
-    assert.equal(baseUtils.getExtensionTrack(f.data).segments[0].speaker, 'a');
+    assert.equal(main.segments.length, 1);
+    assert.equal(secondary.segments.length, 1);
+    assert.equal(main.segments[0].cue_style_id, 'main-style');
+    assert.equal(secondary.segments[0].cue_style_id, 'secondary-style');
+    assert.equal(secondary.segments[0].speaker, 'a');
     assert.match(f.effects.hints[0], new RegExp(speakerSync));
     assert.equal(f.effects.history, 1);
   });
@@ -261,7 +271,7 @@ for (const speaker of ['a', undefined]) {
 test('matching secondary identity adds no unnecessary speaker notice', () => {
   const f = fixture({ main: [cue('m0', 'a'), cue('m1', 'a', 1000)], secondary: [cue('s0', 'a', 0, 2000)] });
   f.api.mergeSegments([0, 1]);
-  assert.deepEqual(f.effects.hints, ['已合并 2 条']);
+  assert.deepEqual(f.effects.hints, ['已合并两条字幕']);
 });
 
 test('unassigned main merges clear all differing secondary identities with a success notice', () => {

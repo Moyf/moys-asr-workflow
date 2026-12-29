@@ -17,6 +17,7 @@ from maw.project_io import rebase_project_media, strip_inline_caches
 from maw.project_mutations import fresh_segment_id, replace_main_segments
 from maw.project_preview import JsonDict
 from maw.project_tracks import get_main_track, get_tracks_by_role, iter_segments
+from maw.ui_locale import ui_message
 
 
 @dataclass(frozen=True, slots=True)
@@ -121,7 +122,7 @@ class ScriptMatchReview:
             })
         return {
             "source": self.source.name,
-            "script": self.script.name if self.script else ("Direct input" if self.lang == "en" else "直接输入"),
+            "script": self.script.name if self.script else ui_message(self.lang, zh="直接输入", en="Direct input", traditional="直接輸入", ja="直接入力"),
             "warnings": self.warnings,
             "mode": self.mode, "lang": self.lang, "groups": rows,
             "beforeCount": len(self._before), "afterCount": len(self._after),
@@ -200,7 +201,10 @@ class ScriptMatchReview:
             target = target.with_suffix(".mosp")
         target = target.resolve()
         if target.suffix.lower() != ".mosp" or target in (self.source, self.script):
-            raise ValueError("请选择一个不同于原工程的新 .mosp 文件。" if self.lang != "en" else "Choose a new .mosp file, not the source.")
+            raise ValueError(ui_message(self.lang, zh="请选择一个不同于原工程的新 .mosp 文件。",
+                                        en="Choose a new .mosp file, not the source.",
+                                        traditional="請選擇不同於原專案的新 .mosp 檔案。",
+                                        ja="元のプロジェクトとは別の .mosp ファイルを選択してください。"))
         portable = rebase_project_media(strip_inline_caches(project), target, media_path=self._media, source_project_path=self.source)
         text = json.dumps(portable, ensure_ascii=False, indent=2, allow_nan=False) + "\n"
         # Stage beside the target so no partial project is ever published. A
@@ -236,7 +240,9 @@ class ScriptMatchReviewApi:
                 return {"ok": False, "cancelled": True}
             return {"ok": True, "path": str(self._review.write(project, target))}
         except FileExistsError:
-            detail = "文件已存在，请另选文件名。" if self._review.lang != "en" else "File already exists. Choose a new name."
+            detail = ui_message(self._review.lang, zh="文件已存在，请另选文件名。",
+                                en="File already exists. Choose a new name.", traditional="檔案已存在，請選擇其他檔名。",
+                                ja="ファイルがすでにあります。別のファイル名を選択してください。")
             return {"ok": False, "error": detail}
         except (OSError, ValueError) as error:
             return {"ok": False, "error": str(error)}

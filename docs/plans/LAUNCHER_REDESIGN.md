@@ -4,7 +4,7 @@
 
 原型已入库作为参考：[launcher-redesign/](launcher-redesign/README.md)，入口是 `prototype.html`，截图脚本是 `shoot.ps1`，挑选后的参考截图在 `shots/`。原型只用来确认方向，数据全是假的，也不代表最终的实现代码。
 
-2.0 的[交互对照设计稿（WIP）](launcher-redesign/README.md#launcher-交互对照设计稿wip)可在当前版、之前的设计稿和整合后之间切换，便于逐项比较新手引导、工具箱和 AI 处理流程。
+2.0 的[交互对照设计稿（WIP）](launcher-redesign/README.md#launcher-交互对照设计稿wip)提供当前 Launcher、早期原型、之前的设计稿和整合后四个视图。按场景核对转写、工具箱、设置和新手引导，在「实施进度」查看分批计划。
 
 ## 1. 为什么改
 

@@ -1,3 +1,4 @@
+import { MaweHost } from '../boot/editor-host.js';
 import { MaweBoot } from '../boot/editor-boot.js';
 import { MaweSelection } from '../cues/editor-selection.js';
 import { getCurrentCuePanelTarget } from '../cues/editor-cue-panel.js';
@@ -12,6 +13,7 @@ import { MaweProjectSave } from '../io/editor-project-save.js';
 import { MaweServerSave } from '../io/editor-server-save.js';
 import { MaweSettingsPanels } from './editor-settings-panels.js';
 import { MaweHelpPanel } from './editor-help-panel.js';
+import { cueCommands } from './editor-cue-commands.js';
 import { registerBuiltinCommands } from './editor-command-defs.js';
 import { MAWE_I18N } from '../../shared/editor-i18n.js';
 import { MaweShortcuts, isShortcutRecordingTarget } from '../cues/editor-shortcuts.js';
@@ -19,9 +21,15 @@ import { isNativeActivationTarget, isPlaybackKeyboardTarget, isTextEditingTarget
 
 const RECENTS_KEY = 'mawe-command-palette-recents';
 const RECENTS_LIMIT = 8;
-const SUGGESTIONS = ['file.open', 'file.save', 'settings.global', 'help.shortcuts'];
+const SUGGESTIONS = [
+  'edit.merge', 'edit.edit', 'edit.split', 'edit.merge-prev', 'edit.merge-next',
+  'panel.plain-text', 'file.open', 'panel.speakers', 'file.save', 'edit.search',
+  'panel.text-process', 'edit.undo', 'edit.redo', 'edit.select-all', 'settings.global', 'help.shortcuts',
+];
 
-export function createCommandRegistry({ storage, translate = text => text, shortcutFor = () => '', reportError = console.error } = {}) {
+export function createCommandRegistry({
+  storage, translate = text => text, localeAliases = () => [], shortcutFor = () => '', reportError = console.error,
+} = {}) {
   const normalize = value => value.normalize('NFKC').toLowerCase().trim();
 
   function score(text, term) {
@@ -81,6 +89,13 @@ export function createCommandRegistry({ storage, translate = text => text, short
 
   function list(query = '') {
     const terms = normalize(query).split(/\s+/).filter(Boolean);
+    // Many rows share a title/category (e.g. one command per speaker). Keep
+    // search text local to this query so language and shortcut changes are live.
+    const variants = new Map();
+    function localized(text) {
+      if (!variants.has(text)) variants.set(text, [...new Set([text, translate(text), ...localeAliases(text)].map(normalize))]);
+      return variants.get(text);
+    }
     const all = new Map(commands);
     for (const provider of providers) {
       try {
@@ -92,25 +107,35 @@ export function createCommandRegistry({ storage, translate = text => text, short
     }
     const results = [];
     for (const command of all.values()) {
-      if (!available(command)) continue;
+      const enabled = available(command);
+      if (!enabled && (!terms.length || !command.unavailableReason)) continue;
+      const disabledReason = enabled ? '' : command.unavailableReason;
       const { title, category, keywords } = command;
       const shortcut = command.shortcutId ? shortcutFor(command.shortcutId) : command.shortcut;
-      const titles = [title, translate(title)].map(normalize);
-      const aliases = [category, translate(category), command.id, ...keywords,
-        ...(shortcut ? [shortcut, shortcut.replaceAll('Ctrl', 'Cmd'), shortcut.replaceAll('Cmd', 'Ctrl')] : [])].map(normalize);
       let rank = 0;
-      for (const term of terms) {
-        const match = Math.max(...titles.map(text => score(text, term) * 2), ...aliases.map(text => score(text, term)));
-        if (!match) { rank = 0; break; }
-        rank += match;
+      if (terms.length) {
+        const titles = localized(title);
+        const aliases = [command.id, ...keywords, command.detail || '',
+          ...(shortcut ? [shortcut, shortcut.replaceAll('Ctrl', 'Cmd'), shortcut.replaceAll('Cmd', 'Ctrl')] : [])].map(normalize);
+        aliases.push(...localized(category));
+        for (const term of terms) {
+          let match = 0;
+          for (const text of titles) match = Math.max(match, score(text, term) * 2);
+          if (match < 400) for (const text of aliases) match = Math.max(match, score(text, term));
+          if (!match) { rank = 0; break; }
+          rank += match;
+        }
+        if (!rank) continue;
+        if (command.action) rank++;
       }
       const recent = recents.indexOf(command.id);
       const suggestion = SUGGESTIONS.indexOf(command.id);
-      if (!terms.length || rank) results.push({ command, shortcut, rank, recent, suggestion });
+      results.push({ command, shortcut, rank, recent, suggestion, disabledReason });
     }
     const priority = index => index < 0 ? Infinity : index;
     return results.sort((a, b) => terms.length ? b.rank - a.rank :
-      (priority(a.recent) - priority(b.recent) || priority(a.suggestion) - priority(b.suggestion)));
+      (Number(!!b.command.contextual) - Number(!!a.command.contextual)
+        || priority(a.recent) - priority(b.recent) || priority(a.suggestion) - priority(b.suggestion)));
   }
 
   function markUsed(id) {
@@ -129,22 +154,22 @@ export function initMaweCommandPalette(fileActions) {
   const dialog = document.getElementById('command-palette');
   if (!button || !dialog?.showModal) return;
   const input = document.getElementById('command-palette-query');
+  const closeButton = document.getElementById('command-palette-close');
   const list = document.getElementById('command-palette-results');
   const empty = document.getElementById('command-palette-empty');
   const translate = (text, language) => MAWE_I18N?.translateText(text, language) ?? text;
-  let storage;
-  try { storage = window.localStorage; } catch { /* Storage is optional. */ }
   const registry = createCommandRegistry({
-    storage, translate: text => translate(text, 'en'),
-    shortcutFor: id => {
-      const entry = MaweShortcuts.commands.find(item => item.id === id);
-      return entry ? MaweShortcuts.bindings(entry).map(MaweShortcuts.displayChord).join(' / ') : '';
+    storage: MaweHost.storage,
+    translate: text => translate(text, 'en'),
+    localeAliases: text => {
+      const current = MAWE_I18N?.language;
+      return current === 'ja' || current === 'zh-TW' ? [translate(text, current)] : [];
     },
+    shortcutFor: MaweShortcuts.shortcutLabel,
   });
   const mac = /Mac|iPhone|iPad/.test(navigator.platform);
   const modifierLabel = shortcut => mac ? shortcut.replace('Ctrl', 'Cmd') : shortcut;
   let previousFocus, rows = [], active = -1;
-  const hasBlockingDialog = () => !!document.querySelector('dialog[open], .modal-mask.show');
 
   function select(index, scroll = true) {
     if (!rows.length) return;
@@ -156,53 +181,100 @@ export function initMaweCommandPalette(fileActions) {
     if (scroll) option.scrollIntoView({ block: 'nearest' });
   }
 
+  function createOption({ command, shortcut, disabledReason }, showRecent) {
+    const option = document.createElement('li');
+    option.dataset.commandId = command.id;
+    if (disabledReason) option.setAttribute('aria-disabled', 'true');
+    option.setAttribute('role', 'option');
+    option.setAttribute('aria-selected', 'false');
+    const label = document.createElement('span');
+    const category = document.createElement('span');
+    category.className = 'command-palette-category';
+    category.textContent = `${translate(command.category)}: `;
+    label.append(category, translate(command.title));
+    if (command.detail) {
+      const detail = document.createElement('bdi');
+      detail.dataset.speakerProjectContent = '';
+      detail.textContent = command.detail;
+      label.append(' · ', detail);
+    }
+    if (command.color) {
+      const swatch = document.createElement('i');
+      swatch.className = 'command-color';
+      swatch.style.backgroundColor = command.color;
+      option.append(swatch);
+    }
+    option.append(label);
+    if (disabledReason) {
+      const reason = document.createElement('small');
+      reason.textContent = translate(disabledReason);
+      option.append(reason);
+    }
+    if (showRecent) {
+      const badge = document.createElement('small');
+      badge.textContent = translate('最近使用');
+      option.append(badge);
+    }
+    if (shortcut) {
+      const badge = document.createElement('kbd');
+      badge.textContent = modifierLabel(shortcut);
+      option.append(badge);
+    }
+    return option;
+  }
+
+  // Reuse matching options as the query narrows. Always refresh the command
+  // objects: the selection or provider may have changed since the last input.
+  let rendered = new Map();
   function render(keepSelection = false) {
     const previous = keepSelection ? rows[active]?.command.id : null;
     const query = input.value.trim();
+    const resetScroll = dialog.open && list.scrollTop > 0;
     rows = registry.list(query);
+    list.children[active]?.setAttribute('aria-selected', 'false');
     active = -1;
     input.removeAttribute('aria-activedescendant');
-    const fragment = document.createDocumentFragment();
-    rows.forEach(({ command, shortcut, recent }, index) => {
-      const option = document.createElement('li');
-      option.id = `command-palette-option-${index}`;
-      option.dataset.index = index;
-      option.setAttribute('role', 'option');
-      option.setAttribute('aria-selected', 'false');
-      const label = document.createElement('span');
-      const category = document.createElement('span');
-      category.className = 'command-palette-category';
-      category.textContent = `${translate(command.category)}: `;
-      label.append(category, translate(command.title));
-      option.append(label);
-      if (!query && recent >= 0) {
-        const badge = document.createElement('small');
-        badge.textContent = translate('最近使用');
-        option.append(badge);
+    const next = new Map();
+    rows.forEach((row, index) => {
+      const { command, shortcut, recent, disabledReason } = row;
+      const showRecent = !query && recent >= 0;
+      const key = JSON.stringify([MAWE_I18N.language, command.title, command.category, command.detail,
+        command.color, shortcut, disabledReason, showRecent]);
+      const cached = rendered.get(command.id);
+      const option = cached?.key === key ? cached.option : createOption(row, showRecent);
+      if (option.dataset.index !== String(index)) {
+        option.id = `command-palette-option-${index}`;
+        option.dataset.index = String(index);
       }
-      if (shortcut) {
-        const badge = document.createElement('kbd');
-        badge.textContent = modifierLabel(shortcut);
-        option.append(badge);
-      }
-      fragment.append(option);
+      next.set(command.id, { key, option });
     });
-    list.replaceChildren(fragment);
+    for (const [id, { option }] of rendered) {
+      if (next.get(id)?.option !== option) option.remove();
+    }
+    let cursor = list.firstChild;
+    for (const { option } of next.values()) {
+      if (cursor === option) cursor = cursor.nextSibling;
+      else list.insertBefore(option, cursor);
+    }
+    rendered = next;
     empty.hidden = rows.length !== 0;
     input.setAttribute('aria-expanded', String(rows.length !== 0));
-    list.scrollTop = 0;
+    if (resetScroll) list.scrollTop = 0;
     const index = rows.findIndex(row => row.command.id === previous);
     select(index, index > 0);
   }
 
+  // Don't layer commands that can replace an in-flight edit over a blocking editor dialog.
   function open(focusTarget = document.activeElement) {
-    if (dialog.open) return;
-    // Don't layer commands that can replace an in-flight edit over a blocking editor dialog.
-    if (hasBlockingDialog()) return;
+    if (!MaweShortcuts.isDialogModalOpen()) showPalette(focusTarget);
+  }
+
+  function showPalette(focusTarget) {
     previousFocus = focusTarget;
     input.value = '';
     render();
     dialog.showModal();
+    list.scrollTop = 0;
     input.focus({ preventScroll: true });
   }
 
@@ -218,11 +290,14 @@ export function initMaweCommandPalette(fileActions) {
     if (!dialog.open || !id) return;
     // A provider or a registration may have changed since the last render.
     const command = registry.list().find(row => row.command.id === id)?.command;
-    if (!command) { render(); return; }
+    if (!command || rows[index].disabledReason || command.subject !== rows[index].command.subject) {
+      render(true);
+      return;
+    }
     close();
     try {
       // Invoke before awaiting to preserve native picker/fullscreen user activation.
-      if (await command.run() !== false) registry.markUsed(command.id);
+      if (await command.run() !== false && !command.subject) registry.markUsed(command.id);
     } catch (error) {
       MaweHint.flashHint(translate('无法执行命令'), 'warning', { error });
     }
@@ -242,14 +317,15 @@ export function initMaweCommandPalette(fileActions) {
   document.addEventListener('mawe:languagechange', refreshShortcutBadge);
   button.addEventListener('click', () => open(button));
   dialog.addEventListener('cancel', event => { event.preventDefault(); close(); });
-  dialog.addEventListener('click', event => { if (event.target === dialog) close(); });
   input.addEventListener('input', () => render());
   list.addEventListener('mousedown', event => { if (event.target.closest('[role="option"]')) event.preventDefault(); });
   list.addEventListener('click', event => {
     const option = event.target.closest('[data-index]');
     if (option) void execute(Number(option.dataset.index));
   });
-  document.addEventListener('mawe:languagechange', () => { if (dialog.open) render(true); });
+  for (const event of ['mawe:languagechange', 'mawe:shortcutchange']) {
+    document.addEventListener(event, () => { if (dialog.open) render(true); });
+  }
 
   function canToggleFrom(event, chord) {
     if (chord === 'Space') {
@@ -273,16 +349,18 @@ export function initMaweCommandPalette(fileActions) {
       && canToggleFrom(event, chord);
     if (!dialog.open && !toggle) return;
     if (toggle) {
-      if (!dialog.open && hasBlockingDialog()) return;
+      if (!dialog.open && MaweShortcuts.isDialogModalOpen()) return;
       event.preventDefault();
       event.stopImmediatePropagation();
-      if (!event.repeat) { if (dialog.open) close(); else open(); }
+      if (!event.repeat) { if (dialog.open) close(); else showPalette(document.activeElement); }
       return;
     }
     event.stopImmediatePropagation();
     if (composing) return;
     const key = event.key;
     if (key === 'Escape') { event.preventDefault(); close(); return; }
+    // Let the close button handle Enter and Space without running a result.
+    if (event.target === closeButton && (key === 'Enter' || key === ' ')) return;
     // Don't fall back to the browser's Save Page command when editor save is isolated.
     if ((event.ctrlKey || event.metaKey) && !event.altKey && key.toLowerCase() === 's') event.preventDefault();
     if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
@@ -300,5 +378,6 @@ export function initMaweCommandPalette(fileActions) {
     MaweBoot, MaweSelection, getCurrentCuePanelTarget, getSubtitleTimelineDuration, MaweSegmentOps, MaweNavPreview,
     MaweCoreState, MaweState, MaweMediaPlayback, MaweProjectSave, MaweServerSave, MaweSettingsPanels, MaweHelpPanel,
   }, document, fileActions);
+  registry.registerProvider(() => cueCommands(translate));
   MaweCommandPalette = Object.freeze({ ...registry, open, close });
 }

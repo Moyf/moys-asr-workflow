@@ -21,8 +21,48 @@ export function initMaweAiSettings() {
   // 最近一次 GET/POST /api/ai/settings 返回的设置视图（含 providers 列表）。
   let serverSettings = null;
   let loadPromise = null;
+  let revision = 0;
+  let draft = false;
+
+  function selectedProvider(settings = serverSettings) {
+    return settings?.providers?.find(item => item.id === settings.providerId);
+  }
+
+  function modelLabel(item = selectedProvider()) {
+    return item?.model ? [item.label || item.id, item.model].join(' · ') : '';
+  }
+
+  function decisionLabel(config) {
+    const item = serverSettings?.providers?.find(provider => provider.id === config.provider);
+    return (item?.label || (config.provider === 'bailian' ? 'Alibaba Cloud' : 'TypeSafe')) + ' · ' + config.model;
+  }
+
+  function acceptSettings(body) {
+    serverSettings = body;
+    document.dispatchEvent?.(new CustomEvent('mawe:ai-settings-updated'));
+    return body;
+  }
 
 
+
+  // Server preferences survive new WebView profiles and changing localhost ports.
+  const config = MaweBoot.SERVER_CONFIG;
+  if (typeof config?.aiPreferences?.aiEnabled === 'boolean') {
+    MaweSettings.EDITOR_SETTINGS.aiEnabled = config.aiPreferences.aiEnabled;
+  }
+  let preferenceWrite = Promise.resolve();
+  function savePreference(name, value) {
+    const patch = { [name]: value };
+    MaweSettings.updateEditorSettings(patch);
+    if (!config?.settingsUrl || !config.requestToken) return;
+    preferenceWrite = preferenceWrite.then(async () => {
+      const response = await MaweHost.server.fetch(config.settingsUrl, {
+        method: 'POST', keepalive: true, headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ requestToken: config.requestToken, aiPreferences: patch }),
+      });
+      if (!response.ok || !(await response.json()).ok) throw new Error();
+    }).catch(() => { document.dispatchEvent(new Event('mawe:ai-preference-error')); });
+  }
 
   function aiEnabled() {
     return MaweSettings.EDITOR_SETTINGS.aiEnabled === true;
@@ -43,7 +83,8 @@ export function initMaweAiSettings() {
   async function fetchSettings({ force = false } = {}) {
     if (!serverAvailable()) return null;
     if (serverSettings && !force) return serverSettings;
-    if (loadPromise) return loadPromise;
+    if (loadPromise && !force) return loadPromise;
+    const request = ++revision;
     loadPromise = MaweHost.server.fetch(AI_SETTINGS_URL, { cache: 'no-store' })
       .then(async (response) => {
         const body = await response.json();
@@ -51,10 +92,10 @@ export function initMaweAiSettings() {
         return body;
       })
       .then((body) => {
-        serverSettings = body;
-        return body;
+        if (request !== revision) return loadPromise || serverSettings;
+        return acceptSettings(body);
       })
-      .finally(() => { loadPromise = null; });
+      .finally(() => { if (request === revision) loadPromise = null; });
     return loadPromise;
   }
 
@@ -71,8 +112,10 @@ export function initMaweAiSettings() {
     if (!response.ok || !body?.ok) {
       throw new Error(body?.error || `保存 AI 设置失败（HTTP ${response.status}）`);
     }
-    serverSettings = body;
-    return body;
+    ++revision;
+    loadPromise = null;
+    if (!('jev' in payload)) draft = false;
+    return acceptSettings(body);
   }
 
 
@@ -195,7 +238,12 @@ export function initMaweAiSettings() {
 
 
   MaweAiSettings = Object.freeze({
-    aiEnabled,
+    selectedProvider,
+    modelLabel,
+    decisionLabel,
+    markEdited() { draft = true; },
+    get hasDraft() { return draft; },
+    aiEnabled, savePreference, flushPreferences: () => preferenceWrite,
     serverAvailable,
     ensureServerAvailable,
     fetchSettings,

@@ -2,7 +2,7 @@ import { test, expect } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
 import { readFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { disableOnboarding, findFreePort, generateWav, getMainTrack, getExtensionTrack, startServer } from './helpers.mjs';
+import { disableOnboarding, downloadProjectCopy, findFreePort, generateWav, getMainTrack, getExtensionTrack, startServer } from './helpers.mjs';
 
 const directory = path.resolve('.artifacts/translation-fixed-track-e2e');
 const python = process.env.MAW_E2E_PYTHON || 'python';
@@ -41,9 +41,7 @@ test('overwritten secondary survives preview, MOSP save/reopen and bilingual SRT
   await page.evaluate(() => MawePlaybackLoop.refreshSubtitlePreview(500, 0));
   await expect(page.locator('#overlay-extension-text')).toContainText('Introduce the API.');
   await expect(page.locator('#cues-container')).not.toContainText('过期译文');
-  await page.locator('#download-json').click();
-  await expect.poll(() => page.evaluate(() => window.__translationSaves.length)).toBe(1);
-  const saved = JSON.parse(await page.evaluate(() => window.__translationSaves[0].text));
+  const saved = await downloadProjectCopy(page);
   expect(getMainTrack(saved).segments).toMatchObject(getMainTrack(translated).segments);
   expect(saved.tracks.filter(track => track.role === 'secondary')).toHaveLength(1);
   expect(getExtensionTrack(saved).id).toBe('fixed-secondary');

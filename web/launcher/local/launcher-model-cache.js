@@ -15,7 +15,7 @@ let cacheInventoryKey = "";
 let cacheInventoryScanId = 0;
 
 function syncCacheInventorySelection() {
-  const modelId = isLocalProvider() ? $("model")?.value || "" : "";
+  const modelId = managedLocalModel()?.id || "";
   const key = JSON.stringify([modelId, state.lang, state.localModelPaths?.[modelId] || "", state.config?.modelCacheRoot || ""]);
   if (cacheInventoryKey === key) return;
   cacheInventoryKey = key;
@@ -25,14 +25,14 @@ function syncCacheInventorySelection() {
 }
 async function scanModelCache() {
   const id = ++cacheInventoryScanId;
-  const modelId = $("model")?.value;
+  const modelId = managedLocalModel()?.id;
   const rows = $("cacheInventoryRows");
-  if (!modelId || !rows || !isLocalProvider()) return;
+  if (!modelId || !rows) return;
   rows.textContent = t("cache_inventory_working");
   let result;
   const modelPath = state.localModelPaths?.[modelId] || "";
   try { result = await bridge("inspect_model_cache", { modelId, modelPath }); } catch {}
-  if (id !== cacheInventoryScanId || modelId !== $("model").value) return;
+  if (id !== cacheInventoryScanId || modelId !== managedLocalModel()?.id) return;
   rows.replaceChildren();
   if (!result?.ok || !Array.isArray(result.rows)) { rows.textContent = t("cache_inventory_error"); return; }
   if (!result.rows.length) { rows.textContent = t("cache_inventory_empty"); return; }

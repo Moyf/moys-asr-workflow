@@ -183,9 +183,18 @@ export function createUtilsModule(dependencies) {
         item = cloneJsonValue(items[Number(run.key.slice(5))]);
       } else {
         const component = components[Number(run.key.slice(9))];
-        item = cloneJsonValue(items[component.start]);
-        item.start = items[component.start].start;
-        item.end = items[component.end].end;
+        const first = items[component.start], last = items[component.end];
+        item = cloneJsonValue(first);
+        item.end = last.end;
+        // A replacement spanning several words inherits both outer boundaries.
+        if (component.start !== component.end) {
+          if (Number.isInteger(first.start_frame) && Number.isInteger(last.end_frame)) {
+            item.end_frame = last.end_frame;
+          } else {
+            delete item.start_frame;
+            delete item.end_frame;
+          }
+        }
       }
       item.text = text;
       reconciled.push(item);

@@ -42,13 +42,11 @@ document.addEventListener('keydown', (event) => {
   event = MaweShortcuts.resolveEvent(event);
   if (event.defaultPrevented || event.isComposing || MaweInlineEdit.editingState || MaweInlineEdit.extensionEditingState
       || isTextEditingTarget(event) || isNativeKeyboardControl(event) || isPlayerKeyboardTarget(event)) return;
-  if (document.querySelector('.modal-mask.show, #ctxmenu.show')
-      || event.target?.closest?.('[role="dialog"], [role="menu"]')) return;
   if (event.ctrlKey || event.altKey || event.metaKey) return;
+  if (!['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', ' '].includes(event.key)) return;
   if (!(MaweCoreState.container.contains(event.target) || MaweNavPreview.navigationOwner === 'cue-list')) return;
-  if (['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', ' '].includes(event.key)) {
-    MaweCueListAnchor.interruptCueListFollowing();
-  }
+  if (MaweShortcuts.isModalOpen() || event.target?.closest?.('[role="dialog"], [role="menu"]')) return;
+  MaweCueListAnchor.interruptCueListFollowing();
 });
 
 

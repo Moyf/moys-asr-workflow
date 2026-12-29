@@ -15,7 +15,7 @@ import copy
 import json
 import re
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Final
 
@@ -32,7 +32,7 @@ from maw.postprocess_ai_cleanup_timeline import parse_timeline, draft_line
 from maw.postprocess_ai_cleanup_diagnostics import CleanupTrace, record_raw_response
 from maw.postprocess_ai_cleanup_review import review_decisions
 from maw.postprocess_ai_cleanup_items import english_hesitation_removal, collapse_echo, scoped_item_ranges, remaining_text, item_text_spans, active_deleted_items
-from maw.postprocess_io import SubtitleArtifact, write_artifacts
+from maw.postprocess_io import SubtitleArtifact, source_digest, verify_source, write_artifacts
 from maw.postprocess_llm import (
     MAX_RESPONSE_ATTEMPTS,
     LlmClientError,
@@ -169,6 +169,7 @@ class AiCleanupRequest:
     notes: str = ""
     review_enabled: bool = False
     generate_comparison: bool = False
+    review: Callable[[dict], dict] | None = field(default=None, repr=False, compare=False)
 
 
 @dataclass(slots=True)
@@ -246,6 +247,21 @@ def run_ai_cleanup(
 ) -> SubtitleArtifact:
     """Run the recording-first cleanup and write ``ai_cleanup`` artifacts."""
 
+    source = request.project_path or request.srt_path
+    digest = script_digest = None
+    if request.review is not None:
+        _raise_if_cancelled(is_cancelled)
+        if source is not None:
+            digest = source_digest(source.expanduser())
+        if request.script_path is not None:
+            script_digest = source_digest(request.script_path.expanduser())
+
+    def verify_inputs() -> None:
+        if source is not None and digest is not None:
+            verify_source(source.expanduser(), digest)
+        if request.script_path is not None and script_digest is not None:
+            verify_source(request.script_path.expanduser(), script_digest)
+
     project, source_project, source_srt = _load_input(
         request.project_path, request.srt_path
     )
@@ -300,11 +316,30 @@ def run_ai_cleanup(
                 reasons[clip_id] = reason
             trace.checkpoint("剪后安全审计本地校验", flags=flags, resolved=resolved, reasons=reasons)
     except LlmClientError as error:
+        if request.review is not None:
+            raise
         raise trace.failure(error) from error
     except Exception as error:
+        if request.review is not None:
+            raise
         trace.status = "中断"
         trace.checkpoint("中断", error=str(error))
         raise
+
+    gate = None
+    if request.review is not None:
+        from maw.review_cleanup import review_cleanup
+
+        # Keep the host callback outside both model retries and plaintext failure traces.
+        _raise_if_cancelled(is_cancelled)
+        verify_inputs()
+        decisions = copy.deepcopy(decisions)
+        gate = review_cleanup(
+            request, project, segments, clips, decisions, resolved, reasons,
+            is_cancelled=is_cancelled,
+        )
+        _raise_if_cancelled(is_cancelled)
+        verify_inputs()
 
     removed_ranges: list[dict[str, object]] = []
     discarded_main_ids: set[str] = set()
@@ -386,29 +421,44 @@ def run_ai_cleanup(
         ai_markers.append(_ai_annotation(segment, "复核", reason))
         stats["pendingReview"] += 1
 
-    if discarded_main_ids:
+    if discarded_main_ids and gate is None:
         _disable_bound_extensions(project, discarded_main_ids)
     if removed_ranges:
         project["gap_remove"] = _build_gap_remove(project, removed_ranges)
     if ai_markers:
         project["markers"] = _build_markers_field(ai_markers, project.get("markers"))
 
-    if is_cancelled is not None and is_cancelled():
+    if gate is not None:
+        _raise_if_cancelled(is_cancelled)
+    elif is_cancelled is not None and is_cancelled():
         raise trace.failure(LlmClientError("操作已取消。", category="cancelled", operation="ai_cleanup"))
 
     warnings = (
         f"文稿来源：{script_path}" if script_path else "无参考文稿：按原始转写整理。",
         f"AI 整理：整段移除 {stats['removed']} 段，局部删减 {stats['editedSegments']} 段 / {stats['removedItems']} 个词项，待核查 {stats['pendingReview']} 段。",
     )
+    extra_project = gate is not None and request.output_mode == OutputMode.SRT and bool(ai_markers or removed_ranges)
+    if extra_project:
+        warnings += ("已同时生成 MOSP 保存标记和可恢复的剪辑，SRT 仅保留字幕文本。",)
+    if gate is not None and not gate.begin_commit():
+        raise LlmClientError("操作已取消。", category="cancelled", operation="ai_cleanup")
     if begin_commit is not None and not begin_commit():
-        raise trace.failure(LlmClientError("操作已取消。", category="cancelled", operation="ai_cleanup"))
+        error = LlmClientError("操作已取消。", category="cancelled", operation="ai_cleanup")
+        if gate is not None:
+            raise error
+        raise trace.failure(error)
+    if gate is not None:
+        _raise_if_cancelled(is_cancelled)
+        if request.script_path is not None:
+            verify_source(request.script_path.expanduser(), script_digest)
     try:
         artifact = write_artifacts(
             project,
             source_project_path=source_project,
             source_srt_path=source_srt,
             operation="ai_cleanup",
-            write_project=request.output_mode in {OutputMode.JSON, OutputMode.BOTH},
+            write_project=extra_project or request.output_mode in {OutputMode.JSON, OutputMode.BOTH},
+            expected_source_digest=digest,
             write_srt=request.output_mode in {OutputMode.SRT, OutputMode.BOTH},
             warnings=warnings,
             output_directory=request.output_directory,
@@ -418,6 +468,8 @@ def run_ai_cleanup(
             comparison_rows=[{ "id": str(segments[c.segment_index]["id"]), "decision": resolved[c.id], "reason": reasons[c.id], "deleteItems": [c.source_item_indices[i] for i in decisions[c.id].get("deleteItems", [])] if resolved[c.id] == DECISION_EDIT else [] } for c in clips],
         )
     except Exception as error:
+        if gate is not None:
+            raise
         trace.status = "写出失败"
         trace.checkpoint("写出失败", error=str(error))
         raise

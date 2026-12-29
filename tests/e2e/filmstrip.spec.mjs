@@ -7,9 +7,9 @@ test.beforeAll(async()=>{
   tempDir=makeTempDir('filmstrip');
   const media=join(tempDir,'synthetic.wav'), project=join(tempDir,'project.json');
   generateWav(media,DURATION_MS/1000); generateProjectJson(project);
-  // Open the fixture's own synthetic.wav and inline peaks. An explicit -m
-  // requests a relink, which intentionally discards unverified waveform data.
-  server=await startServer(project,null,await findFreePort());
+  // An explicit source invalidates unverified inline peaks. Build the real
+  // waveform so filmstrip gestures exercise a populated, trusted timeline.
+  server=await startServer(project,media,await findFreePort(),{ extractWaveform: true });
 });
 test.afterAll(async()=>{await server?.stop();cleanupTempDir(tempDir);});
 

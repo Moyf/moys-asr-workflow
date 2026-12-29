@@ -66,9 +66,10 @@ async function openPlan(page, mode, {configuredRoot, rootAfterRuntime} = {}) {
           window.MAWLauncher.onBackendEvent(step === 'runtime' ? {type:'localRuntimeReady',runtime:{ready:true,status:'ready'}} :
             {type:'modelPrepared', modelId:payload.modelId});
         }, 60);
-        return {ok:true};
+        return {ok:true,taskId:'a'.repeat(32)};
       }
       if (method === 'cancel_local_runtime') {
+        window.cancelledRuntime = payload;
         calls.push('cancel');
         setTimeout(() => window.MAWLauncher.onBackendEvent({type:'localRuntimeCancelled'}), 20);
       }
@@ -77,9 +78,7 @@ async function openPlan(page, mode, {configuredRoot, rootAfterRuntime} = {}) {
   }, {config, mode, configuredRoot, rootAfterRuntime});
   await page.reload();
   await page.waitForFunction(() => document.body.dataset.workflowReady === 'true');
-  await page.locator('#recognitionExpand').click();
-  await page.locator('#provider').selectOption('local');
-  await page.locator('#openLocalModelSettings').click();
+  await page.evaluate(() => window.MAWLauncher.openSettings('localAsrModelSettingsSection'));
   await page.locator('#localPreparePlan summary').click();
   await expect(page.locator('#localPlanRows')).toContainText('ModelScope');
   await expect.poll(() => page.evaluate(() => window.planCalls)).toEqual([]);
@@ -162,6 +161,7 @@ test('cancel leaves subsequent components untouched', async ({page}) => {
   await page.locator('#localPlanRun').click();
   await expect(page.locator('#localPlanStatus')).toHaveText('准备已停止');
   expect(await page.evaluate(() => window.planCalls)).toEqual(['runtime','cancel']);
+  expect(await page.evaluate(() => window.cancelledRuntime)).toEqual({taskId:'a'.repeat(32)});
 });
 test('a completed callback without verified readiness never loops or advertises ready', async ({page}) => {
   await openPlan(page, 'no-progress');

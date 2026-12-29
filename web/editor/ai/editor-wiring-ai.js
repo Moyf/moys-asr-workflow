@@ -1,11 +1,20 @@
+import { wireAiActivity } from './editor-ai-activity.js';
 // AI 功能接线：设置面板事件、进度浮条取消按钮与 MaweAi 公共门面。
 // 门面（aiEnabled / appendContextMenu / begin）供右键菜单与后续任务入口
 // 统一调用；各能力分别委托给 MaweAiSettings 与 MaweAiTasks。
 import { MaweSettings } from '../state/editor-settings.js';
 import { MaweHint } from '../ui/editor-hint.js';
 import { MaweSettingsPanels } from '../ui/editor-settings-panels.js';
+import { wireProjectAiContext } from './editor-project-context.js';
+import { wireSuggestionDrafts } from './editor-ai-drafts.js';
+import { MaweAiPreview } from './editor-ai-preview.js';
+import { wireMoyAssistant } from './editor-assistant.js';
 import { MaweAiSettings } from './editor-ai-settings.js';
 import { MaweAiTasks } from './editor-ai-tasks.js';
+import { MaweAiStructureTasks } from './editor-ai-structure-tasks.js';
+import { wireEditorSpeechRange } from './editor-speech-range.js';
+import { MAWE_I18N } from '../../shared/editor-i18n.js';
+import { wireJevSettings } from '../../shared/jev-settings.js';
 
 export let MaweAi;
 
@@ -38,8 +47,7 @@ export function initMaweAiWiring() {
     }
     try {
       const settings = await MaweAiSettings.fetchSettings({ force: true });
-      if (settings) {
-        MaweAiSettings.fillSettingsPanel();
+      if (settings && !MaweAiSettings.hasDraft) {
         setStatus('');
       }
     } catch (error) {
@@ -60,6 +68,21 @@ export function initMaweAiWiring() {
 
 
   function wireSettingsControls() {
+    document.addEventListener('mawe:ai-preference-error', () => {
+      MaweHint.flashHint(MAWE_I18N.translateText('AI 开关仅在本次生效，未能保存到本机。'), 'warning');
+    });
+    const refreshJev = wireJevSettings(jev => MaweAiSettings.saveSettings({ jev }));
+    const saving = () => element('ai-settings-save')?.matches(':disabled');
+    document.addEventListener('mawe:ai-settings-updated', () => {
+      refreshJev(MaweAiSettings.serverSettings?.jev, false, MaweAiSettings.serverSettings?.providers);
+      if (!saving() && !MaweAiSettings.hasDraft) MaweAiSettings.fillSettingsPanel();
+    });
+    window.addEventListener('focus', () => {
+      if (MaweAiSettings.serverAvailable() && !saving()) void refreshSettingsPanel();
+    });
+    for (const id of ['ai-provider-select', 'ai-base-url-input', 'ai-model-input', 'ai-api-key-input', 'ai-reasoning-select']) {
+      for (const event of ['input', 'change']) element(id)?.addEventListener(event, MaweAiSettings.markEdited);
+    }
     element('editor-settings-tab-ai')?.addEventListener('mawe:settings-tab-activated', () => {
       if (!MaweAiSettings.serverSettings) void refreshSettingsPanel();
     });
@@ -67,8 +90,8 @@ export function initMaweAiWiring() {
     if (toggle) {
       toggle.checked = MaweSettings.EDITOR_SETTINGS.aiEnabled === true;
       toggle.addEventListener('change', () => {
-        MaweSettings.updateEditorSettings({ aiEnabled: toggle.checked });
-        MaweHint.flashHint(toggle.checked ? '已启用 AI 功能' : '已关闭 AI 功能', 'success');
+        MaweAiSettings.savePreference('aiEnabled', toggle.checked);
+        MaweHint.flashHint(MAWE_I18N.translateText(toggle.checked ? '已启用内置 AI 功能' : '已关闭内置 AI 功能；外部访问需另行撤销授权'), 'success');
       });
     }
 
@@ -127,12 +150,15 @@ export function initMaweAiWiring() {
 
 
   wireSettingsControls();
+  wireEditorSpeechRange();
+  wireProjectAiContext();
+  const openAssistant = wireMoyAssistant(openSettings);
+  wireSuggestionDrafts(MaweAiPreview);
+  wireAiActivity();
   // 启动即预取一次设置：右键菜单与后续任务入口可用 provider 列表判断状态；
   // file:// 打开时 fetchSettings 返回 null，静默跳过。
   if (MaweAiSettings.serverAvailable()) {
-    MaweAiSettings.fetchSettings().then((settings) => {
-      if (settings) MaweAiSettings.fillSettingsPanel();
-    }).catch((error) => setStatus(error.message || String(error), true));
+    void refreshSettingsPanel();
   }
 
 
@@ -140,8 +166,12 @@ export function initMaweAiWiring() {
   // 公共门面：右键菜单等外部模块只感知 MaweAi，不直接依赖两个子门面。
   MaweAi = Object.freeze({
     aiEnabled: () => MaweAiSettings.aiEnabled(),
+    tryAutoMerge: MaweAiStructureTasks.tryAutoMerge,
     serverAvailable: () => MaweAiSettings.serverAvailable(),
+    canFillTiming: targets => Boolean(MaweAiStructureTasks?.missingTimingTargets(targets).length),
+    fillTiming: targets => MaweAiStructureTasks?.runTimecodeItems(targets, true),
     openSettings,
+    openAssistant,
     appendContextMenu: (container, targets) => MaweAiTasks.appendContextMenu(container, targets),
     begin: (kind, payload, label) => MaweAiTasks.begin(kind, payload, label),
   });

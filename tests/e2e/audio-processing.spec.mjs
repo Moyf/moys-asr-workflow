@@ -116,6 +116,8 @@ test('replacing media releases old players and preserves audible project gain', 
     const name = `replacement-${i}.wav`;
     await page.locator('#load-media-file').setInputFiles({ name, mimeType: 'audio/wav', buffer: tone });
     await expect(page.locator('#media-name')).toHaveText(name);
+    // The picker stays busy until the replacement's silent save completes.
+    await page.waitForFunction(() => !MaweServerSave.projectSaveInFlight && !MaweServerSave.projectImportDirty);
   }
   await expect.poll(async () => {
     await page.requestGC();

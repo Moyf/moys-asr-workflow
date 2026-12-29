@@ -9,13 +9,21 @@ source: "docs/user/FAQ.md"
 
 安装与第一次转写见 [工作流](../workflow/)，配置字段见 [服务商配置](../providers/)。
 
+Windows 启动与媒体功能的依赖见 [Windows 运行依赖](https://github.com/Moyf/moys-asr-workflow/blob/main/docs/user/WINDOWS_DEPENDENCIES.md)。
+
+## Windows 启动时提示无法使用 WebView2
+
+Launcher 需要 Microsoft Edge WebView2 Runtime。在 Windows 10 或 11 上，请从 [微软下载页面](https://developer.microsoft.com/microsoft-edge/webview2/) 安装 Evergreen Standalone Installer 对应系统架构的版本，然后重新启动 MAW。已安装但仍失败时，请查看提示中的诊断日志；运行组件或系统环境也可能导致初始化失败。
+
+Windows 7 的兼容性尚未验证，不能保证安装旧版 WebView2 后 MAW 可以运行。项目要求 Python 3.11 或更新版本，而 [Python 3.11 不支持 Windows 7](https://docs.python.org/3.11/using/windows.html)。[微软当前的 WebView2 系统支持范围](https://learn.microsoft.com/microsoft-edge/webview2/)从 Windows 10 起；仅安装旧版 Runtime 不能解决其他运行组件和前端兼容问题。
+
 ## Windows 启动时报 Python.Runtime 错误
 
-`Python.Runtime.dll` 或 `Python.Runtime.Loader.Initialize` 可能由下载文件的安全标记阻止 DLL 加载，实例见 [Issue #40](https://github.com/Moyf/moys-asr-workflow/issues/40)。
+`Python.Runtime.dll` 或 `Python.Runtime.Loader.Initialize` 可能由下载文件的安全标记阻止 DLL 加载，实例见 [Issue #40](https://github.com/Moyf/moys-asr-workflow/issues/40)。无需安装 Python 或从网上单独下载 DLL。
 
 1. 在原始 ZIP 的属性中选择「解除锁定 / Unblock」。
 2. 将旧解压目录移走，再把已解除锁定的 ZIP 解压到新目录。
-3. 保留完整目录，从其中启动 `MAW.exe`，不要只复制可执行文件。
+3. 保留完整目录，从其中启动 `MAW-Starlight-Portable.exe`，不要只复制可执行文件。
 
 没有解除锁定选项时，可重新下载或换可靠解压软件。只有错误明确指向旧系统的 .NET Framework 时才检查 Framework 4.8，现代 .NET Runtime 不能直接替代它。
 
@@ -27,7 +35,7 @@ macOS 从 Finder 启动不一定继承终端 PATH。程序会尝试 Homebrew 路
 
 ## Key 已填写但提示未配置
 
-确认保存到了当前入口读取的 `.env`：源码在仓库根目录，打包版优先应用程序同目录，再回退用户数据目录。不是 `.env.example`，也没有被同名环境变量覆盖。不要为排错打印完整 Key。
+确认保存到了当前入口读取的 `.env`：源码默认在仓库根目录，Windows 安装版和 macOS 应用使用 2.0 的用户数据目录，Windows 便携版优先使用程序旁已有的密钥文件。详见[配置位置](../providers/)。确认没有误用 `.env.example` 或被同名环境变量覆盖。不要为排错打印完整 Key。
 
 ## Qwen / Fun-ASR 返回 403，或任务上传失败
 
@@ -45,7 +53,7 @@ macOS 从 Finder 启动不一定继承终端 PATH。程序会尝试 Homebrew 路
 
 MAW 需要 `segments` / `words` 时间戳，纯 `{ "text": "..." }` 不足以生成可靠字幕。检查接口支持的 response_format、模型 ID 与增强参数。OpenRouter 的公开 CLI 模型名必须填完整前缀；其他服务使用其实际模型 ID。
 
-`MAW.exe` 不接受底层 OpenAI 脚本的 `--prompt`、`--keyword`、`--diarize`。参数边界见 [CLI](../cli/)。
+`MAW-Starlight-Portable.exe` 不接受底层 OpenAI 脚本的 `--prompt`、`--keyword`、`--diarize`。参数边界见 [CLI](../cli/)。
 
 ## 转写没有结果，或录屏选错音轨
 

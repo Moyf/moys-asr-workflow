@@ -3,6 +3,7 @@
  const collect=map=>Object.fromEntries(Object.entries(map).map(([id,field])=>[id,by(id)[field]]));
  let keys={};
  window.addEventListener('message',e=>{
+  if(e.source===parent && e.data?.selectReviewMedia) by('dropZone').click();
   if(e.source!==parent||e.data?.studio!=='show')return;
   const {plan,replay,batch}=e.data;
   keys=plan.keys;

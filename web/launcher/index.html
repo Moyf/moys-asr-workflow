@@ -33,13 +33,24 @@
     }
   </style>
   <link rel="stylesheet" href="launcher.css">
+  <link rel="stylesheet" href="choices.css">
+  <link rel="stylesheet" href="transcription.css">
+  <link rel="stylesheet" href="workbench.css">
+  <link rel="stylesheet" href="../shared/jev-settings.css">
+  <link rel="stylesheet" href="../shared/window-frame.css">
   <link rel="stylesheet" href="../shared/new-feats/gallery.css">
 </head>
 <body>
   <!-- 段落标题序号用 SVG keycap 徽章：彩色 emoji 序号依赖系统 emoji 字体完整覆盖
        U+FE0F/U+20E3，部分 Linux 发行版会渲染成「3x」，改为 SVG 后全平台一致。 -->
   <svg class="keycap-sprite" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
-    <symbol id="keycap-1" viewBox="0 0 64 64"><circle class="keycap-bg media-keycap-bg" cx="32" cy="32" r="32"></circle><text class="keycap-num media-keycap-num" x="32" y="44" text-anchor="middle" font-size="38.4" font-weight="700">1</text></symbol>
+    <symbol id="keycap-1" viewBox="0 0 64 64"><rect class="keycap-bg" x="3" y="3" width="58" height="58" rx="16"></rect><text class="keycap-num" x="32" y="44" text-anchor="middle" font-size="34" font-weight="700">1</text></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="i-grip" viewBox="0 0 24 24"><circle cx="9" cy="6" r="1"/><circle cx="15" cy="6" r="1"/><circle cx="9" cy="12" r="1"/><circle cx="15" cy="12" r="1"/><circle cx="9" cy="18" r="1"/><circle cx="15" cy="18" r="1"/></symbol>
+    <symbol id="i-film" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 4v16M17 4v16M3 9h4M3 15h4M17 9h4M17 15h4"/></symbol>
+    <symbol id="i-chev" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+    <symbol id="i-key" viewBox="0 0 24 24"><circle cx="8" cy="15" r="4"/><path d="m10.8 12.2 9.2-9.2M17 6l3 3M15 8l2 2"/></symbol>
+    <symbol id="i-edit" viewBox="0 0 24 24"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></symbol>
     <symbol id="keycap-2" viewBox="0 0 64 64"><rect class="keycap-bg" x="3" y="3" width="58" height="58" rx="16"></rect><text class="keycap-num" x="32" y="44" text-anchor="middle" font-size="34" font-weight="700">2</text></symbol>
     <symbol id="keycap-3" viewBox="0 0 64 64"><rect class="keycap-bg" x="3" y="3" width="58" height="58" rx="16"></rect><text class="keycap-num" x="32" y="44" text-anchor="middle" font-size="34" font-weight="700">3</text></symbol>
     <symbol id="keycap-4" viewBox="0 0 64 64"><rect class="keycap-bg" x="3" y="3" width="58" height="58" rx="16"></rect><text class="keycap-num" x="32" y="44" text-anchor="middle" font-size="34" font-weight="700">4</text></symbol>
@@ -54,6 +65,7 @@
       <feMerge><feMergeNode/><feMergeNode in="SourceGraphic"/></feMerge>
     </filter>
     <symbol id="i-mic" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></symbol>
+    <symbol id="i-workbench" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/></symbol>
     <symbol id="i-stack" viewBox="0 0 24 24"><path d="M12 3 3 8l9 5 9-5-9-5zM3 13l9 5 9-5"/></symbol>
     <symbol id="i-tool" viewBox="0 0 24 24"><path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.6 2.6-2.4-.6-.6-2.4z"/></symbol>
     <symbol id="i-doc" viewBox="0 0 24 24"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6M8 13h8M8 17h5"/></symbol>
@@ -78,16 +90,27 @@
     <symbol id="i-language" viewBox="0 0 24 24"><path d="M3 5h12M9 3v2M5 5c0 6 7 10 7 10M13 5c0 6-7 10-10 10M14 21l4-10 4 10M15.5 17h5"/></symbol>
     <symbol id="i-music" viewBox="0 0 24 24"><path d="M9 18V5l12-2v13M9 8l12-2"/><ellipse cx="6" cy="18" rx="3" ry="2"/><ellipse cx="18" cy="16" rx="3" ry="2"/></symbol>
     <symbol id="i-wave" viewBox="0 0 24 24"><path d="M3 10v4M7 6v12M12 3v18M17 7v10M21 10v4"/></symbol>
+    <symbol id="i-palette" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="8" cy="10" r="1"/><circle cx="12" cy="7" r="1"/><circle cx="16" cy="10" r="1"/><path d="M12 21a3 3 0 0 1 0-6h2"/></symbol>
+    <symbol id="i-bell" viewBox="0 0 24 24"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9M10 21h4"/></symbol>
     <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 7V4h6l3 3h9v13H3z"/></symbol>
     <symbol id="i-x" viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"></circle><path d="m15 15 6 6"></path></symbol>
+    <symbol id="i-external" viewBox="0 0 24 24"><path d="M13 4h7v7m0-7L10 14M9 5H4v15h15v-5"></path></symbol>
     <symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 16V4M7 9l5-5 5 5M4 16v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/></symbol>
   </svg>
   <main class="shell" inert aria-busy="true">
     <nav id="appNav" class="app-nav" aria-label="主导航" data-i18n-aria-label="nav_label">
-      <img class="nav-logo" src="../../assets/show.webp" alt="" aria-hidden="true">
+      <button id="navWorkbench" class="nav-item" type="button" data-nav-page="workbench" data-i18n-title="workbench_title" title="工作台"><svg class="i" aria-hidden="true"><use href="#i-workbench"></use></svg><span data-i18n="workbench_title">工作台</span></button>
       <button id="navTranscribe" class="nav-item active" type="button" data-nav-page="transcribe" aria-current="page"><svg class="i" aria-hidden="true"><use href="#i-mic"></use></svg><span data-i18n="nav_transcribe">转写</span></button>
       <button id="navBatch" class="nav-item" type="button" data-nav-page="batch"><svg class="i" aria-hidden="true"><use href="#i-stack"></use></svg><span data-i18n="nav_batch">批量</span><span id="navBatchCount" class="nav-badge hidden" aria-live="polite"></span></button>
       <button id="navToolbox" class="nav-item" type="button" data-nav-page="toolbox"><svg class="i" aria-hidden="true"><use href="#i-tool"></use></svg><span data-i18n="nav_toolbox">工具箱</span></button>
+      <button id="navAI" class="nav-item" type="button" data-nav-page="ai" data-i18n-title="redesign_ai_group">
+        <svg class="i" viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M10 5C11.3 10.7 12.3 11.7 18 13C12.3 14.3 11.3 15.3 10 21C8.7 15.3 7.7 14.3 2 13C7.7 11.7 8.7 10.7 10 5Z"/>
+          <path d="M19 2v6m-3-3h6"/>
+        </svg>
+        <span data-i18n="nav_ai">AI</span>
+      </button>
       <button id="navProjects" class="nav-item" type="button" data-nav-page="projects"><svg class="i" aria-hidden="true"><use href="#i-doc"></use></svg><span data-i18n="nav_projects">工程</span></button>
       <div class="nav-spacer"></div>
       <div class="help-wrap">
@@ -108,7 +131,7 @@
     </nav>
     <div class="app-main">
     <header class="topbar">
-      <div class="wordmark">Moy's ASR Workflow <span class="version" id="appVersion">v2.0.0-beta.1</span></div>
+      <div class="wordmark"><span class="app-name">Moy's ASR Workflow</span><span class="app-initials" aria-hidden="true">MAW</span> <span class="version" id="appVersion">v2.0.0-beta.1</span></div>
       <span id="demoBadge" class="demo-badge hidden" data-i18n="demo_mode">演示模式</span>
       <span class="topbar-spacer"></span>
       <button id="launcherUpdateBadge" class="ghost small release-badge" type="button" aria-haspopup="dialog" hidden></button>
@@ -117,6 +140,47 @@
       <button id="themeToggle" class="topbar-icon" type="button" data-i18n-title="theme_toggle" data-i18n-aria-label="theme_toggle" title="切换主题" aria-label="切换主题"><svg class="i" aria-hidden="true"><use href="#i-sun"></use></svg></button>
     </header>
     <section id="pageOnboarding" class="page hidden" data-page="onboarding" aria-labelledby="guideTitle"></section>
+    <section id="pageWorkbench" class="page hidden" data-page="workbench" aria-labelledby="workbenchTitle">
+      <div class="page-scroll workbench">
+        <img class="workbench-logo" src="../../assets/show.webp" width="136" height="136" alt="" draggable="false">
+        <header class="page-header">
+          <h2 id="workbenchTitle" class="page-title" tabindex="-1" data-i18n="workbench_heading">你手头有什么？</h2>
+          <p class="page-sub" data-i18n="workbench_intro">先选素材，再进入对应的工作流程。常用工具仍可从侧栏直达。</p>
+        </header>
+        <div class="workbench-grid">
+          <button type="button" class="card workbench-tile" data-intent="recording">
+            <svg class="i" aria-hidden="true"><use href="#i-mic"></use></svg>
+            <span><strong data-i18n="workbench_recording">只有录音或视频</strong><small data-i18n="workbench_recording_desc">听写实际录音。适合即兴口播、访谈或直播。</small></span>
+          </button>
+          <button type="button" class="card workbench-tile" data-intent="script">
+            <svg class="i" aria-hidden="true"><use href="#i-doc"></use></svg>
+            <span><strong data-i18n="workbench_script">顺序念完的文稿和录音</strong><small data-i18n="workbench_script_desc">以文稿为准，为每句定位。不挑重录，不改文稿。</small></span>
+          </button>
+          <button type="button" class="card workbench-tile" data-intent="retakes">
+            <svg class="i" aria-hidden="true"><use href="#i-play"></use></svg>
+            <span><strong data-i18n="workbench_retakes">有文稿，也有重读或漏读</strong><small data-i18n="workbench_retakes_desc">先听写实际录音，再试听、选择保留哪一遍。</small></span>
+          </button>
+          <button type="button" class="card workbench-tile" data-intent="project" aria-expanded="false" aria-controls="workbenchProjectOptions">
+            <svg class="i" aria-hidden="true"><use href="#i-folder"></use></svg>
+            <span><strong data-i18n="workbench_project">已有字幕或工程</strong><small data-i18n="workbench_project_desc">直接在编辑器继续，不必再次转写。</small></span>
+          </button>
+        </div>
+        <div id="workbenchProjectOptions" class="card workbench-summary hidden">
+          <strong data-i18n="workbench_project_next">选择文件类型</strong>
+          <div class="workbench-actions"><button id="workbenchPickProject" type="button" class="primary" data-i18n="workbench_open_project">选择工程</button> <button id="workbenchImportCaptions" type="button" class="ghost" data-i18n="workbench_open_import">在编辑器导入字幕</button></div>
+        </div>
+        <div id="workbenchContinue" class="card workbench-summary hidden">
+          <div><strong data-i18n="workbench_resume">继续最近打开的工程</strong><p class="hint" id="workbenchProjectName"></p></div>
+          <button id="workbenchResumeButton" type="button" class="ghost" data-i18n="workbench_resume_button">继续编辑</button>
+        </div>
+        <div class="card workbench-summary">
+          <div><strong data-i18n="workbench_try">先用示例试一下</strong><p class="hint" data-i18n="workbench_try_desc">无需密钥或下载模型。每次打开一份新副本，可改字、撤销和导出。</p></div>
+          <button id="workbenchOpenSample" type="button" class="ghost" data-i18n="workbench_sample">打开示例</button>
+        </div>
+        <p class="hint" id="workbenchStatus" role="status"></p>
+      </div>
+    </section>
+    <div id="webviewEditorFeedback"></div>
     <section id="pageTranscribe" class="page" data-page="transcribe">
     <div class="shell-scroll">
 
@@ -136,8 +200,15 @@
         </span>
         <span id="transcriptionArtworkLabel" data-i18n="redesign_state_empty">选择媒体，开始制作字幕</span>
       </div>
-      <div id="selectedMediaSummary" class="selected-media-summary hidden"><svg class="i" aria-hidden="true"><use href="#i-doc"></use></svg><strong id="selectedMediaName"></strong><button id="replaceMedia" class="inline-link" type="button" data-i18n="redesign_replace_media">更换</button>
-        <button id="clearMedia" class="inline-link" type="button" data-i18n="redesign_clear_media">移除</button></div>
+      <div id="selectedMediaSummary" class="selected-media-summary hidden">
+        <div class="asr-thumb"><svg class="i" aria-hidden="true"><use href="#i-film"></use></svg></div>
+        <div class="asr-media-info">
+          <button id="toggleMediaPath" type="button" class="inline-link asr-media-name" aria-controls="asrMediaPath" aria-expanded="false" data-i18n-title="asr_media_path"><strong id="selectedMediaName"></strong></button>
+          <div id="mediaProperties" class="asr-media-meta"></div>
+        </div>
+        <button id="replaceMedia" class="inline-link" type="button" data-i18n="redesign_replace_media">更换</button>
+        <button id="clearMedia" class="inline-link" type="button" data-i18n-title="redesign_clear_media" data-i18n-aria-label="redesign_clear_media"><svg class="i" aria-hidden="true"><use href="#i-x"></use></svg></button>
+      </div>
       <div class="mode-switch-row">
         <div class="segmented" role="group" aria-label="转写模式" data-i18n-aria-label="mode_label">
           <button type="button" class="segment active" id="singleMode" aria-pressed="true" data-i18n="mode_single">单文件</button>
@@ -157,7 +228,7 @@
         </span>
       </button>
       <div id="singleMediaFields" class="hidden">
-      <div class="field">
+      <div id="asrMediaPath" class="field" hidden>
         <label for="mediaPath" data-i18n="media">媒体文件</label>
         <div class="path-row">
           <input id="mediaPath" type="text" autocomplete="off">
@@ -168,12 +239,18 @@
       </div>
       <div id="audioTrackField" class="field audio-track-field hidden">
         <label for="audioTrack" data-i18n="audio_track">音轨</label>
-        <select id="audioTrack" aria-describedby="audioTrackHint"></select>
+        <div class="asr-media-control">
+          <select id="audioTrack" aria-describedby="audioTrackHint"></select>
+          <svg class="i" aria-hidden="true"><use href="#i-chev"></use></svg>
+        </div>
         <p id="audioTrackHint" class="hint" data-i18n="audio_track_hint">这个文件有多条音轨，请选择一条。</p>
       </div>
       <div class="field">
         <label for="srtPath" data-i18n="srt_output">SRT 输出</label>
-        <input id="srtPath" type="text" autocomplete="off">
+        <div class="asr-media-control">
+          <input id="srtPath" type="text" autocomplete="off">
+          <button id="editOutputDirectory" class="inline-link" type="button" data-i18n-aria-label="asr_choose_output" data-i18n-title="asr_choose_output"><svg class="i" aria-hidden="true"><use href="#i-folder"></use></svg></button>
+        </div>
         <p id="srtPathError" class="field-error"></p>
         <p id="srtPathNotice" class="hint warn hidden" aria-live="polite"></p>
       </div>
@@ -183,287 +260,105 @@
         <span data-i18n="generate_html">同时生成单文件版网页编辑器（html）</span>
       </label>
       </div>
-      <div id="batchMediaFields" class="batch-media hidden">
-        <div class="batch-toolbar">
-          <div>
-            <strong data-i18n="batch_queue">文件队列</strong>
-            <span id="batchQueueCount" class="batch-count" aria-live="polite">0</span>
-          </div>
-          <div class="batch-toolbar-actions">
-            <button id="batchAddFiles" class="ghost" type="button" data-i18n="batch_add">添加文件</button>
-            <button id="batchClear" class="ghost" type="button" data-i18n="batch_clear">清空</button>
-          </div>
-        </div>
-        <p class="hint" data-i18n="batch_drop_hint">处理多个文件，所有文件共用下方识别设置。</p>
-        <p id="batchDropNotice" class="hint warn hidden" aria-live="polite"></p>
-        <div id="batchQueue" class="batch-queue" role="list" aria-label="批量转写队列" data-i18n-aria-label="batch_queue_label"></div>
-        <div id="batchEmpty" class="batch-empty" data-i18n="batch_empty">尚未添加媒体文件。</div>
-        <label class="check-field batch-srt-only" for="batchSrtOnly">
-          <input id="batchSrtOnly" type="checkbox">
-          <span data-i18n="batch_srt_only">只生成字幕</span>
-        </label>
-      </div>
     </section>
 
     <section id="recognitionCard" class="card" aria-labelledby="settingsTitle">
-      <h2 id="settingsTitle"><svg class="keycap" aria-hidden="true"><use href="#keycap-2"></use></svg><span data-i18n="recognition">识别设置</span></h2>
-      <div class="recognition-summary-row"><div id="recognitionSummary" class="summary-chips" aria-live="polite"></div><button id="recognitionExpand" class="inline-link" type="button" aria-expanded="false" aria-controls="recognitionSettingsBody" data-i18n="redesign_expand_settings">展开全部设置</button></div>
+      <div class="asr-title">
+        <h2 id="settingsTitle"><svg class="keycap" aria-hidden="true"><use href="#keycap-2"></use></svg><span data-i18n="recognition">识别设置</span></h2>
+        <div class="asr-preset-controls">
+          <button id="asrPresetChoice" type="button" popovertarget="asrPresetMenu" aria-haspopup="true">
+            <span id="currentAsrPresetName"></span><span id="currentAsrPresetModified" class="asr-dirty hidden" aria-hidden="true"></span>
+          </button>
+          <button id="manageAsrPresets" class="ghost small" type="button" data-i18n="asr_preset_manage" data-i18n-aria-label="preset_manage">管理</button>
+          <div id="asrPresetMenu" popover="auto" role="group" data-i18n-aria-label="preset_manage_title">
+            <div id="asrPresetChoices"></div>
+            <button id="updateCurrentAsrPreset" class="hidden" type="button" data-i18n="preset_update">更新预设</button>
+            <button id="saveAsrPresetAs" type="button" data-i18n="asr_save">存为预设…</button>
+          </div>
+        </div>
+      </div>
+      <p id="asrPresetStatus" class="hint hidden" role="status" aria-live="polite"></p>
+      <div class="recognition-summary-row">
+        <strong data-i18n="asr_model">转写模型</strong>
+        <div id="recognitionSummary" class="summary-chips" aria-live="polite"></div>
+        <button id="asrConfigure" class="inline-link" type="button" aria-haspopup="dialog" aria-controls="asrModelSheet" data-i18n-aria-label="asr_configure" data-i18n="auto_configure">配置</button>
+      </div>
+      <div class="asr-task-row multi-asr-header">
+        <strong><label for="multiAsrEnabled" data-multi-copy="title">多 ASR 转写</label></strong>
+        <span id="multiAsrSummary" class="asr-task-overview" aria-live="polite"></span>
+        <input type="checkbox" id="multiAsrEnabled" class="auto-head-switch" aria-controls="multiAsrOptions">
+      </div>
+      <fieldset id="multiAsrOptions" hidden>
+        <legend data-multi-copy="legend">识别与分歧处理</legend>
+        <div id="multiAsrSources"></div>
+        <button type="button" id="multiAsrAdd" class="inline-link" data-multi-copy="add">＋ 添加模型</button>
+        <div class="multi-asr-field">
+          <label for="multiAsrJudge" data-multi-copy="judge">分歧判断</label>
+          <select id="multiAsrJudge"></select>
+        </div>
+        <div class="multi-asr-field">
+          <label for="multiAsrWords" data-multi-copy="words">参考热词</label>
+          <textarea id="multiAsrWords" rows="2" maxlength="2000" spellcheck="false" placeholder="MAW, Moy, Orca"></textarea>
+        </div>
+        <p class="hint" data-multi-copy="note">每路独立转写并保留原稿。仅向判断模型发送分歧片段和热词。云端服务分别计费。</p>
+        <p class="hint" id="multiAsrWarning" role="alert"></p>
+      </fieldset>
+      <div class="asr-task-row asr-disclosure">
+        <strong data-i18n="asr_settings">转写配置</strong>
+        <span id="asrOptionsSummary" class="asr-task-overview"></span>
+        <button id="recognitionExpand" class="inline-link" type="button" aria-expanded="false" aria-controls="recognitionSettingsBody" data-i18n-aria-label="asr_settings">展开</button>
+      </div>
       <div id="recognitionSettingsBody" class="hidden">
-      <div class="provider-row">
-        <div class="field provider-field">
-          <label for="provider" data-i18n="provider">识别方式</label>
-          <select id="provider"></select>
-        </div>
-        <label class="check-field" for="testRun" data-i18n-title="test_run_title">
-          <input id="testRun" type="checkbox">
-          <span data-i18n="test_run">快速测试</span>
-        </label>
-      </div>
-      <div id="localRuntimeCheckField" class="field hidden"><div class="local-status-row"><p id="localRuntimeCheckStatus" class="local-status" aria-live="polite"></p><button id="openLocalRuntimeSettings" class="inline-link" type="button" data-i18n="local_runtime_view_settings">在 ⚙️ 设置中查看</button></div></div>
-      <p id="providerNote" class="hint warn hint-callout hidden" aria-live="polite"></p>
-      <p id="testRunHint" class="hint hidden" data-i18n="test_run_override">快速测试模式：只转写前 2 分钟内容</p>
-      <div id="modelField" class="field">
-        <label for="model" data-i18n="model">模型</label>
-        <select id="model"></select>
-        <p id="modelNote" class="hint"></p>
-      </div>
-      <div id="customAsrFields" class="field hidden">
-        <div class="field">
-          <label for="openaiBaseUrl" data-i18n="custom_asr_base_url">ASR Base URL</label>
-          <input id="openaiBaseUrl" type="url" autocomplete="off" data-i18n-placeholder="custom_asr_base_url_placeholder">
-          <p class="hint" data-i18n="custom_asr_base_url_hint">默认使用 OpenAI 官方地址；程序会请求 /audio/transcriptions。</p>
-          <p id="openaiBaseUrlError" class="field-error"></p>
-        </div>
-        <div id="openaiModelField" class="field">
-          <label for="openaiModel" data-i18n="custom_asr_model">ASR 模型名</label>
-          <input id="openaiModel" type="text" autocomplete="off" data-i18n-placeholder="custom_asr_model_placeholder">
-          <p class="hint" data-i18n="custom_asr_model_hint">填写中转站控制台提供的模型名。</p>
-          <p id="openaiModelError" class="field-error"></p>
-        </div>
-      </div>
-      <div id="apiKeyField" class="field">
-        <label for="apiKey" data-i18n="key">API Key</label>
-        <div class="path-row key-row">
-          <input id="apiKey" type="password" autocomplete="off">
-          <button id="testSaveSettings" class="ghost" type="button" aria-describedby="keyProbeFeedback" data-i18n-title="test_save_key_hint" data-i18n="test_save_key">测试并保存</button>
-          <button id="saveSettings" class="ghost" type="button" data-i18n="save_key">保存</button>
-        </div>
-        <div id="keyProbeFeedback" class="hint" role="status" aria-live="polite" aria-atomic="true">
-          <span id="keyProbeText"></span>
-          <button id="keyProbeDocs" class="inline-link hidden" type="button" data-i18n="key_probe_docs">查看官方文档 ↗</button>
-        </div>
-        <p id="keyStatus" class="hint">未配置密钥</p>
-        <p class="hint key-hint-callout"><span data-i18n="key_hint_prefix">在</span> <button id="openKeyUrl" class="inline-link" type="button">千问AI平台</button><span id="openKeyHintOr" class="hidden" data-i18n="openai_key_hint_or"> 或 </span><button id="openRouterKeyUrl" class="inline-link hidden" type="button" data-i18n="openrouter">OpenRouter</button> <span id="keyHintSuffix" data-i18n="key_hint_suffix">获取或查看 API Key ↗</span><span id="mossCreditsHint" class="hidden"><span data-i18n="moss_credits_hint_prefix">在</span> <button id="mossCreditsUrl" class="inline-link" type="button">MOSS Create</button> <span data-i18n="moss_credits_hint_suffix">可领取免费积分 ↗</span></span></p>
-        <p id="apiKeyError" class="field-error"></p>
-      </div>
-      <div id="localModelSettingsEntry" class="field hidden">
-        <p class="hint local-model-settings-hint"><span data-i18n="local_model_settings_hint_prefix">本地模型的下载和缓存可以在 </span><button id="openLocalModelSettings" class="inline-link" type="button" data-i18n="local_model_settings_open">AI 模型</button><span data-i18n="local_model_settings_hint_suffix"> 中管理。</span></p>
-      </div>
-      <div id="advancedCard" class="sub-accordion collapsed">
-        <div class="advanced-header">
-        <button id="advancedToggle" class="accordion-header" type="button"><span class="chevron">▸</span><span data-i18n="advanced">高级选项</span></button>
-          <div class="advanced-preset-actions">
-            <span class="asr-preset-current"><span id="currentAsrPresetPrefix" data-i18n="preset_current">当前预设：</span><span id="currentAsrPresetName" data-i18n="preset_unselected">当前未选择预设</span><em id="currentAsrPresetModified" class="hidden">*</em></span>
-            <button id="updateCurrentAsrPreset" class="ghost small hidden" type="button" data-i18n="preset_update">更新预设</button>
-            <button id="manageAsrPresets" class="ghost small" type="button" data-i18n="preset_manage">预设管理</button>
-          </div>
-        </div>
-        <p id="asrPresetStatus" class="hint hidden" role="status" aria-live="polite"></p>
-        <div class="collapse-body">
-          <div id="advancedOptionsGrid" class="grid-two">
-            <div id="advancedParamsGroup" class="adv-group">
-              <h3 data-i18n="advanced_params">识别参数</h3>
-              <div class="advanced-col">
-                <div id="localDeviceField" class="field hidden"><label for="localDevice" data-i18n="local_device">设备</label><select id="localDevice"><option value="auto" data-i18n="device_auto">自动</option><option value="cpu" data-i18n="device_cpu">CPU</option><option value="cuda" data-i18n="device_cuda">CUDA</option><option value="mps" id="localDeviceMps" hidden disabled>MPS</option></select></div>
-                <div id="fireRedPuncField" class="field hidden"><label for="fireRedPunc" data-i18n="firered_punc">自动加标点</label><select id="fireRedPunc"><option value="none" data-i18n="firered_punc_none">不使用</option><option value="ct-punc" data-i18n="firered_punc_ct_punc" selected>使用 ct-punc</option></select></div>
-                <div id="recognitionAlignmentModelField" class="field hidden">
-                  <label for="recognitionAlignmentModel" data-i18n="recognition_alignment_model">对齐模型</label>
-                  <select id="recognitionAlignmentModel">
-                    <option value="" data-i18n="alignment_model_none">不调用</option>
-                  </select>
-                  <p id="recognitionAlignmentModelStatus" class="hint" aria-live="polite"></p>
-                  <p class="hint" data-i18n="recognition_alignment_model_hint">模型不带时间码时，用对齐模型将它补齐。</p>
-                  <p id="recognitionAlignmentModelError" class="field-error"></p>
-                </div>
-                <p id="dashscopeRegionHint" class="hint hidden"><span data-i18n="dashscope_region_hint_prefix">仅使用中国大陆以外的百炼服务时，才需前往 </span><button id="openDashscopeRegionSettings" class="inline-link" type="button" data-i18n="dashscope_region_hint_link">⚙️ 设置 → AI 模型</button><span data-i18n="dashscope_region_hint_suffix"> 配置服务地域。</span></p>
+        <div id="advancedOptionsGrid" class="grid-two">
+          <div class="adv-group asr-output">
+            <div class="misc-options-grid" role="group" data-i18n-aria-label="asr_options">
+            <div id="generateKeyframesField" class="misc-option">
+              <div class="misc-option-copy">
+                <label class="misc-option-label" for="generateKeyframes" data-i18n="asr_frames">生成缩略图</label>
+                <p id="generateKeyframesHint" class="hint" data-i18n="asr_frames_hint">在编辑器时间轴上预览视频画面。</p>
               </div>
+              <input id="generateKeyframes" type="checkbox" class="auto-head-switch" aria-describedby="generateKeyframesHint" checked>
             </div>
-            <div id="languageGroup" class="adv-group">
-              <h3 id="languageGroupTitle" data-i18n="language">语言</h3>
-              <div id="languageField" class="field">
-                <div class="language-layout">
-                  <select id="language" aria-labelledby="languageGroupTitle"></select>
-                  <div class="language-side">
-                    <div class="lang-actions"><button id="languageReset" class="ghost small hidden" type="button" data-i18n="language_reset">重置（自动识别）</button></div>
-                    <p id="languageHint" class="hint hidden" data-i18n="language_multi_hint">可多选；不选时自动识别。</p>
-                    <p id="languageFilterHint" class="hint hint-top-spaced hidden"><span data-i18n="language_filter_hint_prefix">默认仅显示常用语言，其余可在</span><button id="openLanguageSettings" class="inline-link" type="button" data-i18n="language_filter_hint_link">设置</button><span data-i18n="language_filter_hint_suffix">中开启。</span></p>
-                  </div>
-                </div>
+            <div id="generateThumbnailsField" class="misc-option">
+              <div class="misc-option-copy">
+                <label class="misc-option-label" for="generateThumbnails" data-i18n="asr_precise">高精度预览</label>
+                <p id="generateThumbnailsHint" class="hint" data-i18n="asr_precise_hint">预先生成更多画面，关闭后按需补帧。</p>
               </div>
+              <input id="generateThumbnails" type="checkbox" class="auto-head-switch" aria-describedby="generateThumbnailsHint">
             </div>
-            <div id="qwenAudioOptions" class="adv-group qwen-audio-options hidden">
-              <h3 data-i18n="qwen_audio_options_title">热词与提示</h3>
-              <div id="qwenAudioContextField" class="field">
-                <label for="qwenAudioContext" data-i18n="qwen_audio_context">提示词</label>
-                <textarea id="qwenAudioContext" rows="3" autocomplete="off" data-i18n-placeholder="qwen_audio_context_placeholder"></textarea>
-                <p class="hint" data-i18n="qwen_audio_context_hint">专业词汇或背景，最多 400 字。</p>
-                <p id="qwenAudioContextCount" class="character-count" aria-live="polite">当前字符数：0/400</p>
-                <p id="qwenAudioContextError" class="field-error"></p>
+            <div id="generateSpectralField" class="misc-option">
+              <div class="misc-option-copy">
+                <label class="misc-option-label" for="generateSpectral" data-i18n="asr_spectrum">生成频谱数据</label>
+                <p id="generateSpectralHint" class="hint" data-i18n="asr_spectrum_hint">额外计算频谱，耗时更长、文件更大。</p>
               </div>
-              <div id="qwenAudioKeepDialectField" class="field hidden">
-                <label class="check-field" for="qwenAudioKeepDialect">
-                  <input id="qwenAudioKeepDialect" type="checkbox">
-                  <span data-i18n="qwen_audio_keep_dialect">保留方言</span>
-                </label>
-                <p class="hint" data-i18n="qwen_audio_keep_dialect_hint">仅 qwen-audio-3.1-asr 支持：勾选后保留方言原文；不勾选时方言会被转写为普通话文本。</p>
-              </div>
-              <div id="qwenAudioHotwordsSection">
-                <h3 data-i18n="qwen_audio_hotwords">热词</h3>
-                <div class="qwen-audio-options-grid">
-                  <div id="qwenAudioHotwordsField" class="field">
-                    <input type="hidden" id="qwenAudioHotwordsMode" value="text">
-                    <div class="segmented" role="group">
-                      <button type="button" class="segment active" id="qwenAudioHotwordsModeText" aria-pressed="true" data-i18n="input_source_text">直接输入</button>
-                      <button type="button" class="segment" id="qwenAudioHotwordsModeFile" aria-pressed="false" data-i18n="input_source_file">从文件读取</button>
-                    </div>
-                    <div id="qwenAudioHotwordsTextField" class="input-source">
-                      <textarea id="qwenAudioHotwords" rows="3" autocomplete="off" data-i18n-placeholder="qwen_audio_hotwords_placeholder"></textarea>
-                      <p class="hint" data-i18n="qwen_audio_hotwords_hint">每行一个词；只对本次识别生效。可直接拖入文本文件。</p>
-                      <p id="qwenAudioHotwordsError" class="field-error"></p>
-                    </div>
-                    <div id="qwenAudioHotwordsFileField" class="input-source hidden">
-                      <div class="path-row">
-                        <input id="qwenAudioHotwordsFile" type="text" autocomplete="off" data-i18n-placeholder="qwen_audio_hotwords_file_placeholder">
-                        <button id="pickQwenAudioHotwordsFile" class="ghost" type="button" data-i18n="choose">选择</button>
-                      </div>
-                      <p class="hint" data-i18n="qwen_audio_hotwords_file_hint">支持 UTF-8 编码的 .txt 文件，每行一个热词。</p>
-                      <p id="qwenAudioHotwordsFileError" class="field-error"></p>
-                    </div>
-                    <p id="qwenAudioHotwordsWarning" class="field-warning" aria-live="polite"></p>
-                  </div>
-                  <div class="qwen-audio-options-side">
-                    <div id="qwenAudioHotwordWeightField" class="field">
-                      <label for="qwenAudioHotwordWeight" data-i18n="qwen_audio_hotword_weight">热词权重</label>
-                      <select id="qwenAudioHotwordWeight">
-                        <option value="1">1（较弱）</option>
-                        <option value="2">2</option>
-                        <option value="3">3</option>
-                        <option value="4">4</option>
-                        <option value="5" selected>5（较强）</option>
-                        <option value="50">50（超级热词）</option>
-                      </select>
-                      <p class="hint" data-i18n="qwen_audio_hotword_weight_hint">权重 50 = 必须命中，最多填写 50 个词。</p>
-                      <p class="hint" data-i18n="qwen_audio_hotwords_weight_override_hint">支持用“热词: 权重”单独指定某个词的权重，如“obsidian: 5”（中英文冒号皆可）；未指定的热词使用默认权重。</p>
-                    </div>
-                  </div>
-                </div>
-              </div>
+              <input id="generateSpectral" type="checkbox" class="auto-head-switch" aria-describedby="generateSpectralHint">
             </div>
-            <div id="sonioxContextOptions" class="adv-group soniox-context-options hidden">
-              <h3 data-i18n="soniox_context_title">Soniox 上下文</h3>
-              <p class="hint soniox-context-hint">
-                <span data-i18n="soniox_context_hint">可按需填写；四个分区都会直接发送到 Soniox 的 context 对象。</span>
-                <a href="https://soniox.com/docs/stt/concepts/context" target="_blank" rel="noopener noreferrer" data-i18n="soniox_context_docs_link">查看 context 文档 ↗</a>
-              </p>
-              <div class="soniox-context-options-grid">
-                <div class="field">
-                  <label for="sonioxContextGeneral" data-i18n="soniox_context_general">General（键值信息）</label>
-                  <textarea id="sonioxContextGeneral" rows="4" autocomplete="off" data-i18n-placeholder="soniox_context_general_placeholder"></textarea>
-                  <p class="hint" data-i18n="soniox_context_general_hint">每行一个 key=value；也可粘贴 general JSON 数组。</p>
-                  <p id="sonioxContextGeneralError" class="field-error"></p>
-                </div>
-                <div class="field">
-                  <label for="sonioxContextText" data-i18n="soniox_context_text">Text（背景文本）</label>
-                  <textarea id="sonioxContextText" rows="4" autocomplete="off" data-i18n-placeholder="soniox_context_text_placeholder"></textarea>
-                  <p class="hint" data-i18n="soniox_context_text_hint">适合会议摘要、脚本或参考文档。</p>
-                  <p id="sonioxContextTextError" class="field-error"></p>
-                </div>
-                <div class="field">
-                  <label for="sonioxContextTerms" data-i18n="soniox_context_terms">Terms（术语）</label>
-                  <textarea id="sonioxContextTerms" rows="4" autocomplete="off" data-i18n-placeholder="soniox_context_terms_placeholder"></textarea>
-                  <p class="hint" data-i18n="soniox_context_terms_hint">领域词、品牌名或人名；每行一个，也支持逗号分隔。</p>
-                  <p id="sonioxContextTermsError" class="field-error"></p>
-                </div>
-                <div class="field">
-                  <label for="sonioxContextTranslationTerms" data-i18n="soniox_context_translation_terms">Translation terms（翻译术语）</label>
-                  <textarea id="sonioxContextTranslationTerms" rows="4" autocomplete="off" data-i18n-placeholder="soniox_context_translation_terms_placeholder"></textarea>
-                  <p class="hint" data-i18n="soniox_context_translation_terms_hint">每行一个 source =&gt; target；也可粘贴 translation_terms JSON 数组。</p>
-                  <p id="sonioxContextTranslationTermsError" class="field-error"></p>
-                </div>
+            <div id="speakerColorsField" class="misc-option">
+              <div class="misc-option-copy">
+                <label class="misc-option-label" for="speakerColors" data-i18n="asr_speakers">按说话人配色</label>
+                <p id="speakerColorsHint" class="hint" data-i18n="asr_speakers_hint">在编辑器里为不同说话人着色，最多 5 种。</p>
               </div>
-              <p id="sonioxContextCount" class="character-count soniox-context-count" aria-live="polite">当前字符数：0/10000</p>
+              <input id="speakerColors" type="checkbox" class="auto-head-switch" aria-describedby="speakerColorsHint">
             </div>
-            <div id="openaiAdvancedOptions" class="adv-group openai-advanced-options hidden">
-              <h3 data-i18n="openai_advanced_title">OpenAI 转写高级设置</h3>
-              <div id="openaiPromptField" class="field hidden">
-                <label for="openaiPrompt" data-i18n="openai_prompt">Prompt（提示词）</label>
-                <textarea id="openaiPrompt" rows="3" autocomplete="off" data-i18n-placeholder="openai_prompt_placeholder"></textarea>
-                <p class="hint" data-i18n="openai_prompt_hint">补充领域背景、专有名词或前文；Whisper 最多支持 224 tokens。</p>
-                <p id="openaiPromptError" class="field-error"></p>
-              </div>
-              <div id="openaiKeywordsField" class="field hidden">
-                <label for="openaiKeywords" data-i18n="openai_keywords">Keywords（关键词）</label>
-                <textarea id="openaiKeywords" rows="3" autocomplete="off" data-i18n-placeholder="openai_keywords_placeholder"></textarea>
-                <p class="hint" data-i18n="openai_keywords_hint">每行一个词或短语；当前仅对 gpt-transcribe 发送。</p>
-                <p id="openaiKeywordsError" class="field-error"></p>
-              </div>
-              <div id="openaiDiarizationField" class="field hidden">
-                <p class="hint" data-i18n="openai_diarization_hint">当前模型会使用 diarized_json 返回带说话人标注的段落；无需额外勾选。</p>
-                <p id="openaiDiarizationUnsupported" class="field-warning" data-i18n="openai_diarization_openrouter_hint">OpenRouter 不支持 diarize，请改用 OpenAI 官方 Base URL。</p>
-              </div>
             </div>
-            <div id="mossAdvancedOptions" class="adv-group moss-advanced-options hidden">
-              <h3 data-i18n="moss_advanced_title">MOSS 转写选项</h3>
-              <div id="mossKeytermsField" class="field hidden">
-                <label for="mossKeyterms" data-i18n="moss_keyterms">热词（Keyterms）</label>
-                <textarea id="mossKeyterms" rows="3" autocomplete="off" data-i18n-placeholder="moss_keyterms_placeholder"></textarea>
-                <p class="hint" data-i18n="moss_keyterms_hint">每行一个热词，提升人名、品牌与术语的识别；最多 20 个、每个 ≤30 字符。</p>
-                <p id="mossKeytermsError" class="field-error"></p>
+            <div class="misc-options-grid" role="group" data-i18n-aria-label="asr_testing">
+            <div id="testRunField" class="misc-option">
+              <div class="misc-option-copy">
+                <label class="misc-option-label" for="testRun" data-i18n="test_run">快速测试</label>
+                <p id="testRunHint" class="hint" data-i18n="asr_test_hint">只转写媒体的前2分钟，适合快速验证模型是否有效。</p>
               </div>
+              <input id="testRun" type="checkbox" class="auto-head-switch" aria-describedby="testRunHint">
             </div>
-            <div class="adv-group">
-              <h3 data-i18n="advanced_misc">其他</h3>
-              <div class="misc-options-grid">
-                <div id="speakerColorsField" class="misc-option hidden">
-                  <div class="misc-option-copy">
-                    <label class="misc-option-label" for="speakerColors" data-i18n-title="speaker_colors_title"><span data-i18n="speaker_colors">按说话人配色</span></label>
-                    <p class="hint" data-i18n="speaker_colors_hint">最多 5 种颜色，超出将循环使用。</p>
-                  </div>
-                  <input id="speakerColors" type="checkbox" class="auto-head-switch">
-                </div>
-                <div id="generateSpectralField" class="misc-option">
-                  <div class="misc-option-copy">
-                    <label class="misc-option-label" for="generateSpectral" data-i18n-title="generate_spectral_title"><span data-i18n="generate_spectral">生成频谱数据</span></label>
-                    <p class="hint" data-i18n="generate_spectral_hint">默认只生成波形；频谱会增加耗时和文件体积</p>
-                  </div>
-                  <input id="generateSpectral" type="checkbox" class="auto-head-switch">
-                </div>
-                <div id="generateKeyframesField" class="misc-option">
-                  <div class="misc-option-copy">
-                    <label class="misc-option-label" for="generateKeyframes" data-i18n-title="generate_keyframes_title"><span data-i18n="generate_keyframes">生成缩略图</span></label>
-                    <p class="hint" data-i18n="generate_keyframes_hint">转写时生成秒级关键帧底图，供编辑器画面带使用；取消则跳过缩略图生成。</p>
-                  </div>
-                  <input id="generateKeyframes" type="checkbox" checked class="auto-head-switch">
-                </div>
-                <div id="debugRawField" class="misc-option">
-                  <div class="misc-option-copy">
-                    <label class="misc-option-label" for="debugRaw" data-i18n-title="debug_raw_title"><span data-i18n="debug_raw">调试模式</span></label>
-                    <p class="hint" data-i18n="debug_raw_hint">保留原始响应内容，方便排查问题</p>
-                  </div>
-                  <input id="debugRaw" type="checkbox" class="auto-head-switch">
-                </div>
-              <div id="generateThumbnailsField" class="field">
-                <label class="check-field" for="generateThumbnails" data-i18n-title="generate_thumbnails_title">
-                  <input id="generateThumbnails" type="checkbox">
-                  <span data-i18n="generate_thumbnails">生成高精度画面预览图</span>
-                </label>
-                <p class="hint" data-i18n="generate_thumbnails_hint">在基础关键帧底图之上额外解码精确网格画面供画面带铺满使用；未勾选时编辑器仍可按需补帧。</p>
+            <div id="debugRawField" class="misc-option">
+              <div class="misc-option-copy">
+                <label class="misc-option-label" for="debugRaw" data-i18n="debug_raw">调试模式</label>
+                <p id="debugRawHint" class="hint" data-i18n="asr_debug_hint">保留识别到的原始文件，适合排查问题。</p>
               </div>
-              </div>
+              <input id="debugRaw" type="checkbox" class="auto-head-switch" aria-describedby="debugRawHint">
+            </div>
             </div>
           </div>
         </div>
-      </div>
       </div>
      </section>
 
@@ -507,20 +402,20 @@
                 <button id="configureAutoReplace" class="inline-link" type="button" data-i18n="auto_configure">配置</button>
                 <input id="autoStepReplace" type="checkbox" class="auto-step-switch">
               </div>
-              <div class="auto-step-row auto-step-caution" data-auto-step-row="proofread">
+              <div class="auto-step-row" data-auto-step-row="proofread">
                 <span class="auto-step-num" aria-hidden="true"></span>
                 <div class="auto-step-copy">
-                  <label class="auto-step-name" for="autoStepProofread" data-i18n-title="auto_step_proofread_title"><span data-i18n="auto_step_proofread">AI 校对</span></label>
+                  <label class="auto-step-name" for="autoStepProofread"><span data-i18n="auto_step_proofread">AI 校对</span></label>
                   <span id="autoStepProofreadHint" class="auto-step-hint hint"></span>
                 </div>
                 <span id="autoStepProofreadStatus" class="auto-step-status hint"></span>
                 <button id="configureAutoProofread" class="inline-link" type="button" data-i18n="auto_configure">配置</button>
                 <input id="autoStepProofread" type="checkbox" class="auto-step-switch">
               </div>
-              <div class="auto-step-row auto-step-caution" data-auto-step-row="resegment">
+              <div class="auto-step-row" data-auto-step-row="resegment">
                 <span class="auto-step-num" aria-hidden="true"></span>
                 <div class="auto-step-copy">
-                  <label class="auto-step-name" for="autoStepResegment" data-i18n-title="auto_step_resegment_title"><span data-i18n="auto_step_resegment">重新断句</span></label>
+                  <label class="auto-step-name" for="autoStepResegment"><span data-i18n="auto_step_resegment">重新断句</span></label>
                   <span id="autoStepResegmentHint" class="auto-step-hint hint"></span>
                 </div>
                 <span id="autoStepResegmentStatus" class="auto-step-status hint"></span>
@@ -589,6 +484,18 @@
                 <p class="hint" data-i18n="translation_skip_target_hint">关闭后将所有非空字幕交给模型翻译；遇到误判时可关闭。</p>
               </div>
             </div>
+            <div class="review-options">
+              <label class="check-field" for="autoManualReview">
+                <input id="autoManualReview" class="auto-head-switch" type="checkbox" role="switch" aria-describedby="autoManualReviewHint">
+                <span data-i18n="review_manual">人工核验</span>
+              </label>
+              <p id="autoManualReviewHint" class="hint" data-i18n="review_auto_hint">口播整理、校对、断句后暂停，兼容步骤合并核验。翻译单独确认。</p>
+              <label class="check-field hidden" id="autoReviewBoldField" for="autoReviewBold">
+                <input id="autoReviewBold" class="auto-head-switch" type="checkbox" role="switch">
+                <span data-i18n="review_bold">同时建议重点加粗</span>
+              </label>
+              <p id="autoExecutionPreview" class="hint" role="status" hidden></p>
+            </div>
             <div class="auto-retain-row">
               <div class="auto-retain-copy">
                 <label class="auto-retain-label" for="autoPostprocessRetain" data-i18n="auto_retain_intermediate">保留中间文件</label>
@@ -600,6 +507,15 @@
         </div>
       </div>
     </section>
+
+    <details id="backgroundTaskHistory" class="card task-history">
+      <summary data-i18n="background_tasks">后台任务</summary>
+      <div class="task-history-actions">
+        <span id="backgroundTaskStatus" role="status"></span>
+        <button id="refreshBackgroundTasks" class="ghost small" type="button" data-i18n="background_refresh">刷新</button>
+      </div>
+      <ul id="backgroundTaskList" class="task-history-list"></ul>
+    </details>
 
     <section id="logCard" class="card hidden" aria-labelledby="logTitle">
       <h2 id="logTitle"><svg class="keycap" aria-hidden="true"><use href="#keycap-4"></use></svg><span data-i18n="logs">日志</span></h2>
@@ -653,8 +569,11 @@
         <button id="closeTranscriptionResult" type="button" data-i18n-aria-label="redesign_result_close" aria-label="关闭转写结果" data-i18n-title="redesign_result_close" title="关闭转写结果">
           <svg class="i" aria-hidden="true"><use href="#i-x"></use></svg>
         </button>
-        <div id="transcriptionResultFiles" class="result-files"></div>
+        <div id="transcriptionResultFiles" class="result-files">
+          <div id="multiAsrDelivery" role="status" hidden></div>
+        </div>
         <div id="transcriptionResultChain" class="result-chain hidden"></div>
+        <div id="transcriptionResegmentSummary" class="resegment-summary hidden"></div>
         <div class="result-actions">
           <button id="openResultFolder" class="ghost" type="button"><svg class="i" aria-hidden="true"><use href="#i-folder"></use></svg><span data-i18n="batch_open_folder">打开文件夹</span></button>
           <button id="reviewTranscription" class="primary" type="button" data-i18n="redesign_review">在编辑器中校对</button>
@@ -690,15 +609,65 @@
       </div>
       <button id="stopServer" class="ghost server-stop hidden" type="button" data-i18n="server_stop">停止服务器</button>
       <button id="openFolder" class="ghost hidden" type="button" data-i18n="open_folder">打开输出文件夹</button>
-      <button id="retryPostprocess" class="ghost hidden" type="button" data-i18n="retry_postprocess">重新尝试自动处理</button>
+      <button id="retryPostprocess" class="ghost hidden" type="button" data-i18n="retry_postprocess">从失败步骤继续</button>
     </footer>
     </section>
     <section id="pageBatch" class="page hidden" data-page="batch" aria-labelledby="pageBatchTitle">
       <div class="page-scroll">
-        <header class="page-header"><h2 id="pageBatchTitle" class="page-title" data-i18n="nav_batch">批量</h2><p class="page-sub" data-i18n="redesign_batch_desc">队列中的文件依次处理，共用转写设置。</p></header>
-        <section class="card batch-shared-settings"><div id="batchRecognitionSummary" class="summary-chips"></div><p id="batchPostprocessSummary" class="hint"></p>
-      <p id="batchManuscriptNotice" class="toolbox-notice hidden" role="note" data-i18n="batch_manuscript_disabled">批量模式不支持逐文件文稿映射。本次批量运行会跳过文稿匹配；单文件设置保持不变。</p><button id="batchEditSettings" class="inline-link" type="button" data-i18n="redesign_edit_shared_settings">到转写页调整设置</button></section>
-        <section id="batchQueueCard" class="card"><div id="batchDropZone" class="drop-zone" tabindex="0" role="button" data-i18n="batch_drop_zone">拖入视频或音频，添加到批量队列</div><div id="batchQueueMount"></div></section>
+        <header class="page-header">
+          <h2 id="pageBatchTitle" class="page-title" data-i18n="batch_title">批量转写</h2>
+          <p class="page-sub" data-i18n="redesign_batch_desc">按队列顺序逐个处理，所有文件共用本次批量设置。</p>
+        </header>
+        <section id="batchQueueCard" class="card">
+          <div id="batchMediaFields" class="batch-media">
+            <div class="batch-toolbar">
+              <div>
+                <h2 data-i18n="batch_queue">文件队列</h2>
+                <span id="batchQueueCount" class="batch-chip" aria-live="polite"></span>
+              </div>
+              <div class="batch-toolbar-actions">
+                <button id="batchAddFiles" class="ghost" type="button"><svg class="i" aria-hidden="true"><use href="#i-plus"></use></svg><span data-i18n="batch_add">添加文件</span></button>
+                <button id="batchClear" class="ghost" type="button" data-i18n="batch_clear">清空</button>
+              </div>
+            </div>
+            <p id="batchDropNotice" class="hint warn hidden" aria-live="polite"></p>
+            <div id="batchQueue" class="batch-queue" role="list" aria-label="批量转写队列" data-i18n-aria-label="batch_queue_label"></div>
+            <div id="batchReceipt" class="batch-toolbar" hidden>
+              <button id="batchOpenReport" class="inline-link" type="button" data-i18n="batch_open_report" hidden>打开批量报告</button>
+              <button id="batchRetryFailed" class="ghost" type="button" data-i18n="batch_retry_failed" data-i18n-title="batch_retry_hint" hidden>只重试失败项</button>
+            </div>
+            <button id="batchDropZone" class="drop-zone" type="button"><svg class="i" aria-hidden="true"><use href="#i-upload"></use></svg><span id="batchDropLabel" data-i18n="batch_drop_zone">拖入视频或音频，或点击添加文件</span></button>
+          </div>
+        </section>
+        <section class="card batch-shared-settings" aria-labelledby="batchSettingsHeading">
+          <div class="batch-toolbar">
+            <h2 id="batchSettingsHeading" data-i18n="batch_settings">本次批量设置</h2>
+            <select id="batchSource" aria-label="本次批量使用的转写配置" data-i18n-aria-label="batch_source">
+              <option value="" data-i18n="batch_current">当前转写配置</option>
+            </select>
+          </div>
+          <p id="batchSourceNotice" class="hint warn" role="status" hidden></p>
+          <div class="batch-summary" aria-live="polite">
+            <strong data-i18n="asr_model">转写模型</strong>
+            <div id="batchRecognitionSummary">
+              <span id="batchProvider"></span><code id="batchModel"></code>
+              <button id="batchKeyStatus" type="button" class="batch-chip" hidden></button>
+            </div>
+            <strong data-i18n="asr_settings">转写配置</strong>
+            <span id="batchOptions"></span>
+            <strong data-i18n="auto_postprocess_title">自动后处理</strong>
+            <div>
+              <span id="batchPostprocessSummary"></span>
+              <button id="batchEditSettings" class="inline-link" type="button" data-i18n="batch_edit">在转写页修改</button>
+            </div>
+          </div>
+          <label class="check-field batch-srt-only" for="batchSrtOnly">
+            <span><strong data-i18n="batch_srt_only">只生成字幕</strong><small data-i18n="batch_srt_description">仅输出 SRT，跳过工程和波形。</small></span>
+            <input id="batchSrtOnly" type="checkbox" class="auto-head-switch">
+          </label>
+          <p id="batchReviewSrtHint" class="hint hidden" role="status" data-i18n="review_srt_hint">仅改文字时只生成 SRT。核验中若添加标记、调整局部样式或剪辑，还会另存工程。</p>
+          <p id="batchManuscriptNotice" class="toolbox-notice hidden" role="note"><svg class="i" aria-hidden="true"><use href="#i-doc"></use></svg><span data-i18n="batch_manuscript_disabled">批量转写会跳过文稿匹配和口播整理，单文件设置不受影响。</span></p>
+        </section>
         <div id="batchFeedbackMount"></div>
       </div>
     </section>
@@ -706,77 +675,114 @@
     <div class="page-scroll">
     <header class="page-header project-toolbar">
       <h2 id="pageProjectsTitle" class="page-title" data-i18n="page_projects_title">工程</h2>
-      <button id="openSampleProject" class="ghost small" type="button" data-i18n="open_sample_project">打开示例工程</button>
-      <button id="projectOpenBlank" class="ghost" type="button" data-i18n="open_blank_html">打开空白编辑器</button>
-      <button id="projectChoose" class="primary" type="button"><svg class="i" aria-hidden="true"><use href="#i-folder"></use></svg><span data-i18n="project_choose">打开工程…</span></button>
+      <p class="hint" data-i18n="projects_intro">继续编辑已有工程，或打开空白编辑器后再导入工程或字幕。</p>
     </header>
+    <section class="card project-server-strip">
+      <span id="projectServerState" class="hint" aria-live="polite"></span>
+      <button id="projectStopServer" class="ghost small hidden" type="button" data-i18n="server_stop">停止服务器</button>
+      <button id="projectOpenEditor" class="ghost hidden" type="button"><svg class="i" aria-hidden="true"><use href="#i-external"></use></svg><span data-i18n="project_open_browser">在浏览器打开</span></button>
+    </section>
+    <p id="projectWebviewStatus" class="hint hidden" role="status" data-i18n="webview_editor_requested">如需从启动器打开另一个工程，请先关闭当前编辑器窗口。</p>
     <section class="card recent-projects-card" aria-labelledby="recentProjectsTitle">
-      <div class="recent-projects-heading"><h2 id="recentProjectsTitle" data-i18n="redesign_recent_projects">最近工程</h2><span id="projectCount"></span><input id="recentProjectSearch" type="search" data-i18n-placeholder="redesign_search_projects" data-i18n-aria-label="redesign_search_projects" placeholder="搜索文件名" aria-label="搜索文件名"></div>
+      <div class="recent-projects-heading">
+        <h2 id="recentProjectsTitle" data-i18n="redesign_recent_projects">最近工程</h2>
+        <label class="project-search">
+          <svg class="i" aria-hidden="true"><use href="#i-search"></use></svg>
+          <input id="recentProjectSearch" type="search" data-i18n-placeholder="redesign_search_projects" data-i18n-aria-label="redesign_search_projects" placeholder="搜索文件名或路径" aria-label="搜索文件名或路径">
+        </label>
+      </div>
       <p id="recentProjectStatus" class="hint" role="status" aria-live="polite"></p>
       <div id="recentProjectList" class="recent-project-list"></div>
       <p id="recentProjectEmpty" class="hint" data-i18n="redesign_no_recent_projects">还没有最近工程。</p>
-      <div class="recent-projects-note"><span class="hint" data-i18n="project_local">仅在本机记录，最多保留 30 条。</span><button type="button" id="manageHistory" class="inline-link" data-i18n="project_manage">管理记录</button></div>
+      <div class="recent-projects-note">
+        <span class="hint"><span data-i18n="project_history_note">记录仅保存在本机。</span> <button type="button" id="manageHistory" class="inline-link" data-i18n="project_history_link">设置 → 通用</button></span>
+        <button type="button" id="showMoreProjects" class="inline-link" aria-controls="recentProjectList" aria-expanded="false" hidden></button>
+      </div>
     </section>
-    <section class="card project-server-strip"><span id="projectServerState" class="hint" aria-live="polite"></span><button id="projectStopServer" class="ghost small hidden" type="button" data-i18n="server_stop">停止服务器</button><button id="projectOpenEditor" class="ghost" type="button" data-i18n="open_editor">打开编辑器</button><button id="serviceSettings" type="button" class="ghost small" data-i18n="project_service">服务设置</button></section>
-    <dialog id="serviceDialog" class="project-dialog" closedby="any" aria-labelledby="serviceTitle">
+    <dialog id="serviceDialog" class="project-dialog" aria-labelledby="serviceTitle">
       <div class="server-card-heading"><h2 id="serviceTitle" data-i18n="project_service">服务设置</h2><button class="project-close ghost small" type="button" data-i18n-aria-label="project_close" aria-label="关闭"><svg class="i" aria-hidden="true"><use href="#i-x"></use></svg></button></div>
-      <div class="field"><label for="port" data-i18n="port">端口</label><div class="port-row"><input id="port" type="number" min="1" max="65535" value="8250"><button id="refreshServerStatus" class="ghost small" type="button" data-i18n="server_refresh" title="刷新当前端口的服务器状态">刷新</button></div><p id="portError" class="field-error"></p></div>
+      <p class="hint" id="projectServiceTarget"></p>
+      <div class="project-service-actions">
+        <button id="projectOpenAgentEditor" class="ghost" type="button" data-i18n="agent_open_editor">启用外部 AI 配对并打开</button>
+        <button id="projectOpenSelectedAgent" class="ghost" type="button" data-i18n="agent_open_editor" disabled>启用外部 AI 配对并打开</button>
+      </div>
       <button id="projectOpenPortable" class="inline-link" type="button" data-i18n="redesign_open_portable">便携编辑器</button>
     </dialog>
-    <dialog id="projectMenu" class="project-dialog" closedby="any" aria-labelledby="projectMenuTitle">
+    <dialog id="projectMenu" class="project-dialog" aria-labelledby="projectMenuTitle">
       <div class="server-card-heading"><h2 id="projectMenuTitle"></h2><button class="project-close ghost small" type="button" data-i18n-aria-label="project_close" aria-label="关闭"><svg class="i" aria-hidden="true"><use href="#i-x"></use></svg></button></div>
       <p class="hint" id="projectMenuPath"></p>
       <div id="projectMenuActions"></div>
     </dialog>
-    <dialog id="projectDialog" class="project-dialog" closedby="any" aria-labelledby="serverTitle">
     <section id="serverCard" class="card" aria-labelledby="serverTitle">
       <div class="server-card-heading">
-        <h2 id="serverTitle" data-i18n="project_open">打开工程</h2>
-        <button class="project-close ghost small" type="button" data-i18n-aria-label="project_close" aria-label="关闭"><svg class="i" aria-hidden="true"><use href="#i-x"></use></svg></button>
+        <h2 id="serverTitle" data-i18n="project_open_other">打开其他工程</h2>
+        <button id="projectChoose" class="inline-link" type="button" aria-controls="projectPathField" aria-expanded="false" data-i18n="project_enter_path">输入路径</button>
       </div>
       <div id="serverBody">
-        <div class="field">
+        <button type="button" id="projectDrop">
+          <svg class="i" aria-hidden="true"><use href="#i-upload"></use></svg>
+          <span data-i18n="project_drop_prompt">拖入 .mosp / .json 工程，或</span><span data-i18n="project_choose_file">选择文件</span>
+        </button>
+        <div id="projectPathField" class="field" hidden>
           <label for="jsonPath" data-i18n="json_project">工程文件</label>
           <div class="path-row" id="projectDropZone">
-            <input id="jsonPath" autofocus type="text" autocomplete="off" aria-describedby="jsonPathError" data-i18n-placeholder="project_drop">
+            <input id="jsonPath" type="text" autocomplete="off" aria-describedby="jsonPathError" data-i18n-placeholder="project_drop">
             <button id="pickJson" class="ghost" type="button" data-i18n-aria-label="project_pick" data-i18n-title="project_pick" aria-label="选择工程文件"><svg class="i" aria-hidden="true"><use href="#i-folder"></use></svg></button>
+            <button id="projectOpenSelected" class="primary" type="button" data-i18n="redesign_open_project" disabled>打开</button>
           </div>
           <p id="jsonPathError" class="field-error"></p>
         </div>
         <div id="serverMediaField" class="field hidden">
           <label for="serverMediaPath" data-i18n="server_media">媒体文件（可选）</label>
           <div class="path-row">
-            <input id="serverMediaPath" type="text" autocomplete="off">
+            <input id="serverMediaPath" type="text" autocomplete="off" aria-describedby="serverMediaHint serverMediaPathError" data-i18n-placeholder="project_media_placeholder" placeholder="选择音频或视频用于预览">
             <button id="pickServerMedia" class="ghost" type="button" data-i18n="choose">选择</button>
           </div>
           <p id="serverMediaHint" class="hint warn" data-i18n="server_media_missing">未找到原片或无法确认文件内容，请手动选择原始媒体。</p>
           <p id="serverMediaFlvHint" class="hint warn hidden" data-i18n="flv_media_hint" aria-live="polite">flv 无法预览，将会自动转换成 mp4 格式</p>
-          <label class="check-field" style="margin-top: 8px" for="serverRememberMedia">
-            <input id="serverRememberMedia" type="checkbox">
-            <span data-i18n="server_remember_media">记住关联，更新工程文件</span>
-          </label>
-          <p class="hint" style="margin-top: 8px" data-i18n="server_remember_media_hint">默认仅本次使用。勾选后，加载成功时更新媒体关联并保留备份。</p>
+          <div id="serverRememberOptions" hidden>
+            <label class="check-field" style="margin-top: 8px" for="serverRememberMedia">
+              <input id="serverRememberMedia" type="checkbox">
+              <span data-i18n="server_remember_media">记住关联，更新工程文件</span>
+            </label>
+            <p class="hint" style="margin-top: 8px" data-i18n="server_remember_media_hint">默认仅本次使用。勾选后，加载成功时更新媒体关联并保留备份。</p>
+          </div>
           <p id="serverMediaPathError" class="field-error"></p>
         </div>
-        <div class="project-open-actions"><button id="projectOpenSelected" class="primary" type="button" data-i18n="redesign_open_selected">打开所选工程</button></div>
+        <div class="project-open-actions">
+          <button id="projectOpenBlank" class="ghost" type="button"><svg class="i" aria-hidden="true"><use href="#i-doc"></use></svg><span data-i18n="open_blank_html">打开空白编辑器</span></button>
+          <button id="openSampleProject" class="ghost small" type="button" data-i18n="open_sample_project">打开示例工程</button>
+          <div class="project-port">
+            <label for="port" data-i18n="port">端口</label>
+            <input id="port" type="number" min="1" max="65535" value="8350" aria-describedby="portError">
+            <button id="refreshServerStatus" class="ghost small" type="button" data-i18n="project_status_refresh">刷新状态</button>
+            <button id="serviceSettings" type="button" class="ghost project-icon" data-i18n-aria-label="project_service" data-i18n-title="project_service" aria-haspopup="dialog" aria-label="服务设置"><svg class="i" aria-hidden="true"><use href="#i-sliders"></use></svg></button>
+          </div>
+        </div>
+        <p id="portError" class="field-error"></p>
       </div>
     </section>
-    </dialog>
     </div>
     </section>
-    <section id="pageToolbox" class="page hidden" data-page="toolbox" aria-labelledby="toolboxTitle">
+    <section id="pageToolbox" class="page hidden" data-page="toolbox" aria-labelledby="workspaceHeading">
   <div id="toolboxPanel" class="toolbox-page">
     <div class="toolbox-directory">
-      <nav id="toolboxToolNav" class="toolbox-tool-nav" role="tablist" aria-label="工具" data-i18n-aria-label="toolbox_title" aria-orientation="vertical"></nav>
+      <h2 id="workspaceHeading" class="workspace-heading"></h2>
+      <nav id="toolboxToolNav" class="toolbox-tool-nav" role="tablist" aria-labelledby="workspaceHeading" aria-orientation="vertical"></nav>
           <div class="toolbox-compare-row">
             <span class="toolbox-chain-heading" data-i18n="toolbox_compare_heading">对比工具</span>
-            <button id="openTranscriptCompare" class="ghost" type="button" data-i18n="toolbox_open_transcript_compare">转写对比</button>
-            <button id="openTimestampCompare" class="ghost" type="button" data-i18n="toolbox_open_timestamp_compare">时间码对比</button>
+            <button id="openTranscriptCompare" class="ghost" type="button"><svg class="i" aria-hidden="true"><use href="#i-doc"></use></svg><span data-i18n="toolbox_open_transcript_compare">转写对比</span></button>
+            <button id="openTimestampCompare" class="ghost" type="button"><svg class="i" aria-hidden="true"><use href="#i-clock"></use></svg><span data-i18n="toolbox_open_timestamp_compare">时间码对比</span></button>
           </div>
     </div>
     <div class="toolbox-sticky">
-      <div class="tool-heading-row"><h2 id="toolHeading"></h2></div>
-      <p class="hint ocr-intro" data-i18n="toolbox_ocr_hint">识别视频里的文字，禁用与画面重复的字幕。原文和时间码保持不变。</p>
+      <div class="tool-heading-row workspace-title">
+        <h2 id="toolHeading"></h2>
+        <label class="toolbox-pin-footer check-field hidden">
+          <input id="toolboxAutoAvailable" type="checkbox" role="switch" data-tooltip-on-focus>
+          <span data-i18n="redesign_auto_available">在转写页显示</span>
+        </label>
+      </div>
       <header class="toolbox-header">
         <h2 id="toolboxTitle" data-i18n="toolbox_title">工具箱</h2>
         <nav id="toolboxPrimaryTabList" class="toolbox-primary-tabs" role="tablist" aria-labelledby="toolboxTitle">
@@ -787,13 +793,16 @@
       </header>
       <section id="toolboxPostprocessView" class="toolbox-primary-view" role="tabpanel" aria-labelledby="toolboxPostprocessPrimaryTab">
         <div id="toolboxInputDropZone" class="field toolbox-input">
-          <div class="toolbox-input-heading">
-            <label for="toolboxInputPath" data-i18n="toolbox_input">处理文件</label>
-            <span id="toolboxInputName" class="toolbox-input-name empty" aria-live="polite" data-i18n="toolbox_input_empty">未选择文件</span>
+          <div class="subtitle-source">
+            <svg class="i" aria-hidden="true"><use href="#i-doc"></use></svg>
+            <label for="toolboxInputName" data-i18n="toolbox_subtitle_source">处理字幕</label>
+            <select id="toolboxInputName" aria-describedby="toolboxSourceHint toolboxInputPathError"></select>
+            <button id="toolboxPathToggle" class="ghost small" type="button" aria-expanded="false" aria-controls="toolboxPathRow" data-i18n="toolbox_edit_path">编辑路径</button>
           </div>
-          <div class="path-row">
+          <p id="toolboxSourceHint" class="hint" data-i18n="toolbox_source_hint">字幕处理和 AI 处理共用此文件，媒体工具单独选取。</p>
+          <div id="toolboxPathRow" class="path-row hidden">
             <svg class="i ocr-path-icon" aria-hidden="true"><use href="#i-doc"></use></svg>
-            <input id="toolboxInputPath" type="text" autocomplete="off" data-i18n-placeholder="toolbox_input_placeholder" placeholder="跟随工程文件，也可拖入 .mosp / .json / .srt">
+            <input id="toolboxInputPath" type="text" autocomplete="off" data-i18n-aria-label="toolbox_input" aria-label="处理文件" aria-describedby="toolboxInputPathError" data-i18n-placeholder="toolbox_input_placeholder" placeholder="跟随工程文件，也可拖入 .mosp / .json / .srt">
             <button id="pickToolboxInput" class="ghost" type="button" data-i18n-aria-label="ocr_select_file">
               <svg class="i ocr-folder-icon" aria-hidden="true"><use href="#i-folder"></use></svg><span data-i18n="choose">选择</span>
             </button>
@@ -844,8 +853,10 @@
       <div id="toolboxProgress" class="progress hidden" aria-hidden="true"><span></span></div>
       <div id="toolboxResult" class="toolbox-result hidden" aria-live="polite" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
         <span id="toolboxResultText" style="flex:1 1 160px;min-width:0"></span>
-        <div style="display:flex;align-items:center;gap:8px;flex:0 0 auto">
-          <button id="toolboxPostprocessSettings" class="ghost hidden" type="button" data-i18n="toolbox_open_ai_settings">打开 AI 设置</button>
+        <div id="toolboxResegmentSummary" class="resegment-summary hidden"></div>
+        <button id="retryCombo" class="ghost hidden" type="button" data-i18n="combo_retry">仅重试未完成部分</button>
+        <div id="toolboxResultActions" style="display:flex;align-items:center;gap:8px;flex:0 0 auto">
+          <button id="toolboxPostprocessSettings" class="ghost hidden" type="button" data-i18n="toolbox_open_ai_settings" aria-haspopup="dialog" aria-controls="asrApiSheet">打开 AI 设置</button>
           <button id="stopToolboxPostprocess" class="ghost hidden" type="button" data-i18n="toolbox_stop_ai">停止字幕处理</button>
         </div>
       </div>
@@ -875,7 +886,7 @@
         <p class="hint toolbox-panel-hint" data-i18n="toolbox_waveform_hint">仅使用上方媒体生成带内嵌波形的媒体工程，不需要字幕或转写。</p>
         <div class="field toolbox-waveform-spectral-field">
           <label class="check-field" for="toolboxGenerateSpectral" data-i18n-title="generate_spectral_title">
-            <input id="toolboxGenerateSpectral" type="checkbox">
+            <input id="toolboxGenerateSpectral" class="auto-head-switch" type="checkbox" role="switch">
             <span data-i18n="generate_spectral">生成频谱数据</span>
           </label>
           <p class="hint" data-i18n="generate_spectral_hint">默认只生成 reapeaks 波形层；勾选后会额外计算频谱，耗时和文件体积都会增加。</p>
@@ -901,7 +912,7 @@
         <div class="field toolbox-input manuscript-source">
           <label id="toolboxTimestampScriptLabel" for="toolboxTimestampScriptPath" data-i18n="toolbox_script_alignment_script">准确文稿</label>
           <input type="hidden" id="toolboxTimestampScriptMode" value="file">
-          <div class="segmented" role="group" aria-labelledby="toolboxTimestampScriptLabel">
+          <div class="segmented choices" role="group" aria-labelledby="toolboxTimestampScriptLabel">
             <button type="button" class="segment" id="toolboxTimestampScriptModeText" aria-pressed="false" data-i18n="input_source_text">直接输入</button>
             <button type="button" class="segment active" id="toolboxTimestampScriptModeFile" aria-pressed="true" data-i18n="input_source_file">从文件读取</button>
           </div>
@@ -967,12 +978,16 @@
       <section id="toolboxAlignmentPanel" class="toolbox-panel hidden toolbox-utility-panel" role="tabpanel" aria-labelledby="toolboxAlignmentTab">
         <p class="hint toolbox-panel-hint" data-i18n="toolbox_alignment_hint">适合初版 ASR 中有口吃、重录、重复或顺序混乱的口播；需要 MAW 工程和校对文稿，人工选择 take 后导出新工程。</p>
         <div class="field" style="margin-bottom:12px">
-          <label for="toolboxRecordingInputMode" data-i18n="toolbox_recording_input_mode">输入方式</label>
-          <select id="toolboxRecordingInputMode">
+          <label id="recordingInputLabel" data-i18n="toolbox_recording_input_mode">输入方式</label>
+          <select id="toolboxRecordingInputMode" class="hidden" aria-labelledby="recordingInputLabel">
             <option value="project" data-i18n="toolbox_recording_input_project">使用已有原始 ASR 工程</option>
             <option value="recording" data-i18n="toolbox_recording_input_audio">从录音开始</option>
           </select>
-          <p class="hint" style="margin-top:10px" data-i18n="toolbox_recording_input_hint">从录音开始会使用主界面当前 ASR 提供者、模型、音轨和输出位置；不执行文稿替换或 AI 自动后处理。额外内容默认保留。</p>
+          <div class="choices" role="group" aria-labelledby="recordingInputLabel">
+            <button type="button" data-recording-mode="project" aria-pressed="true" data-i18n="toolbox_recording_input_project">使用已有原始 ASR 工程</button>
+            <button type="button" data-recording-mode="recording" aria-pressed="false" data-i18n="toolbox_recording_input_audio">从录音开始</button>
+          </div>
+          <p class="hint" data-i18n="toolbox_recording_input_hint">从录音开始会使用主界面当前 ASR 提供者、模型、音轨和输出位置；不执行文稿替换或 AI 自动后处理。额外内容默认保留。</p>
           <button id="cancelRecordingPreparation" class="ghost hidden" type="button" style="margin-top:10px" data-i18n="toolbox_recording_stop">停止转写</button>
         </div>
         <div id="toolboxAlignmentInputs" class="toolbox-alignment-inputs">
@@ -989,15 +1004,13 @@
             <p id="toolboxAlignmentProjectPathError" class="field-error"></p>
           </div>
           <div class="field toolbox-input manuscript-source">
-            <div class="toolbox-input-heading">
-              <label id="toolboxAlignmentScriptLabel" for="toolboxAlignmentScriptPath" data-i18n="toolbox_alignment_input_script">校对文稿</label>
-              <span id="toolboxAlignmentScriptName" class="toolbox-input-name empty" aria-live="polite" data-i18n="toolbox_input_empty">未选择文件</span>
-            </div>
+            <label id="toolboxAlignmentScriptLabel" for="toolboxAlignmentScriptPath" data-i18n="toolbox_alignment_input_script">校对文稿</label>
             <input type="hidden" id="toolboxAlignmentScriptMode" value="file">
-            <div class="segmented" role="group" aria-labelledby="toolboxAlignmentScriptLabel">
+            <div class="segmented choices" role="group" aria-labelledby="toolboxAlignmentScriptLabel">
               <button type="button" class="segment" id="toolboxAlignmentScriptModeText" aria-pressed="false" data-i18n="input_source_text">直接输入</button>
               <button type="button" class="segment active" id="toolboxAlignmentScriptModeFile" aria-pressed="true" data-i18n="input_source_file">从文件读取</button>
             </div>
+            <span id="toolboxAlignmentScriptName" class="toolbox-input-name empty" aria-live="polite" data-i18n="toolbox_input_empty">未选择文件</span>
             <div id="toolboxAlignmentScriptTextField" class="input-source hidden">
               <textarea id="toolboxAlignmentScriptText" rows="4" autocomplete="off" aria-describedby="toolboxAlignmentScriptTextError" data-i18n-placeholder="toolbox_script_text_placeholder" placeholder="在此输入或粘贴文稿"></textarea>
               <p id="toolboxAlignmentScriptTextError" class="field-error"></p>
@@ -1014,7 +1027,7 @@
         </div>
         <div id="toolboxAlignmentGapSettings" class="adv-group toolbox-alignment-gap-settings">
           <label class="check-field" for="toolboxAlignmentAutoSilence">
-            <input id="toolboxAlignmentAutoSilence" type="checkbox" aria-controls="toolboxAlignmentGapParameters">
+            <input id="toolboxAlignmentAutoSilence" class="auto-head-switch" type="checkbox" role="switch" aria-controls="toolboxAlignmentGapParameters">
             <span data-i18n="toolbox_alignment_gap_heading">自动标记静音</span>
           </label>
           <div id="toolboxAlignmentGapParameters" class="hidden">
@@ -1074,8 +1087,8 @@
         </div>
         <div class="toolbox-green-screen-option">
           <div class="toolbox-green-screen-checks">
-            <label class="check-field" for="toolboxGreenScreen"><input id="toolboxGreenScreen" type="checkbox"><span data-i18n="toolbox_green_screen">生成绿幕视频</span></label>
-            <label id="toolboxGreenScreenAudioField" class="check-field hidden" for="toolboxGreenScreenIncludeAudio"><input id="toolboxGreenScreenIncludeAudio" type="checkbox"><span data-i18n="toolbox_green_screen_include_audio">附带音轨</span></label>
+            <label class="check-field" for="toolboxGreenScreen"><input id="toolboxGreenScreen" class="auto-head-switch" type="checkbox" role="switch"><span data-i18n="toolbox_green_screen">生成绿幕视频</span></label>
+            <label id="toolboxGreenScreenAudioField" class="check-field hidden" for="toolboxGreenScreenIncludeAudio"><input id="toolboxGreenScreenIncludeAudio" class="auto-head-switch" type="checkbox" role="switch"><span data-i18n="toolbox_green_screen_include_audio">附带音轨</span></label>
           </div>
           <div id="toolboxGreenScreenSizeField" class="field hidden">
             <label for="toolboxGreenScreenSize" data-i18n="toolbox_green_screen_size">视频尺寸</label>
@@ -1162,7 +1175,7 @@
         <div class="field manuscript-source">
           <label id="postprocessScriptLabel" for="postprocessScriptPath" data-i18n="toolbox_manuscript">文稿</label>
           <input type="hidden" id="postprocessScriptMode" value="file">
-          <div class="segmented" role="group" aria-labelledby="postprocessScriptLabel">
+          <div class="segmented choices" role="group" aria-labelledby="postprocessScriptLabel">
             <button type="button" class="segment" id="postprocessScriptModeText" aria-pressed="false" data-i18n="input_source_text">直接输入</button>
             <button type="button" class="segment active" id="postprocessScriptModeFile" aria-pressed="true" data-i18n="input_source_file">从文件读取</button>
           </div>
@@ -1212,15 +1225,20 @@
                 <input id="postprocessCleanMarkdownSymbols" type="checkbox" role="switch">
                 <span data-i18n="toolbox_clean_markdown_symbols">清理 Markdown 符号</span>
               </label>
-              <p class="hint" data-i18n="toolbox_clean_markdown_symbols_hint">匹配前移除粗体、斜体、删除线、行内代码和 ==高亮== 标记，只保留可见文字。</p>
+              <p class="hint" data-i18n="toolbox_clean_markdown_symbols_hint">匹配前移除粗体、斜体、删除线、行内代码和高亮标记，只保留可见文字。</p>
             </div>
-           <p class="hint" id="postprocessPunctHint"><button id="openPunctSettings" class="inline-link" type="button" data-i18n="toolbox_punct_open_settings">在 ⚙️ 设置中配置断句与保留符号</button></p>
+            <p class="hint" id="postprocessPunctHint">
+              <button id="openPunctSettings" class="inline-link" type="button">
+                <svg class="i" aria-hidden="true"><use href="#i-gear"></use></svg>
+                <span data-i18n="toolbox_punct_open_settings">在设置中配置断句与保留符号</span>
+              </button>
+            </p>
           </div>
         </details>
       </section>
 
     <section id="toolboxTimestampsPanel" class="toolbox-panel hidden" role="tabpanel" aria-labelledby="toolboxTimestampsTab">
-      <p id="toolboxTimestampModeHint" class="hint toolbox-panel-hint" data-i18n="toolbox_timestamps_hint">基于已有的字幕工程，补充或重新生成字词时间码。</p>
+      <p id="toolboxTimestampModeHint" class="hint toolbox-panel-hint" data-i18n="toolbox_timestamp_existing_hint">基于已有的字幕工程，补充或重新生成字词时间码。</p>
       <div class="adv-group">
         <h3 data-i18n="toolbox_group_timestamp_media">媒体来源</h3>
         <div id="toolboxTimestampMediaDropZone" class="field toolbox-input">
@@ -1256,6 +1274,7 @@
     </section>
 
       <section id="toolboxOcrPanel" class="toolbox-panel hidden" role="tabpanel" aria-labelledby="toolboxOcrTab">
+        <p class="hint toolbox-panel-hint" data-i18n="toolbox_ocr_hint">识别视频里的文字，禁用与画面重复的字幕。原文和时间码保持不变。</p>
         <section id="ocrVideoPathField" class="field toolbox-input">
           <h3 class="ocr-sr-only" data-i18n="toolbox_group_ocr_video">视频来源</h3>
           <div class="ocr-row">
@@ -1358,14 +1377,19 @@
       </section>
 
     <section id="toolboxLlmPanel" class="toolbox-panel hidden" role="tabpanel" aria-labelledby="toolboxLlmTab">
-      <p class="hint toolbox-panel-hint" data-i18n="toolbox_llm_hint">调用大语言模型，对字幕进行翻译、校对等操作，支持自定义提示词。</p>
+      <div class="llm-title-row">
+        <h3 id="toolboxLlmTitle"></h3>
+        <label for="postprocessProvider" data-i18n="settings_tab_llm">AI 模型</label>
+        <select id="postprocessProvider" aria-describedby="postprocessKeyStatus"></select>
+        <span id="postprocessKeyStatus" class="provider-key-pill" role="status"></span>
+        <span id="postprocessProviderStatus" class="hint"></span>
+        <button id="openLlmSettings" class="ghost small" type="button" data-i18n-aria-label="toolbox_open_settings" aria-label="配置 AI 模型" aria-haspopup="dialog" aria-controls="asrApiSheet" data-tooltip-focus>
+          <svg class="i" aria-hidden="true"><use href="#i-gear"></use></svg><span data-i18n="auto_configure">配置</span>
+        </button>
+      </div>
+      <p id="toolboxLlmHint" class="hint toolbox-panel-hint" data-i18n="toolbox_llm_hint">调用大语言模型，对字幕进行翻译、校对等操作，支持自定义提示词。</p>
       <div class="adv-group">
-        <h3 data-i18n="toolbox_group_llm_model">模型</h3>
-        <div class="toolbox-grid">
-          <div class="field">
-            <label for="postprocessProvider" data-i18n="toolbox_provider">供应商</label>
-            <select id="postprocessProvider"></select>
-          </div>
+        <div class="toolbox-grid hidden">
           <div class="field">
             <label for="postprocessOperation" data-i18n="toolbox_operation">任务</label>
             <select id="postprocessOperation">
@@ -1374,9 +1398,43 @@
                   <option value="ai_cleanup" data-i18n="toolbox_ai_cleanup_task">口播整理</option>
                   <option value="proofread" data-i18n="toolbox_proofread">校对文本</option>
                   <option value="resegment" data-i18n="toolbox_resegment">重新断句</option>
+                  <option value="combo" data-i18n="toolbox_combo">AI 组合处理</option>
                   <option value="custom" data-i18n="toolbox_custom">自定义</option>
             </select>
           </div>
+        </div>
+        <div id="postprocessComboOptions" class="hidden" style="margin-top: 16px;">
+          <div class="field">
+            <label for="comboPresetSelect" data-i18n="combo_preset">工作流预设</label>
+            <select id="comboPresetSelect" style="display: block; margin-top: 8px; max-width: 100%;"><option value="" data-i18n="combo_preset_choose">不加载预设</option></select>
+          </div>
+          <div class="field" style="margin-top: 12px;">
+            <label for="comboPresetName" data-i18n="combo_preset_name">工作流名称</label>
+            <input id="comboPresetName" type="text" maxlength="120" autocomplete="off" style="display: block; margin-top: 8px; max-width: 100%;">
+          </div>
+          <div style="display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px;">
+            <button id="comboPresetSaveAs" class="ghost small" type="button" data-i18n="combo_save_as">新建／另存</button>
+            <button id="comboPresetUpdate" class="ghost small" type="button" data-i18n="combo_update">更新</button>
+            <button id="comboPresetRename" class="ghost small" type="button" data-i18n="combo_rename">改名</button>
+            <button id="comboPresetDelete" class="ghost small" type="button" data-i18n="combo_delete">删除</button>
+          </div>
+          <p class="hint" style="margin-top: 8px;" data-i18n="combo_preset_hint">仅参数保存在本机；更新和删除作用于所选预设，另存使用输入的名称。</p>
+          <p id="comboPresetStatus" class="hint" role="status" style="margin-top: 8px;"></p>
+          <fieldset class="combo-tasks">
+            <legend data-i18n="combo_tasks">组合任务</legend>
+            <div class="combo-task-options">
+              <label class="check-field"><input id="comboProofread" class="auto-head-switch" type="checkbox" role="switch" checked><span data-i18n="combo_proofread">AI 校对</span></label>
+              <label class="check-field"><input id="comboResegment" class="auto-head-switch" type="checkbox" role="switch" checked><span data-i18n="combo_resegment">重新断句</span></label>
+              <label class="check-field"><input id="comboBold" class="auto-head-switch" type="checkbox" role="switch"><span data-i18n="combo_bold">加粗关键词</span></label>
+            </div>
+          </fieldset>
+          <p id="comboBoldHint" class="hint" style="margin-top: 8px;" data-i18n="combo_bold_hint" hidden>整行已加粗时，关键词的差别可能不明显。</p>
+          <div class="field" style="margin-top: 12px;">
+            <label for="comboMaxChars" data-i18n="combo_max_chars">最大字符数（留空沿用转写上限）</label>
+            <input id="comboMaxChars" type="number" min="1" max="500" step="1" inputmode="numeric" style="display: block; margin-top: 8px; width: 160px; max-width: 100%;">
+            <p id="comboMaxCharsError" class="field-error"></p>
+          </div>
+          <p class="hint" style="margin-top: 8px;" data-i18n="combo_hint">正常每批请求一次，追加要求会发给模型，请勿填写敏感信息；粗体用于 ASS，SRT 为纯文本。</p>
         </div>
         <div id="postprocessCleanupOptions" class="hidden" style="margin-top: 16px;">
           <label for="postprocessCleanupScriptPath" data-i18n="toolbox_cleanup_reference">参考文稿（可选）</label>
@@ -1386,51 +1444,56 @@
           </div>
           <p id="postprocessCleanupScriptPathError" class="field-error"></p>
           <p class="hint" style="margin-top: 8px;" data-i18n="toolbox_cleanup_task_hint">整理重录、真重复与句内磕巴，保留原始文字；删除写为空隙，存疑写为待核查区段。</p>
-          <label class="check-field" for="postprocessCleanupReviewEnabled" style="margin-top: 12px;">
-            <input id="postprocessCleanupReviewEnabled" type="checkbox">
-            <span data-i18n="toolbox_cleanup_review">追加 AI 复查</span>
-          </label>
-          <p class="hint" style="margin-top: 8px;" data-i18n="toolbox_cleanup_review_hint">默认关闭。开启后追加漏清扫描与剪后安全审计，会增加请求次数；每个阶段均保存本地记录。</p>
+          <div class="ai-options">
+            <label class="ai-option" for="postprocessCleanupReviewEnabled">
+              <span id="cleanupReviewTitle" data-i18n="toolbox_cleanup_review">追加 AI 复查</span>
+              <span id="cleanupReviewHint" class="hint" data-i18n="toolbox_cleanup_review_hint">默认关闭。开启后追加漏清扫描与剪后安全审计，会增加请求次数；每个阶段均保存本地记录。</span>
+              <input id="postprocessCleanupReviewEnabled" class="auto-head-switch" type="checkbox" role="switch" aria-labelledby="cleanupReviewTitle" aria-describedby="cleanupReviewHint">
+            </label>
+          </div>
         </div>
         <div id="postprocessResegmentOptions" class="hidden" style="margin-top: 16px;">
-          <label for="postprocessResegmentMaxChars" data-i18n="toolbox_resegment_max_chars">每条字幕最大字数（可选）</label>
-          <input id="postprocessResegmentMaxChars" type="number" min="1" max="500" step="1" inputmode="numeric" style="display: block; margin-top: 8px; width: 160px;" data-i18n-placeholder="toolbox_resegment_max_placeholder">
+          <div class="resegment-limit-heading">
+            <label for="postprocessResegmentLimitMode" data-i18n="toolbox_resegment_limit">每条字幕长度上限</label>
+            <button id="openResegmentSettings" class="inline-link" type="button"></button>
+          </div>
+          <select id="postprocessResegmentLimitMode" aria-describedby="postprocessResegmentLimitHint" style="display: block; margin-top: 8px; width: 100%;">
+            <option value="inherit" data-i18n="toolbox_resegment_inherit">沿用转写上限</option>
+            <option value="custom" data-i18n="toolbox_resegment_custom">自定义字数</option>
+            <option value="unlimited" data-i18n="toolbox_resegment_unlimited">不限长度</option>
+          </select>
+          <div id="postprocessResegmentCustom" class="hidden" style="margin-top: 12px;">
+            <label for="postprocessResegmentMaxChars" data-i18n="toolbox_resegment_max_chars">最大字符数</label>
+            <input id="postprocessResegmentMaxChars" type="number" min="1" max="500" step="1" inputmode="numeric" aria-describedby="postprocessResegmentMaxCharsError postprocessResegmentLimitHint" style="display: block; margin-top: 8px; width: 160px;" data-i18n-placeholder="toolbox_resegment_max_placeholder">
+          </div>
           <p id="postprocessResegmentMaxCharsError" class="field-error"></p>
-          <p class="hint" style="margin-top: 8px;" data-i18n="toolbox_resegment_max_hint">留空按自然语义断句；中文、英文和标点逐字符计数，空白不计。无法安全拆分的超长词项或缺时间码段会保留并提示。</p>
-        </div>
-        <div style="margin-top: 16px;">
-          <label class="check-field" for="postprocessGenerateComparison">
-            <input id="postprocessGenerateComparison" type="checkbox" aria-describedby="postprocessGenerateComparisonHint">
-            <span data-i18n="toolbox_generate_comparison">生成处理前后对比结果</span>
-          </label>
-          <p id="postprocessGenerateComparisonHint" class="hint" style="margin-top: 3px;" data-i18n="toolbox_generate_comparison_hint">同时生成本地 HTML，可查看原文、处理结果及待核查原因。</p>
+          <p id="postprocessResegmentLimitHint" class="hint" style="margin-top: 8px;" data-i18n="toolbox_resegment_inherit_hint">优先使用工程记录的转写上限。旧工程和 SRT 使用当前转写设置。</p>
         </div>
         <div id="postprocessTranslationOptions" class="toolbox-translation-options hidden">
-          <div class="toolbox-merge-row">
-            <label class="check-field" for="postprocessMergeBilingual">
-              <input id="postprocessMergeBilingual" type="checkbox">
-              <span data-i18n="toolbox_merge_bilingual">合并双语字幕</span>
+          <div class="ai-options">
+            <div>
+              <label class="ai-option" for="postprocessMergeBilingual">
+                <span id="mergeBilingualTitle" data-i18n="toolbox_merge_bilingual">合并双语字幕</span>
+                <span id="mergeBilingualHint" class="hint" data-i18n="merge_bilingual_hint">SRT 将原文与译文上下合并；MOSP 始终保留可编辑的主副双轨。</span>
+                <input id="postprocessMergeBilingual" class="auto-head-switch" type="checkbox" role="switch" aria-labelledby="mergeBilingualTitle" aria-describedby="mergeBilingualHint">
+              </label>
+              <select id="postprocessBilingualOrder" class="hidden" aria-labelledby="mergeBilingualTitle">
+                <option value="translation_first" data-i18n="bilingual_order_translation_first">译文在上</option>
+                <option value="original_first" data-i18n="bilingual_order_original_first">原文在上</option>
+              </select>
+            </div>
+            <label class="ai-option" for="postprocessBackfill">
+              <span id="backfillTitle" data-i18n="toolbox_backfill_subtitles">只翻译外文语句</span>
+              <span id="backfillHint" class="hint" data-i18n="backfill_subtitles_hint">适用于仅有少量语音需要翻译的情况，将翻译后文本直接回填替换。例如7句中文+3句英文，选择「翻译成中文」并启用回填，将得到10句中文字幕。</span>
+              <input id="postprocessBackfill" class="auto-head-switch" type="checkbox" role="switch" aria-labelledby="backfillTitle" aria-describedby="backfillHint">
             </label>
-            <select id="postprocessBilingualOrder" class="hidden">
-              <option value="translation_first" data-i18n="bilingual_order_translation_first">译文在上</option>
-              <option value="original_first" data-i18n="bilingual_order_original_first">原文在上</option>
-            </select>
-          </div>
-          <p class="hint" data-i18n="merge_bilingual_hint">SRT 将原文与译文上下合并；MOSP 始终保留可编辑的主副双轨。</p>
-          <label class="check-field" for="postprocessBackfill">
-            <input id="postprocessBackfill" type="checkbox">
-            <span data-i18n="toolbox_backfill_subtitles">只翻译外文语句</span>
-          </label>
-          <p class="hint" data-i18n="backfill_subtitles_hint">适用于仅有少量语音需要翻译的情况，将翻译后文本直接回填替换。例如7句中文+3句英文，选择「翻译成中文」并启用回填，将得到10句中文字幕。</p>
-          <div class="translation-skip-target">
-            <label class="check-field" for="postprocessSkipTarget">
-              <input id="postprocessSkipTarget" type="checkbox" checked>
-              <span data-i18n="translation_skip_target">跳过已是目标语言的字幕</span>
+            <label class="ai-option" for="postprocessSkipTarget">
+              <span id="skipTargetTitle" data-i18n="translation_skip_target">跳过已是目标语言的字幕</span>
+              <span id="skipTargetHint" class="hint" data-i18n="translation_skip_target_hint">关闭后将所有非空字幕交给模型翻译；遇到误判时可关闭。</span>
+              <input id="postprocessSkipTarget" class="auto-head-switch" type="checkbox" role="switch" aria-labelledby="skipTargetTitle" aria-describedby="skipTargetHint" checked>
             </label>
-            <p class="hint" data-i18n="translation_skip_target_hint">关闭后将所有非空字幕交给模型翻译；遇到误判时可关闭。</p>
           </div>
         </div>
-        <p class="toolbox-settings-hint"><span id="postprocessProviderStatus" class="hint"></span> <button id="openLlmSettings" class="inline-link" type="button" data-i18n="toolbox_open_settings">在 ⚙️ 设置中配置 AI 处理用的模型</button></p>
       </div>
       <div class="adv-group">
         <h3 data-i18n="toolbox_group_llm_prompt">提示词</h3>
@@ -1444,6 +1507,20 @@
           <textarea id="postprocessPrompt" rows="4" autocomplete="off" data-i18n-placeholder="toolbox_prompt_placeholder"></textarea>
           <p class="hint" data-i18n="toolbox_prompt_hint">可按需追加要求；留空则只使用预设提示词。</p>
           <p id="postprocessPromptError" class="field-error"></p>
+        </div>
+      </div>
+      <div class="llm-common-footer">
+        <div class="ai-options">
+          <label id="toolboxReviewOptions" class="ai-option" for="postprocessManualReview">
+            <span id="toolboxReviewTitle" data-i18n="review_manual">人工核验</span>
+            <span id="toolboxReviewHint" class="hint" data-i18n="review_hint">生成建议后暂停，确认后再输出。</span>
+            <input id="postprocessManualReview" class="auto-head-switch" type="checkbox" role="switch" aria-labelledby="toolboxReviewTitle" aria-describedby="toolboxReviewHint">
+          </label>
+          <label class="ai-option" for="postprocessGenerateComparison">
+            <span id="comparisonTitle" data-i18n="toolbox_generate_comparison">生成处理前后对比结果</span>
+            <span id="postprocessGenerateComparisonHint" class="hint" data-i18n="toolbox_generate_comparison_hint">同时生成本地 HTML，可查看原文、处理结果及待核查原因。</span>
+            <input id="postprocessGenerateComparison" class="auto-head-switch" type="checkbox" role="switch" aria-labelledby="comparisonTitle" aria-describedby="postprocessGenerateComparisonHint">
+          </label>
         </div>
       </div>
     </section>
@@ -1471,7 +1548,7 @@
             </div>
           </div>
           <label class="check-field" for="postprocessReplacementTrim">
-            <input id="postprocessReplacementTrim" type="checkbox" checked>
+            <input id="postprocessReplacementTrim" class="auto-head-switch" type="checkbox" role="switch" checked>
             <span data-i18n="toolbox_replace_trim">自动去除前后空白</span>
           </label>
           <div class="replace-rule-preview">
@@ -1558,8 +1635,10 @@
         <div id="settingsTabList" class="settings-tabs" role="tablist" aria-orientation="vertical" aria-labelledby="launcherSettingsTitle" data-i18n-aria-label="settings_tablist_label">
           <button id="settingsGeneralTab" class="settings-tab active" type="button" role="tab" tabindex="0" aria-selected="true" aria-controls="settingsGeneralPanel" data-settings-tab="general"><svg class="i" aria-hidden="true"><use href="#i-sliders"></use></svg><span data-i18n="settings_tab_general">通用</span></button>
           <button id="settingsProcessingTab" class="settings-tab" type="button" role="tab" tabindex="-1" aria-selected="false" aria-controls="settingsProcessingPanel" data-settings-tab="processing"><svg class="i" aria-hidden="true"><use href="#i-text"></use></svg><span data-i18n="settings_tab_processing">断句与标点</span></button>
-          <button id="settingsLlmTab" class="settings-tab" type="button" role="tab" tabindex="-1" aria-selected="false" aria-controls="settingsLlmPanel" data-settings-tab="llm"><svg class="i" aria-hidden="true"><use href="#i-brain"></use></svg><span data-i18n="settings_tab_llm">AI 模型</span></button>
           <button id="settingsRuntimeTab" class="settings-tab" type="button" role="tab" tabindex="-1" aria-selected="false" aria-controls="settingsRuntimePanel" data-settings-tab="runtime"><svg class="i" aria-hidden="true"><use href="#i-cpu"></use></svg><span data-i18n="settings_tab_runtime">运行环境</span></button>
+          <span class="settings-nav-cap" role="presentation">AI</span>
+          <button id="settingsLlmTab" class="settings-tab" type="button" role="tab" tabindex="-1" aria-selected="false" aria-controls="settingsLlmPanel" data-settings-tab="llm"><svg class="i" aria-hidden="true"><use href="#i-brain"></use></svg><span data-i18n="settings_tab_language_models">大语言模型</span></button>
+          <button id="settingsModelsTab" class="settings-tab" type="button" role="tab" tabindex="-1" aria-selected="false" aria-controls="settingsModelsPanel" data-settings-tab="models"><svg class="i" aria-hidden="true"><use href="#i-mic"></use></svg><span data-i18n="local_model_settings_open">本地转写模型</span></button>
           <span class="settings-nav-cap" role="presentation" data-i18n="settings_group_about">关于</span>
           <button id="settingsAboutTab" class="settings-tab" type="button" role="tab" tabindex="-1" aria-selected="false" aria-controls="settingsAboutPanel" data-settings-tab="about"><svg class="i" aria-hidden="true"><use href="#i-heart"></use></svg><span data-i18n="settings_tab_about">关于与支持</span></button>
         </div>
@@ -1567,63 +1646,111 @@
       <div class="settings-scroll">
       <section id="settingsGeneralPanel" class="settings-panel" role="tabpanel" aria-labelledby="settingsGeneralTab" data-settings-panel="general" aria-hidden="false">
       <div class="settings-section">
-        <h3 data-i18n="settings_appearance">外观</h3>
-        <div class="segmented" role="group">
-          <button type="button" class="segment" id="themeLight" data-i18n="theme_light">浅色</button>
-          <button type="button" class="segment" id="themeDark" data-i18n="theme_dark">深色</button>
-          <button type="button" class="segment" id="themeSystem" data-i18n="theme_system">自动</button>
+        <h3 id="settingsAppearance" class="settings-heading"><svg class="i" aria-hidden="true"><use href="#i-palette"></use></svg><span data-i18n="settings_appearance">外观</span></h3>
+        <div class="settings-themes" role="group" aria-labelledby="settingsAppearance">
+          <button id="themeLight" class="theme-choice" type="button" aria-pressed="false">
+            <span class="theme-swatch" aria-hidden="true"><i></i></span>
+            <span data-i18n="theme_light">浅色 · 红白</span>
+          </button>
+          <button id="themeDark" class="theme-choice" type="button" aria-pressed="false">
+            <span class="theme-swatch" aria-hidden="true"><i></i></span>
+            <span data-i18n="theme_dark">深色 · 黑橙</span>
+          </button>
+          <button id="themeSystem" class="theme-choice" type="button" aria-pressed="false">
+            <span class="theme-swatch" aria-hidden="true"><i></i></span>
+            <span data-i18n="theme_system">跟随系统</span>
+          </button>
         </div>
-      </div>
-      <div id="settingsLanguageSection" class="settings-section">
-        <h3 data-i18n="settings_language">语言</h3>
-        <div class="settings-language-switch">
-          <div class="segmented" role="group" data-i18n-aria-label="settings_interface_language" aria-label="界面语言">
-            <button type="button" class="segment" id="langZh" data-i18n="lang_zh">中文</button>
-            <button type="button" class="segment" id="langEn" data-i18n="lang_en">English</button>
+        <div id="windowStyleField" hidden>
+          <div>
+            <label for="windowStyle" data-i18n="window_style">窗口标题栏</label>
+            <div class="hint" id="windowStyleHint" data-i18n="window_style_hint">启动器和编辑器下次打开时生效。</div>
+          </div>
+          <select id="windowStyle" aria-describedby="windowStyleHint">
+            <option value="integrated" data-i18n="window_style_integrated">MAW 融合式</option>
+            <option value="native" data-i18n="window_style_native">系统原生</option>
+          </select>
+        </div>
+        <div id="settingsLanguageSection" class="settings-language-switch">
+          <div class="field">
+            <label for="interfaceLanguage" data-i18n="settings_interface_language">界面语言</label>
+            <select id="interfaceLanguage">
+              <option value="system" data-i18n="lang_system">跟随系统</option>
+              <option value="zh" lang="zh-CN">简体中文</option>
+              <option value="zh-TW" lang="zh-TW">繁體中文</option>
+              <option value="ja" lang="ja">日本語</option>
+              <option value="en" lang="en">English</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="interfaceZoom" data-i18n="settings_interface_zoom">界面缩放</label>
+            <select id="interfaceZoom"></select>
           </div>
         </div>
-        <label class="check-field" for="showRareLangs">
-          <input id="showRareLangs" type="checkbox">
-          <span data-i18n="show_rare_langs">显示更多语言</span>
+        <section id="startupPageSettings" class="settings-preference">
+          <h3 id="startupPageTitle" data-i18n="settings_startup_page">启动时打开页面</h3>
+          <div id="startupPage" class="segmented" role="group" aria-labelledby="startupPageTitle" aria-describedby="startupPageError">
+            <button type="button" class="segment" data-startup-page="workbench" data-i18n="workbench_title">工作台</button>
+            <button type="button" class="segment" data-startup-page="transcribe" data-i18n="nav_transcribe">转写</button>
+          </div>
+          <p id="startupPageError" class="field-error" role="alert"></p>
+        </section>
+        <label for="showRareLangs" class="check-field settings-toggle">
+          <span class="settings-toggle-copy">
+            <span id="showRareLangsLabel" data-i18n="show_rare_langs">显示更多识别语言</span>
+            <span id="showRareLangsHint" class="hint" data-i18n="show_rare_langs_hint">开启后，「语言」列表显示供应商支持的全部语种；关闭时只显示 8 种常用语言。</span>
+          </span>
+          <input id="showRareLangs" class="auto-head-switch" type="checkbox" aria-labelledby="showRareLangsLabel" aria-describedby="showRareLangsHint">
         </label>
-        <p class="hint" data-i18n="show_rare_langs_hint">开启后，「语言」列表显示供应商支持的全部语种；关闭时只显示 8 种常用语言。</p>
       </div>
       <div class="settings-section">
-        <h3 data-i18n="settings_file_output">文件输出</h3>
-        <label class="check-field" for="outputSubfolder">
-          <input id="outputSubfolder" type="checkbox" data-i18n-title="output_subfolder_title" title="将输出放入子文件夹（默认开启）：SRT、工程、编辑器页面和调试文件写入媒体旁的 _maw 子目录">
-          <span data-i18n="output_subfolder">将输出放入子文件夹</span>
+        <h3 class="settings-heading"><svg class="i" aria-hidden="true"><use href="#i-folder"></use></svg><span data-i18n="settings_file_output">文件输出</span></h3>
+        <label for="outputSubfolder" class="check-field settings-toggle">
+          <span class="settings-toggle-copy">
+            <span id="outputSubfolderLabel" data-i18n="output_subfolder">将输出放入子文件夹</span>
+          </span>
+          <input id="outputSubfolder" class="auto-head-switch" type="checkbox" data-i18n-title="output_subfolder_title" title="将输出放入子文件夹（默认开启）：SRT、工程、编辑器页面和调试文件写入媒体旁的 _maw 子目录">
         </label>
-        <label class="check-field" for="perVideoSubfolder">
-          <input id="perVideoSubfolder" type="checkbox" data-i18n-title="per_video_subfolder_title" title="每个视频单独建文件夹（默认关闭）：需要先开启「将输出放入子文件夹」，每个媒体各自使用「视频名_maw」目录">
-          <span data-i18n="per_video_subfolder">每个视频单独建文件夹</span>
+        <label for="perVideoSubfolder" class="check-field settings-toggle">
+          <span class="settings-toggle-copy">
+            <span id="perVideoSubfolderLabel" data-i18n="per_video_subfolder">每个视频单独建文件夹</span>
+          </span>
+          <input id="perVideoSubfolder" class="auto-head-switch" type="checkbox" data-i18n-title="per_video_subfolder_title" title="每个视频单独建文件夹（默认关闭）：需要先开启「将输出放入子文件夹」，每个媒体各自使用「视频名_maw」目录">
         </label>
-        <label class="check-field" for="attachModelName">
-          <input id="attachModelName" type="checkbox" data-i18n-title="attach_model_name_title" title="文件名内附带模型名称（默认关闭）：开启后，SRT 文件名带上供应商/模型段，如 clip.qwen-audio.srt">
-          <span data-i18n="attach_model_name">文件名内附带模型名称</span>
+        <label for="attachModelName" class="check-field settings-toggle">
+          <span class="settings-toggle-copy">
+            <span id="attachModelNameLabel" data-i18n="attach_model_name">文件名内附带模型名称</span>
+            <span id="attachModelNameHint" class="hint" data-i18n="settings_filename_example">例如 访谈.qwen-audio.srt</span>
+          </span>
+          <input id="attachModelName" class="auto-head-switch" type="checkbox" data-i18n-title="attach_model_name_title" title="文件名内附带模型名称（默认关闭）：开启后，SRT 文件名带上供应商/模型段，如 clip.qwen-audio.srt" aria-labelledby="attachModelNameLabel" aria-describedby="attachModelNameHint">
         </label>
       </div>
-      <div class="settings-section" id="launcherUpdateSettings">
-        <h3 data-i18n="release_settings">版本更新</h3>
-        <label class="check-field"><input id="launcherAutoUpdateCheck" type="checkbox" checked><span data-i18n="release_auto">自动检查更新</span></label>
-        <p class="hint" data-i18n="release_auto_hint">启动约一分钟后在后台检查；持续运行时每天检查一次，不自动下载或安装。</p>
-        <label class="check-field"><input id="launcherIncludeBeta" type="checkbox"><span data-i18n="release_beta_option">包含预览版（Beta）</span></label>
-        <p class="hint" data-i18n="release_beta_hint">关闭时只提示正式版。此设置也适用于手动检查。</p>
-        <button id="launcherCheckUpdates" class="ghost small" type="button" data-i18n="release_check">立即检查更新</button>
-        <span id="launcherUpdateStatus" class="hint" role="status"></span>
-      </div>
-      <div class="settings-section">
-        <h3 data-i18n="settings_notifications">通知</h3>
-        <label class="check-field" for="notifyOnComplete">
-          <input id="notifyOnComplete" type="checkbox" data-i18n-title="notify_on_complete_title" title="完成时通知我（默认关闭）：单个文件转写完成或批量队列全部结束后提醒；失败时也会提醒">
-          <span data-i18n="notify_on_complete">完成时通知我</span>
+      <div class="settings-section settings-resources">
+        <h3 class="settings-heading"><svg class="i" aria-hidden="true"><use href="#i-bell"></use></svg><span data-i18n="settings_resources">通知与资源</span></h3>
+        <label for="notifyOnComplete" class="check-field settings-toggle">
+          <span class="settings-toggle-copy">
+            <span id="notifyOnCompleteLabel" data-i18n="notify_on_complete">完成时通知我</span>
+            <span id="notifyOnCompleteHint" class="hint" data-i18n="notify_on_complete_hint">任务完成或失败时，通过系统通知提醒你；默认关闭。</span>
+          </span>
+          <input id="notifyOnComplete" class="auto-head-switch" type="checkbox" data-i18n-title="notify_on_complete_title" title="完成时通知我（默认关闭）：单个文件转写完成或批量队列全部结束后提醒；失败时也会提醒" aria-labelledby="notifyOnCompleteLabel" aria-describedby="notifyOnCompleteHint">
         </label>
-        <p class="hint" data-i18n="notify_on_complete_hint">任务完成或失败时，通过系统通知提醒你；默认关闭。</p>
-      </div>
-      <div class="settings-section">
-        <h3 data-i18n="settings_stickers">表情包文件夹</h3>
-        <p class="hint" data-i18n="stickers_explain">表情包根目录供 HTML 编辑器使用；支持嵌套子目录（如 大狗/、Nox/ 等）。</p>
-        <p class="hint"><span data-i18n="current_value">当前</span>：<button id="stickerCurrent" class="inline-link runtime-path-link" type="button" data-i18n-title="open_folder_hint" title="点击打开所在文件夹">未设置</button></p>
+        <div id="recentProjectsSettings">
+          <label for="recordRecentProjects" class="check-field settings-toggle">
+            <span class="settings-toggle-copy">
+              <span id="recordRecentProjectsLabel" data-i18n="redesign_record_recent">记录最近工程</span>
+              <span id="recordRecentProjectsHint" class="hint" data-i18n="redesign_recent_privacy">只在本机保存工程路径和时间，最多保留 30 条。</span>
+            </span>
+            <input id="recordRecentProjects" class="auto-head-switch" type="checkbox" checked aria-labelledby="recordRecentProjectsLabel" aria-describedby="recordRecentProjectsHint">
+          </label>
+          <label for="reopenLastProject" class="check-field settings-toggle">
+            <span class="settings-toggle-copy">
+              <span id="reopenLastProjectLabel" data-i18n="project_resume">打开编辑器时恢复上次编辑的工程</span>
+              <span id="reopenLastProjectHint" class="hint"></span>
+            </span>
+            <input id="reopenLastProject" class="auto-head-switch" type="checkbox" checked aria-labelledby="reopenLastProjectLabel" aria-describedby="reopenLastProjectHint">
+          </label>
+          <button id="clearRecentProjects" class="ghost small" type="button" data-i18n="redesign_clear_recent">清除记录</button>
+        </div>
         <div class="field">
           <label for="stickerDir" data-i18n="sticker_dir">表情包根目录</label>
           <div class="path-row">
@@ -1632,12 +1759,10 @@
           </div>
           <p id="stickerDirError" class="field-error"></p>
         </div>
-      </div>
-      <div class="settings-section" id="asrPresetRootSection">
-        <h3 data-i18n="preset_library_title">识别预设</h3>
-        <p class="hint" data-i18n="preset_library_hint">管理高级选项预设的保存位置。</p>
-        <div class="field">
-          <label for="asrPresetRoot" data-i18n="preset_library_folder">预设库文件夹</label>
+        <p class="hint" data-i18n="stickers_explain">供编辑器使用，支持嵌套子目录。</p>
+        <p class="hint"><span data-i18n="current_value">当前</span>：<button id="stickerCurrent" class="inline-link runtime-path-link" type="button" data-i18n-title="open_folder_hint" title="点击打开所在文件夹">未设置</button></p>
+        <div id="asrPresetRootSection" class="field">
+          <label for="asrPresetRoot" data-i18n="settings_preset_root">识别预设库</label>
           <div class="path-row">
             <input id="asrPresetRoot" type="text" autocomplete="off">
             <button id="pickAsrPresetRoot" class="ghost" type="button" data-i18n="choose_folder">选择文件夹</button>
@@ -1647,12 +1772,35 @@
         <p class="hint preset-root-current"><span data-i18n="preset_current_folder">当前预设文件夹：</span><button id="asrPresetRootCurrent" class="inline-link runtime-path-link" type="button" data-i18n-title="open_folder_hint" title="点击打开所在文件夹"></button><button id="resetAsrPresetRoot" class="ghost small" type="button" data-i18n="preset_folder_reset">恢复默认</button></p>
         <p id="asrPresetRootStatus" class="hint" role="status" aria-live="polite"></p>
       </div>
-      <div class="settings-section" id="recentProjectsSettings"><h3 data-i18n="redesign_recent_projects">最近工程</h3><label class="check-field"><input id="recordRecentProjects" type="checkbox" checked><span data-i18n="redesign_record_recent">记录最近工程</span></label><p class="hint" data-i18n="redesign_recent_privacy">仅记录本机路径和时间，不上传内容；最多保留 30 个。可在设置 → 通用关闭或清除。</p><button id="clearRecentProjects" class="ghost small" type="button" data-i18n="redesign_clear_recent">清除记录</button></div>
+      <div class="settings-section" id="launcherUpdateSettings">
+        <h3 class="settings-heading"><svg class="i" aria-hidden="true"><use href="#i-clock"></use></svg><span data-i18n="release_settings">版本更新</span></h3>
+        <label for="launcherAutoUpdateCheck" class="check-field settings-toggle">
+          <span class="settings-toggle-copy">
+            <span id="launcherAutoUpdateCheckLabel" data-i18n="release_auto">自动检查更新</span>
+            <span id="launcherAutoUpdateCheckHint" class="hint" data-i18n="release_auto_hint">启动约一分钟后在后台检查；持续运行时每天检查一次，不自动下载或安装。</span>
+          </span>
+          <input id="launcherAutoUpdateCheck" class="auto-head-switch" type="checkbox" checked aria-labelledby="launcherAutoUpdateCheckLabel" aria-describedby="launcherAutoUpdateCheckHint">
+        </label>
+        <label for="launcherIncludeBeta" class="check-field settings-toggle">
+          <span class="settings-toggle-copy">
+            <span id="launcherIncludeBetaLabel" data-i18n="release_beta_option">包含预览版（Beta）</span>
+            <span id="launcherIncludeBetaHint" class="hint" data-i18n="release_beta_hint">关闭时只提示正式版。此设置也适用于手动检查。</span>
+          </span>
+          <input id="launcherIncludeBeta" class="auto-head-switch" type="checkbox" aria-labelledby="launcherIncludeBetaLabel" aria-describedby="launcherIncludeBetaHint">
+        </label>
+        <div class="settings-actions">
+          <button id="launcherCheckUpdates" class="ghost small" type="button" data-i18n="release_check">立即检查更新</button>
+          <span id="launcherUpdateStatus" class="hint" role="status"></span>
+        </div>
+      </div>
       </section>
       <section id="settingsLlmPanel" class="settings-panel hidden" role="tabpanel" aria-labelledby="settingsLlmTab" data-settings-panel="llm" aria-hidden="true">
       <div class="settings-section" id="llmSettingsSection">
-        <h3 data-i18n="settings_llm">AI 后处理</h3>
-        <p class="hint" data-i18n="settings_llm_hint">文稿匹配之外的 LLM 工具会使用这里保存的供应商配置。密钥只保存在本机环境文件。</p>
+        <h3 class="settings-heading">
+          <span data-i18n="settings_llm">AI 后处理模型</span>
+          <span id="llmVerification" class="settings-badge" role="status" hidden></span>
+        </h3>
+        <p class="hint" data-i18n="settings_llm_hint">校对、断句、翻译和口播整理等任务使用这里的配置。密钥只保存在本机。</p>
         <div class="toolbox-grid settings-grid">
           <div class="field">
             <label for="llmProvider" data-i18n="toolbox_provider">供应商</label>
@@ -1660,13 +1808,40 @@
           </div>
           <div class="field">
             <label for="llmModel" data-i18n="llm_model">模型</label>
-            <div class="llm-model-picker">
-              <input id="llmModel" type="text" autocomplete="off" role="combobox" aria-autocomplete="list" aria-haspopup="listbox" aria-expanded="false" aria-controls="llmModelOptions">
-              <button id="llmModelChoicesToggle" class="llm-model-toggle" type="button" aria-label="展开已获取模型列表" data-i18n-title="llm_model_choices_title" title="展开已获取模型列表"></button>
-              <div id="llmModelOptions" class="llm-model-options hidden" role="listbox"></div>
+            <div class="llm-model-row">
+              <div class="llm-model-picker">
+                <input id="llmModel" type="text" autocomplete="off" role="combobox" aria-autocomplete="list" aria-haspopup="listbox" aria-expanded="false" aria-controls="llmModelOptions">
+                <button id="llmModelChoicesToggle" class="llm-model-toggle" type="button" aria-label="展开已获取模型列表" data-i18n-title="llm_model_choices_title" title="展开已获取模型列表"></button>
+                <div id="llmModelOptions" class="llm-model-options hidden" role="listbox"></div>
+              </div>
+              <button id="getLlmModels" class="ghost" type="button" data-i18n="llm_get_models" data-i18n-title="llm_get_models_title" title="使用当前填写的 API Key 获取可用模型列表">获取列表</button>
             </div>
             <p id="llmModelError" class="field-error"></p>
           </div>
+          <p id="llmModelStatus" class="hint llm-model-status hidden" aria-live="polite"></p>
+        </div>
+        <div class="field">
+          <label for="llmApiKey" data-i18n="llm_api_key">API Key</label>
+          <div class="path-row llm-key-row">
+            <input id="llmApiKey" type="password" autocomplete="off" data-i18n-placeholder="llm_api_key_placeholder" placeholder="填写你的 API KEY">
+            <div class="settings-actions">
+              <button id="saveLlmSettings" class="ghost" type="button" data-i18n="save_key">保存</button>
+              <button id="testLlmConnection" class="primary" type="button" data-i18n="llm_test_connection" data-i18n-title="llm_test_connection_title" title="使用当前填写的 API Key、URL 和模型发送最小测试请求，成功后保存" aria-describedby="llmTestCostHint">测试并保存</button>
+            </div>
+          </div>
+          <p id="llmTestCostHint" class="hint" data-i18n="llm_test_cost">测试会向所选模型发送一句固定文本，不含字幕。云端服务可能计费或消耗套餐额度。</p>
+          <p id="llmSettingsSaveStatus" class="settings-save-status hint" aria-live="polite"></p>
+          <button id="llmTestDocs" class="inline-link hidden" type="button" data-i18n="llm_test_docs">查看供应商错误码文档</button>
+          <p id="llmKeyStatus" class="hint"></p>
+          <p id="llmApiKeyError" class="field-error"></p>
+        </div>
+        <div class="field">
+          <label for="llmBaseUrl" data-i18n="llm_base_url">API URL</label>
+          <input id="llmBaseUrl" type="url" autocomplete="off" data-i18n-placeholder="llm_base_url_placeholder" placeholder="填写你的 Base URL，如 https://api.openai.com/v1">
+          <p id="llmBaseUrlError" class="field-error"></p>
+          <p class="hint llm-endpoint-hint"><span data-i18n="llm_base_url_hint">远程服务需用 HTTPS。</span> <span data-i18n="llm_local_model_hint">仅本机回环可用 HTTP。自定义接口如 http://127.0.0.1:1234/v1 可不填密钥。</span></p>
+        </div>
+        <div class="toolbox-grid settings-grid">
           <div class="field">
             <label for="llmReasoningMode" data-i18n="llm_reasoning_mode">思考强度</label>
             <select id="llmReasoningMode">
@@ -1684,44 +1859,114 @@
             <p id="llmReasoningHint" class="hint" data-i18n="llm_reasoning_model">按模型匹配可用档位。自动跟随模型默认值。</p>
             <p id="llmReasoningModeError" class="field-error"></p>
           </div>
-          <div class="field settings-grid-actions">
-            <label class="settings-grid-action-label" data-i18n="llm_quick_actions">快捷功能</label>
-            <div class="settings-actions">
-              <button id="getLlmModels" class="primary" type="button" data-i18n="llm_get_models" data-i18n-title="llm_get_models_title" title="使用当前填写的 API Key 获取可用模型列表">获取模型</button>
-            </div>
-            <p id="llmModelStatus" class="hint llm-model-status hidden" aria-live="polite"></p>
+          <div id="llmCustomDisplayNameField" class="field hidden">
+            <label for="llmCustomDisplayName" data-i18n="llm_custom_display_name">自定义显示名称（可选）</label>
+            <input id="llmCustomDisplayName" type="text" autocomplete="off" data-i18n-placeholder="llm_custom_display_name_placeholder" placeholder="自定义显示名称">
+            <p id="llmCustomDisplayNameError" class="field-error"></p>
           </div>
-        </div>
-        <div class="field">
-          <label for="llmApiKey" data-i18n="llm_api_key">API Key</label>
-          <div class="path-row llm-key-row">
-            <input id="llmApiKey" type="password" autocomplete="off" data-i18n-placeholder="llm_api_key_placeholder" placeholder="填写你的 API KEY">
-            <div class="settings-actions">
-              <button id="testLlmConnection" class="primary" type="button" data-i18n="llm_test_connection" data-i18n-title="llm_test_connection_title" title="使用当前填写的 API Key、URL 和模型发送最小测试请求，成功后保存" aria-describedby="llmTestCostHint">测试并保存</button>
-              <button id="saveLlmSettings" class="ghost" type="button" data-i18n="save_key">保存</button>
-            </div>
-          </div>
-          <p id="llmTestCostHint" class="hint" data-i18n="llm_test_cost">测试会向所选模型发送一句固定文本，不含字幕。云端服务可能计费或消耗套餐额度。</p>
-          <p id="llmSettingsSaveStatus" class="settings-save-status hint" aria-live="polite"></p>
-          <button id="llmTestDocs" class="inline-link hidden" type="button" data-i18n="llm_test_docs">查看供应商错误码文档</button>
-          <p id="llmKeyStatus" class="hint"></p>
-          <p id="llmApiKeyError" class="field-error"></p>
-        </div>
-        <div class="field">
-          <label for="llmBaseUrl" data-i18n="llm_base_url">API URL</label>
-          <input id="llmBaseUrl" type="url" autocomplete="off" data-i18n-placeholder="llm_base_url_placeholder" placeholder="填写你的 Base URL，如 https://api.openai.com/v1">
-          <p id="llmBaseUrlError" class="field-error"></p>
-          <p class="hint" data-i18n="llm_base_url_hint">远程服务使用 HTTPS；明文 HTTP 只允许本机环回地址。</p>
-          <p class="hint hint-callout llm-local-model-hint" data-i18n="llm_local_model_hint">使用本地模型时，可以直接填写 http://127.0.0.1:1234/v1 这样的本机地址（API Key 允许留空）</p>
-        </div>
-        <div id="llmCustomDisplayNameField" class="field hidden">
-          <label for="llmCustomDisplayName" data-i18n="llm_custom_display_name">自定义显示名称（可选）</label>
-          <input id="llmCustomDisplayName" type="text" autocomplete="off" data-i18n-placeholder="llm_custom_display_name_placeholder" placeholder="自定义显示名称">
-          <p id="llmCustomDisplayNameError" class="field-error"></p>
         </div>
       </div>
+<details id="jev-settings" class="settings-section">
+  <summary>
+    <span class="jev-symbol"><svg aria-hidden="true" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M13.5 2 4 14h7l-.5 8L20 10h-7l.5-8Z"/></svg></span>
+    <span class="jev-heading"><strong data-i18n="jev_title">智能判断合并</strong><span data-i18n="jev_hint">合并相邻主字幕时，判断两句之间是否需要空格。</span></span>
+    <span class="jev-state" role="status">
+      <span id="jev-ready" hidden data-i18n="jev_ready">已配置密钥</span>
+      <span id="jev-empty" data-i18n="jev_empty">未配置密钥</span>
+    </span>
+    <svg aria-hidden="true" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>
+  </summary>
+  <div class="jev-body">
+    <div class="jev-auto">
+      <label for="jev-auto-spacing">
+        <input type="checkbox" id="jev-auto-spacing" aria-describedby="jev-auto-description" disabled>
+        <span data-i18n="jev_auto_spacing">合并时自动判断空格</span>
+      </label>
+      <p id="jev-auto-description" data-i18n="jev_privacy">启用内置 AI 后，合并两条相邻主字幕时自动发送交界处各最多 48 个字符到所选服务，可能计费。结果直接应用，可撤销。</p>
+    </div>
+    <div class="jev-fields">
+      <div>
+        <label for="jev-provider" data-i18n="jev_provider">判断服务</label>
+        <select id="jev-provider">
+        <option value="deepseek" data-llm>DeepSeek</option>
+          <option value="bailian" data-i18n="jev_bailian">阿里云百炼</option>
+          <option value="typesafe">TypeSafe Jev</option>
+        </select>
+      </div>
+      <div>
+        <label for="jev-model" data-i18n="jev_model">模型 ID</label>
+        <input type="text" id="jev-model" value="" autocomplete="off" spellcheck="false" maxlength="84">
+      </div>
+      <div id="jev-effort" hidden>
+        <label for="jev-reasoning" data-i18n="llm_reasoning_mode">思考强度</label>
+        <select id="jev-reasoning">
+        <option value="off" data-i18n="llm_reasoning_off">关闭</option>
+        <option value="auto" data-i18n="llm_reasoning_auto">自动</option>
+        <option value="on" data-i18n="llm_reasoning_on">开启</option>
+        <option value="none" data-i18n="llm_reasoning_none">关闭 (none)</option>
+        <option value="minimal" data-i18n="llm_reasoning_minimal">极低 (minimal)</option>
+        <option value="low" data-i18n="llm_reasoning_low">低</option>
+        <option value="medium" data-i18n="llm_reasoning_medium">中</option>
+        <option value="high" data-i18n="llm_reasoning_high">高</option>
+        <option value="xhigh" data-i18n="llm_reasoning_xhigh">超高 (xhigh)</option>
+        <option value="max" data-i18n="llm_reasoning_max">最高 (max)</option>
+        </select>
+      </div>
+      <div id="jev-llm" hidden>
+        <span id="jev-llm-ready" data-i18n="jev_llm_ready">沿用供应商地址和密钥，模型与思考强度仅用于合并。</span>
+        <span id="jev-llm-missing" data-i18n="jev_llm_missing">请先在供应商设置中保存服务地址和密钥。</span>
+        <span id="jev-url" dir="ltr"></span>
+      </div>
+      <div id="jev-credentials" hidden>
+        <div class="jev-key-title">
+          <label for="jev-key" data-i18n="jev_key">TypeSafe API Key</label>
+          <button id="jev-obtain" type="button" class="inline-link"><span data-i18n="jev_obtain">获取密钥</span><svg aria-hidden="true" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M7 17 17 7M7 7h10v10"/></svg></button>
+        </div>
+        <input id="jev-key" type="password" autocomplete="new-password" spellcheck="false" placeholder="留空保持当前密钥不变" data-i18n-placeholder="jev_keep">
+      </div>
+      <div id="jev-bailian" hidden>
+        <span id="jev-reuse" hidden data-i18n="jev_reuse">沿用千问转写密钥，无需另填。</span>
+        <span id="jev-missing" hidden data-i18n="jev_missing">请先在启动器保存千问转写密钥。</span>
+        <span id="jev-invalid" hidden data-i18n="jev_invalid">请检查千问转写密钥、地域和工作空间 ID。</span>
+      </div>
+    </div>
+    <div class="jev-actions">
+      <button id="jev-save" type="button" class="primary" data-i18n="jev_save">保存合并设置</button>
+      <button id="jev-clear" hidden type="button" class="ghost" disabled data-i18n="jev_clear">清除 Jev 密钥</button>
+      <span role="status" aria-live="polite">
+        <span id="jev-saved" hidden data-i18n="jev_saved">已保存到本机</span>
+        <span id="jev-error" hidden data-i18n="jev_error">未能保存，请检查模型、服务地址和密钥。</span>
+        <span id="jev-demo" hidden data-i18n="key_probe_demo"></span>
+      </span>
+    </div>
+    <p class="jev-usage" data-i18n="jev_usage">手动预览时，选中相邻两句，右键选择「AI 处理 → 智能判断合并」。</p>
+  </div>
+</details>
+      <div id="dashscopeRegionPanel" class="settings-section hidden">
+        <h3 data-i18n="settings_dashscope_region">阿里云百炼 地域设置</h3>
+        <details id="dashscopeRegionOptions" class="field">
+          <summary data-i18n="region_advanced">地域与工作空间</summary>
+          <p class="hint" data-i18n="region_warning">切换地域后，现有密钥可能无法使用。中国大陆服务请选择北京（默认），再保存。</p>
+          <div id="regionField" class="field">
+            <label for="region" data-i18n="region">地域</label>
+            <select id="region"></select>
+          </div>
+          <div id="workspaceField" class="field">
+            <label for="workspaceId" data-i18n="workspace">工作空间 ID</label>
+            <input id="workspaceId" type="text" autocomplete="off">
+            <p class="hint" data-i18n="workspace_hint">北京地域选填（推荐），新加坡地域必填。</p>
+            <p id="workspaceIdError" class="field-error"></p>
+          </div>
+          <button id="saveDashscopeRegionSettings" class="ghost" type="button" data-i18n="save_key">保存</button>
+        </details>
+      </div>
+      </section>
+      <section id="settingsModelsPanel" class="settings-panel hidden" role="tabpanel" aria-labelledby="settingsModelsTab" data-settings-panel="models" aria-hidden="true">
       <div id="localAsrModelSettingsSection" class="settings-section hidden">
-        <h3 data-i18n="settings_local_asr_models">本地识别模型</h3>
+        <div class="local-model-heading">
+          <h3 data-i18n="settings_local_asr_models">本地转写模型</h3>
+          <button id="jumpToAlignmentModels" type="button" class="inline-link" data-i18n="toolbox_timestamp_model_settings">管理对齐模型</button>
+        </div>
         <div id="localModelPanel" class="local-model-panel">
           <div class="field">
             <label for="localModelCachePath" data-i18n="local_model_cache_path_label">模型文件夹</label>
@@ -1736,7 +1981,7 @@
         </div>
         <div id="localModelList" class="local-model-list" role="list" data-i18n-aria-label="local_model_list_label" aria-label="本地模型列表"></div>
         <details id="localPreparePlan" class="field">
-          <summary data-i18n="plan_title">准备清单</summary>
+          <summary id="localPlanSummary" data-i18n="plan_title">准备清单</summary>
           <ul id="localPlanRows"></ul>
           <p id="localPlanStatus" class="hint" aria-live="polite"></p>
           <div class="field"><button id="localPlanRun" class="ghost" type="button" data-i18n="plan_run">准备并验证</button></div>
@@ -1770,7 +2015,7 @@
         </div>
       </div>
       <div id="alignmentModelSettingsSection" class="settings-section hidden">
-        <h3 data-i18n="settings_alignment_models">对齐模型</h3>
+        <h3 id="alignmentSettingsTitle" tabindex="-1" data-i18n="settings_alignment_models">对齐模型</h3>
         <p class="hint" data-i18n="alignment_model_settings_hint">查看和准备本地对齐模型；Qwen Local 模型缓存可以复用。</p>
         <div id="localAlignmentModelField" class="field">
           <div id="localAlignmentModelList" class="local-model-list" role="list" data-i18n-aria-label="local_alignment_model_list_label" aria-label="对齐模型列表"></div>
@@ -1784,29 +2029,15 @@
           </div>
         </div>
       </div>
-      <div id="dashscopeRegionPanel" class="settings-section hidden">
-        <h3 data-i18n="settings_dashscope_region">阿里云百炼 地域设置</h3>
-        <details id="dashscopeRegionOptions" class="field">
-          <summary data-i18n="region_advanced">仅使用中国大陆以外的百炼服务时需要更改地域</summary>
-          <p class="hint" data-i18n="region_warning">切换地域后，现有密钥可能无法使用。中国大陆服务请选择北京（默认），再保存。</p>
-          <div id="regionField" class="field">
-            <label for="region" data-i18n="region">地域</label>
-            <select id="region"></select>
-          </div>
-          <div id="workspaceField" class="field">
-            <label for="workspaceId" data-i18n="workspace">工作空间 ID</label>
-            <input id="workspaceId" type="text" autocomplete="off">
-            <p class="hint" data-i18n="workspace_hint">北京地域选填（推荐），新加坡地域必填。</p>
-            <p id="workspaceIdError" class="field-error"></p>
-          </div>
-          <button id="saveDashscopeRegionSettings" class="ghost" type="button" data-i18n="save_key">保存</button>
-        </details>
-      </div>
       </section>
       <section id="settingsProcessingPanel" class="settings-panel hidden" role="tabpanel" aria-labelledby="settingsProcessingTab" data-settings-panel="processing" aria-hidden="true">
       <div class="settings-section" id="segmentationSettingsSection">
         <div id="segmentationField" class="segmentation-settings-fields">
-          <h3 data-i18n="segmentation">断句</h3>
+          <h3 class="settings-heading">
+            <span data-i18n="segmentation">断句</span>
+            <button id="resetSegmentation" class="ghost small" type="button" data-i18n="preset_folder_reset" aria-describedby="segmentationSummary">恢复默认</button>
+          </h3>
+          <p id="segmentationSummary" class="hint" data-i18n="segmentation_hint">按语言选择规则。停顿达到设定时长时断句，短句自动合并，超过上限时强制断句。</p>
           <div class="segmentation-row segmentation-character-row">
             <div class="segmentation-control">
               <label for="gapSplit" data-i18n="gap_split">停顿断句（ms）</label>
@@ -1824,7 +2055,6 @@
               <p id="maxLenError" class="field-error"></p>
             </div>
           </div>
-          <p class="hint" data-i18n="segmentation_hint">配置停顿多久时算作两句字幕、少于多少字时自动合并，以及允许的最大字数（超过会强行断句）；系统会按语言自动选择对应规则。</p>
           <div class="segmentation-word-options">
             <div class="segmentation-row segmentation-word-row">
               <div class="segmentation-control">
@@ -1843,7 +2073,7 @@
         </div>
       </div>
       <div class="settings-section" id="punctuationSettingsSection">
-        <h3 data-i18n="settings_punctuation_title">断句与标点</h3>
+        <h3 data-i18n="settings_punctuation_title">标点</h3>
         <p class="hint settings-punctuation-hint" data-i18n="settings_punctuation_hint">决定哪些标点符号需要断句，以及断句后句尾标点的去留（文稿匹配与转写共用）</p>
         <div class="punctuation-settings-fields">
           <div class="field">
@@ -1861,78 +2091,142 @@
       </div>
       </section>
       <section id="settingsRuntimePanel" class="settings-panel hidden" role="tabpanel" aria-labelledby="settingsRuntimeTab" data-settings-panel="runtime" aria-hidden="true">
-      <div id="localRuntimePanel" class="local-runtime-panel settings-section hidden">
-        <h3 data-i18n="settings_local_runtime">本地运行环境</h3>
-        <p class="hint warn hint-callout" data-i18n="local_beta_note">当前为 beta 版本，未经过充分测试，不保证后续的维护和更新，请谨慎使用。</p>
-        <div class="field">
-          <label for="localRuntimePath" data-i18n="local_runtime_path_label">安装位置</label>
-          <div class="path-row">
-            <input id="localRuntimePath" type="text" autocomplete="off">
-            <button id="pickLocalRuntimePath" class="ghost" type="button" data-i18n="choose_folder">选择文件夹</button>
+        <div id="runtimeComponents" class="settings-section">
+          <h3 class="settings-heading" data-i18n="settings_components">依赖与组件</h3>
+          <div id="ffmpegSettingsSection" class="runtime-component">
+            <div class="component-row">
+              <span class="component-icon"><svg class="i" aria-hidden="true"><use href="#i-film"></use></svg></span>
+              <div class="component-copy">
+                <strong data-i18n="settings_ffmpeg">FFmpeg</strong>
+                <span id="modalFfmpegFound" class="hint hidden"><span id="ffmpegDir"></span></span>
+                <span id="modalFfmpegMissing" class="hint hidden" data-i18n="ffmpeg_need">识别前要用 FFmpeg 提取音频。</span>
+              </div>
+              <span class="settings-badge" data-state="ready" data-i18n="component_ready">已就绪</span>
+              <span class="settings-badge" data-state="missing" data-i18n="component_not_found">未找到</span>
+              <button id="changeFfmpeg" class="ghost small" type="button" aria-controls="ffmpegPathBox" data-i18n="component_change_path">更改路径</button>
+            </div>
+            <div id="ffmpegPathBox" class="field hidden">
+              <label for="ffmpegPath" data-i18n="ffmpeg_path">FFmpeg 路径</label>
+              <div class="path-row">
+                <input id="ffmpegPath" type="text" autocomplete="off" data-i18n-placeholder="ffmpeg_placeholder">
+                <button id="saveFfmpeg" class="ghost" type="button" data-i18n="save_key">保存</button>
+              </div>
+              <p id="ffmpegPathError" class="field-error"></p>
+              <p class="hint"><button id="ffmpegHelp" class="inline-link" type="button" data-i18n="ffmpeg_help">如何安装 FFmpeg ↗</button></p>
+            </div>
           </div>
-          <p id="localRuntimePathError" class="field-error"></p>
-          <p class="hint" data-i18n="local_runtime_path_hint">默认安装到用户目录，可改到空间更充足的磁盘。路径请勿包含中文。</p>
-        </div>
-        <div id="localRuntimePaths" class="runtime-paths hidden"></div>
-        <div class="local-status-row">
-          <p id="localRuntimeStatus" class="local-status" aria-live="polite"></p>
-          <button id="toggleLocalRuntimeInventory" class="ghost small" type="button" aria-expanded="false" aria-controls="localRuntimeInventory" data-i18n="local_runtime_inventory">查看运行时清单</button>
-          <button id="refreshLocalRuntime" class="ghost small" type="button" data-i18n="local_refresh">重新扫描</button>
-        </div>
-        <div id="localRuntimeInventory" class="runtime-inventory hidden" aria-live="polite"></div>
-        <div id="localRuntimeProgress" class="task-progress hidden" aria-live="polite">
-          <div class="task-progress-track"><span id="localRuntimeProgressBar"></span></div>
-          <p id="localRuntimeProgressMessage" class="hint"></p>
-        </div>
-        <div class="repair-row">
-          <p id="localRuntimeHint" class="hint"></p>
-          <button id="installLocalRuntime" class="primary small" type="button" data-i18n="local_runtime_install">安装本地模型支持</button>
-          <span id="installLocalRuntimeWait" class="hint hidden" role="status"></span>
-        </div>
-      </div>
-       <div class="settings-section" id="ocrSettingsSection">
-        <h3 data-i18n="settings_ocr">OCR 支持</h3>
-        <p class="hint" data-i18n="settings_ocr_hint">OCR 识别功能用于去除与画面上的文本重复的字幕，常用于配音游戏实况等视频内容。主程序不预装 OCR 依赖，首次使用时在这里下载独立运行环境。</p>
-        <div class="field">
-          <label for="ocrRuntimePath" data-i18n="ocr_runtime_path">OCR 运行环境目录</label>
-          <div class="path-row">
-            <input id="ocrRuntimePath" type="text" autocomplete="off">
-            <button id="pickOcrRuntimePath" class="ghost" type="button" data-i18n="choose_folder">选择文件夹</button>
+          <details id="ocrSettingsSection" class="runtime-component">
+            <summary class="component-row">
+              <span class="component-icon"><svg class="i" aria-hidden="true"><use href="#i-eye"></use></svg></span>
+              <span class="component-copy">
+                <strong data-i18n="settings_ocr">OCR 支持</strong>
+                <span class="hint" data-i18n="component_ocr_hint">去除与画面文字重复的字幕</span>
+              </span>
+              <span id="ocrComponentStatus" class="settings-badge" role="status"></span>
+              <span class="component-action"><span data-i18n="component_manage">管理</span><svg class="i" aria-hidden="true"><use href="#i-chev"></use></svg></span>
+            </summary>
+            <div class="runtime-body">
+              <div class="runtime-heading">
+                <div class="local-status-row">
+                  <p id="ocrRuntimeStatus" class="local-status" aria-live="polite"></p>
+                </div>
+                <div class="settings-actions">
+                  <button id="refreshOcrRuntime" class="ghost small" type="button" data-i18n="ocr_runtime_refresh">重新扫描</button>
+                </div>
+              </div>
+              <p class="hint" data-i18n="settings_ocr_hint">OCR 运行环境与本地识别分开安装。</p>
+              <div class="field">
+                <label for="ocrRuntimePath" data-i18n="ocr_runtime_path">OCR 运行环境目录</label>
+                <div class="path-row">
+                  <input id="ocrRuntimePath" type="text" autocomplete="off">
+                  <button id="pickOcrRuntimePath" class="ghost" type="button" data-i18n="choose_folder">选择文件夹</button>
+                </div>
+                <p id="ocrRuntimePathError" class="field-error"></p>
+                <p class="hint" data-i18n="ocr_runtime_path_hint">默认安装到用户目录；可改到空间更充足的磁盘。运行环境和模型随这里保存。</p>
+              </div>
+              <div id="ocrRuntimeProgress" class="task-progress hidden" aria-live="polite">
+                <div class="task-progress-track"><span id="ocrRuntimeProgressBar"></span></div>
+                <p id="ocrRuntimeProgressMessage" class="hint"></p>
+              </div>
+              <p id="ocrRuntimeHint" class="hint"></p>
+              <button id="installOcrRuntime" class="primary small" type="button" data-i18n="ocr_runtime_install">安装 OCR 支持</button>
+              <span id="installOcrRuntimeWait" class="hint hidden" role="status"></span>
+            </div>
+          </details>
+          <details id="localRuntimePanel" class="runtime-component">
+            <summary class="component-row">
+              <span class="component-icon"><svg class="i" aria-hidden="true"><use href="#i-cpu"></use></svg></span>
+              <span class="component-copy">
+                <strong data-i18n="component_local">本地模型支持</strong>
+                <span class="hint" data-i18n="component_local_hint">Qwen3-ASR、FunASR 等本地识别</span>
+              </span>
+              <span id="localComponentStatus" class="settings-badge" role="status"></span>
+              <span class="component-action"><span data-i18n="component_manage">管理</span><svg class="i" aria-hidden="true"><use href="#i-chev"></use></svg></span>
+            </summary>
+            <div class="runtime-body">
+              <div class="runtime-heading">
+                <h3 data-i18n="settings_local_runtime">本地运行环境</h3>
+                <div class="settings-actions">
+                  <button id="toggleLocalRuntimeInventory" class="ghost small" type="button" aria-expanded="false" aria-controls="localRuntimeInventory" data-i18n="local_runtime_inventory">查看运行时清单</button>
+                  <button id="refreshLocalRuntime" class="ghost small" type="button" data-i18n="local_refresh">重新扫描</button>
+                </div>
+              </div>
+              <div class="field">
+                <label for="localRuntimePath" data-i18n="local_runtime_path_label">安装位置</label>
+                <div class="path-row">
+                  <input id="localRuntimePath" type="text" autocomplete="off">
+                  <button id="pickLocalRuntimePath" class="ghost" type="button" data-i18n="choose_folder">选择文件夹</button>
+                </div>
+                <p id="localRuntimePathError" class="field-error"></p>
+                <p class="hint" data-i18n="local_runtime_path_hint">默认安装到用户目录，可改到空间更充足的磁盘。路径请勿包含中文。</p>
+              </div>
+              <div id="localRuntimePaths" class="runtime-paths hidden"></div>
+              <div class="local-status-row">
+                <p id="localRuntimeStatus" class="local-status" aria-live="polite"></p>
+              </div>
+              <div id="localRuntimeInventory" class="runtime-inventory hidden" aria-live="polite"></div>
+              <div id="localRuntimeProgress" class="task-progress hidden" aria-live="polite">
+                <div class="task-progress-track"><span id="localRuntimeProgressBar"></span></div>
+                <p id="localRuntimeProgressMessage" class="hint"></p>
+              </div>
+              <div class="repair-row">
+                <p id="localRuntimeHint" class="hint"></p>
+                <button id="installLocalRuntime" class="primary small" type="button" data-i18n="local_runtime_install">安装本地模型支持</button>
+                <span id="installLocalRuntimeWait" class="hint hidden" role="status"></span>
+              </div>
+            </div>
+          </details>
+          <div id="alignmentComponent" class="runtime-component">
+            <div class="component-row">
+              <span class="component-icon"><svg class="i" aria-hidden="true"><use href="#i-clock"></use></svg></span>
+              <div class="component-copy">
+                <strong data-i18n="settings_alignment_models">对齐模型</strong>
+                <span class="hint" id="alignmentComponentNames"></span>
+              </div>
+              <span id="alignmentComponentStatus" class="settings-badge" role="status"></span>
+              <button id="manageAlignmentModels" class="ghost small" type="button" data-i18n="component_manage" data-i18n-aria-label="toolbox_timestamp_model_settings" aria-label="管理对齐模型">管理</button>
+            </div>
           </div>
-          <p id="ocrRuntimePathError" class="field-error"></p>
-          <p class="hint" data-i18n="ocr_runtime_path_hint">默认安装到用户目录；可改到空间更充足的磁盘。运行环境和模型随这里保存。</p>
         </div>
-        <div class="local-status-row">
-          <p id="ocrRuntimeStatus" class="local-status" aria-live="polite"></p>
-          <button id="refreshOcrRuntime" class="ghost small" type="button" data-i18n="ocr_runtime_refresh">重新扫描</button>
-        </div>
-        <div id="ocrRuntimeProgress" class="task-progress hidden" aria-live="polite">
-          <div class="task-progress-track"><span id="ocrRuntimeProgressBar"></span></div>
-          <p id="ocrRuntimeProgressMessage" class="hint"></p>
-        </div>
-        <p id="ocrRuntimeHint" class="hint"></p>
-        <button id="installOcrRuntime" class="primary small" type="button" data-i18n="ocr_runtime_install">安装 OCR 支持</button>
-          <span id="installOcrRuntimeWait" class="hint hidden" role="status"></span>
-      </div>
-      <div id="ffmpegSettingsSection" class="settings-section">
-        <h3 data-i18n="settings_ffmpeg">FFmpeg</h3>
-        <div id="modalFfmpegFound" class="ffmpeg-line hidden" title=""><span>✓</span><span data-i18n="ffmpeg_found">成功定位到 ffmpeg</span><small id="ffmpegDir"></small><button id="changeFfmpeg" class="inline-link" type="button" data-i18n="change">更改</button></div>
-        <div id="modalFfmpegMissing" class="ffmpeg-missing hidden">
-          <p class="hint" data-i18n="ffmpeg_need">识别前要用 FFmpeg 提取音频。</p>
-        </div>
-        <div id="ffmpegPathBox" class="field hidden">
-          <label for="ffmpegPath" data-i18n="ffmpeg_path">FFmpeg 路径</label>
-          <div class="path-row">
-            <input id="ffmpegPath" type="text" autocomplete="off" data-i18n-placeholder="ffmpeg_placeholder">
-            <button id="saveFfmpeg" class="ghost" type="button" data-i18n="save_key">保存</button>
-          </div>
-          <p id="ffmpegPathError" class="field-error"></p>
-          <p class="hint"><button id="ffmpegHelp" class="inline-link" type="button" data-i18n="ffmpeg_help">如何安装 FFmpeg ↗</button></p>
-        </div>
-      </div>
       </section>
       <section id="settingsAboutPanel" class="settings-panel hidden" role="tabpanel" aria-labelledby="settingsAboutTab" data-settings-panel="about" aria-hidden="true">
-        <div class="settings-section about-launcher"><img src="artwork/dictation-1.webp" alt="MAW" class="about-mascot"><h2>Moy's ASR Workflow</h2><p id="aboutAppVersion" class="hint"></p><p data-i18n="redesign_about_description">从本地媒体到字幕工程，再到浏览器校对。保持简单，专注字幕。</p><div class="project-open-actions"><button id="aboutSupport" class="primary" type="button" data-i18n="support_maw">支持 MAW</button><button id="aboutGithub" class="ghost" type="button" data-i18n="help_github">GitHub</button><button id="aboutGuide" class="inline-link" type="button" data-i18n="help_guide">使用指南</button></div></div>
+        <div class="settings-section about-launcher">
+          <div class="about-header">
+            <img src="artwork/dictation-1.webp" alt="" class="about-mascot" draggable="false">
+            <div class="about-copy">
+              <h2>Moy's ASR Workflow</h2>
+              <p class="hint"><span id="aboutAppVersion"></span><span data-i18n="hero_desc">让字幕制作变得超级轻松！</span></p>
+            </div>
+            <button id="aboutCheckUpdates" class="ghost" type="button" data-i18n="release_check" aria-describedby="aboutUpdateStatus">立即检查更新</button>
+          </div>
+          <p id="aboutUpdateStatus" class="hint" role="status"></p>
+          <div class="about-links">
+            <button id="aboutGithub" class="ghost small" type="button"><svg class="i" aria-hidden="true"><use href="#i-github"></use></svg><span data-i18n="help_github">GitHub</span></button>
+            <button id="aboutGuide" class="ghost small" type="button"><svg class="i" aria-hidden="true"><use href="#i-book"></use></svg><span data-i18n="help_guide">使用指南</span></button>
+            <button id="aboutTutorial" class="ghost small" type="button"><svg class="i" aria-hidden="true"><use href="#i-play"></use></svg><span data-i18n="help_tutorial">教程视频</span></button>
+            <button id="aboutSupport" class="primary small" type="button"><svg class="i" aria-hidden="true"><use href="#i-heart"></use></svg><span data-i18n="support_maw">支持 MAW</span></button>
+          </div>
+        </div>
         <section class="settings-section about-credits" aria-labelledby="aboutCreditsTitle">
           <h3 id="aboutCreditsTitle" data-i18n="about_credits_title">特别感谢</h3>
           <p><span data-i18n="about_credits_development">协助开发：</span><span>荆轲剑术精、量子猫</span></p>
@@ -1996,6 +2290,243 @@
     <button id="artifactOpenFile" type="button" role="menuitem" data-i18n="artifact_open_file">打开文件</button>
   </div>
 
+  <dialog id="asrModelSheet" aria-labelledby="asrModelTitle">
+    <header class="postprocess-sheet-head">
+      <div><p class="hint" data-i18n="asr_service">识别设置 · 转写服务</p><h2 id="asrModelTitle" data-i18n="asr_configure">配置转写模型</h2></div>
+      <button id="asrModelClose" type="button" class="ghost small" data-i18n-aria-label="close">×</button>
+    </header>
+    <div class="postprocess-sheet-main">
+      <nav id="asrProviders" class="postprocess-step-rail" data-i18n-aria-label="provider"></nav>
+      <div class="postprocess-sheet-body">
+        <h3 id="asrProviderTitle"></h3>
+        <div id="asrTabs" class="asr-model-tabs">
+          <button id="asrServiceTab" type="button" class="inline-link" aria-controls="asrConnection" data-i18n="asr_model_tab">模型配置</button>
+          <button id="asrTermsTab" type="button" class="inline-link" aria-controls="asrContext"></button>
+        </div>
+        <div id="asrConnection" class="asr-connection">
+          <div class="provider-row">
+            <div class="field provider-field">
+              <label for="provider" data-i18n="provider">识别方式</label>
+              <select id="provider"></select>
+            </div>
+          </div>
+          <p id="providerNote" class="hint warn hint-callout hidden" aria-live="polite"></p>
+          <div id="modelField" class="field">
+            <label for="model" data-i18n="model">模型</label>
+            <select id="model"></select>
+            <p id="modelNote" class="hint"></p>
+          </div>
+          <div id="customAsrFields" class="field hidden">
+            <div class="field">
+              <label for="openaiBaseUrl" data-i18n="custom_asr_base_url">ASR Base URL</label>
+              <input id="openaiBaseUrl" type="url" autocomplete="off" data-i18n-placeholder="custom_asr_base_url_placeholder">
+              <p class="hint" data-i18n="custom_asr_base_url_hint">默认使用 OpenAI 官方地址；程序会请求 /audio/transcriptions。</p>
+              <p id="openaiBaseUrlError" class="field-error"></p>
+            </div>
+            <div id="openaiModelField" class="field">
+              <label for="openaiModel" data-i18n="custom_asr_model">ASR 模型名</label>
+              <input id="openaiModel" type="text" autocomplete="off" data-i18n-placeholder="custom_asr_model_placeholder">
+              <p class="hint" data-i18n="custom_asr_model_hint">填写中转站控制台提供的模型名。</p>
+              <p id="openaiModelError" class="field-error"></p>
+            </div>
+          </div>
+          <div id="openaiDiarizationField" class="field hidden">
+            <p class="hint" data-i18n="openai_diarization_hint">当前模型会使用 diarized_json 返回带说话人标注的段落；无需额外勾选。</p>
+            <p id="openaiDiarizationUnsupported" class="field-warning" data-i18n="openai_diarization_openrouter_hint">OpenRouter 不支持 diarize，请改用 OpenAI 官方 Base URL。</p>
+          </div>
+          <div id="languageGroup" class="adv-group">
+            <h3 id="languageGroupTitle" data-i18n="language">语言</h3>
+            <div id="languageField" class="field">
+              <div class="language-layout">
+                <select id="language" aria-labelledby="languageGroupTitle"></select>
+                <div class="language-side">
+                  <div class="lang-actions"><button id="languageReset" class="ghost small hidden" type="button" data-i18n="language_reset">重置（自动识别）</button></div>
+                  <p id="languageHint" class="hint hidden" data-i18n="language_multi_hint">可多选；不选时自动识别。</p>
+                  <p id="languageFilterHint" class="hint hint-top-spaced hidden"><span data-i18n="language_filter_hint_prefix">默认仅显示常用语言，其余可在</span><button id="openLanguageSettings" class="inline-link" type="button" data-i18n="language_filter_hint_link">设置</button><span data-i18n="language_filter_hint_suffix">中开启。</span></p>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div id="apiKeyField" class="field">
+            <label for="apiKey" data-i18n="key">API Key</label>
+            <div class="path-row key-row">
+              <input id="apiKey" type="password" autocomplete="off">
+              <button id="testSaveSettings" class="ghost" type="button" aria-describedby="keyProbeFeedback" data-i18n-title="test_save_key_hint" data-i18n="test_save_key">测试并保存</button>
+              <button id="saveSettings" class="ghost" type="button" data-i18n="save_key">保存</button>
+            </div>
+            <div id="keyProbeFeedback" class="hint" role="status" aria-live="polite" aria-atomic="true">
+              <span id="keyProbeText"></span>
+              <button id="keyProbeDocs" class="inline-link hidden" type="button" data-i18n="key_probe_docs">查看官方文档 ↗</button>
+            </div>
+            <p id="keyStatus" hidden class="hint">未配置密钥</p>
+            <p class="hint key-hint-callout"><span data-i18n="key_hint_prefix">在</span> <button id="openKeyUrl" class="inline-link" type="button">千问AI平台</button><span id="openKeyHintOr" class="hidden" data-i18n="openai_key_hint_or"> 或 </span><button id="openRouterKeyUrl" class="inline-link hidden" type="button" data-i18n="openrouter">OpenRouter</button> <span id="keyHintSuffix" data-i18n="key_hint_suffix">获取或查看 API Key ↗</span><span id="mossCreditsHint" class="hidden"><span data-i18n="moss_credits_hint_prefix">在</span> <button id="mossCreditsUrl" class="inline-link" type="button">MOSS Create</button> <span data-i18n="moss_credits_hint_suffix">可领取免费积分 ↗</span></span></p>
+            <p id="apiKeyError" class="field-error"></p>
+          </div>
+          <div id="localRuntimeCheckField" class="field hidden"><div class="local-status-row"><p id="localRuntimeCheckStatus" class="local-status" aria-live="polite"></p><button id="openLocalRuntimeSettings" class="inline-link" type="button" data-i18n="local_runtime_view_settings">在 ⚙️ 设置中查看</button></div></div>
+          <div id="localModelSettingsEntry" class="field hidden">
+            <p class="hint local-model-settings-hint"><span data-i18n="local_model_settings_hint_prefix">本地模型的下载和缓存可以在 </span><button id="openLocalModelSettings" class="inline-link" type="button" data-i18n="local_model_settings_open">本地转写模型</button><span data-i18n="local_model_settings_hint_suffix"> 中管理。</span></p>
+          </div>
+          <div id="advancedParamsGroup" class="adv-group">
+            <h3 data-i18n="asr_local">本地运行</h3>
+            <div class="advanced-col">
+              <div id="localDeviceField" class="field hidden"><label for="localDevice" data-i18n="local_device">设备</label><select id="localDevice"><option value="auto" data-i18n="device_auto">自动</option><option value="cpu" data-i18n="device_cpu">CPU</option><option value="cuda" data-i18n="device_cuda">CUDA</option><option value="mps" id="localDeviceMps" hidden disabled>MPS</option></select></div>
+              <div id="fireRedPuncField" class="field hidden"><label for="fireRedPunc" data-i18n="firered_punc">自动加标点</label><select id="fireRedPunc"><option value="none" data-i18n="firered_punc_none">不使用</option><option value="ct-punc" data-i18n="firered_punc_ct_punc" selected>使用 ct-punc</option></select></div>
+              <div id="recognitionAlignmentModelField" class="field hidden">
+                <div class="local-model-heading">
+                  <label for="recognitionAlignmentModel" data-i18n="recognition_alignment_model">对齐模型</label>
+                  <button id="openRecognitionAlignmentSettings" type="button" class="inline-link" data-i18n="toolbox_timestamp_model_settings">管理对齐模型</button>
+                </div>
+                <select id="recognitionAlignmentModel">
+                  <option value="" data-i18n="alignment_model_none">不调用</option>
+                </select>
+                <p id="recognitionAlignmentModelStatus" class="hint" aria-live="polite"></p>
+                <p class="hint" data-i18n="recognition_alignment_model_hint">模型不带时间码时，用对齐模型将它补齐。</p>
+                <p id="recognitionAlignmentModelError" class="field-error"></p>
+              </div>
+              <p id="dashscopeRegionHint" class="hint hidden"><button id="openDashscopeRegionSettings" class="inline-link" type="button" data-i18n="dashscope_region_hint_link">百炼高级设置</button></p>
+            </div>
+          </div>
+        </div>
+        <div id="asrContext" class="asr-context" hidden>
+          <div id="qwenAudioOptions" class="adv-group qwen-audio-options hidden">
+            <h3 data-i18n="qwen_audio_options_title">热词与提示</h3>
+            <div id="qwenAudioHotwordsSection">
+              <div class="qwen-audio-options-grid">
+                <div id="qwenAudioHotwordsField" class="field">
+                  <h3 id="qwenAudioHotwordsLabel" data-i18n="qwen_audio_hotwords">热词</h3>
+                  <input type="hidden" id="qwenAudioHotwordsMode" value="text">
+                  <div class="segmented choices" role="group" aria-labelledby="qwenAudioHotwordsLabel">
+                    <button type="button" class="segment active" id="qwenAudioHotwordsModeText" aria-pressed="true" data-i18n="input_source_text">直接输入</button>
+                    <button type="button" class="segment" id="qwenAudioHotwordsModeFile" aria-pressed="false" data-i18n="input_source_file">从文件读取</button>
+                  </div>
+                  <div id="qwenAudioHotwordsTextField" class="input-source">
+                    <textarea id="qwenAudioHotwords" rows="3" autocomplete="off" data-i18n-placeholder="qwen_audio_hotwords_placeholder"></textarea>
+                    <p class="hint" data-i18n="qwen_audio_hotwords_hint">每行一个词；只对本次识别生效。可直接拖入文本文件。</p>
+                    <p id="qwenAudioHotwordsError" class="field-error"></p>
+                  </div>
+                  <div id="qwenAudioHotwordsFileField" class="input-source hidden">
+                    <div class="path-row">
+                      <input id="qwenAudioHotwordsFile" type="text" autocomplete="off" data-i18n-placeholder="qwen_audio_hotwords_file_placeholder">
+                      <button id="pickQwenAudioHotwordsFile" class="ghost" type="button" data-i18n="choose">选择</button>
+                    </div>
+                    <p class="hint" data-i18n="qwen_audio_hotwords_file_hint">支持 UTF-8 编码的 .txt 文件，每行一个热词。</p>
+                    <p id="qwenAudioHotwordsFileError" class="field-error"></p>
+                  </div>
+                  <p id="qwenAudioHotwordsWarning" class="field-warning" aria-live="polite"></p>
+                </div>
+                <div class="qwen-audio-options-side">
+                  <div id="qwenAudioHotwordWeightField" class="field">
+                    <label for="qwenAudioHotwordWeight" data-i18n="qwen_audio_hotword_weight">热词权重</label>
+                    <select id="qwenAudioHotwordWeight">
+                      <option value="1">1（较弱）</option>
+                      <option value="2">2</option>
+                      <option value="3">3</option>
+                      <option value="4">4</option>
+                      <option value="5" selected>5（较强）</option>
+                      <option value="50">50（超级热词）</option>
+                    </select>
+                    <p class="hint" data-i18n="qwen_audio_hotword_weight_hint">权重 50 = 必须命中，最多填写 50 个词。</p>
+                    <p class="hint" data-i18n="qwen_audio_hotwords_weight_override_hint">支持用“热词: 权重”单独指定某个词的权重，如“obsidian: 5”（中英文冒号皆可）；未指定的热词使用默认权重。</p>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <div id="qwenAudioContextField" class="field">
+              <label for="qwenAudioContext" data-i18n="qwen_audio_context">提示词</label>
+              <textarea id="qwenAudioContext" rows="3" autocomplete="off" data-i18n-placeholder="qwen_audio_context_placeholder"></textarea>
+              <p class="hint" data-i18n="qwen_audio_context_hint">专业词汇或背景，最多 400 字。</p>
+              <p id="qwenAudioContextCount" class="character-count" aria-live="polite">当前字符数：0/400</p>
+              <p id="qwenAudioContextError" class="field-error"></p>
+            </div>
+            <div id="qwenAudioKeepDialectField" class="field hidden">
+              <label class="check-field" for="qwenAudioKeepDialect">
+                <input id="qwenAudioKeepDialect" type="checkbox">
+                <span data-i18n="qwen_audio_keep_dialect">保留方言</span>
+              </label>
+              <p class="hint" data-i18n="qwen_audio_keep_dialect_hint">仅 qwen-audio-3.1-asr 支持：勾选后保留方言原文；不勾选时方言会被转写为普通话文本。</p>
+            </div>
+          </div>
+          <div id="sonioxContextOptions" class="adv-group soniox-context-options hidden">
+            <h3 data-i18n="soniox_context_title">Soniox 上下文</h3>
+            <p class="hint soniox-context-hint">
+              <span data-i18n="soniox_context_hint">可按需填写；四个分区都会直接发送到 Soniox 的 context 对象。</span>
+              <a href="https://soniox.com/docs/stt/concepts/context" target="_blank" rel="noopener noreferrer" data-i18n="soniox_context_docs_link">查看 context 文档 ↗</a>
+            </p>
+            <div class="soniox-context-options-grid">
+              <div class="field">
+                <label for="sonioxContextGeneral" data-i18n="soniox_context_general">General（键值信息）</label>
+                <textarea id="sonioxContextGeneral" rows="4" autocomplete="off" data-i18n-placeholder="soniox_context_general_placeholder"></textarea>
+                <p class="hint" data-i18n="soniox_context_general_hint">每行一个 key=value；也可粘贴 general JSON 数组。</p>
+                <p id="sonioxContextGeneralError" class="field-error"></p>
+              </div>
+              <div class="field">
+                <label for="sonioxContextText" data-i18n="soniox_context_text">Text（背景文本）</label>
+                <textarea id="sonioxContextText" rows="4" autocomplete="off" data-i18n-placeholder="soniox_context_text_placeholder"></textarea>
+                <p class="hint" data-i18n="soniox_context_text_hint">适合会议摘要、脚本或参考文档。</p>
+                <p id="sonioxContextTextError" class="field-error"></p>
+              </div>
+              <div class="field">
+                <label for="sonioxContextTerms" data-i18n="soniox_context_terms">Terms（术语）</label>
+                <textarea id="sonioxContextTerms" rows="4" autocomplete="off" data-i18n-placeholder="soniox_context_terms_placeholder"></textarea>
+                <p class="hint" data-i18n="soniox_context_terms_hint">领域词、品牌名或人名；每行一个，也支持逗号分隔。</p>
+                <p id="sonioxContextTermsError" class="field-error"></p>
+              </div>
+              <div class="field">
+                <label for="sonioxContextTranslationTerms" data-i18n="soniox_context_translation_terms">Translation terms（翻译术语）</label>
+                <textarea id="sonioxContextTranslationTerms" rows="4" autocomplete="off" data-i18n-placeholder="soniox_context_translation_terms_placeholder"></textarea>
+                <p class="hint" data-i18n="soniox_context_translation_terms_hint">每行一个 source =&gt; target；也可粘贴 translation_terms JSON 数组。</p>
+                <p id="sonioxContextTranslationTermsError" class="field-error"></p>
+              </div>
+            </div>
+            <p id="sonioxContextCount" class="character-count soniox-context-count" aria-live="polite">当前字符数：0/10000</p>
+          </div>
+          <div id="openaiAdvancedOptions" class="adv-group openai-advanced-options hidden">
+            <h3 data-i18n="openai_advanced_title">OpenAI 转写高级设置</h3>
+            <div id="openaiPromptField" class="field hidden">
+              <label for="openaiPrompt" data-i18n="openai_prompt">Prompt（提示词）</label>
+              <textarea id="openaiPrompt" rows="3" autocomplete="off" data-i18n-placeholder="openai_prompt_placeholder"></textarea>
+              <p class="hint" data-i18n="openai_prompt_hint">补充领域背景、专有名词或前文；Whisper 最多支持 224 tokens。</p>
+              <p id="openaiPromptError" class="field-error"></p>
+            </div>
+            <div id="openaiKeywordsField" class="field hidden">
+              <label for="openaiKeywords" data-i18n="openai_keywords">Keywords（关键词）</label>
+              <textarea id="openaiKeywords" rows="3" autocomplete="off" data-i18n-placeholder="openai_keywords_placeholder"></textarea>
+              <p class="hint" data-i18n="openai_keywords_hint">每行一个词或短语；当前仅对 gpt-transcribe 发送。</p>
+              <p id="openaiKeywordsError" class="field-error"></p>
+            </div>
+          </div>
+          <div id="mossAdvancedOptions" class="adv-group moss-advanced-options hidden">
+            <h3 data-i18n="moss_advanced_title">MOSS 转写选项</h3>
+            <div id="mossKeytermsField" class="field hidden">
+              <label for="mossKeyterms" data-i18n="moss_keyterms">热词（Keyterms）</label>
+              <textarea id="mossKeyterms" rows="3" autocomplete="off" data-i18n-placeholder="moss_keyterms_placeholder"></textarea>
+              <p class="hint" data-i18n="moss_keyterms_hint">每行一个热词，提升人名、品牌与术语的识别；最多 20 个、每个 ≤30 字符。</p>
+              <p id="mossKeytermsError" class="field-error"></p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <footer class="postprocess-sheet-foot">
+      <span class="hint" id="asrModelHint"></span>
+      <button id="asrModelDone" class="primary" type="button" data-i18n="redesign_done">完成</button>
+    </footer>
+  </dialog>
+
+  <dialog id="asrSaveDialog" aria-labelledby="asrSaveTitle">
+    <form id="asrSaveForm">
+      <h2 id="asrSaveTitle" data-i18n="asr_save_title">存为新预设</h2>
+      <p class="hint" data-i18n="asr_save_scope">保存当前识别参数，密钥始终由服务单独管理。</p>
+      <label><span data-i18n="preset_name">预设名称</span><input id="asrNewName" maxlength="120" required autocomplete="off"></label>
+      <label><span data-i18n="preset_description">描述</span><textarea id="asrNewDescription" rows="2" maxlength="2000" data-i18n-placeholder="preset_description_placeholder"></textarea></label>
+      <label class="asr-bind"><input id="asrBind" type="checkbox" checked><span data-i18n="asr_bind">绑定识别模型</span><small id="asrBindingPreview"></small></label>
+      <footer>
+        <button class="ghost" id="asrSaveCancel" type="button" data-i18n="cancel">取消</button>
+        <button class="primary" id="asrSaveApply" type="submit" data-i18n="asr_save_use">保存并使用</button>
+      </footer>
+    </form>
+  </dialog>
+
   <div id="asrPresetModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="asrPresetTitle">
     <div id="asrPresetBackdrop" class="modal-backdrop"></div>
     <section class="modal-card asr-preset-modal-card">
@@ -2003,9 +2534,11 @@
         <h2 id="asrPresetTitle" data-i18n="preset_manage_title">识别预设</h2>
         <button id="asrPresetClose" class="ghost small" type="button" data-i18n-aria-label="close" aria-label="关闭">×</button>
       </header>
+      <p class="hint asr-preset-scope" data-i18n="asr_binding_hint">绑定模型的预设会同时切换识别服务和模型。密钥由各服务单独管理。</p>
       <div class="asr-preset-toolbar">
         <input id="asrPresetSearch" type="search" autocomplete="off" data-i18n-placeholder="preset_search_placeholder" data-i18n-aria-label="preset_search_placeholder" placeholder="搜索名称或描述">
         <button id="refreshAsrPresets" class="ghost" type="button" data-i18n="preset_refresh">刷新</button>
+        <button id="saveAsrPreset" class="ghost" type="button" data-i18n="preset_save" data-i18n-title="preset_save_title" title="把当前识别表单保存为新预设">存为新预设</button>
       </div>
       <p id="asrPresetManagerStatus" class="hint" role="status" aria-live="polite"></p>
       <div class="asr-preset-manager-grid">
@@ -2023,7 +2556,13 @@
           </div>
           <div class="field">
             <label for="asrPresetDescription" data-i18n="preset_description">描述</label>
-            <textarea id="asrPresetDescription" rows="3" maxlength="2000" data-i18n-placeholder="preset_description_placeholder" placeholder="可选，简单说明适用场景"></textarea>
+            <textarea id="asrPresetDescription" rows="2" maxlength="2000" data-i18n-placeholder="preset_description_placeholder" placeholder="可选，简单说明适用场景"></textarea>
+            <small data-i18n="asr_autosave">名称和描述在离开输入框时自动保存。</small>
+          </div>
+          <div id="asrBindingRow" class="asr-binding" hidden>
+            <span id="asrBindingName"></span>
+            <button class="inline-link" id="asrBindCurrent" type="button"></button>
+            <button class="inline-link" id="asrUnbind" type="button" data-i18n="asr_unbind">解除绑定</button>
           </div>
           <p id="asrPresetModifiedDate" class="hint"></p>
           <section id="asrPresetOptionsPreview" class="asr-preset-preview hidden" aria-labelledby="asrPresetPreviewTitle">
@@ -2033,11 +2572,10 @@
         </section>
       </div>
       <div class="asr-preset-modal-actions">
-        <button id="loadAsrPreset" class="ghost" type="button" data-i18n="preset_load" data-i18n-title="preset_load_title" title="把选中预设的设置应用到当前表单">加载预设</button>
         <button id="updateAsrPreset" class="ghost" type="button" data-i18n="preset_update_selected" data-i18n-title="preset_update_title" title="用当前表单覆盖选中的预设">覆盖此预设</button>
         <button id="copyAsrPreset" class="ghost" type="button" data-i18n="preset_copy" data-i18n-title="preset_copy_title" title="先复制选中预设为「×× 副本」，之后再改名">复制预设</button>
         <button id="deleteAsrPreset" class="danger ghost" type="button" data-i18n="preset_delete" data-i18n-title="preset_delete_title" title="将选中预设移入系统回收站">删除预设</button>
-        <button id="saveAsrPreset" class="primary" type="button" data-i18n="preset_save" data-i18n-title="preset_save_title" title="把当前识别表单保存为新预设">存为新预设</button>
+        <button id="loadAsrPreset" class="primary" type="button" data-i18n="asr_apply" data-i18n-title="preset_load_title" title="把选中预设的设置应用到当前表单">应用预设</button>
       </div>
       <footer class="modal-actions">
         <p class="hint asr-preset-root-hint"><span data-i18n="preset_modal_saved_in">预设文件夹：</span><button id="asrPresetRootInModal" class="inline-link runtime-path-link" type="button" data-i18n-title="open_folder_hint" title="点击打开所在文件夹"></button><span data-i18n="preset_modal_settings_lead">（可在 </span><button id="asrPresetSettingsLink" class="inline-link" type="button" data-i18n="preset_modal_settings_link">设置</button><span data-i18n="preset_modal_settings_tail"> 中更改）</span></p>
@@ -2095,6 +2633,76 @@
       </div>
     </section>
   </div>
+  <button hidden type="button" class="primary" id="reviewReturn" data-i18n="review_return">任务已暂停 · 返回核验</button>
+  <dialog id="aiReview" aria-labelledby="reviewTitle">
+    <header>
+      <h2 id="reviewTitle"></h2>
+      <button type="button" class="ghost small" id="reviewToolsToggle" aria-expanded="false" aria-controls="reviewTools" data-i18n="review_tools">工具</button>
+      <button type="button" class="ghost small" id="reviewAll" data-i18n="review_all">全部</button>
+      <button type="button" class="ghost small" id="reviewChanged" data-i18n="review_changed">只看变化</button>
+      <button type="button" class="ghost small" id="reviewRisk" data-i18n="review_number_changes">数字或单位变化</button>
+      <select id="reviewInspect" data-i18n-aria-label="review_inspect" aria-label="专项查看">
+        <option value="" data-i18n="review_inspect">专项查看</option>
+        <option value="numbers" data-i18n="review_numbers">全部数值</option>
+        <option value="breaks" data-i18n="review_breaks">断句和停顿</option>
+      </select>
+      <select id="reviewSpeaker" data-i18n-aria-label="review_speaker" aria-label="所有角色"></select>
+      <button type="button" class="ghost small" id="reviewCollapse" data-i18n="review_collapse">收起</button>
+    </header>
+    <div class="review-tools" id="reviewTools">
+      <input type="search" id="reviewSearch" data-i18n-placeholder="review_search" data-i18n-aria-label="review_search" placeholder="搜索原文或建议" autocomplete="off">
+      <button type="button" class="ghost small" id="reviewUndo" data-i18n="review_undo">撤销</button>
+      <button type="button" class="ghost small" id="reviewRedo" data-i18n="review_redo">重做</button>
+      <button type="button" class="ghost small" id="reviewBulk" data-i18n="review_bulk">采用全部低风险建议</button>
+      <button type="button" class="ghost small" id="reviewReset" data-i18n="review_reset">还原未改写组</button>
+      <label class="check-field" for="reviewAutosave">
+        <input type="checkbox" id="reviewAutosave" aria-describedby="reviewDraftStatus">
+        <span data-i18n="review_draft_auto">自动保存本机草稿</span>
+      </label>
+      <span id="reviewDraftStatus" class="review-context" role="status"></span>
+      <span id="reviewCount" role="status"></span>
+    </div>
+    <div class="review-body">
+      <div id="reviewManuscript"></div>
+      <section class="review-focus">
+        <div class="review-audio">
+          <input type="file" hidden id="reviewMedia" accept="audio/*,video/*">
+          <button type="button" class="ghost small" id="reviewPickMedia" data-i18n="review_media">选择本机媒体</button>
+          <button type="button" class="ghost small" id="reviewPlay" disabled data-i18n="review_play">复听本组</button>
+          <button type="button" class="ghost small" id="reviewStop" disabled data-i18n="review_stop">停止</button>
+          <span id="reviewAudioStatus" role="status"></span>
+        </div>
+        <div id="reviewDetail"></div>
+        <div class="review-actions">
+          <button type="button" class="ghost small" id="reviewPrevious" data-i18n="review_previous">上一组</button>
+          <button type="button" class="ghost small" id="reviewNext" data-i18n="review_next">下一组</button>
+          <label id="reviewCutField" class="check-field" hidden>
+            <input id="reviewCutSelect" type="checkbox">
+            <span id="reviewCutLabel"></span>
+          </label>
+          <button type="button" class="ghost small" id="reviewKeep" data-i18n="review_keep">保留原文</button>
+          <button type="button" class="ghost small" id="reviewAccept" data-i18n="review_accept">采用建议</button>
+          <button type="button" class="ghost small" id="reviewEdit" data-i18n="review_edit">改写</button>
+        </div>
+      </section>
+    </div>
+    <footer>
+      <button type="button" class="ghost small" id="reviewCancel" data-i18n="review_cancel">停止任务</button>
+      <span hidden id="reviewOutputHint" data-i18n="review_srt_hint">仅改文字时只生成 SRT。核验中若添加标记、调整局部样式或剪辑，还会另存工程。</span>
+      <span role="alert" id="reviewError"></span>
+      <button type="button" class="ghost small" id="reviewMarkers" data-i18n="review_markers">只标疑点</button>
+      <button type="button" class="primary small" id="reviewApply" data-i18n="review_apply">确认并继续</button>
+    </footer>
+  </dialog>
+  <dialog id="reviewCutConfirm" aria-labelledby="reviewCutTitle" aria-describedby="reviewCutSummary">
+    <h2 id="reviewCutTitle" data-i18n="review_cut_confirm">确认移除所选口播内容？</h2>
+    <p id="reviewCutSummary"></p>
+    <div id="reviewCutList" tabindex="0"></div>
+    <footer>
+      <button id="reviewCutBack" type="button" class="ghost" autofocus data-i18n="review_cut_back">取消并返回核验</button>
+      <button id="reviewConfirmCuts" type="button" class="primary" data-i18n="review_cut_apply">确认移除并继续</button>
+    </footer>
+  </dialog>
   <script src="boot/launcher-bundle.js"></script>
 </body>
 </html>

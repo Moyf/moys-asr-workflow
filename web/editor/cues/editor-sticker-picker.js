@@ -25,6 +25,20 @@ let stickerTargetIdxs = [];
 
        // 要分配的 segment indexes
 
+let stickerOpener = null;
+
+function showStickerModal(modal, focusId) {
+  stickerOpener = document.activeElement;
+  modal.classList.add('show');
+  document.getElementById(focusId)?.focus?.({ preventScroll: true });
+}
+
+export function closeStickerModal(modal) {
+  modal.classList.remove('show');
+  if (stickerOpener?.isConnected) stickerOpener.focus({ preventScroll: true });
+  stickerOpener = null;
+}
+
 export function openStickerPicker(idxs, isMulti, { overlay = false } = {}) {
   if (!MaweBoot.STICKERS.length) {
     MaweHint.flashHint('没有可用的表情包，请先用🦊按钮配置表情包文件夹', 'invalid');
@@ -37,8 +51,7 @@ export function openStickerPicker(idxs, isMulti, { overlay = false } = {}) {
     isMulti ? `分配表情包到 ${idxs.length} 条字幕（跨时间）` : `分配表情包到${overlay ? '叠加字幕' : '第'} ${idxs[0] + 1}${overlay ? '' : ' 条'}`;
   renderStickerGrid('');
   /** @type {HTMLInputElement} */ (document.getElementById('sticker-filter')).value = '';
-  MaweDom.stickerModal.classList.add('show');
-  setTimeout(() => document.getElementById('sticker-filter').focus(), 50);
+  showStickerModal(MaweDom.stickerModal, 'sticker-filter');
 }
 
 
@@ -72,7 +85,7 @@ export function assignSticker(sticker) {
   const hadStickers = MaweBoot.DATA.subtitle_groups.sticker.length > 0;
   return MaweCommands.run('分配表情包', () => {
     AsrEditorUtils.assignSubtitleGroup(MaweBoot.DATA, segments, stickerTargetIdxs, 'sticker', sticker, null, { replaceHead: true });
-    MaweDom.stickerModal.classList.remove('show');
+    closeStickerModal(MaweDom.stickerModal);
     // 叠加轨目标：同步脏标记与保存调度，否则分配只改内存、不落盘。
     if (overlaySticker.stickerTargetTrack === 'overlay') {
       const overlay = getOverlayTrack();
@@ -113,7 +126,7 @@ function removeStickers(idxs, overlay) {
 }
 
 export function clearStickerOnTargets() {
-  MaweDom.stickerModal.classList.remove('show');
+  closeStickerModal(MaweDom.stickerModal);
   return removeStickers(stickerTargetIdxs, overlaySticker.stickerTargetTrack === 'overlay');
 }
 
@@ -129,7 +142,7 @@ export function openStickerPreview(idx, { overlay = false } = {}) {
   overlaySticker.previewTrack = overlay ? 'overlay' : 'main';
   /** @type {HTMLImageElement} */ (document.getElementById('sticker-preview-img')).src = stickerUrl(sticker);
   document.getElementById('sticker-preview-name').textContent = sticker.name;
-  MaweDom.stickerPreviewModal.classList.add('show');
+  showStickerModal(MaweDom.stickerPreviewModal, 'sticker-preview-close');
 }
 
 
@@ -214,7 +227,7 @@ export function assignColor(idxs, colorName, overlayIdxs = []) {
     MaweHint.flashHint(isUnifiedGroup
       ? `已将关联字幕统一设为「${def.label}色」`
       : `已将字幕设为「${def.label}色」`, 'success');
-  });
+  }, { annotationOnly: 'color' });
 }
 
 
@@ -241,7 +254,7 @@ export function clearColorOnTargets(idxs, overlayIdxs = []) {
     if (!count) return;
     refreshColorAssignmentUi();
     command.commit({}, { text: '已清除 ' + count + ' 条字幕的颜色', undo: true });
-  });
+  }, { annotationOnly: 'color' });
 }
 
 function assignTrackColor(track, idxs, colorName) {
@@ -259,10 +272,12 @@ function assignTrackColor(track, idxs, colorName) {
       const targets = new Set(valid.filter(index => track.segments[index].color_group_id));
       if (!targets.size) return;
       splitGroupsAtCutPoints(targets, 'color', 'color_ref', track.segments);
-      command.commit({ cueList: true, waveform: 'full', preview: 'update' },
+      refreshColorAssignmentUi();
+      return command.commit({},
         { text: '已清除 ' + targets.size + ' 条字幕的颜色', undo: true });
     }
-  }, { invalidate: { cueList: true, waveform: 'full', preview: 'update' } });
+    refreshColorAssignmentUi();
+  }, { annotationOnly: 'color' });
 }
 
 

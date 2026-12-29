@@ -1,3 +1,5 @@
+import { inlineBoldCrc32, validInlineBold } from '../../shared/utils/inline-bold.js';
+import { validInlineColor } from '../../shared/utils/inline-color.js';
 import { AsrEditorUtils } from '../../shared/editor-utils.js';
 import { MAWE_I18N } from '../../shared/editor-i18n.js';
 import { MaweBoot } from '../boot/editor-boot.js';
@@ -144,7 +146,14 @@ function planPairMerge(main, track, bindings, pairs) {
     const items = mergeWordItems(primary, secondary, left, right);
     if (items?.length !== (primary.items?.length || 0) + (secondary.items?.length || 0)
         && (primary.items?.length || secondary.items?.length)) lostWordTiming++;
-    replacements.set(primary, { ...primary, text, items });
+    const merged = { ...primary, text, items };
+    // The main line remains an exact prefix. Only renew fingerprints of valid spans.
+    if (text !== left && (primary.inline_bold || primary.inline_color)) {
+      const crc = inlineBoldCrc32(text);
+      if (validInlineBold(primary).length) merged.inline_bold = { ...primary.inline_bold, text_crc32: crc };
+      if (validInlineColor(primary).length) merged.inline_color = { ...primary.inline_color, text_crc32: crc };
+    }
+    replacements.set(primary, merged);
   }
   return {
     main: main.map((cue) => replacements.get(cue) || cue),

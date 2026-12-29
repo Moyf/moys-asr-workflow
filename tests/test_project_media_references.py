@@ -109,7 +109,7 @@ class ProjectMediaReferenceTests(CompactContainerAssertions, unittest.TestCase):
         self.assertEqual(self.output.with_suffix(".mosp.bak").read_bytes(), original)
 
     def test_remember_cannot_bless_a_replacement_after_user_confirmed_other_bytes(self) -> None:
-        for phase in ("remember_project_media", "write_project_json"):
+        for phase in ("remember_project_media", "write_project_json", "publish_project"):
             with self.subTest(phase=phase):
                 original = self.output.read_bytes()
                 self.media.write_bytes(b"first")
