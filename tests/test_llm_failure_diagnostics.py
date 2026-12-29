@@ -75,6 +75,22 @@ class ProbeResponseTests(CompactContainerAssertions, unittest.TestCase):
                 self.assertNotIn("-private", error.probe_response.body + str(error))
                 self.assertFalse(error.probe_response.request_id)
 
+    def test_route_suggestion_survives_redaction_of_nested_credentials(self):
+        hint = "Use /v1/chat/completions instead of /v1/completions for chat models. Or try /v1/responses."
+        body = {
+            "message": hint,
+            "metadata": {"raw": json.dumps({"Set-Cookie": "session=nested-private"})},
+            "file": "/models/local-private/weights",
+        }
+        error = self.failed_probe(check_llm_connection, body)
+        self.assertEqual(json.loads(error.probe_response.body)["message"], hint)
+        self.assertNotIn("-private", error.probe_response.body)
+
+    def test_probe_masks_a_key_echoed_as_a_json_number(self):
+        self.settings = LlmSettings("custom", "12345678", "https://example.test/v1", "demo")
+        error = self.failed_probe(list_llm_models, {"value": 12345678, "status": 400})
+        self.assertEqual(json.loads(error.probe_response.body), {"value": "[REDACTED]", "status": 400})
+
     def test_http_200_error_envelopes_retain_details_but_other_success_bodies_stay_private(self):
         for action in (check_llm_connection, list_llm_models):
             with self.subTest(action=action.__name__):

@@ -974,10 +974,13 @@ def _probe_text(text: str, settings: LlmSettings) -> str:
     # signed query parameters appended to it by a proxy.
     text = _DIAGNOSTIC_URL.sub("[REDACTED_URL]", text)
     text = redact_sensitive_text(_redact_diagnostic(text, settings=settings))
-    text = re.sub(r"(?i)\b(?:set-)?cookie\s*[:=][^\r\n]*", "[REDACTED]", text)
+    text = re.sub(r"""(?i)\b(?:set-)?cookies?["']?\s*[:=][^\r\n]*""", "[REDACTED]", text)
     # Local servers can echo absolute paths, including spaces in user names.
+    # Leave standalone API routes intact so a suggested endpoint stays useful.
     return re.sub(
-        r"""(?<!\w)(?:[A-Za-z]:[\\/]|\\\\|~?/)(?=\S)[^'"\r\n<>|]*""",
+        r"""(?<!\w)(?:[A-Za-z]:[\\/]|\\\\|~/|/"""
+        r"""(?!(?:v\d+/)?(?:chat/completions|completions|models|responses|messages)\.?(?=$|[\s,;:'"。，]))"""
+        r""")(?=\S)[^'"\r\n<>|]*""",
         "[REDACTED_PATH]", text,
     )
 
@@ -993,6 +996,8 @@ def _probe_response(response: requests.Response, body: object, settings: LlmSett
             }
         if isinstance(value, list):
             return [clean(item) for item in value]
+        if isinstance(value, (int, float)) and str(value) == settings.api_key.strip():
+            return "[REDACTED]"
         return _probe_text(value, settings) if isinstance(value, str) else value
 
     if isinstance(body, (dict, list)):
