@@ -1085,8 +1085,8 @@ class GuiWebBridgeTests(CompactContainerAssertions, unittest.TestCase):
         self.assertIn('setError("localRuntimePath", errText("local_runtime_path_non_ascii", ""));', script)
         self.assertIn('local_runtime_path_non_ascii: "路径包含中文或其他非 ASCII 字符，本地运行时无法在该目录安装；请改用纯英文、数字的路径。"', script)
         self.assertIn('local_runtime_path_non_ascii: "The path contains non-ASCII characters (such as Chinese); the local runtime cannot be installed there. Use a path with ASCII characters only."', script)
-        self.assertIn('local_runtime_path_hint: "默认安装到用户目录，可改到空间更充足的磁盘。路径请勿包含中文。"', script)
-        self.assertIn('需先安装运行时（Runtime），然后才能下载安装模型，两者分开储存。', script)
+        self.assertIn('local_runtime_path_hint: "默认安装到用户目录，可换盘。路径仅限 ASCII 字符。"', script)
+        self.assertIn('先安装运行时（首次下载约 2–3 GB），再下载模型。两者分开存放。', script)
         self.assertIn("def save_local_settings(", backend)
         self.assertIn('_error_result("localRuntimePath", "local_runtime_path_invalid", str(candidate))', backend)
         self.assertIn('save_env(self.paths.env_path, {"MAW_LOCAL_RUNTIME_ROOT": str(candidate) if candidate else ""})', backend)
@@ -7326,18 +7326,18 @@ class LauncherAssetContractTests(CompactContainerAssertions, unittest.TestCase):
         self.assertIn('else setResult(postprocessErrorText(result), "error");', script)
         self.assertIn('void refreshScriptPreview();', script)
         self.assertIn(
-            'settings_punctuation_hint: "决定哪些标点符号需要断句，以及断句后句尾标点的去留（文稿匹配与转写共用）"',
+            'settings_punctuation_hint: "转写和文稿匹配共用断句与句尾标点规则。"',
             launcher_script,
         )
         self.assertIn(
-            'settings_punctuation_hint: "Choose which punctuation marks trigger a split and what happens to tail punctuation after splitting (shared by script matching and transcription)."',
+            'settings_punctuation_hint: "Transcription and script matching share these split and punctuation rules."',
             launcher_script,
         )
-        self.assertIn('class="hint settings-punctuation-hint" data-i18n="settings_punctuation_hint">决定哪些标点符号需要断句，以及断句后句尾标点的去留（文稿匹配与转写共用）</p>', page)
+        self.assertIn('class="hint settings-punctuation-hint" data-i18n="settings_punctuation_hint">转写和文稿匹配共用断句与句尾标点规则。</p>', page)
         self.assertIn('data-i18n="toolbox_extra_split_punctuation">断句符号</label>', page)
         self.assertIn('data-i18n="toolbox_preserve_punctuation">句尾保留符号</label>', page)
-        self.assertIn('toolbox_extra_split_punctuation_hint: "每行一个符号；这里是断句与句尾剥除的完整清单，删掉某行即对该符号失效。换行始终生效。"', launcher_script)
-        self.assertIn('toolbox_preserve_punctuation_hint: "断句后保留在上一句末尾的符号；未列出的断句符号会从句尾删除。"', launcher_script)
+        self.assertIn('toolbox_extra_split_punctuation_hint: "每行一个符号。移除后不再按它断句或从句尾删除。换行始终断句。"', launcher_script)
+        self.assertIn('toolbox_preserve_punctuation_hint: "只保留列出的句尾断句符号，其余删除。"', launcher_script)
         self.assertIn('.settings-punctuation-hint {\n  margin-bottom: 10px;\n}', stylesheet)
 
     def test_launcher_match_markdown_cleanup_is_shared_by_previews_and_runs(self) -> None:
@@ -7493,7 +7493,7 @@ class LauncherAssetContractTests(CompactContainerAssertions, unittest.TestCase):
         self.assertIn('id="debugRawHint" class="hint" data-i18n="asr_debug_hint"', page)
         self.assertIn('data-i18n="test_run">快速测试', page)
         self.assertIn('aria-describedby="testRunHint"', page)
-        self.assertIn('data-i18n="asr_test_hint">只转写媒体的前2分钟', page)
+        self.assertIn('data-i18n="asr_test_hint">只转写媒体的前 2 分钟', page)
         self.assertGreater(page.index('id="debugRaw"'), page.index('id="speakerColorsField"'))
         self.assertGreater(page.index('id="debugRawField"'), page.index('id="advancedOptionsGrid"'))
         self.assertIn('data-i18n-title="generate_html_title"', page)
@@ -7731,7 +7731,7 @@ class LauncherAssetContractTests(CompactContainerAssertions, unittest.TestCase):
         self.assertLess(page.index('id="settingsLanguageSection"'), page.index('data-i18n="settings_file_output"'))
         self.assertNotIn('data-i18n="interface_language_hint"', page)
         self.assertIn('data-i18n="show_rare_langs_hint"', page)
-        self.assertIn('show_rare_langs_hint: "开启后，「语言」列表显示供应商支持的全部语种', script)
+        self.assertIn('show_rare_langs_hint: "显示服务商支持的全部语言。关闭时只显示 8 种常用语言。', script)
         self.assertIn(".settings-language-switch {\n  margin-bottom: 14px;", stylesheet)
         self.assertIn('$("openLanguageSettings").addEventListener("click", () => openSettings("settingsLanguageSection"));', script)
         self.assertIn('$("languageFilterHint").classList.toggle("hidden", showRare || commons.length === 0);', script)
@@ -7845,8 +7845,8 @@ class LauncherAssetContractTests(CompactContainerAssertions, unittest.TestCase):
         self.assertIn('min_words_placeholder: "Default: 3"', script)
         self.assertIn('gap_split_placeholder: "默认 500"', script)
         self.assertIn('gap_split_placeholder: "Default: 500"', script)
-        self.assertIn("按语言选择规则。停顿达到设定时长时断句，短句自动合并，超过上限时强制断句。", script)
-        self.assertIn("Rules vary by language. Split at pauses, merge short lines and split lines longer than the limit.", script)
+        self.assertIn("各语言按停顿时长断句，自动合并短句，超长强制断句。", script)
+        self.assertIn("Split at pauses by language. Merge short lines and split lines over the limit.", script)
         self.assertIn('english_segmentation_hint: "在生成英文字幕时，会启用该配置。"', script)
         self.assertIn('english_segmentation_hint: "This configuration is used when generating English subtitles."', script)
         self.assertIn('$("languageGroup").classList.toggle("hidden", current.supportsLanguage === false)', script)
@@ -7895,7 +7895,7 @@ class LauncherAssetContractTests(CompactContainerAssertions, unittest.TestCase):
         self.assertNotIn('id="lengthLimitField"', page)
         self.assertNotIn('id="lengthLimit"', page)
         self.assertIn('lengthLimit: $("lengthLimit")?.value.trim() || ""', script)
-        self.assertIn('const lengthLimit = $("lengthLimit"); if (lengthLimit) lengthLimit.disabled = on;', script)
+        self.assertIn('if (lengthLimit) lengthLimit.disabled = $("testRun").checked;', script)
         self.assertIn('$("lengthLimitField")?.classList.toggle("hidden", !SHOW_LENGTH_LIMIT_FIELD);', script)
 
     def test_launcher_language_setting_uses_saved_or_system_preference(self) -> None:

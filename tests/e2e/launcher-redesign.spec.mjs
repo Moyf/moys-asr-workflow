@@ -434,7 +434,7 @@ test('manuscript options link to punctuation settings and preserve the selected 
   await page.locator('[data-match-mode=text]').click();
   await expect(page.locator('#matchOptions')).toHaveCSS('border-top-width', '0px');
   await expect(page.locator('#matchOptions .flip + .hint')).toHaveText(
-    '匹配前移除粗体、斜体、删除线、行内代码和高亮标记，只保留可见文字。');
+    '匹配前去掉粗体、斜体、删除线、行内代码和高亮标记，保留文字。');
   const settings = page.locator('#openPunctSettings');
   await expect(settings).toHaveAccessibleName('在设置中配置断句与保留符号');
   await expect(settings.locator('svg use[href="#i-gear"]')).toHaveCount(1);

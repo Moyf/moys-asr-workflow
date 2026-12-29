@@ -149,7 +149,7 @@
         <img class="workbench-logo" src="../../assets/show.webp" width="136" height="136" alt="" draggable="false">
         <header class="page-header">
           <h2 id="workbenchTitle" class="page-title" tabindex="-1" data-i18n="workbench_heading">你手头有什么？</h2>
-          <p class="page-sub" data-i18n="workbench_intro">先选素材，再进入对应的工作流程。常用工具仍可从侧栏直达。</p>
+          <p class="page-sub" data-i18n="workbench_intro">选择素材开始，或从侧栏直达常用工具。</p>
         </header>
         <div class="workbench-grid">
           <button type="button" class="card workbench-tile" data-intent="recording">
@@ -178,7 +178,7 @@
           <button id="workbenchResumeButton" type="button" class="ghost" data-i18n="workbench_resume_button">继续编辑</button>
         </div>
         <div class="card workbench-summary">
-          <div><strong data-i18n="workbench_try">先用示例试一下</strong><p class="hint" data-i18n="workbench_try_desc">无需密钥或下载模型。每次打开一份新副本，可改字、撤销和导出。</p></div>
+          <div><strong data-i18n="workbench_try">先用示例试一下</strong><p class="hint" data-i18n="workbench_try_desc">免密钥和模型下载。每次打开新副本，可编辑、撤销和导出。</p></div>
           <button id="workbenchOpenSample" type="button" class="ghost" data-i18n="workbench_sample">打开示例</button>
         </div>
         <p class="hint" id="workbenchStatus" role="status"></p>
@@ -229,7 +229,7 @@
         <span class="media-drop-copy">
           <span id="mediaDropTitle" class="media-drop-title" data-i18n="media_drop_title">拖入视频或音频</span>
           <span class="media-drop-sub"><span data-i18n="media_drop_or">或</span> <span class="media-drop-choose" data-i18n="media_drop_choose">点击选择文件</span></span>
-          <span id="mediaDropHint" class="media-drop-sub" data-i18n="media_drop_formats">支持 mp4 / mov / mkv / flv / wav / mp3 等；一次拖入多个文件会自动转到批量</span>
+          <span id="mediaDropHint" class="media-drop-sub" data-i18n="media_drop_formats">支持 MP4、MOV、MKV、FLV、WAV、MP3 等。拖入多个文件自动转到批量。</span>
         </span>
       </button>
       <div id="singleMediaFields" class="hidden">
@@ -368,7 +368,7 @@
             <div id="testRunField" class="misc-option">
               <div class="misc-option-copy">
                 <label class="misc-option-label" for="testRun" data-i18n="test_run">快速测试</label>
-                <p id="testRunHint" class="hint" data-i18n="asr_test_hint">只转写媒体的前2分钟，适合快速验证模型是否有效。</p>
+                <p id="testRunHint" class="hint" data-i18n="asr_test_hint">只转写媒体的前 2 分钟。</p>
               </div>
               <input id="testRun" type="checkbox" class="auto-head-switch" aria-describedby="testRunHint">
             </div>
@@ -493,7 +493,7 @@
                 <option value="translation_first" data-i18n="bilingual_order_translation_first">译文在上</option>
                 <option value="original_first" data-i18n="bilingual_order_original_first">原文在上</option>
               </select>
-              <p id="autoTranslateMergeHint" class="hint auto-translate-merge hidden" data-i18n="merge_bilingual_hint">SRT 将原文与译文上下合并；MOSP 始终保留可编辑的主副双轨。</p>
+              <p id="autoTranslateMergeHint" class="hint auto-translate-merge hidden" data-i18n="merge_bilingual_hint">SRT 上下排列原文和译文，MOSP 保留可编辑双轨。</p>
               <label id="autoTranslateBackfillField" class="check-field auto-translate-merge hidden" for="autoTranslateBackfill">
                 <input id="autoTranslateBackfill" type="checkbox">
                 <span data-i18n="auto_backfill_subtitles">只翻译外文语句</span>
@@ -504,7 +504,7 @@
                   <input id="autoTranslateSkipTarget" type="checkbox" checked>
                   <span data-i18n="translation_skip_target">跳过已是目标语言的字幕</span>
                 </label>
-                <p class="hint" data-i18n="translation_skip_target_hint">关闭后将所有非空字幕交给模型翻译；遇到误判时可关闭。</p>
+                <p class="hint" data-i18n="translation_skip_target_hint">语言误判时可关闭，让模型翻译所有非空字幕。</p>
               </div>
             </div>
             <div class="review-options">
@@ -639,7 +639,7 @@
       <div class="page-scroll">
         <header class="page-header">
           <h2 id="pageBatchTitle" class="page-title" data-i18n="batch_title">批量转写</h2>
-          <p class="page-sub" data-i18n="redesign_batch_desc">按队列顺序逐个处理，所有文件共用本次批量设置。</p>
+          <p class="page-sub" data-i18n="redesign_batch_desc">按队列顺序处理，所有文件共用设置。</p>
         </header>
         <section id="batchQueueCard" class="card">
           <div id="batchMediaFields" class="batch-media">
@@ -703,7 +703,7 @@
         <p class="hint" role="status" hidden></p>
       </fieldset>
           <p id="batchReviewSrtHint" class="hint hidden" role="status" data-i18n="review_srt_hint">仅改文字时只生成 SRT。核验中若添加标记、调整局部样式或剪辑，还会另存工程。</p>
-          <p id="batchManuscriptNotice" class="toolbox-notice hidden" role="note"><svg class="i" aria-hidden="true"><use href="#i-doc"></use></svg><span data-i18n="batch_manuscript_disabled">批量转写会跳过文稿匹配和口播整理，单文件设置不受影响。</span></p>
+          <p id="batchManuscriptNotice" class="toolbox-notice hidden" role="note"><svg class="i" aria-hidden="true"><use href="#i-doc"></use></svg><span data-i18n="batch_manuscript_disabled">批量跳过文稿匹配和口播整理，不影响单文件设置。</span></p>
         </section>
         <div id="batchFeedbackMount"></div>
       </div>
@@ -712,7 +712,7 @@
     <div class="page-scroll">
     <header class="page-header project-toolbar">
       <h2 id="pageProjectsTitle" class="page-title" data-i18n="page_projects_title">工程</h2>
-      <p class="hint" data-i18n="projects_intro">继续编辑已有工程，或打开空白编辑器后再导入工程或字幕。</p>
+      <p class="hint" data-i18n="projects_intro">继续编辑已有工程，或打开空白编辑器导入字幕。</p>
     </header>
     <section class="card project-server-strip">
       <span id="projectServerState" class="hint" aria-live="polite"></span>
@@ -836,7 +836,7 @@
             <select id="toolboxInputName" aria-describedby="toolboxSourceHint toolboxInputPathError"></select>
             <button id="toolboxPathToggle" class="ghost small" type="button" aria-expanded="false" aria-controls="toolboxPathRow" data-i18n="toolbox_edit_path">编辑路径</button>
           </div>
-          <p id="toolboxSourceHint" class="hint" data-i18n="toolbox_source_hint">字幕处理和 AI 处理共用此文件，媒体工具单独选取。</p>
+          <p id="toolboxSourceHint" class="hint" data-i18n="toolbox_source_hint">字幕和 AI 工具共用此文件，媒体另选。</p>
           <div id="toolboxPathRow" class="path-row hidden">
             <svg class="i ocr-path-icon" aria-hidden="true"><use href="#i-doc"></use></svg>
             <input id="toolboxInputPath" type="text" autocomplete="off" data-i18n-aria-label="toolbox_input" aria-label="处理文件" aria-describedby="toolboxInputPathError" data-i18n-placeholder="toolbox_input_placeholder" placeholder="跟随工程文件，也可拖入 .mosp / .json / .srt">
@@ -920,18 +920,18 @@
         </div>
         <div class="toolbox-utility-panels">
       <section id="toolboxWaveformPanel" class="toolbox-panel hidden toolbox-utility-panel" role="tabpanel" aria-labelledby="toolboxWaveformTab">
-        <p class="hint toolbox-panel-hint" data-i18n="toolbox_waveform_hint">仅使用上方媒体生成带内嵌波形的媒体工程，不需要字幕或转写。</p>
+        <p class="hint toolbox-panel-hint" data-i18n="toolbox_waveform_hint">直接生成带波形的工程，无需字幕或转写。可在编辑器扫描静音并导出去空隙 OTIO。</p>
         <div class="field toolbox-waveform-spectral-field">
           <label class="check-field" for="toolboxGenerateSpectral" data-i18n-title="generate_spectral_title">
             <input id="toolboxGenerateSpectral" class="auto-head-switch" type="checkbox" role="switch">
             <span data-i18n="generate_spectral">生成频谱数据</span>
           </label>
-          <p class="hint" data-i18n="generate_spectral_hint">默认只生成 reapeaks 波形层；勾选后会额外计算频谱，耗时和文件体积都会增加。</p>
+          <p class="hint" data-i18n="generate_spectral_hint">默认只生成波形。添加频谱会增加耗时和文件大小。</p>
         </div>
       </section>
 
       <section id="toolboxScriptAlignmentPanel" class="toolbox-panel hidden toolbox-utility-panel" role="tabpanel" aria-labelledby="toolboxScriptAlignmentTab">
-        <p class="hint toolbox-panel-hint" data-i18n="toolbox_timestamp_script_hint">以准确文稿为准，从录音定位时间并新建字幕；不需要已有工程，不识别实际说了什么。</p>
+        <p class="hint toolbox-panel-hint" data-i18n="toolbox_timestamp_script_hint">按文稿匹配录音时间，无需工程，不识别实际说了什么。</p>
         <div class="adv-group">
           <h3 data-i18n="toolbox_group_alignment_model">对齐模型</h3>
           <div class="field">
@@ -940,7 +940,7 @@
             <p id="toolboxScriptAlignmentModelStatus" class="hint" aria-live="polite"></p>
           </div>
           <p id="toolboxScriptAlignmentModelHint" class="hint toolbox-settings-hint toolbox-alignment-model-hint">
-            <span data-i18n="toolbox_script_alignment_model_hint">文稿生成字幕使用 Qwen3-ForcedAligner，可复用 Qwen Local 的模型缓存。</span>
+            <span data-i18n="toolbox_script_alignment_model_hint">使用 Qwen3-ForcedAligner，可复用 Qwen Local 缓存。</span>
             <button id="openScriptAlignmentModelSettings" class="inline-link" type="button" data-i18n="toolbox_timestamp_model_settings">管理对齐模型</button>
           </p>
         </div>
@@ -1004,7 +1004,7 @@
             <button id="pickToolboxTimestampOutput" class="ghost" type="button" data-i18n="choose_folder">选择文件夹</button>
           </div>
         </div>
-        <p class="hint toolbox-settings-hint" data-i18n="toolbox_script_alignment_hint">每个非空行生成一条字幕，保留标点，输出新 MOSP 和 SRT。≤5 分钟整段对齐；静音参数仅用于长录音自动分块，人工锚点不依赖静音检测。长录音须每行对应一个语音区间，否则需人工锚点。跳行、重读和口误可能被忽略，请听审。</p>
+        <p class="hint toolbox-settings-hint" data-i18n="toolbox_script_alignment_hint">每个非空行生成一条字幕，保留标点，另存 MOSP 和 SRT。5 分钟内整段对齐。长录音按静音自动分块，每行须对应一段语音，否则请用人工锚点跳过静音检测。请听审跳行、重读和口误。</p>
         <div class="script-alignment-check-actions">
           <button id="checkScriptAlignment" class="ghost" type="button" data-i18n="toolbox_script_alignment_check">检查输入与分块（无需模型）</button>
         </div>
@@ -1013,7 +1013,7 @@
       </section>
 
       <section id="toolboxAlignmentPanel" class="toolbox-panel hidden toolbox-utility-panel" role="tabpanel" aria-labelledby="toolboxAlignmentTab">
-        <p class="hint toolbox-panel-hint" data-i18n="toolbox_alignment_hint">适合初版 ASR 中有口吃、重录、重复或顺序混乱的口播；需要 MAW 工程和校对文稿，人工选择 take 后导出新工程。</p>
+        <p class="hint toolbox-panel-hint" data-i18n="toolbox_alignment_hint">对照校对文稿，手动挑选要保留的录音片段，导出新工程。适合重录、重复或顺序打乱的口播。</p>
         <div class="field" style="margin-bottom:12px">
           <label id="recordingInputLabel" data-i18n="toolbox_recording_input_mode">输入方式</label>
           <select id="toolboxRecordingInputMode" class="hidden" aria-labelledby="recordingInputLabel">
@@ -1024,7 +1024,7 @@
             <button type="button" data-recording-mode="project" aria-pressed="true" data-i18n="toolbox_recording_input_project">使用已有原始 ASR 工程</button>
             <button type="button" data-recording-mode="recording" aria-pressed="false" data-i18n="toolbox_recording_input_audio">从录音开始</button>
           </div>
-          <p class="hint" data-i18n="toolbox_recording_input_hint">从录音开始会使用主界面当前 ASR 提供者、模型、音轨和输出位置；不执行文稿替换或 AI 自动后处理。额外内容默认保留。</p>
+          <p class="hint" data-i18n="toolbox_recording_input_hint">沿用转写页的服务商、模型、音轨和输出位置，跳过文稿替换和 AI 自动后处理。默认保留额外内容。</p>
           <button id="cancelRecordingPreparation" class="ghost hidden" type="button" style="margin-top:10px" data-i18n="toolbox_recording_stop">停止转写</button>
         </div>
         <div id="toolboxAlignmentInputs" class="toolbox-alignment-inputs">
@@ -1037,7 +1037,7 @@
               <input id="toolboxAlignmentProjectPath" type="text" autocomplete="off" data-i18n-placeholder="toolbox_alignment_project_placeholder" placeholder="选择或拖入 .mosp / .json 工程">
               <button id="pickToolboxAlignmentProject" class="ghost" type="button" data-i18n="choose">选择</button>
             </div>
-            <p class="hint" data-i18n="toolbox_alignment_project_hint">默认跟随当前 Launcher 工程；口播对齐需要 MAW 工程中的 ASR 时间码，不能只使用 SRT。</p>
+            <p class="hint" data-i18n="toolbox_alignment_project_hint">默认用当前工程。需 MAW 工程的 ASR 时间码，仅有 SRT 无法对齐。</p>
             <p id="toolboxAlignmentProjectPathError" class="field-error"></p>
           </div>
           <div class="field toolbox-input manuscript-source">
@@ -1082,18 +1082,18 @@
             <div class="field">
               <label for="toolboxAlignmentGapLeadIn" data-i18n="toolbox_alignment_gap_lead_in">句首保留（ms）</label>
               <input id="toolboxAlignmentGapLeadIn" type="number" min="0" max="2000" step="10" value="120" inputmode="numeric">
-              <p class="hint" data-i18n="toolbox_alignment_gap_lead_in_hint">每段空隙开头保留的静音，避免上一句收尾被切掉。</p>
+              <p class="hint" data-i18n="toolbox_alignment_gap_lead_in_hint">空隙开头保留静音，避免切掉句尾。</p>
             </div>
             <div class="field">
               <label for="toolboxAlignmentGapLeadOut" data-i18n="toolbox_alignment_gap_lead_out">句尾保留（ms）</label>
               <input id="toolboxAlignmentGapLeadOut" type="number" min="0" max="2000" step="10" value="80" inputmode="numeric">
-              <p class="hint" data-i18n="toolbox_alignment_gap_lead_out_hint">每段空隙结尾保留的静音，避免下一句贴得太紧。</p>
+              <p class="hint" data-i18n="toolbox_alignment_gap_lead_out_hint">空隙结尾保留静音，避免下句太紧。</p>
             </div>
           </div>
-          <p class="hint toolbox-alignment-gap-hint" data-i18n="toolbox_alignment_gap_hint">仅作用于口播对齐导出的自动空隙；与 MAWE 设置分开保存。</p>
+          <p class="hint toolbox-alignment-gap-hint" data-i18n="toolbox_alignment_gap_hint">仅影响口播对齐导出的自动空隙，独立于 MAWE 设置。</p>
           </div>
         </div>
-        <p class="toolbox-notice" data-i18n="toolbox_alignment_notice">不会覆盖输入工程；导出后会生成 source.aligned.mosp。</p>
+        <p class="toolbox-notice" data-i18n="toolbox_alignment_notice">另存为 source.aligned.mosp，不覆盖原工程。</p>
       </section>
 
       <section id="toolboxFfconcatPanel" class="toolbox-panel hidden toolbox-utility-panel" role="tabpanel" aria-labelledby="toolboxFfconcatTab">
@@ -1105,21 +1105,21 @@
           </div>
           <p id="postprocessFfconcatPathError" class="field-error"></p>
         </div>
-        <p class="toolbox-notice" data-i18n="toolbox_ffconcat_warning">先在编辑器中执行「移除静音空隙」，然后可选择导出 FFconcat 文件。只允许引用当前媒体；重组会生成新媒体，但不会改写字幕时间轴。</p>
+        <p class="toolbox-notice" data-i18n="toolbox_ffconcat_warning">先在编辑器「静音空隙」中扫描并导出 FFconcat。仅可引用当前媒体。重组会生成新文件，字幕时间轴不变。</p>
       </section>
 
       <section id="toolboxBurnSubtitlePanel" class="toolbox-panel hidden toolbox-utility-panel" role="tabpanel" aria-labelledby="toolboxBurnSubtitleTab">
-        <p class="hint toolbox-panel-hint" data-i18n="toolbox_burn_subtitle_hint">将 SRT / ASS 字幕直接绘制进新的视频文件；会重新编码视频，不覆盖源文件。</p>
+        <p class="hint toolbox-panel-hint" data-i18n="toolbox_burn_subtitle_hint">重新编码生成新视频，不覆盖源文件。</p>
         <div id="toolboxBurnSubtitleDropZone" class="field toolbox-input">
           <div class="toolbox-input-heading">
             <label for="toolboxBurnSubtitlePath" data-i18n="toolbox_burn_subtitle_input">字幕文件</label>
             <span id="toolboxBurnSubtitleName" class="toolbox-input-name empty" aria-live="polite" data-i18n="toolbox_input_empty">未选择文件</span>
           </div>
           <div class="path-row">
-            <input id="toolboxBurnSubtitlePath" type="text" autocomplete="off" data-i18n-placeholder="toolbox_burn_subtitle_placeholder" placeholder="选择或拖入 .srt / .ass / .ssa 字幕">
+            <input id="toolboxBurnSubtitlePath" type="text" autocomplete="off" data-i18n-placeholder="toolbox_burn_subtitle_placeholder" placeholder="选择或拖入 .srt/.ass/.ssa/.mosp/.json">
             <button id="pickToolboxBurnSubtitle" class="ghost" type="button" data-i18n="choose">选择</button>
           </div>
-          <p class="hint" data-i18n="toolbox_burn_subtitle_style_hint">选择 SRT 字幕时，会使用 ASS 样式库中的「SRT 烧录样式」对应的样式；选择 ASS 字幕时，使用 ASS 字幕自身的样式。</p>
+          <p class="hint" data-i18n="toolbox_burn_subtitle_style_hint">SRT 使用 ASS 样式库的「SRT 烧录样式」，ASS/SSA 沿用原样式。工程（.mosp/.json）仅保留基础样式（字体、字号、颜色）、颜色字幕和叠加轨。</p>
           <p id="toolboxBurnSubtitlePathError" class="field-error"></p>
         </div>
         <div class="toolbox-green-screen-option">
@@ -1134,9 +1134,9 @@
               <option value="2k" data-i18n="toolbox_green_screen_size_2k">2K（2560×1440）</option>
               <option value="4k" selected data-i18n="toolbox_green_screen_size_4k">4K（3840×2160）</option>
             </select>
-            <p class="hint" data-i18n="toolbox_green_screen_size_hint">绿幕画布按所选尺寸生成；SRT 烧录样式按该尺寸换算，与编辑器预览一致。ASS 使用自身画布坐标，随尺寸等比缩放。</p>
+            <p class="hint" data-i18n="toolbox_green_screen_size_hint">SRT 和工程样式按所选尺寸换算，与编辑器预览一致。ASS 按原画布等比缩放。</p>
           </div>
-          <p class="hint" data-i18n="toolbox_green_screen_hint">用字幕时长生成带字幕的绿色背景视频，30 fps。默认 4K。</p>
+          <p class="hint" data-i18n="toolbox_green_screen_hint">时长到最后一条字幕结束，30 fps，默认 4K。</p>
         </div>
         <div id="toolboxBurnVideoEncoderField" class="field">
           <label for="toolboxBurnVideoEncoder" data-i18n="toolbox_burn_video_encoder">视频编码器</label>
@@ -1147,13 +1147,13 @@
             <option value="amf" data-i18n="toolbox_video_encoder_amf">AMD AMF</option>
             <option value="qsv" data-i18n="toolbox_video_encoder_qsv">Intel QSV</option>
           </select>
-          <p class="hint" data-i18n="toolbox_burn_video_encoder_hint">自动模式会按可用的硬件编码器尝试；硬件不可用时回退 CPU。画质 CRF 对所有编码器生效。</p>
+          <p class="hint" data-i18n="toolbox_burn_video_encoder_hint">自动模式优先用硬件，失败时改用 CPU。CRF 对所有编码器生效。</p>
         </div>
         <div class="toolbox-grid">
           <div class="field">
             <label for="toolboxBurnCrf" data-i18n="toolbox_burn_crf">画质 CRF</label>
             <input id="toolboxBurnCrf" type="number" min="0" max="51" step="1" value="21" autocomplete="off">
-            <p class="hint" data-i18n="toolbox_burn_crf_hint">数值越小画质越高、文件越大；常用 16–23，默认 21。</p>
+            <p class="hint" data-i18n="toolbox_burn_crf_hint">越小画质越高、文件越大。常用 16–23，默认 21。</p>
             <p id="toolboxBurnCrfError" class="field-error"></p>
           </div>
           <div class="field">
@@ -1165,7 +1165,7 @@
               <option value="slow">slow</option>
               <option value="veryslow">veryslow</option>
             </select>
-            <p class="hint" data-i18n="toolbox_burn_preset_hint">仅 CPU 编码使用：越慢压缩率越高、耗时越长；一般保持 medium。</p>
+            <p class="hint" data-i18n="toolbox_burn_preset_hint">仅 CPU 生效。越慢压缩率越高，建议用 medium。</p>
           </div>
           <div class="field">
             <label for="toolboxBurnAudioBitrate" data-i18n="toolbox_burn_audio_bitrate">音频码率</label>
@@ -1192,11 +1192,11 @@
           </div>
           <pre id="toolboxMediaLogText"></pre>
         </div>
-        <p class="toolbox-notice" data-i18n="toolbox_burn_notice">SRT 字幕会使用默认 SRT 烧录样式（可在编辑器中配置）。更推荐在编辑器中预览并编辑 ASS 字幕样式后，导出 ASS 字幕格式再进行烧录。</p>
+        <p class="toolbox-notice" data-i18n="toolbox_burn_notice">如需强调、逐字动画等完整效果，请先在编辑器导出 ASS 再烧录。</p>
       </section>
 
       <section id="toolboxExtractAudioPanel" class="toolbox-panel hidden toolbox-utility-panel" role="tabpanel" aria-labelledby="toolboxExtractAudioTab">
-        <p class="hint toolbox-panel-hint" data-i18n="toolbox_extract_audio_hint">从视频或音频中提取一个音轨，输出新的 AAC/M4A 文件；不会修改源文件。</p>
+        <p class="hint toolbox-panel-hint" data-i18n="toolbox_extract_audio_hint">将所选音轨另存为 AAC/M4A，不改动原文件。</p>
         <p class="toolbox-notice" data-i18n="toolbox_ready">选择工具后运行；始终生成新文件，不覆盖源文件。</p>
       </section>
 
@@ -1255,14 +1255,14 @@
                <button type="button" data-match-mode="script" data-i18n="match_script">按文稿换行</button>
                <button type="button" data-match-mode="text" data-i18n="toolbox_match_mode_text">只更正文本</button>
              </div>
-             <p class="hint" data-i18n="toolbox_match_mode_hint">按文稿换行会使用文稿中的换行和断句符号；只更正文本保留现有字幕分段。</p>
+             <p class="hint" data-i18n="toolbox_match_mode_hint">按文稿换行和断句符号分段，或只改文字、保留原分段。</p>
             </div>
             <div class="field">
               <label class="flip" for="postprocessCleanMarkdownSymbols">
                 <input id="postprocessCleanMarkdownSymbols" type="checkbox" role="switch">
                 <span data-i18n="toolbox_clean_markdown_symbols">清理 Markdown 符号</span>
               </label>
-              <p class="hint" data-i18n="toolbox_clean_markdown_symbols_hint">匹配前移除粗体、斜体、删除线、行内代码和高亮标记，只保留可见文字。</p>
+              <p class="hint" data-i18n="toolbox_clean_markdown_symbols_hint">匹配前去掉粗体、斜体、删除线、行内代码和高亮标记，保留文字。</p>
             </div>
             <p class="hint" id="postprocessPunctHint">
               <button id="openPunctSettings" class="inline-link" type="button">
@@ -1275,7 +1275,7 @@
       </section>
 
     <section id="toolboxTimestampsPanel" class="toolbox-panel hidden" role="tabpanel" aria-labelledby="toolboxTimestampsTab">
-      <p id="toolboxTimestampModeHint" class="hint toolbox-panel-hint" data-i18n="toolbox_timestamp_existing_hint">基于已有的字幕工程，补充或重新生成字词时间码。</p>
+      <p id="toolboxTimestampModeHint" class="hint toolbox-panel-hint" data-i18n="toolbox_timestamp_existing_hint">为已有工程补齐或重算字词时间码。</p>
       <div class="adv-group">
         <h3 data-i18n="toolbox_group_timestamp_media">媒体来源</h3>
         <div id="toolboxTimestampMediaDropZone" class="field toolbox-input">
@@ -1303,7 +1303,7 @@
           </div>
         </div>
         <p id="toolboxAlignmentModelHint" class="hint toolbox-settings-hint toolbox-alignment-model-hint">
-          <span data-i18n="toolbox_timestamp_model_hint">Qwen3-ForcedAligner 与 FireRedASR2-CTC 都可独立下载；Qwen 复用 Qwen Local 的 Hugging Face 缓存。</span>
+          <span data-i18n="toolbox_timestamp_model_hint">对齐模型可单独下载。Qwen 复用 Qwen Local 的 Hugging Face 缓存。</span>
           <button id="openAlignmentModelSettings" class="inline-link" type="button" data-i18n="toolbox_timestamp_model_settings">管理对齐模型</button>
         </p>
       </div>
@@ -1311,7 +1311,7 @@
     </section>
 
       <section id="toolboxOcrPanel" class="toolbox-panel hidden" role="tabpanel" aria-labelledby="toolboxOcrTab">
-        <p class="hint toolbox-panel-hint" data-i18n="toolbox_ocr_hint">识别视频里的文字，禁用与画面重复的字幕。原文和时间码保持不变。</p>
+        <p class="hint toolbox-panel-hint" data-i18n="toolbox_ocr_hint">禁用与画面文字重复的字幕，保留原文和时间码。</p>
         <section id="ocrVideoPathField" class="field toolbox-input">
           <h3 class="ocr-sr-only" data-i18n="toolbox_group_ocr_video">视频来源</h3>
           <div class="ocr-row">
@@ -1365,7 +1365,7 @@
             </div>
           </div>
           <div id="ocrCustomRegion" class="hidden">
-            <p class="hint" data-i18n="ocr_drag_hint">拖动框内移动选区，拖动边线或四角调整大小。Esc 取消本次拖动。</p>
+            <p class="hint" data-i18n="ocr_drag_hint">拖动框内移动选区，拖边角缩放。按 Esc 取消拖动。</p>
             <div class="field">
               <label for="ocrRegionX1" data-i18n="toolbox_ocr_x1">左（X1）%</label>
               <input id="ocrRegionX1" type="number" min="0" max="100" step="1" value="0">
@@ -1480,11 +1480,11 @@
             <button id="pickPostprocessCleanupScript" type="button" data-i18n="choose">选择</button>
           </div>
           <p id="postprocessCleanupScriptPathError" class="field-error"></p>
-          <p class="hint" style="margin-top: 8px;" data-i18n="toolbox_cleanup_task_hint">整理重录、真重复与句内磕巴，保留原始文字；删除写为空隙，存疑写为待核查区段。</p>
+          <p class="hint" style="margin-top: 8px;" data-i18n="toolbox_cleanup_task_hint">清理重录、重复和磕巴。删除处记为空隙，存疑处标为待核查，可恢复原始转写。</p>
           <div class="ai-options">
             <label class="ai-option" for="postprocessCleanupReviewEnabled">
               <span id="cleanupReviewTitle" data-i18n="toolbox_cleanup_review">追加 AI 复查</span>
-              <span id="cleanupReviewHint" class="hint" data-i18n="toolbox_cleanup_review_hint">默认关闭。开启后追加漏清扫描与剪后安全审计，会增加请求次数；每个阶段均保存本地记录。</span>
+              <span id="cleanupReviewHint" class="hint" data-i18n="toolbox_cleanup_review_hint">默认关闭。查漏和剪后安全检查会增加请求，各阶段记录保存在本机。</span>
               <input id="postprocessCleanupReviewEnabled" class="auto-head-switch" type="checkbox" role="switch" aria-labelledby="cleanupReviewTitle" aria-describedby="cleanupReviewHint">
             </label>
           </div>
@@ -1504,14 +1504,14 @@
             <input id="postprocessResegmentMaxChars" type="number" min="1" max="500" step="1" inputmode="numeric" aria-describedby="postprocessResegmentMaxCharsError postprocessResegmentLimitHint" style="display: block; margin-top: 8px; width: 160px;" data-i18n-placeholder="toolbox_resegment_max_placeholder">
           </div>
           <p id="postprocessResegmentMaxCharsError" class="field-error"></p>
-          <p id="postprocessResegmentLimitHint" class="hint" style="margin-top: 8px;" data-i18n="toolbox_resegment_inherit_hint">优先使用工程记录的转写上限。旧工程和 SRT 使用当前转写设置。</p>
+          <p id="postprocessResegmentLimitHint" class="hint" style="margin-top: 8px;" data-i18n="toolbox_resegment_inherit_hint">沿用工程单句上限，旧工程和 SRT 用当前转写设置。中日文只计正文，英文计词。</p>
         </div>
         <div id="postprocessTranslationOptions" class="toolbox-translation-options hidden">
           <div class="ai-options">
             <div>
               <label class="ai-option" for="postprocessMergeBilingual">
                 <span id="mergeBilingualTitle" data-i18n="toolbox_merge_bilingual">合并双语字幕</span>
-                <span id="mergeBilingualHint" class="hint" data-i18n="merge_bilingual_hint">SRT 将原文与译文上下合并；MOSP 始终保留可编辑的主副双轨。</span>
+                <span id="mergeBilingualHint" class="hint" data-i18n="merge_bilingual_hint">SRT 上下排列原文和译文，MOSP 保留可编辑双轨。</span>
                 <input id="postprocessMergeBilingual" class="auto-head-switch" type="checkbox" role="switch" aria-labelledby="mergeBilingualTitle" aria-describedby="mergeBilingualHint">
               </label>
               <select id="postprocessBilingualOrder" class="hidden" aria-labelledby="mergeBilingualTitle">
@@ -1526,7 +1526,7 @@
             </label>
             <label class="ai-option" for="postprocessSkipTarget">
               <span id="skipTargetTitle" data-i18n="translation_skip_target">跳过已是目标语言的字幕</span>
-              <span id="skipTargetHint" class="hint" data-i18n="translation_skip_target_hint">关闭后将所有非空字幕交给模型翻译；遇到误判时可关闭。</span>
+              <span id="skipTargetHint" class="hint" data-i18n="translation_skip_target_hint">语言误判时可关闭，让模型翻译所有非空字幕。</span>
               <input id="postprocessSkipTarget" class="auto-head-switch" type="checkbox" role="switch" aria-labelledby="skipTargetTitle" aria-describedby="skipTargetHint" checked>
             </label>
           </div>
@@ -1555,7 +1555,7 @@
           </label>
           <label class="ai-option" for="postprocessGenerateComparison">
             <span id="comparisonTitle" data-i18n="toolbox_generate_comparison">生成处理前后对比结果</span>
-            <span id="postprocessGenerateComparisonHint" class="hint" data-i18n="toolbox_generate_comparison_hint">同时生成本地 HTML，可查看原文、处理结果及待核查原因。</span>
+            <span id="postprocessGenerateComparisonHint" class="hint" data-i18n="toolbox_generate_comparison_hint">生成本地 HTML，对照原文、结果和待核查原因。</span>
             <input id="postprocessGenerateComparison" class="auto-head-switch" type="checkbox" role="switch" aria-labelledby="comparisonTitle" aria-describedby="postprocessGenerateComparisonHint">
           </label>
         </div>
@@ -1563,7 +1563,7 @@
     </section>
 
     <section id="toolboxReplacePanel" class="toolbox-panel hidden" role="tabpanel" aria-labelledby="toolboxReplaceTab">
-      <p class="hint toolbox-panel-hint" data-i18n="toolbox_replace_safe">将字幕中的特定文本替换成另外的文本（替换为空即删除）。</p>
+      <p class="hint toolbox-panel-hint" data-i18n="toolbox_replace_safe">替换内容留空即删除匹配文字。</p>
       <div class="adv-group">
         <h3 data-i18n="toolbox_group_fixed_replacements">批量替换</h3>
         <div class="field">
@@ -1592,7 +1592,7 @@
             <div class="toolbox-preset-label" data-i18n="toolbox_replace_preview">规则预览</div>
             <pre id="postprocessReplacementPreview"></pre>
           </div>
-          <p class="hint" data-i18n="toolbox_replace_hint">每行一条替换规则；修改文本后会移除失真的逐词时间。</p>
+          <p class="hint" data-i18n="toolbox_replace_hint">每行一条规则。改字后会移除不再准确的逐词时间码。</p>
           <p id="postprocessReplacementsError" class="field-error"></p>
         </div>
       </div>
@@ -1608,7 +1608,7 @@
             <option value="to_traditional_twp" data-i18n="toolbox_conversion_to_traditional_twp">转为繁体（台湾增强）</option>
             <option value="to_traditional_hk" data-i18n="toolbox_conversion_to_traditional_hk">转为繁体（香港）</option>
           </select>
-          <p class="hint" data-i18n="toolbox_conversion_hint">先执行批量替换，再转换文字；不访问网络。</p>
+          <p class="hint" data-i18n="toolbox_conversion_hint">离线先批量替换，再转换简繁。</p>
         </div>
       </div>
     </section>
@@ -1735,7 +1735,7 @@
         <label for="showRareLangs" class="check-field settings-toggle">
           <span class="settings-toggle-copy">
             <span id="showRareLangsLabel" data-i18n="show_rare_langs">显示更多识别语言</span>
-            <span id="showRareLangsHint" class="hint" data-i18n="show_rare_langs_hint">开启后，「语言」列表显示供应商支持的全部语种；关闭时只显示 8 种常用语言。</span>
+            <span id="showRareLangsHint" class="hint" data-i18n="show_rare_langs_hint">显示服务商支持的全部语言。关闭时只显示 8 种常用语言。</span>
           </span>
           <input id="showRareLangs" class="auto-head-switch" type="checkbox" aria-labelledby="showRareLangsLabel" aria-describedby="showRareLangsHint">
         </label>
@@ -1746,20 +1746,20 @@
           <span class="settings-toggle-copy">
             <span id="outputSubfolderLabel" data-i18n="output_subfolder">将输出放入子文件夹</span>
           </span>
-          <input id="outputSubfolder" class="auto-head-switch" type="checkbox" data-i18n-title="output_subfolder_title" title="将输出放入子文件夹（默认开启）：SRT、工程、编辑器页面和调试文件写入媒体旁的 _maw 子目录">
+          <input id="outputSubfolder" class="auto-head-switch" type="checkbox" data-i18n-title="output_subfolder_title" title="默认开启。字幕、工程和调试文件存入媒体旁的 _maw 文件夹。">
         </label>
         <label for="perVideoSubfolder" class="check-field settings-toggle">
           <span class="settings-toggle-copy">
             <span id="perVideoSubfolderLabel" data-i18n="per_video_subfolder">每个视频单独建文件夹</span>
           </span>
-          <input id="perVideoSubfolder" class="auto-head-switch" type="checkbox" data-i18n-title="per_video_subfolder_title" title="每个视频单独建文件夹（默认关闭）：需要先开启「将输出放入子文件夹」，每个媒体各自使用「视频名_maw」目录">
+          <input id="perVideoSubfolder" class="auto-head-switch" type="checkbox" data-i18n-title="per_video_subfolder_title" title="默认关闭。先开启「将输出放入子文件夹」，再按媒体分存到「视频名_maw」。">
         </label>
         <label for="attachModelName" class="check-field settings-toggle">
           <span class="settings-toggle-copy">
             <span id="attachModelNameLabel" data-i18n="attach_model_name">文件名内附带模型名称</span>
             <span id="attachModelNameHint" class="hint" data-i18n="settings_filename_example">例如 访谈.qwen-audio.srt</span>
           </span>
-          <input id="attachModelName" class="auto-head-switch" type="checkbox" data-i18n-title="attach_model_name_title" title="文件名内附带模型名称（默认关闭）：开启后，SRT 文件名带上供应商/模型段，如 clip.qwen-audio.srt" aria-labelledby="attachModelNameLabel" aria-describedby="attachModelNameHint">
+          <input id="attachModelName" class="auto-head-switch" type="checkbox" data-i18n-title="attach_model_name_title" title="默认关闭。开启后 SRT 文件名包含服务商或模型名。" aria-labelledby="attachModelNameLabel" aria-describedby="attachModelNameHint">
         </label>
       </div>
       <div class="settings-section settings-resources">
@@ -1767,9 +1767,9 @@
         <label for="notifyOnComplete" class="check-field settings-toggle">
           <span class="settings-toggle-copy">
             <span id="notifyOnCompleteLabel" data-i18n="notify_on_complete">完成时通知我</span>
-            <span id="notifyOnCompleteHint" class="hint" data-i18n="notify_on_complete_hint">任务完成或失败时，通过系统通知提醒你；默认关闭。</span>
+            <span id="notifyOnCompleteHint" class="hint" data-i18n="notify_on_complete_hint">成功或失败时发送系统通知，默认关闭。</span>
           </span>
-          <input id="notifyOnComplete" class="auto-head-switch" type="checkbox" data-i18n-title="notify_on_complete_title" title="完成时通知我（默认关闭）：单个文件转写完成或批量队列全部结束后提醒；失败时也会提醒" aria-labelledby="notifyOnCompleteLabel" aria-describedby="notifyOnCompleteHint">
+          <input id="notifyOnComplete" class="auto-head-switch" type="checkbox" data-i18n-title="notify_on_complete_title" title="单文件处理结束或整批完成后通知，失败也提醒。" aria-labelledby="notifyOnCompleteLabel" aria-describedby="notifyOnCompleteHint">
         </label>
         <div id="recentProjectsSettings">
           <label for="recordRecentProjects" class="check-field settings-toggle">
@@ -1815,7 +1815,7 @@
         <label for="launcherAutoUpdateCheck" class="check-field settings-toggle">
           <span class="settings-toggle-copy">
             <span id="launcherAutoUpdateCheckLabel" data-i18n="release_auto">自动检查更新</span>
-            <span id="launcherAutoUpdateCheckHint" class="hint" data-i18n="release_auto_hint">启动约一分钟后在后台检查；持续运行时每天检查一次，不自动下载或安装。</span>
+            <span id="launcherAutoUpdateCheckHint" class="hint" data-i18n="release_auto_hint">启动约 1 分钟后检查，之后每天一次。不会自动下载或安装。</span>
           </span>
           <input id="launcherAutoUpdateCheck" class="auto-head-switch" type="checkbox" checked aria-labelledby="launcherAutoUpdateCheckLabel" aria-describedby="launcherAutoUpdateCheckHint">
         </label>
@@ -2013,7 +2013,7 @@
               <button id="pickLocalModelCachePath" class="ghost" type="button" data-i18n="choose_folder">选择文件夹</button>
             </div>
             <p id="localModelCachePathError" class="field-error"></p>
-            <p class="hint" data-i18n="local_model_cache_path_hint">默认使用本地环境的模型缓存目录；需要时可改到其他磁盘。</p>
+            <p class="hint" data-i18n="local_model_cache_path_hint">默认用本地模型缓存目录，可换盘。</p>
             <p id="localModelCachePathLine" class="runtime-path-line hidden"></p>
           </div>
         </div>
@@ -2054,7 +2054,7 @@
       </div>
       <div id="alignmentModelSettingsSection" class="settings-section hidden">
         <h3 id="alignmentSettingsTitle" tabindex="-1" data-i18n="settings_alignment_models">对齐模型</h3>
-        <p class="hint" data-i18n="alignment_model_settings_hint">查看和准备本地对齐模型；Qwen Local 模型缓存可以复用。</p>
+        <p class="hint" data-i18n="alignment_model_settings_hint">本地对齐模型可复用 Qwen Local 缓存。</p>
         <div id="localAlignmentModelField" class="field">
           <div id="localAlignmentModelList" class="local-model-list" role="list" data-i18n-aria-label="local_alignment_model_list_label" aria-label="对齐模型列表"></div>
           <div id="localAlignmentModelDetails" class="local-model-panel">
@@ -2075,7 +2075,7 @@
             <span data-i18n="segmentation">断句</span>
             <button id="resetSegmentation" class="ghost small" type="button" data-i18n="preset_folder_reset" aria-describedby="segmentationSummary">恢复默认</button>
           </h3>
-          <p id="segmentationSummary" class="hint" data-i18n="segmentation_hint">按语言选择规则。停顿达到设定时长时断句，短句自动合并，超过上限时强制断句。</p>
+          <p id="segmentationSummary" class="hint" data-i18n="segmentation_hint">各语言按停顿时长断句，自动合并短句，超长强制断句。</p>
           <div class="segmentation-row segmentation-character-row">
             <div class="segmentation-control">
               <label for="gapSplit" data-i18n="gap_split">停顿断句（ms）</label>
@@ -2112,18 +2112,18 @@
       </div>
       <div class="settings-section" id="punctuationSettingsSection">
         <h3 data-i18n="settings_punctuation_title">标点</h3>
-        <p class="hint settings-punctuation-hint" data-i18n="settings_punctuation_hint">决定哪些标点符号需要断句，以及断句后句尾标点的去留（文稿匹配与转写共用）</p>
+        <p class="hint settings-punctuation-hint" data-i18n="settings_punctuation_hint">转写和文稿匹配共用断句与句尾标点规则。</p>
         <div class="punctuation-settings-fields">
           <div class="field">
             <label for="postprocessExtraSplitPunctuation" data-i18n="toolbox_extra_split_punctuation">断句符号</label>
             <textarea id="postprocessExtraSplitPunctuation" rows="2" autocomplete="off" data-i18n-placeholder="toolbox_extra_split_punctuation_placeholder" placeholder="，\n。\n？\n！\n；"></textarea>
-            <p class="hint" data-i18n="toolbox_extra_split_punctuation_hint">每行一个符号；这里是断句与句尾剥除的完整清单，删掉某行即对该符号失效。换行始终生效。</p>
+            <p class="hint" data-i18n="toolbox_extra_split_punctuation_hint">每行一个符号。移除后不再按它断句或从句尾删除。换行始终断句。</p>
           </div>
           <div class="field">
             <label for="postprocessPreservePunctuation" data-i18n="toolbox_preserve_punctuation">句尾保留符号</label>
             <textarea id="postprocessPreservePunctuation" rows="2" autocomplete="off" data-i18n-placeholder="toolbox_preserve_punctuation_placeholder" placeholder="？\n！\n~"></textarea>
             <p id="postprocessPreservePunctuationError" class="field-error"></p>
-            <p class="hint" data-i18n="toolbox_preserve_punctuation_hint">断句后保留在上一句末尾的符号；未列出的断句符号会从句尾删除。</p>
+            <p class="hint" data-i18n="toolbox_preserve_punctuation_hint">只保留列出的句尾断句符号，其余删除。</p>
           </div>
         </div>
       </div>
@@ -2180,7 +2180,7 @@
                   <button id="pickOcrRuntimePath" class="ghost" type="button" data-i18n="choose_folder">选择文件夹</button>
                 </div>
                 <p id="ocrRuntimePathError" class="field-error"></p>
-                <p class="hint" data-i18n="ocr_runtime_path_hint">默认安装到用户目录；可改到空间更充足的磁盘。运行环境和模型随这里保存。</p>
+                <p class="hint" data-i18n="ocr_runtime_path_hint">运行环境和模型默认存入用户目录，可换盘。</p>
               </div>
               <div id="ocrRuntimeProgress" class="task-progress hidden" aria-live="polite">
                 <div class="task-progress-track"><span id="ocrRuntimeProgressBar"></span></div>
@@ -2216,7 +2216,7 @@
                   <button id="pickLocalRuntimePath" class="ghost" type="button" data-i18n="choose_folder">选择文件夹</button>
                 </div>
                 <p id="localRuntimePathError" class="field-error"></p>
-                <p class="hint" data-i18n="local_runtime_path_hint">默认安装到用户目录，可改到空间更充足的磁盘。路径请勿包含中文。</p>
+                <p class="hint" data-i18n="local_runtime_path_hint">默认安装到用户目录，可换盘。路径仅限 ASCII 字符。</p>
               </div>
               <div id="localRuntimePaths" class="runtime-paths hidden"></div>
               <div class="local-status-row">
@@ -2358,18 +2358,18 @@
             <div class="field">
               <label for="openaiBaseUrl" data-i18n="custom_asr_base_url">ASR Base URL</label>
               <input id="openaiBaseUrl" type="url" autocomplete="off" data-i18n-placeholder="custom_asr_base_url_placeholder">
-              <p class="hint" data-i18n="custom_asr_base_url_hint">默认使用 OpenAI 官方地址；程序会请求 /audio/transcriptions。</p>
+              <p class="hint" data-i18n="custom_asr_base_url_hint">此地址下的 /audio/transcriptions 必须返回时间戳。</p>
               <p id="openaiBaseUrlError" class="field-error"></p>
             </div>
             <div id="openaiModelField" class="field">
               <label for="openaiModel" data-i18n="custom_asr_model">ASR 模型名</label>
               <input id="openaiModel" type="text" autocomplete="off" data-i18n-placeholder="custom_asr_model_placeholder">
-              <p class="hint" data-i18n="custom_asr_model_hint">填写中转站控制台提供的模型名。</p>
+              <p class="hint" data-i18n="custom_asr_model_hint">填写服务商或中转站控制台显示的完整模型名。</p>
               <p id="openaiModelError" class="field-error"></p>
             </div>
           </div>
           <div id="openaiDiarizationField" class="field hidden">
-            <p class="hint" data-i18n="openai_diarization_hint">当前模型会使用 diarized_json 返回带说话人标注的段落；无需额外勾选。</p>
+            <p class="hint" data-i18n="openai_diarization_hint">模型自动以 diarized_json 返回带说话人的分段。</p>
             <p id="openaiDiarizationUnsupported" class="field-warning" data-i18n="openai_diarization_openrouter_hint">OpenRouter 不支持 diarize，请改用 OpenAI 官方 Base URL。</p>
           </div>
           <div id="languageGroup" class="adv-group">
@@ -2447,7 +2447,7 @@
                       <input id="qwenAudioHotwordsFile" type="text" autocomplete="off" data-i18n-placeholder="qwen_audio_hotwords_file_placeholder">
                       <button id="pickQwenAudioHotwordsFile" class="ghost" type="button" data-i18n="choose">选择</button>
                     </div>
-                    <p class="hint" data-i18n="qwen_audio_hotwords_file_hint">支持 UTF-8 编码的 .txt 文件，每行一个热词。</p>
+                    <p class="hint" data-i18n="qwen_audio_hotwords_file_hint">UTF-8 编码的 .txt，每行一个热词。</p>
                     <p id="qwenAudioHotwordsFileError" class="field-error"></p>
                   </div>
                   <p id="qwenAudioHotwordsWarning" class="field-warning" aria-live="polite"></p>
@@ -2464,7 +2464,7 @@
                       <option value="50">50（超级热词）</option>
                     </select>
                     <p class="hint" data-i18n="qwen_audio_hotword_weight_hint">权重 50 = 必须命中，最多填写 50 个词。</p>
-                    <p class="hint" data-i18n="qwen_audio_hotwords_weight_override_hint">支持用“热词: 权重”单独指定某个词的权重，如“obsidian: 5”（中英文冒号皆可）；未指定的热词使用默认权重。</p>
+                    <p class="hint" data-i18n="qwen_audio_hotwords_weight_override_hint">单独设权重可写「obsidian: 5」，中英文冒号均可。省略时用默认权重。</p>
                   </div>
                 </div>
               </div>
@@ -2481,20 +2481,20 @@
                 <input id="qwenAudioKeepDialect" type="checkbox">
                 <span data-i18n="qwen_audio_keep_dialect">保留方言</span>
               </label>
-              <p class="hint" data-i18n="qwen_audio_keep_dialect_hint">仅 qwen-audio-3.1-asr 支持：勾选后保留方言原文；不勾选时方言会被转写为普通话文本。</p>
+              <p class="hint" data-i18n="qwen_audio_keep_dialect_hint">仅 qwen-audio-3.1-asr 支持。关闭时将方言转写为普通话。</p>
             </div>
           </div>
           <div id="sonioxContextOptions" class="adv-group soniox-context-options hidden">
             <h3 data-i18n="soniox_context_title">Soniox 上下文</h3>
             <p class="hint soniox-context-hint">
-              <span data-i18n="soniox_context_hint">可按需填写；四个分区都会直接发送到 Soniox 的 context 对象。</span>
+              <span data-i18n="soniox_context_hint">选填。四个分区的内容会直接发送给 Soniox。</span>
               <a href="https://soniox.com/docs/stt/concepts/context" target="_blank" rel="noopener noreferrer" data-i18n="soniox_context_docs_link">查看 context 文档 ↗</a>
             </p>
             <div class="soniox-context-options-grid">
               <div class="field">
                 <label for="sonioxContextGeneral" data-i18n="soniox_context_general">General（键值信息）</label>
                 <textarea id="sonioxContextGeneral" rows="4" autocomplete="off" data-i18n-placeholder="soniox_context_general_placeholder"></textarea>
-                <p class="hint" data-i18n="soniox_context_general_hint">每行一个 key=value；也可粘贴 general JSON 数组。</p>
+                <p class="hint" data-i18n="soniox_context_general_hint">每行一个 key=value，或粘贴 general JSON 数组。</p>
                 <p id="sonioxContextGeneralError" class="field-error"></p>
               </div>
               <div class="field">
@@ -2512,7 +2512,7 @@
               <div class="field">
                 <label for="sonioxContextTranslationTerms" data-i18n="soniox_context_translation_terms">Translation terms（翻译术语）</label>
                 <textarea id="sonioxContextTranslationTerms" rows="4" autocomplete="off" data-i18n-placeholder="soniox_context_translation_terms_placeholder"></textarea>
-                <p class="hint" data-i18n="soniox_context_translation_terms_hint">每行一个 source =&gt; target；也可粘贴 translation_terms JSON 数组。</p>
+                <p class="hint" data-i18n="soniox_context_translation_terms_hint">每行一条 source => target，或粘贴 translation_terms JSON 数组。</p>
                 <p id="sonioxContextTranslationTermsError" class="field-error"></p>
               </div>
             </div>
@@ -2538,7 +2538,7 @@
             <div id="mossKeytermsField" class="field hidden">
               <label for="mossKeyterms" data-i18n="moss_keyterms">热词（Keyterms）</label>
               <textarea id="mossKeyterms" rows="3" autocomplete="off" data-i18n-placeholder="moss_keyterms_placeholder"></textarea>
-              <p class="hint" data-i18n="moss_keyterms_hint">每行一个热词，提升人名、品牌与术语的识别；最多 20 个、每个 ≤30 字符。</p>
+              <p class="hint" data-i18n="moss_keyterms_hint">人名、品牌或术语每行一个，最多 20 个，每个不超过 30 字符。</p>
               <p id="mossKeytermsError" class="field-error"></p>
             </div>
           </div>
@@ -2572,7 +2572,7 @@
         <h2 id="asrPresetTitle" data-i18n="preset_manage_title">识别预设</h2>
         <button id="asrPresetClose" class="ghost small" type="button" data-i18n-aria-label="close" aria-label="关闭">×</button>
       </header>
-      <p class="hint asr-preset-scope" data-i18n="asr_binding_hint">绑定模型的预设会同时切换识别服务和模型。密钥由各服务单独管理。</p>
+      <p class="hint asr-preset-scope" data-i18n="asr_binding_hint">绑定模型的预设会切换服务商和模型。各服务的密钥独立管理。</p>
       <div class="asr-preset-toolbar">
         <input id="asrPresetSearch" type="search" autocomplete="off" data-i18n-placeholder="preset_search_placeholder" data-i18n-aria-label="preset_search_placeholder" placeholder="搜索名称或描述">
         <button id="refreshAsrPresets" class="ghost" type="button" data-i18n="preset_refresh">刷新</button>

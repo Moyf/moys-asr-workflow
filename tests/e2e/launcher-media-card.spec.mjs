@@ -19,7 +19,7 @@ test('empty media card matches the prototype geometry and keeps old fields out o
   await expect(page.locator('#dropZone')).toHaveAccessibleName('拖入视频或音频');
   await expect(page.locator('.media-drop-bubble')).toHaveText('给我！', { timeout: 1500 });
   await expect(page.locator('#dropZone .media-drop-choose')).toHaveText('点击选择文件');
-  await expect(page.locator('#mediaDropHint')).toContainText('一次拖入多个文件会自动转到批量');
+  await expect(page.locator('#mediaDropHint')).toContainText('拖入多个文件自动转到批量');
   await expect(page.locator('#singleMediaFields')).toBeHidden();
   await expect(page.locator('#transcriptionArtwork')).toBeHidden();
   const actual = await page.locator('#mediaCard').evaluate(card => {
