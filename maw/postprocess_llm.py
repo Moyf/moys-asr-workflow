@@ -1575,6 +1575,13 @@ def _loads_with_trailing_repair(content: str) -> JsonValue:
         raise error from None
 
 
+def unwrap_json_code_block(content: str) -> str:
+    """Remove only an enclosing Markdown block, leaving JSON validation to the caller."""
+    value = content.strip()
+    match = re.fullmatch(r"```(?:json)?\s*(.*?)\s*```", value, re.DOTALL | re.IGNORECASE)
+    return match.group(1).strip() if match else value
+
+
 def _strip_json_fence(content: str) -> str:
     value = content.strip()
     # Thinking models through proxies that do not split the reasoning stream
@@ -1584,11 +1591,7 @@ def _strip_json_fence(content: str) -> str:
     if THINK_OPEN_TAG in value.lower():
         # Truncated reasoning is not a final answer, even if it contains JSON.
         value = value[: value.lower().index(THINK_OPEN_TAG)].strip()
-    match = re.fullmatch(
-        r"```(?:json)?\s*(.*?)\s*```", value, re.DOTALL | re.IGNORECASE
-    )
-    if match:
-        value = match.group(1).strip()
+    value = unwrap_json_code_block(value)
     # Decode one complete object, respecting braces inside JSON strings.
     start = value.find("{")
     if start >= 0:

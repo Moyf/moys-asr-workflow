@@ -106,6 +106,15 @@ class ComboProtocolTests(unittest.TestCase):
         self.assertEqual(plan.end_ids, tuple(self.original))
         self.assertEqual(plan.bold, ())
 
+    def test_json_fence_preserves_the_exact_combo_protocol(self):
+        options = Options(True, True, True)
+        raw = json.dumps(self.response, ensure_ascii=False)
+        for tag in ("json", "JSON", ""):
+            self.assertEqual(self.parse(options, f"```{tag}\n{raw}\n```"), self.parse(options))
+        for invalid in (raw[:-1], raw + raw, '{"bold": [], "bold": []}', "note " + raw):
+            with self.assertRaises(ValueError):
+                self.parse(options, f"```json\n{invalid}\n```")
+
     def test_json_duplicate_keys_and_malformed_data_fail_closed(self):
         with self.assertRaises(ValueError):
             self.parse(Options(bold=True), '{"bold": [], "bold": []}')

@@ -15,7 +15,7 @@ from dataclasses import dataclass, replace
 from itertools import pairwise
 from typing import Callable, Mapping, Sequence
 
-from maw.postprocess_llm import LlmClientError, LlmSettings, _request_completion, _response_content
+from maw.postprocess_llm import LlmClientError, LlmSettings, _request_completion, _response_content, unwrap_json_code_block
 from maw.postprocess_ai_cleanup_items import item_text_spans
 from maw.combo_validation import validate_requirements
 from maw.launcher_ai_task import LauncherTask, source_digest as _digest_file
@@ -186,7 +186,7 @@ def _unique_object(pairs: list[tuple[str, object]]) -> dict[str, object]:
 def _decode_response(response: str | Mapping[str, object]) -> Mapping[str, object]:
     if isinstance(response, str):
         try:
-            response = json.loads(response, object_pairs_hook=_unique_object)
+            response = json.loads(unwrap_json_code_block(response), object_pairs_hook=_unique_object)
         except (json.JSONDecodeError, RecursionError) as exc:
             raise ValueError("模型响应不是有效 JSON。") from exc
     if not isinstance(response, Mapping):
