@@ -758,6 +758,7 @@ for (const retry of [false, true]) {
     await open(page);
     const config = await page.evaluate(() => window.MAWLauncher.config);
     await page.addInitScript(initialConfig => {
+      window.resumeCalls = [];
       window.pywebview = { api: new Proxy({}, { get: (_, method) => method === 'then' ? undefined : async payload => {
         if (method === 'get_config') return initialConfig;
         if (method === 'default_output') return { ok: true, path: payload.mediaPath.replace(/\.(wav|mp4)$/, '.srt') };
@@ -767,6 +768,7 @@ for (const retry of [false, true]) {
           return { ok: true, enabled: true, entries: window.recentPath ? [{ path: window.recentPath, exists: true }] : [] };
         }
         if (method === 'start_transcription') return new Promise(resolve => { window.finishStart = resolve; });
+        if (method === 'resume_background_task' || method === 'retry_postprocess') { window.resumeCalls.push([method, payload]); return { ok: true, taskId: 'a'.repeat(32) }; }
         return { ok: true };
       } }) };
     }, config);
@@ -780,14 +782,18 @@ for (const retry of [false, true]) {
       window.MAWLauncher.onBackendEvent({ type: 'dropMedia', path: 'D:\\Demo\\two.wav' });
       window.MAWLauncher.onBackendEvent({ type: 'transcription_stage', runId: 'one', stage: 'prepare', frames: true });
       window.MAWLauncher.onBackendEvent({ type: 'transcription_frames', runId: 'one', status: 'queued' });
-      window.finishStart({ ok: true, outputPath: 'D:\\Demo\\one.srt' });
+      window.finishStart({ ok: true, taskId: 'a'.repeat(32), outputPath: 'D:\\Demo\\one.srt' });
     });
     if (retry) {
       await page.evaluate(() => window.MAWLauncher.onBackendEvent({
-        type: 'error', code: 'postprocess_failed', canRetry: true, originalSrtPath: 'D:\\Demo\\one.srt',
+        type: 'error', taskId: 'a'.repeat(32), taskKind: 'transcription', code: 'postprocess_failed', canRetry: true, originalSrtPath: 'D:\\Demo\\one.srt',
         originalProjectPath: 'D:\\Demo\\one.mosp',
       }));
       await page.locator('#retryPostprocess').click();
+      await expect(page.locator('#batchConfirmMessage')).toContainText('不会重新提交转写');
+      expect(await page.evaluate(() => window.resumeCalls)).toEqual([]);
+      await page.locator('#batchConfirmYes').click();
+      await expect.poll(() => page.evaluate(() => window.resumeCalls)).toEqual([['resume_background_task', { taskId: 'a'.repeat(32), confirmed: true }]]);
       await expect(page.locator('#taskProgress [aria-current="step"] span:visible')).toHaveText('后处理');
       await page.evaluate(() => window.MAWLauncher.onBackendEvent({ type: 'transcription_frames', runId: 'one', status: 'running' }));
       await expect(page.locator('#asrFramesStatus')).toContainText('后台生成');
@@ -805,6 +811,27 @@ for (const retry of [false, true]) {
     await expect(page.locator('#recentProjectList')).toContainText('one.mosp');
   });
 }
+
+test('unidentified retry never dispatches a background or legacy request', async ({ page }) => {
+  await open(page);
+  const config = await page.evaluate(() => window.MAWLauncher.config);
+  await page.addInitScript(initialConfig => {
+    window.resumeCalls = [];
+    window.pywebview = { api: new Proxy({}, { get: (_, method) => method === 'then' ? undefined : async payload => {
+      if (method === 'get_config') return initialConfig;
+      if (method === 'resume_background_task' || method === 'retry_postprocess') window.resumeCalls.push([method, payload]);
+      return { ok: true };
+    } }) };
+  }, config);
+  await page.reload();
+  await page.waitForFunction(() => document.body.dataset.workflowReady === 'true');
+  await page.evaluate(() => window.MAWLauncher.onBackendEvent({ type: 'error', code: 'postprocess_failed', canRetry: true }));
+  const retry = page.locator('#retryPostprocess');
+  await expect(retry).toBeHidden();
+  await expect(retry).toBeDisabled();
+  await retry.evaluate(button => button.click());
+  expect(await page.evaluate(() => window.resumeCalls)).toEqual([]);
+});
 
 test('recent projects can search, fill Toolbox, disable recording and clear without deleting files', async ({ page }) => {
   await open(page);

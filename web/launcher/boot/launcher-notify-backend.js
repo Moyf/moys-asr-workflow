@@ -375,7 +375,10 @@ function handleBackendEvent(event) {
       const retry = $("retryPostprocess");
       retry.dataset.i18n = event.failedStep === "alignment" ? "retry_alignment" : "retry_postprocess";
       retry.textContent = t(retry.dataset.i18n);
-      retry.classList.toggle("hidden", !event.canRetry);
+      // Older launchers identify the saved transcription by its original output.
+      const legacyRetry = !launcherTaskIds.has("transcription") && (event.originalProjectPath || event.originalSrtPath);
+      retry.disabled = !event.canRetry || !(launcherResumeTask || legacyRetry);
+      retry.classList.toggle("hidden", retry.disabled);
       if (launcherWorkflow?.taskMatchesSelection() !== false) {
         if (event.originalSrtPath) $("srtPath").value = String(event.originalSrtPath);
         if (event.originalProjectPath) setJsonPath(String(event.originalProjectPath));
