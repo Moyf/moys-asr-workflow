@@ -1939,6 +1939,52 @@ class GuiWebBridgeTests(CompactContainerAssertions, unittest.TestCase):
                 self.assertEqual(result.get("connectionCode"), code if expected else None)
                 self.assertNotIn("test-only-secret", str(result))
 
+    def test_llm_settings_return_response_details_only_to_the_failed_probe(self) -> None:
+        form = {"providerId": "custom", "apiKey": "test-only-secret", "model": "demo",
+                "baseUrl": "https://api.openai.com/v1", "save": True}
+        with mock.patch("maw.postprocess_llm.requests.Session") as factory, mock.patch.object(self.api, "_emit") as emit:
+            session = factory.return_value.__enter__.return_value
+            for action, response in ((self.api.test_postprocess_connection, session.post.return_value),
+                                     (self.api.get_postprocess_models, session.get.return_value)):
+                with self.subTest(action=action.__name__):
+                    response.status_code = 200
+                    response.headers = {"X-Request-Id": "req_42", "Set-Cookie": "cookie-private"}
+                    response.json.return_value = {"error": {"message": "test-only-secret", "details": ["more info"]}}
+                    result = action(form)
+                    self.assertFalse(result["ok"])
+                    self.assertEqual(result["httpStatus"], 200)
+                    self.assertEqual(result["connectionService"], "openai")
+                    self.assertEqual(result["requestId"], "req_42")
+                    self.assertEqual(json.loads(result["providerResponse"])["error"]["details"], ["more info"])
+                    self.assertNotIn("more info", result["detail"])
+                    self.assertNotIn("test-only-secret", str(result))
+                    self.assertNotIn("cookie-private", str(result))
+                    self.assertNotIn("providerResponseTruncated", result)
+            emit.assert_not_called()
+        self.assertFalse(self.env_path.exists())
+
+    def test_llm_settings_mark_truncation_and_omit_empty_response_details(self) -> None:
+        with mock.patch("maw.postprocess_llm.requests.Session") as factory:
+            response = factory.return_value.__enter__.return_value.post.return_value
+            response.status_code = 400
+            response.json.side_effect = ValueError("plain text")
+            response.headers = {}
+            form = {"providerId": "custom", "apiKey": "test-only-secret", "model": "demo",
+                    "baseUrl": "https://example.test/v1"}
+            response.text = "reason " * 6000
+            result = self.api.test_postprocess_connection(form)
+            self.assertTrue(result["providerResponseTruncated"])
+            self.assertTrue(result["providerResponse"].startswith("reason "))
+            response.text = ""
+            result = self.api.test_postprocess_connection(form)
+            self.assertNotIn("providerResponse", result)
+            self.assertNotIn("providerResponseTruncated", result)
+            self.assertNotIn("requestId", result)
+            response.headers = {"Request-Id": "req_empty_body"}
+            result = self.api.test_postprocess_connection(form)
+            self.assertEqual(result["requestId"], "req_empty_body")
+            self.assertNotIn("providerResponse", result)
+
     def test_invalid_llm_key_is_rejected_before_request_or_save(self) -> None:
         key = "sk-demo请在此填写密钥"
         with mock.patch("maw.gui_web.list_llm_models", return_value=[]) as listing, \
@@ -1993,6 +2039,8 @@ class GuiWebBridgeTests(CompactContainerAssertions, unittest.TestCase):
         self.assertEqual(result["httpStatus"], 404)
         self.assertEqual(result["providerId"], "custom")
         self.assertEqual(result["operation"], "model list")
+        self.assertEqual(result["connectionService"], "")
+        self.assertNotIn("providerResponse", result)
         self.assertNotIn("test-only-key", str(result))
         self.assertFalse(self.env_path.exists())
 

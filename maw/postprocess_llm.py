@@ -10,7 +10,7 @@ import json
 import re
 from collections.abc import Callable, Iterable, Mapping
 from contextvars import ContextVar
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from threading import Event, Lock, Thread
 from typing import Final
 from urllib.parse import urlparse
@@ -20,6 +20,7 @@ from requests.exceptions import HTTPError, JSONDecodeError, RequestException
 
 from maw import editor_ai_usage
 from maw.asr_errors import api_key_error_code
+from maw.local_log import redact_sensitive_text
 from maw.project_preview import JsonValue
 
 
@@ -62,6 +63,13 @@ class LlmSettings:
                 and payload.get("expectedBaseUrl", self.base_url) == self.base_url)
 
 
+@dataclass(frozen=True, slots=True, repr=False)
+class _ProbeResponse:
+    body: str
+    request_id: str
+    truncated: bool
+
+
 @dataclass(frozen=True, slots=True)
 class LlmClientError(RuntimeError):
     message: str
@@ -72,6 +80,7 @@ class LlmClientError(RuntimeError):
     connection_hint: str = ""
     connection_param: str = ""
     connection_code: str = ""
+    probe_response: _ProbeResponse | None = field(default=None, repr=False)
 
     def __post_init__(self) -> None:
         # LLM errors cross the GUI bridge and may be copied into logs or an
@@ -96,6 +105,12 @@ THINK_CLOSED_PATTERN: Final[re.Pattern[str]] = re.compile(
 )
 THINK_OPEN_TAG: Final[str] = "<think>"
 MAX_PROVIDER_DIAGNOSTIC_CHARS: Final[int] = 240
+MAX_PROBE_RESPONSE_CHARS: Final[int] = 32_768
+_DIAGNOSTIC_URL = re.compile(r"(?i)\bhttps?://[^\s<>'\"`]+")
+_PROBE_PRIVATE_FIELD = re.compile(
+    r"(?i)(?:key|secret|token|password|authorization|cookies?|headers|credentials?)$"
+    r"|^(?:auth|request(?:[-_]?body)?|prompt|messages)$"
+)
 _REASONING_ALIASES: Final[dict[str, str]] = {
     "default": DEFAULT_REASONING_MODE,
     "disabled": "off",
@@ -940,7 +955,7 @@ def _connection_failure_hint(service: str, status: int, data: object) -> str:
 
 
 def _connection_rejection(status: int, data: object) -> tuple[str, str]:
-    # Never pass free-form provider fields through the settings bridge.
+    # Only known values may select a hint or appear in its localized summary.
     if status not in (400, 422) or not isinstance(data, dict):
         return "", ""
     error = data.get("error")
@@ -952,6 +967,47 @@ def _connection_rejection(status: int, data: object) -> tuple[str, str]:
         code if code in ("unsupported_parameter", "unsupported_value", "invalid_value",
                          "invalid_parameter", "model_not_found", "invalid_request_error") else "",
     )
+
+
+def _probe_text(text: str, settings: LlmSettings) -> str:
+    # Remove the whole URL before masking the configured base, including any
+    # signed query parameters appended to it by a proxy.
+    text = _DIAGNOSTIC_URL.sub("[REDACTED_URL]", text)
+    text = redact_sensitive_text(_redact_diagnostic(text, settings=settings))
+    text = re.sub(r"(?i)\b(?:set-)?cookie\s*[:=][^\r\n]*", "[REDACTED]", text)
+    # Local servers can echo absolute paths, including spaces in user names.
+    return re.sub(
+        r"""(?<!\w)(?:[A-Za-z]:[\\/]|\\\\|~?/)(?=\S)[^'"\r\n<>|]*""",
+        "[REDACTED_PATH]", text,
+    )
+
+
+def _probe_response(response: requests.Response, body: object, settings: LlmSettings) -> _ProbeResponse:
+    """Keep a separate, display-only copy for failed settings probes."""
+
+    def clean(value: object) -> object:
+        if isinstance(value, dict):
+            return {
+                _probe_text(key, settings): "[REDACTED]" if _PROBE_PRIVATE_FIELD.search(key) else clean(item)
+                for key, item in value.items()
+            }
+        if isinstance(value, list):
+            return [clean(item) for item in value]
+        return _probe_text(value, settings) if isinstance(value, str) else value
+
+    if isinstance(body, (dict, list)):
+        text = json.dumps(clean(body), ensure_ascii=False, indent=2)
+    else:
+        raw = body if isinstance(body, str) else getattr(response, "text", "")
+        text = _probe_text(raw, settings).strip() if isinstance(raw, str) else ""
+    request_id = ""
+    for name in ("X-Request-Id", "Request-Id", "X-DashScope-Request-Id"):
+        candidate = response.headers.get(name)
+        if isinstance(candidate, str) and re.fullmatch(r"[A-Za-z0-9_:-]{1,200}", candidate):
+            if _probe_text(candidate, settings) == candidate:
+                request_id = candidate
+                break
+    return _ProbeResponse(text[:MAX_PROBE_RESPONSE_CHARS], request_id, len(text) > MAX_PROBE_RESPONSE_CHARS)
 
 
 def test_llm_connection(settings: LlmSettings) -> None:
@@ -988,6 +1044,7 @@ def test_llm_connection(settings: LlmSettings) -> None:
                     category="provider_response", status_code=status, operation="connection test",
                     connection_hint=_connection_failure_hint(service, status, parsed),
                     connection_param=param, connection_code=code,
+                    probe_response=_probe_response(response, parsed, settings),
                 )
             choices = parsed.get("choices") if isinstance(parsed, dict) else None
             first = choices[0] if isinstance(choices, list) and choices else None
@@ -1043,8 +1100,14 @@ def list_llm_models(
     entries = body.get("data")
     if not isinstance(entries, list):
         entries = body.get("models")
-    if not isinstance(entries, list):
-        raise LlmClientError("LLM model list is missing data")
+    if not isinstance(entries, list) or not entries:
+        message = "LLM model list is empty" if isinstance(entries, list) else "LLM model list is missing data"
+        if body.get("error"):
+            raise LlmClientError(
+                message, status_code=_response_status_code(response),
+                operation="model list", probe_response=_probe_response(response, body, settings),
+            )
+        raise LlmClientError(message)
 
     models: list[str] = []
     seen: set[str] = set()
@@ -1295,7 +1358,17 @@ def _provider_response_error(
     operation: str = "",
 ) -> LlmClientError:
     status_code = _response_status_code(response)
-    diagnostic = _extract_server_diagnostic(response, settings=settings)
+    try:
+        body = response.json()
+    except (AttributeError, TypeError, ValueError):
+        body = getattr(response, "text", "")
+    summary = _extract_diagnostic_fields(body) if isinstance(body, Mapping) else body
+    summary = summary if isinstance(summary, str) else ""
+    probe = None
+    if operation == "model list" and settings is not None:
+        summary = _probe_text(summary, settings)
+        probe = _probe_response(response, body, settings)
+    diagnostic = _bound_diagnostic(summary, settings=settings)
     status_text = f"HTTP {status_code}" if status_code is not None else "an HTTP error"
     detail = f"{status_text}: {diagnostic}" if diagnostic else status_text
     message = f"LLM provider returned {detail}. This is a provider response, not a network outage."
@@ -1305,6 +1378,7 @@ def _provider_response_error(
         status_code=status_code,
         diagnostic=diagnostic,
         operation=operation,
+        probe_response=probe,
     )
 
 
@@ -1315,22 +1389,6 @@ def _response_status_code(response: object) -> int | None:
     except (TypeError, ValueError):
         return None
     return status_code if 100 <= status_code <= 599 else None
-
-
-def _extract_server_diagnostic(
-    response: object, *, settings: LlmSettings | None = None
-) -> str:
-    """Extract a short, redacted provider message without retaining request data."""
-
-    try:
-        body = response.json()  # type: ignore[union-attr]
-    except (AttributeError, TypeError, ValueError):
-        body = getattr(response, "text", "")
-    if isinstance(body, Mapping):
-        return _bound_diagnostic(_extract_diagnostic_fields(body), settings=settings)
-    if isinstance(body, str):
-        return _bound_diagnostic(body, settings=settings)
-    return ""
 
 
 def _extract_diagnostic_fields(
@@ -1395,7 +1453,7 @@ def _redact_diagnostic(value: str, *, settings: LlmSettings | None = None) -> st
     # Never expose an endpoint, including its path or query string.  Provider
     # diagnostics remain useful because their non-URL message/code fields are
     # retained below.
-    redacted = re.sub(r"(?i)\bhttps?://[^\s<>'\"`]+", "[REDACTED_URL]", redacted)
+    redacted = _DIAGNOSTIC_URL.sub("[REDACTED_URL]", redacted)
     redacted = re.sub(
         r"(?i)(\b(?:authorization|proxy-authorization)\b\s*['\"]?\s*[:=]\s*['\"]?)(?!\[REDACTED(?:_[A-Z]+)?\])[^'\"\r\n,;}\]]+",
         r"\1[REDACTED]",

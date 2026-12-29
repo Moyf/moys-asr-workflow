@@ -1522,7 +1522,7 @@ class LauncherApi:
             efforts: dict[str, list[str]] = {}
             models = list_llm_models(settings, reasoning_efforts=efforts)
         except LlmClientError as error:
-            return _llm_error_result(
+            result = _llm_error_result(
                 "postprocessModel",
                 "postprocess_models_failed",
                 error,
@@ -1530,6 +1530,8 @@ class LauncherApi:
                 operation="model list",
                 preserve_provider_response_code=False,
             )
+            result["connectionService"] = connection_service(settings.base_url)
+            return result
         return {"ok": True, "providerId": preset.id, "models": models, "reasoningEfforts": efforts}
 
     def run_fixed_process(self, payload: Mapping[str, object]) -> dict[str, object]:
@@ -6779,6 +6781,16 @@ def _llm_error_result(
     diagnostic = str(getattr(error, "diagnostic", "") or "")
     if diagnostic:
         result["diagnostic"] = diagnostic
+    # Only these settings methods return display-only details. Keep completion
+    # errors and their event/log payloads on the short diagnostic path.
+    probe = error.probe_response if isinstance(error, LlmClientError) else None
+    if probe is not None and operation in ("connection test", "model list"):
+        if probe.body:
+            result["providerResponse"] = probe.body
+        if probe.truncated:
+            result["providerResponseTruncated"] = True
+        if probe.request_id:
+            result["requestId"] = probe.request_id
     return result
 
 
