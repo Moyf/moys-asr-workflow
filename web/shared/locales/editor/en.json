@@ -2161,7 +2161,7 @@
   "ui.maw.project.link": "MAW project link",
   "ui.maximum.max": "Maximum (max)",
   "ui.may.reload.the.page": "May reload the page",
-  "ui.mcp.approval": "Start a new editor with external AI pairing from the Launcher and enter its local approval code here. To connect MCP, enter the client code after authorizing this window.",
+  "ui.mcp.approval": "Enable external AI pairing in the Launcher, open a new editor and enter the local approval code. For MCP, authorize this window before entering the client code.",
   "ui.mcp.authorized": "Access granted to this window.",
   "ui.mcp.code": "MCP connection code",
   "ui.mcp.connect": "Connect MCP",

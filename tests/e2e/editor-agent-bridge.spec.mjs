@@ -104,6 +104,20 @@ test('external AI connection details use a keyboard-accessible disclosure', asyn
   await summary.press('Space');
   await expect(dialog.locator('#agent-bridge-form details')).not.toHaveAttribute('open');
   await expect(summary).toBeFocused();
+  await page.setViewportSize({ width: 390, height: 844 });
+  const layout = await dialog.evaluate(el => {
+    const field = el.querySelector('.agent-bridge-permissions');
+    const [first, second] = field.querySelectorAll('label');
+    return {
+      overflow: el.scrollWidth - el.clientWidth,
+      rowGap: parseFloat(getComputedStyle(field).rowGap),
+      columnGap: second.getBoundingClientRect().left - first.getBoundingClientRect().right,
+    };
+  });
+  expect(layout.overflow).toBeLessThanOrEqual(1);
+  expect(layout.rowGap).toBeGreaterThanOrEqual(8);
+  expect(layout.columnGap).toBeGreaterThanOrEqual(8);
+  await dialog.screenshot({ path: info.outputPath('ai-permissions-narrow.png'), animations: 'disabled' });
 });
 
 test('production editor exposes unsaved subtitle state and the selected CueRef only to the paired window', async ({ page, context }) => {

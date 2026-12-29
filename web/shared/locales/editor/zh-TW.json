@@ -2161,7 +2161,7 @@
   "ui.maw.project.link": "MAW 專案連結",
   "ui.maximum.max": "最高 (max)",
   "ui.may.reload.the.page": "可能重新整理頁面",
-  "ui.mcp.approval": "在啟動器中選擇啟用外部 AI 配對並開啟新編輯器，然後在此輸入本機核准碼。使用 MCP 時，請先授權此視窗，再填入用戶端的連線碼。",
+  "ui.mcp.approval": "在啟動器啟用外部 AI 配對，開啟新編輯器，輸入本機核准碼。使用 MCP 時，先授權此視窗，再填用戶端連線碼。",
   "ui.mcp.authorized": "已授權此視窗。",
   "ui.mcp.code": "MCP 連線碼",
   "ui.mcp.connect": "連線至 MCP",

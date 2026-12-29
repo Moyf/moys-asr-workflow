@@ -5390,6 +5390,19 @@ dialog .dialog-heading > h3 { margin: 0; overflow-wrap: anywhere; }
     gap: 12px;
   }
   #agent-bridge-dialog [hidden] { display: none; }
+  #agent-bridge-dialog { font-size: 13px; line-height: 1.55; overflow-wrap: anywhere; }
+  #agent-bridge-title { font-size: 15px; }
+  #agent-bridge-form > p, #agent-bridge-form details p { color: var(--text-secondary); }
+  #agent-bridge-form #agent-bridge-edit-note { color: var(--amber-hover); }
+  #agent-bridge-form details {
+    background: var(--bg-input);
+    padding: 9px 12px;
+    border-radius: var(--radius-md);
+  }
+  #agent-bridge-form summary { font-weight: 600; border-radius: var(--radius-sm); }
+  #agent-bridge-form summary:focus-visible { outline: 2px solid var(--accent-line); outline-offset: 3px; }
+  #agent-bridge-form label { color: var(--text-primary); font-size: 13px; }
+  #agent-bridge-dialog > .actions:not(:has(button:not([hidden]))) { display: none; }
   #agent-bridge-dialog .agent-bridge-heading {
     display: flex; justify-content: space-between; gap: 12px; align-items: center;
   }
@@ -5430,7 +5443,19 @@ dialog .dialog-heading > h3 { margin: 0; overflow-wrap: anywhere; }
   #agent-bridge-dialog .actions { margin-top: 0; gap: 8px; }
   #agent-bridge-status:not(:empty) { margin-block: 12px; }
   #agent-bridge-pairing { width: 100%; font-family: monospace; }
-  .agent-bridge-permissions { display: flex; flex-wrap: wrap; gap: 8px 16px; }
+  .agent-bridge-permissions {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 128px), 1fr));
+    gap: 8px 16px;
+    min-width: 0;
+    margin: 0;
+    padding: 8px 12px 12px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+  }
+  .agent-bridge-permissions legend { padding-inline: 4px; color: var(--text-secondary); }
+  .agent-bridge-permissions label { display: flex; align-items: center; gap: 8px; cursor: pointer; }
+  .agent-bridge-permissions input { margin: 0; flex: none; }
   #agent-bridge-dialog > .actions, #agent-bridge-task-status:not(:empty), #agent-bridge-record-list:not(:empty) { margin-block: 12px; }
   .agent-bridge-task form, .agent-bridge-task label, .agent-bridge-preferences { display: grid; gap: 12px; }
   .agent-bridge-task textarea { box-sizing: border-box; width: 100%; min-height: 7em; }
