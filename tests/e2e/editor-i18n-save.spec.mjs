@@ -777,12 +777,17 @@ test('auto-saves a text edit shortly after it loses focus', async ({ page }) => 
 
 test('a disconnected save endpoint offers a JSON fallback download', async ({ page }) => {
   await page.goto(server.url);
+  await page.locator('.cue .text').first().click();
+  await page.locator('#cue-panel-text').fill('Unsaved fallback text');
   await page.route('**/api/project', (route) => route.abort('connectionrefused'));
   await page.evaluate(() => { window.showSaveFilePicker = undefined; });
   page.once('dialog', (dialog) => dialog.accept());
   const download = page.waitForEvent('download');
   await page.keyboard.press('Control+s');
-  expect((await download).suggestedFilename()).toBe('project_copy.mosp');
+  const file = await download;
+  expect(file.suggestedFilename()).toBe('project_copy.mosp');
+  const project = JSON.parse(readFileSync(await file.path(), 'utf8'));
+  expect(getMainTrack(project).segments[0].text).toBe('Unsaved fallback text');
 });
 
 test('shows a persistent warning when the server connection is lost and clears after recovery', async ({ page }) => {
