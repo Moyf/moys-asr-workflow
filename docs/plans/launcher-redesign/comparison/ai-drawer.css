@@ -1,0 +1,34 @@
+#reviewApiPrompt {
+  position:fixed;inset:auto;margin:0;max-width:calc(100vw - 16px);padding:11px 14px;
+  background:var(--bg-panel);border:1px solid var(--border);color:var(--text-primary);
+  font-size:13px;line-height:1.5;overflow:visible;border-radius:10px;box-shadow:var(--shadow-3)
+}
+#reviewApiPrompt::after {
+  content:"";position:absolute;top:100%;left:var(--tip);width:10px;height:10px;
+  background:var(--bg-panel);border:solid var(--border);border-width:0 1px 1px 0;
+  transform:translate(-50%,-50%) rotate(45deg)
+}
+#reviewApiPrompt.below::after {top:0;transform:translate(-50%,-50%) rotate(225deg)}
+#reviewApiPrompt button {font-size:inherit;font-weight:600;text-underline-offset:3px;text-decoration:underline}
+#reviewApiSheet .postprocess-sheet-foot {justify-content:space-between;gap:12px;flex-wrap:nowrap}
+#reviewApiSheet .postprocess-sheet-foot button {flex:none}
+#reviewApiSheet #llmSettingsSection {padding:0;border:0;box-shadow:none;margin:0;min-width:0}
+#reviewApiSheet #llmSettingsSection > :is(h3,.hint),#reviewApiSheet #llmTestCostHint {display:none}
+#reviewApiSheet .settings-grid {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+#reviewApiSheet .field {margin:0;min-width:0;grid-template-columns:minmax(0,1fr);gap:8px}
+#reviewApiSheet #llmSettingsSection > .field {margin-top:18px}
+#reviewApiSheet .field :is(label,.hint,.field-error) {margin:0}
+#reviewApiSheet .field>label {line-height:1.5}
+#reviewApiSheet .field :is(input,select) {width:100%;min-width:0}
+#reviewApiSheet .llm-key-row {grid-template-columns:minmax(0,1fr) auto;gap:8px}
+#reviewApiSheet .settings-actions,.review-api-example {display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+#reviewApiSheet .settings-actions {margin:0}
+#reviewApiSheet .settings-actions button {height:36px;white-space:nowrap}
+#reviewApiSheet #getLlmModels {background:var(--bg-panel);color:var(--text-primary);border:1px solid var(--border);box-shadow:none}
+#reviewApiSheet #getLlmModels:hover {background:var(--bg-raised)}
+#reviewApiSheet .llm-local-model-hint {display:none}
+#reviewApiSheet .settings-save-status:empty {display:none}
+#reviewApiSheet input:focus-visible {outline-offset:2px}
+@media(max-width:680px) {
+  #reviewApiSheet .settings-grid,#reviewApiSheet .llm-key-row {grid-template-columns:minmax(0,1fr)}
+}

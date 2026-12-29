@@ -30,6 +30,17 @@ SPEC.loader.exec_module(SERVER)
 
 
 class ServerAlignTests(CompactContainerAssertions, unittest.TestCase):
+    def test_unconfirmed_browser_import_cannot_offer_a_stale_waveform(self) -> None:
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            media = root / "recording.wav"
+            media.write_bytes(b"other")
+            data = {"media": media.name, "browser_media_reference": {"needs_relink": True},
+                    "waveform": {"stale": True}}
+            self.assertIsNone(SERVER.resolve_media_path(root / "a.mosp", data, None))
+            self.assertNotIn("waveform", data)
+            self.assertEqual(data["media_metadata"]["cache_policy"], "content-v1")
+
     def test_alignment_ignores_replaced_source_until_explicit_relink(self) -> None:
         with TemporaryDirectory() as temporary:
             root = Path(temporary).resolve()

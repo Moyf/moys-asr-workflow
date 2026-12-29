@@ -7,7 +7,9 @@ import tempfile
 import threading
 import time
 import unittest
+from contextlib import closing
 from dataclasses import replace
+from functools import partial
 from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
@@ -23,7 +25,12 @@ def _canonical_test_path(value: str | os.PathLike[str]) -> str:
 from maw.gui_web import LauncherApi, LauncherPaths  # noqa: E402
 from maw.gui_workflow import TranscriptionRequest, TranscriptionResult  # noqa: E402
 from maw.launcher_batch import BatchItem, manifest_payload, run_batch  # noqa: E402
-from maw.postprocess_pipeline import PostprocessCancelled  # noqa: E402
+from maw.inline_bold import make_inline_bold  # noqa: E402
+from maw.launcher_task_workflow import ManagedOutput  # noqa: E402
+from maw.postprocess_io import read_project, render_srt  # noqa: E402
+from maw.postprocess_pipeline import PipelineResult, PostprocessCancelled, run_postprocess_pipeline  # noqa: E402
+from maw.project_tracks import get_main_track, make_project  # noqa: E402
+from maw.task_ledger import TaskLedger  # noqa: E402
 
 
 class BatchRunnerTests(unittest.TestCase):
@@ -44,6 +51,85 @@ class BatchRunnerTests(unittest.TestCase):
             items.append(BatchItem(str(index), TranscriptionRequest(media, self.root / f"clip-{index}.srt")))
         return tuple(items)
 
+    def test_moss_srt_only_without_effective_postprocessing_keeps_one_subtitle(self):
+        item, = self._items(1)
+        # Manuscript matching is skipped in batch mode, so nothing consumes word times.
+        plan = {"enabled": True, "steps": [{"id": "match", "enabled": True}]}
+        request = replace(item.request, engine="moss", alignment_model="fixture", srt_only=True, postprocess_plan=plan)
+        original = request.srt_path.with_suffix(".mosp")
+        original.write_bytes(b"existing project")
+
+        def write_pair(path):
+            path.write_bytes(b"subtitles")
+            path.with_suffix(".mosp").write_bytes(b"project")
+            return TranscriptionResult(path, path.with_suffix(".mosp"), None)
+
+        align = mock.Mock(side_effect=lambda *args: write_pair(self.root / "words.srt"))
+        output = run_batch([replace(item, request=request)], settings={}, manifest_path=self.root / "manifest.json",
+                           cancel_event=threading.Event(), transcribe=lambda req, **kw: write_pair(req.srt_path), align=align)
+        result = output["outcomes"][0]
+        self.assertEqual(result["status"], "done")
+        self.assertEqual(list(self.root.glob("*.srt")), [Path(result["srtPath"])])
+        self.assertEqual(list(self.root.glob("*.mosp")), [original])
+        self.assertEqual(original.read_bytes(), b"existing project")
+        align.assert_not_called()
+
+    def test_moss_batch_aligns_before_postprocessing_and_propagates_output(self):
+        item, = self._items(1)
+        plan = {"enabled": True, "steps": [{"id": "proofread", "enabled": True}]}
+        request = replace(item.request, provider="local", engine="moss", alignment_model="fixture", postprocess_plan=plan, srt_only=True)
+        before = TranscriptionResult(self.root / "before.srt", self.root / "before.mosp", None)
+        aligned = TranscriptionResult(self.root / "words.srt", self.root / "words.mosp", None)
+        recognize, align, process = mock.Mock(return_value=before), mock.Mock(return_value=aligned), mock.Mock(return_value=None)
+        cancel = threading.Event()
+        output = run_batch([replace(item, request=request)], settings={}, manifest_path=self.root / "manifest.json",
+                           cancel_event=cancel, transcribe=recognize, align=align, postprocess=process)
+        recognize.assert_called_once()
+        align.assert_called_once_with(recognize.call_args.args[0], before, cancel)
+        self.assertEqual(process.call_args.kwargs["project_path"], aligned.json_path)
+        self.assertEqual(output["outcomes"][0]["srtPath"], str(aligned.srt_path))
+
+    def test_failed_or_cancelled_moss_alignment_never_delivers_unaligned_subtitles(self):
+        from maw.postprocess_io import ARTIFACT_PAIR_PARTIAL_PUBLISH
+        from maw.timestamp_alignment import TimestampAlignmentCancelled
+
+        item, = self._items(1)
+        request = replace(item.request, provider="local", engine="moss", alignment_model="fixture")
+        for error, status, code in [(OSError(ARTIFACT_PAIR_PARTIAL_PUBLISH), "failed", "alignment_output_incomplete"),
+                                    (ValueError("failure"), "failed", "alignment_failed"),
+                                    (TimestampAlignmentCancelled("stopped"), "cancelled", None)]:
+            with self.subTest(status=status, code=code):
+                before = TranscriptionResult(self.root / "before.srt", self.root / "before.mosp", None)
+                output = run_batch([replace(item, request=request)], settings={}, manifest_path=self.root / "manifest.json",
+                                   cancel_event=threading.Event(), transcribe=mock.Mock(return_value=before),
+                                   align=mock.Mock(side_effect=error))
+                row, = output["outcomes"]
+                self.assertEqual((row["status"], row.get("code")), (status, code))
+                self.assertNotIn("srtPath", row)
+
+    def test_srt_only_proofread_review_is_visible_and_does_not_retry(self):
+        item, = self._items(1)
+        plan = {"enabled": True, "retainIntermediate": False, "steps": [{"id": "proofread", "enabled": True}]}
+        request = replace(item.request, postprocess_plan=plan, srt_only=True)
+        before = TranscriptionResult(self.root / "before.srt", self.root / "before.mosp", None)
+        events = []
+        process = mock.Mock(return_value=PipelineResult(self.root / "after.mosp", self.root / "after.srt",
+                            self.root / "work", ("proofread",), warnings=("private diagnostic",), proofread_review=True))
+        manifest = self.root / "batch.json"
+        output = run_batch([replace(item, request=request)], settings={}, manifest_path=manifest,
+                           cancel_event=threading.Event(), transcribe=mock.Mock(return_value=before),
+                           postprocess=process, on_event=events.append)
+        process.assert_called_once()
+        row, = output["outcomes"]
+        self.assertEqual((row["status"], row["postprocessStatus"], row["jsonPath"]), ("done", "partial", ""))
+        saved = json.loads(manifest.read_text(encoding="utf-8"))["items"][0]
+        self.assertTrue(saved["reviewRequired"])
+        self.assertEqual(saved["postprocessRunDirectory"], str(self.root / "work"))
+        logs = [event["message"] for event in events if "校对需人工核查" in event.get("message", "")]
+        self.assertIn("/work", logs[0])
+        self.assertNotIn(str(self.root), logs[0])
+        self.assertNotIn("private diagnostic", str(events))
+
     def test_runner_is_fifo_and_never_overlaps(self) -> None:
         active = 0
         max_active = 0
@@ -63,6 +149,31 @@ class BatchRunnerTests(unittest.TestCase):
         self.assertEqual(started, ["clip-0", "clip-1", "clip-2"])
         self.assertEqual(max_active, 1)
         self.assertEqual([item["status"] for item in result["outcomes"]], ["done"] * 3)
+
+    def test_stage_events_are_scoped_to_the_item_and_exclude_child_output(self) -> None:
+        events = []
+
+        def transcribe(request, *, cancel_event, on_event):
+            on_event("unknown diagnostic that must stay private")
+            on_event("[upload] private media path")
+            on_event("[upload] still working")
+            on_event("[filetrans] 任务状态: RUNNING")
+            on_event("[输出] 正在生成 SRT")
+            return TranscriptionResult(request.srt_path, request.srt_path.with_suffix(".mosp"), None)
+
+        api = LauncherApi(paths=LauncherPaths(self.root, self.root / ".env", self.root / "launcher.html"),
+                          window_getter=lambda: None)
+        with mock.patch.object(api, "_emit", side_effect=events.append), \
+                mock.patch.object(api, "_ocr_runtime_status", return_value=SimpleNamespace(path=self.root)), \
+                mock.patch("maw.gui_web._postprocess_ffmpeg", return_value=None), \
+                mock.patch("maw.gui_web.run_transcription", side_effect=transcribe):
+            api._batch_main(self._items(2), {}, self.root / "batch.json", threading.Event())
+        self.assertEqual(events[-1]["status"], "done")
+        stages = [event for event in events if event["type"] == "batch_item_stage"]
+        self.assertEqual([(stage["id"], stage["index"], stage["stage"]) for stage in stages],
+                         [(str(i), i, key) for i in range(2) for key in ("prepare", "upload", "asr", "write")])
+        self.assertNotIn("private", str(events))
+        self.assertNotIn("batch_item_stage", (self.root / "batch.json").read_text(encoding="utf-8"))
 
     def test_failure_isolated_and_later_item_runs(self) -> None:
         started: list[str] = []
@@ -251,6 +362,112 @@ class BatchRunnerTests(unittest.TestCase):
         item_events = [event for event in events if event["type"] == "batch_item" and event.get("status") == "cancelled"]
         self.assertEqual([event["id"] for event in item_events], ["0", "1", "2"])
 
+    def _srt_review_batch(self, actions, *, task=None, manual=True):
+        items = []
+        for item, action in zip(self._items(len(actions)), actions, strict=True):
+            step = "cleanup" if action == "cut" else "proofread"
+            plan = {"enabled": True, "manualReview": manual, "steps": [{"id": step, "enabled": True}]}
+            items.append(replace(item, request=replace(
+                item.request, srt_only=True, postprocess_plan=plan,
+                postprocess_llm_settings={"deepseek": {"apiKey": "", "model": "offline", "baseUrl": ""}},
+            )))
+        self.order = []
+
+        def transcribe(request, **kwargs):
+            self.order.append("asr")
+            cue = dict(id="line", start=0, end=1000, text="今天开始")
+            action = actions[self.order.count("asr") - 1]
+            if action == "clear":
+                cue["inline_bold"] = make_inline_bold(cue["text"], [[0, 2]])
+            elif action == "cut":
+                cue["text"] = "我们嗯今天开始"
+                cue["items"] = [dict(text=c, start=i * 113, end=i * 113 + 81) for i, c in enumerate(cue["text"])]
+            data = make_project([cue])
+            project = request.srt_path.with_suffix(".mosp")
+            project.write_text(json.dumps(data), encoding="utf-8")
+            request.srt_path.write_text(render_srt(data), encoding="utf-8")
+            return TranscriptionResult(request.srt_path, project, None)
+
+        def review(view):
+            self.order.append("review")
+            action = actions[self.order.count("review") - 1]
+            if action in ("cancel", "markers"):
+                return {"action": action}
+            decision = {"id": view["groups"][0]["id"], "choice": "accept"}
+            if action == "cut":
+                return {"action": "apply", "decisions": [decision], "confirmCuts": True}
+            if action in ("style", "clear"):
+                decision.update(choice="edit", rows=[{
+                    "text": "今天开始", "bold": [[0, 2]] if action == "style" else [],
+                }])
+            if action == "invalid":
+                decision["id"] = "unknown"
+            return {"action": "apply", "decisions": [decision]}
+
+        def complete(*args, **kwargs):
+            self.order.append("model")
+            if actions[self.order.count("model") - 1] == "cut":
+                return {"timeline": "[c001] 我们~~嗯~~今天开始"}
+            return {"groups": [{"source_ids": ["c0001"], "text": "今天开场"}]}
+
+        with (mock.patch("maw.postprocess_pipeline._llm_provider_error", return_value=None),
+              mock.patch("maw.postprocess_pipeline.llm_complete", return_value=complete),
+              mock.patch("maw.postprocess_pipeline.complete_subtitle_groups", side_effect=complete)):
+            return run_batch(
+                items, settings={}, manifest_path=self.root / ("managed.json" if task else "legacy.json"),
+                cancel_event=task.cancel if task else threading.Event(), task=task, transcribe=transcribe,
+                postprocess=partial(run_postprocess_pipeline, review=review), env_path=self.root / "unused",
+            )
+
+    def test_srt_only_batch_keeps_project_only_for_review_state(self):
+        for managed in (False, True):
+            with self.subTest(managed=managed):
+                task = TaskLedger(self.root / "ledger").claim("batch") if managed else None
+                try:
+                    result = self._srt_review_batch(["plain", "style", "clear", "markers", "cut"], task=task)
+                finally:
+                    if task:
+                        task.close()
+                self.assertEqual(self.order, ["asr", "model", "review"] * 5)
+                plain, styled, cleared, marked, cut = result["outcomes"]
+                self.assertTrue(all(row["status"] == "done" for row in result["outcomes"]))
+                self.assertFalse(plain.get("jsonPath"))
+                self.assertIn("今天开场", Path(plain["srtPath"]).read_text(encoding="utf-8-sig"))
+                for item in (styled, cleared, marked, cut):
+                    self.assertTrue(Path(item["jsonPath"]).is_file())
+                    self.assertFalse(item.get("htmlPath"))
+                self.assertIn("inline_bold", get_main_track(read_project(Path(styled["jsonPath"])))["segments"][0])
+                self.assertNotIn("inline_bold", get_main_track(read_project(Path(cleared["jsonPath"])))["segments"][0])
+                self.assertTrue(read_project(Path(marked["jsonPath"]))["markers"]["items"])
+                self.assertTrue(read_project(Path(cut["jsonPath"]))["gap_remove"]["gaps"])
+                self.assertIn("我们今天开始", Path(cut["srtPath"]).read_text(encoding="utf-8-sig"))
+        automatic = self._srt_review_batch(["clear"], manual=False)
+        self.assertEqual(self.order, ["asr", "model"])
+        self.assertFalse(automatic["outcomes"][0].get("jsonPath"))
+
+    def test_review_cancellation_or_invalid_choice_stops_next_recognition(self):
+        for action, expected in (("cancel", "cancelled"), ("invalid", "failed")):
+            with self.subTest(action=action):
+                result = self._srt_review_batch([action, "plain"])
+                self.assertEqual(self.order, ["asr", "model", "review"])
+                self.assertEqual([item["status"] for item in result["outcomes"]], [expected, "cancelled"])
+
+    def test_review_project_publication_resume_reuses_approved_inventory(self):
+        ledger = TaskLedger(self.root / "ledger")
+        with (closing(ledger.claim("batch")) as task,
+              mock.patch("maw.launcher_task_workflow.publish", side_effect=PermissionError("interrupted"))):
+            result = self._srt_review_batch(["style"], task=task)
+        item, = result["outcomes"]
+        self.assertEqual(item["status"], "failed")
+        with closing(ledger.claim("batch-item", resume_id=item["taskId"])) as resumed:
+            output, stage, data = ManagedOutput.reopen(resumed)
+            self.assertEqual(stage, "publish")
+            self.assertEqual(set(data["artifactDigests"]), {"srtPath", "jsonPath"})
+            delivered = output.resume_publication(data)
+        self.assertEqual(self.order, ["asr", "model", "review"])
+        saved = read_project(Path(delivered["jsonPath"]))
+        self.assertIn("inline_bold", get_main_track(saved)["segments"][0])
+
     def test_batch_allocates_duplicate_requested_outputs(self) -> None:
         requested = self.root / "same.srt"
         items = tuple(BatchItem(str(index), TranscriptionRequest(self.root / f"clip-{index}.mp3", requested)) for index in range(2))
@@ -339,6 +556,31 @@ class BatchRunnerTests(unittest.TestCase):
                 messages = [event.get("message", "") for event in events if event.get("type") == "batch_item_log"]
                 self.assertTrue(any("耗时汇总" in message for message in messages))
                 self.assertEqual(any("全程耗时为媒体时长的" in message for message in messages), duration is not None)
+
+    def test_partial_postprocess_keeps_outputs_with_actionable_batch_log(self):
+        plan = {"enabled": True, "steps": [{"id": "resegment", "enabled": True}]}
+        events = []
+        path = self.root / "manifest.json"
+        item = BatchItem("test", replace(self._items(1)[0].request, postprocess_plan=plan))
+
+        def postprocess(plan, **kwargs):
+            for detail in ({"attempt": 2}, {"wait": 2}, {"fallback": 1}, {"fallback": 1, "stopped": 1}):
+                kwargs["on_event"]({"stage": "detail", "step": "resegment", "current": 2, "total": 5, **detail})
+            return PipelineResult(self.root / "ok.mosp", self.root / "ok.srt", self.root,
+                                  ("resegment",), fallback_batches=1, resegment_summary={"stats": {"aiChanges": 3}})
+
+        result = run_batch(
+            (item,), settings={}, manifest_path=path, cancel_event=threading.Event(),
+            on_event=events.append, postprocess=postprocess,
+            transcribe=lambda r, **kw: TranscriptionResult(r.srt_path, r.srt_path.with_suffix(".mosp"), None),
+        )
+        self.assertEqual(result["postprocessStatus"], "partial")
+        self.assertEqual(result["outcomes"][0]["fallbackBatches"], 1)
+        self.assertEqual(result["outcomes"][0]["resegmentSummary"]["stats"]["aiChanges"], 3)
+        self.assertEqual(json.loads(path.read_text(encoding="utf8"))["items"][0]["postprocessStatus"], "partial")
+        log = " ".join(e["message"] for e in events if e["type"] == "batch_item_log")
+        for phrase in ("2/5", "第 2 次尝试", "2 秒后重试", "断点校验失败", "已停止新请求", "改用本地规则", "部分完成"):
+            self.assertIn(phrase, log)
 
     def test_batch_passes_ocr_runtime_root_and_routes_pipeline_logs(self) -> None:
         plan = {"enabled": True, "steps": [{"id": "ocr", "enabled": True}]}
@@ -441,6 +683,40 @@ class BatchApiTests(unittest.TestCase):
                 items = run_batch.call_args.args[0]
                 self.assertEqual(items[0].request.srt_path, root / "clip.qwen-audio.srt")
             api.shutdown()
+
+    def test_moss_batch_checks_saved_aligner_only_when_word_times_are_used(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            media = root / "clip.wav"
+            media.write_bytes(b"fixture")
+            api = LauncherApi(paths=LauncherPaths(root, root / "unused", root / "launcher.html"), window_getter=lambda: None)
+            self.addCleanup(api.shutdown)
+            settings = {"providerId": "local", "modelId": "moss-transcribe-diarize-local", "alignmentModel": "firered",
+                        "autoPostprocess": {"enabled": True, "steps": [{"id": "match", "enabled": True}]}}
+            payload = {"items": [{"id": "a", "mediaPath": str(media)}], "settings": settings}
+            started, release, runner = self._blocked_batch_runner()
+            with (mock.patch("maw.gui_web.inspect_local_model", return_value=SimpleNamespace(status="installed", runtime_python="")),
+                  mock.patch("maw.gui_web.managed_runtime_status", return_value=SimpleNamespace(ready=False)),
+                  mock.patch("maw.gui_web.inspect_alignment_model", side_effect=ValueError("missing aligner")) as inspect,
+                  mock.patch("maw.gui_web.run_batch", side_effect=runner) as run):
+                self.assertFalse(api.start_batch_transcription(payload)["ok"])
+                inspect.assert_called_once()
+                inspect.reset_mock()
+                settings["batchSrtOnly"] = True
+                steps = settings["autoPostprocess"]["steps"]
+                steps.append({"id": "replace", "enabled": True, "replacements": [{"source": "a", "target": "b"}]})
+                self.assertFalse(api.start_batch_transcription(payload)["ok"])
+                inspect.assert_called_once()
+                inspect.reset_mock()
+                steps.pop()
+                result = api.start_batch_transcription(payload)
+                self.assertTrue(result["ok"], result)
+                self.assertTrue(started.wait(timeout=5))
+                worker = api.batch_worker
+                release.set()
+                worker.join(timeout=5)
+                inspect.assert_not_called()
+                self.assertEqual(run.call_args.args[0][0].request.alignment_model, "")
 
     def test_start_batch_srt_only_marks_requests_without_project_artifacts(self) -> None:
         with tempfile.TemporaryDirectory() as temp:

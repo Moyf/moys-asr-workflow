@@ -16,8 +16,14 @@ async function openProduction(page) {
   await page.waitForFunction(() => document.body.classList.contains('launcher-ready'));
 }
 async function toolbox(page, id) {
-  await page.locator('#navToolbox').click();
+  const ai = await page.locator(`#${id}`).getAttribute('data-operation');
+  await page.locator(ai ? '#navAI' : '#navToolbox').click();
   await page.locator(`#${id}`).click();
+}
+async function setFixtureKey(page) {
+  await page.locator('#asrConfigure').click();
+  await page.locator('#apiKey').fill('test-key');
+  await page.locator('#asrModelDone').click();
 }
 
 test('production toolbox availability toggles once and re-pin does not re-enable execution', async ({ page }) => {
@@ -27,21 +33,417 @@ test('production toolbox availability toggles once and re-pin does not re-enable
   await page.locator('#navTranscribe').click();
   await page.locator('#autoPostprocessEnabled').check();
   await page.locator('#autoStepReplace').check();
+  await page.locator('#postprocessSheetDone').click();
 
   await toolbox(page, 'toolboxReplaceTab');
   const pin = page.locator('#toolboxAutoAvailable');
+  const bookmark = page.locator('#toolboxReplaceTab .step-bookmark');
   await expect(pin).toBeChecked();
+  await expect(bookmark).toBeVisible();
+  const mark = () => pin.evaluate(input => getComputedStyle(input.parentElement, '::after').clipPath);
+  const filled = await mark();
+  expect(filled).toMatch(/^polygon/);
   await pin.click();
   await expect(pin).not.toBeChecked();
+  await expect(bookmark).toBeHidden();
+  expect(await mark()).toMatch(/^polygon/);
+  expect(await mark()).not.toBe(filled);
   await page.locator('#navTranscribe').click();
   const step = page.locator('[data-auto-step-row="replace"]');
   await expect(step).toBeHidden();
   await toolbox(page, 'toolboxReplaceTab');
   await pin.click();
   await expect(pin).toBeChecked();
+  await expect(bookmark).toBeVisible();
+  expect(await mark()).toBe(filled);
   await page.locator('#navTranscribe').click();
   await expect(step).toBeVisible();
   await expect(page.locator('#autoStepReplace')).not.toBeChecked();
+});
+
+test('production model sheets and preset dialog dismiss on a click outside but not a drag', async ({ page }) => {
+  await openProduction(page);
+  const openSheet = page.locator('#asrConfigure');
+  await openSheet.click();
+  const sheet = page.locator('#asrModelSheet');
+  await expect(sheet).toBeVisible();
+  const title = await sheet.locator('h2').first().boundingBox();
+  const outside = page.viewportSize().width - 5;
+  await page.mouse.move(title.x + 5, title.y + 4);
+  await page.mouse.down();
+  await page.mouse.move(outside, 8, { steps: 5 });
+  await page.mouse.up();
+  await expect(sheet).toBeVisible();
+  await page.mouse.click(outside, 8);
+  await expect(sheet).toBeHidden();
+  await expect(openSheet).toBeFocused();
+
+  const choice = page.locator('#asrPresetChoice');
+  await choice.click();
+  await page.locator('#saveAsrPresetAs').click();
+  const save = page.locator('#asrSaveDialog');
+  await expect(save).toBeVisible();
+  await page.locator('#asrNewName').fill('未提交的预设');
+  await page.locator('#asrNewDescription').fill('未提交的描述');
+  await page.mouse.click(5, 5);
+  await expect(save).toBeHidden();
+  await expect(choice).toBeFocused();
+  await choice.click();
+  await page.locator('#saveAsrPresetAs').click();
+  await expect(page.locator('#asrNewName')).toHaveValue('未提交的预设');
+  await expect(page.locator('#asrNewDescription')).toHaveValue('未提交的描述');
+  await page.locator('#asrSaveCancel').click();
+  await expect(page.locator('#asrNewName')).toHaveValue('');
+
+  await page.locator('#navAI').click();
+  const settings = page.locator('#openLlmSettings');
+  await settings.click();
+  const drawer = page.locator('#asrApiSheet');
+  await expect(drawer).toBeVisible();
+  await page.mouse.click(outside, 8);
+  await expect(drawer).toBeHidden();
+  await expect(settings).toBeFocused();
+});
+
+test('production AI and Toolbox remember separate selections and keep keyboard focus in the current directory', async ({ page }) => {
+  await openProduction(page);
+  const tabs = page.locator('#toolboxToolNav .toolbox-tab:visible');
+  const ai = page.locator('#navAI');
+  await toolbox(page, 'toolboxTimestampsTab');
+  await expect(tabs).toHaveCount(9);
+  await page.locator('#toolboxTimestampsTab').press('ArrowDown');
+  await expect(page.locator('#toolboxScriptAlignmentTab')).toBeFocused();
+  await ai.click();
+  await expect(ai).toHaveText('AI');
+  await expect(ai.locator('svg path')).toHaveCount(2);
+  await expect(tabs).toHaveCount(6);
+  await expect(page.locator('#toolboxProofreadTab')).toHaveAttribute('aria-selected', 'true');
+  const hint = page.locator('#toolHeading + .toolbox-panel-hint');
+  await expect(page.locator('#toolHeading')).toHaveText('AI 校对');
+  await expect(hint).toHaveText('修正错漏，保留分段和时间码');
+  await expect(page.locator('#toolboxLlmPanel > .toolbox-panel-hint')).toHaveCount(0);
+  await expect(page.locator('#openTranscriptCompare')).toBeHidden();
+  await page.locator('#toolboxProofreadTab').press('Home');
+  await expect(page.locator('#toolboxComboTab')).toBeFocused();
+  await page.locator('#toolboxComboTab').press('ArrowUp');
+  await expect(page.locator('#toolboxCustomTab')).toBeFocused();
+  await page.locator('#postprocessPrompt').fill('Keep this draft');
+  await page.setViewportSize({ width: 390, height: 840 });
+  await page.locator('#navToolbox').click();
+  await expect(page.locator('#toolboxScriptAlignmentTab')).toHaveAttribute('aria-selected', 'true');
+  await expect(hint).toHaveText('按稿定位，不做语音识别');
+  await expect(page.locator('#toolboxScriptAlignmentTab')).toBeInViewport({ ratio: 0.99 });
+  await expect(page.locator('#openTranscriptCompare')).toBeVisible();
+  await ai.click();
+  await expect(page.locator('#toolboxCustomTab')).toBeInViewport({ ratio: 0.99 });
+  await expect(hint).toHaveText('按自定义提示词处理字幕');
+  await page.locator('#openLlmSettings').click();
+  const drawer = page.locator('#asrApiSheet');
+  await expect(drawer).toHaveAccessibleName('AI 模型');
+  await expect(drawer.locator('#llmProvider')).toBeFocused();
+  await expect(page.locator('#pageSettings')).toBeHidden();
+  await expect.poll(() => drawer.evaluate(el => Math.round(el.getBoundingClientRect().left))).toBe(0);
+  await page.keyboard.press('Escape');
+  await expect(drawer).toBeHidden();
+  await expect(page.locator('#openLlmSettings')).toBeFocused();
+  await expect(page.locator('#appNav [aria-current=page]')).toHaveId('navAI');
+  await expect(page.locator('#toolboxCustomTab')).toHaveAttribute('aria-selected', 'true');
+  await expect(page.locator('#postprocessPrompt')).toHaveValue('Keep this draft');
+});
+
+test('production subtitle selector shares files, disambiguates duplicate names and leaves media inputs alone', async ({ page }, info) => {
+  await open(page);
+  await page.locator('#navToolbox').click();
+  const files = page.locator('#toolboxInputName');
+  const path = page.locator('#toolboxInputPath');
+  const edit = page.locator('#toolboxPathToggle');
+  const first = 'D:\\One\\interview.srt', second = 'D:\\Two\\interview.srt';
+  await expect(files).toHaveAccessibleName('处理字幕');
+  await expect(path).toBeVisible();
+  await path.fill(first);
+  await edit.click();
+  await expect(path).toBeHidden();
+  await expect(files).toHaveValue(first);
+  await expect(files.locator('option:checked')).toHaveText('interview.srt');
+  await page.evaluate(other => {
+    const original = window.MAWLauncher.callBackend;
+    window.MAWLauncher.callBackend = async (method, payload) => {
+      if (method !== 'choose_file' || payload.kind !== 'subtitle') return original(method, payload);
+      if (window.pickedSource) return { ok: false, canceled: true };
+      window.pickedSource = true;
+      return { ok: true, path: other };
+    };
+  }, second);
+  await files.selectOption({ label: '选择其他文件…' });
+  await expect(path).toHaveValue(second);
+  await expect(files.locator('option:checked')).toHaveText(second);
+  await files.selectOption({ label: '选择其他文件…' });
+  await expect(files).toHaveValue(second);
+  await files.selectOption({ label: first });
+  await expect(path).toHaveValue(first);
+  await page.locator('#toolboxTimestampsTab').click();
+  await expect(files).toBeVisible();
+  await page.locator('#toolboxWaveformTab').click();
+  await expect(files).toBeHidden();
+  await page.locator('#toolboxUtilityMediaPath').fill('other.mp4');
+  await page.locator('#navAI').click();
+  await expect(files).toHaveValue(first);
+  await files.selectOption(second);
+  await page.locator('#navToolbox').click();
+  await expect(page.locator('#toolboxUtilityMediaPath')).toHaveValue('other.mp4');
+  await page.locator('#toolboxMatchTab').click();
+  await expect(path).toHaveValue(second);
+  await page.evaluate(() => window.MAWLauncher.openDroppedMosp('D:\\Other\\corrected.mosp'));
+  await expect(files).toHaveValue('D:\\Other\\corrected.mosp');
+  await expect(page.locator('#toolboxInputDropNotice')).toBeVisible();
+  await expect(files.locator('option:not([data-browse])')).toHaveCount(3);
+  await page.locator('#toolboxPanel').screenshot({path: info.outputPath('subtitle-source.png')});
+  await edit.click();
+  await expect(path).toBeFocused();
+  await path.fill('partial.srt');
+  await path.fill('final.srt');
+  await expect(page.locator('#toolboxInputDropNotice')).toBeHidden();
+  await edit.click();
+  await expect(files.locator('option[value="partial.srt"]')).toHaveCount(0);
+  await expect(files).toHaveValue('final.srt');
+  await page.reload();
+  await completeStaticLauncherDiscovery(page);
+  await page.locator('#navToolbox').click();
+  await expect(files.locator('option[value="final.srt"]')).toHaveCount(0);
+});
+
+test('production AI selector restores each task, separates key status and follows model edits', async ({ page }, info) => {
+  await open(page);
+  await page.locator('#navAI').click();
+  const model = page.locator('#postprocessProvider');
+  const pill = page.locator('#postprocessKeyStatus');
+  await expect(model).toHaveAccessibleName('AI 模型');
+  await expect(page.locator('#postprocessProviderStatus')).toBeHidden();
+  await model.selectOption('qwen');
+  await expect(model.locator('option:checked')).toHaveText('阿里云 Qwen · qwen-plus');
+  await expect(pill).toHaveText('未配置密钥');
+  await page.locator('#openLlmSettings').click();
+  await expect(page.locator('#asrApiSheet #llmProvider')).toHaveValue('qwen');
+  await expect(page.locator('#llmProvider option:checked')).toHaveText('阿里云 Qwen');
+  await page.locator('#llmApiKey').fill('demo-key');
+  await page.locator('#llmModel').fill('example-model');
+  await page.locator('#saveLlmSettings').click();
+  await expect(pill).toHaveText('密钥已配置');
+  await expect(model.locator('option:checked')).toHaveText('阿里云 Qwen · example-model');
+  await page.locator('#asrApiSheet footer button').click();
+  await page.locator('#toolboxLlmTab').click();
+  await model.selectOption('custom');
+  await page.locator('#openLlmSettings').click();
+  await page.locator('#llmBaseUrl').fill('http://127.0.0.1:1234/v1');
+  await page.locator('#llmModel').fill('local-model');
+  await page.locator('#saveLlmSettings').click();
+  await expect(pill).toHaveText('无需密钥');
+  await page.locator('#asrApiSheet footer button').click();
+  await page.locator('#toolboxProofreadTab').click();
+  await expect(model).toHaveValue('qwen');
+  await expect(pill).toHaveAttribute('data-state','ready');
+  await page.locator('#toolboxLlmTab').click();
+  await expect(model).toHaveValue('custom');
+  await expect(pill).toHaveAttribute('data-state','none');
+  await page.locator('#toolboxInputPath').fill('interview.mosp');
+  await page.locator('#toolboxPathToggle').click();
+  for (const width of [1040, 660, 390, 320]) {
+    await page.setViewportSize({width, height: 840});
+    for (const row of ['.subtitle-source','.llm-title-row']) {
+      const layout = await page.locator(row).evaluate(node => {
+        const label = node.querySelector('label').getBoundingClientRect();
+        const select = node.querySelector('select').getBoundingClientRect();
+        return { overflow: node.scrollWidth - node.clientWidth, gap: Math.max(select.left-label.right,select.top-label.bottom) };
+      });
+      expect(layout.overflow).toBeLessThanOrEqual(1);
+      expect(layout.gap).toBeGreaterThanOrEqual(8);
+    }
+    await page.locator('#toolboxPanel').screenshot({path: info.outputPath('model-' + width + '.png')});
+  }
+});
+
+test('AI settings drawer preserves the task and returns the form to global settings', async ({ page }) => {
+  await openProduction(page);
+  await toolbox(page, 'toolboxCleanupTab');
+  await page.locator('#toolboxInputPath').fill('source.mosp');
+  await page.locator('#runLlmPostprocess').click();
+  const action = page.locator('#toolboxPostprocessSettings');
+  await action.click();
+  const drawer = page.locator('#asrApiSheet');
+  await expect(drawer.locator('#llmApiKey')).toBeFocused();
+  await expect(drawer.locator('footer')).not.toContainText('验证通过后');
+  const original = await page.locator('#postprocessProvider').inputValue();
+  await drawer.locator('#llmProvider').selectOption(original === 'qwen' ? 'deepseek' : 'qwen');
+  await drawer.locator('header button').click();
+  await expect(action).toBeFocused();
+  await expect(page.locator('#postprocessProvider')).toHaveValue(original);
+  await expect(page.locator('#toolboxInputPath')).toHaveValue('source.mosp');
+  await page.locator('#openLlmSettings').click();
+  await expect(drawer.locator('#llmProvider')).toHaveValue(original);
+  await drawer.locator('footer button').click();
+  await expect(page.locator('#settingsLlmPanel #llmSettingsSection')).toHaveCount(1);
+  await page.locator('#settingsButton').click();
+  await page.locator('#settingsLlmTab').click();
+  await expect(page.locator('#settingsLlmPanel #llmProvider')).toBeVisible();
+  await expect(page.locator('#autoStepCleanup')).not.toBeChecked();
+});
+
+test('production review and trim switches use the whole row and keep state when the panel moves', async ({ page }) => {
+  await openProduction(page);
+  await page.locator('#autoPostprocessEnabled').check();
+  async function toggle(id) {
+    const input = page.locator('#' + id);
+    await expect(input).toHaveRole('switch');
+    const before = await input.isChecked();
+    const box = await input.evaluate(el => {
+      const row = el.closest('label').getBoundingClientRect(), rect = el.getBoundingClientRect();
+      return { width: rect.width, height: rect.height, offset: Math.abs(row.right - rect.right) };
+    });
+    expect(box.width).toBeCloseTo(32, 2);
+    expect(box.height).toBeCloseTo(18, 2);
+    expect(box.offset).toBeLessThan(0.5);
+    await page.locator(`label[for="${id}"] span`).click();
+    await expect(input).toBeChecked({ checked: !before });
+  }
+  await toggle('autoManualReview');
+  const hintGap = await page.locator('#autoManualReview').evaluate(el =>
+    document.getElementById('autoManualReviewHint').getBoundingClientRect().top - el.parentElement.getBoundingClientRect().bottom
+  );
+  expect(hintGap).toBeGreaterThanOrEqual(8);
+  await page.locator('#configureAutoReplace').click();
+  await toggle('postprocessReplacementTrim');
+  await page.locator('#postprocessSheetToolbox').click();
+  await expect(page.locator('#toolboxPanelSlot #postprocessReplacementTrim')).not.toBeChecked();
+  await page.locator('#navTranscribe').click();
+  await expect(page.locator('#autoManualReview')).toBeChecked();
+});
+
+async function expectInlineChoices(page, groups) {
+  const original = page.viewportSize();
+  for (const width of [original.width, 320]) {
+    await page.setViewportSize({ ...original, width });
+    for (const group of await groups.all()) {
+      await expect(group).toHaveCSS('display', 'grid');
+      const layout = await group.evaluate(node => {
+        const label = document.getElementById(node.getAttribute('aria-labelledby')).getBoundingClientRect();
+        const choices = node.getBoundingClientRect(), field = node.parentElement;
+        const style = getComputedStyle(field);
+        return {
+          center: (choices.top + choices.bottom - label.top - label.bottom) / 2,
+          gap: choices.left - label.right,
+          right: field.getBoundingClientRect().right - parseFloat(style.paddingRight) - parseFloat(style.borderRightWidth) - choices.right,
+          overflow: field.scrollWidth - field.clientWidth,
+        };
+      });
+      expect(Math.abs(layout.center)).toBeLessThan(1);
+      expect(layout.gap).toBeGreaterThanOrEqual(8);
+      expect(Math.abs(layout.right)).toBeLessThan(1);
+      expect(layout.overflow).toBeLessThanOrEqual(1);
+    }
+  }
+  await page.setViewportSize(original);
+}
+
+test('production choices keep the startup page and onboarding task beside their labels', async ({ page }) => {
+  await openProduction(page);
+  await page.locator('#settingsButton').click();
+  await expectInlineChoices(page, page.locator('#startupPage'));
+  await page.locator('#settingsButton').click();
+  await page.locator('#helpButton').click();
+  await page.locator('#helpOnboarding').click();
+  await page.locator('#pageOnboarding [data-go=asr]').click();
+  const task = page.locator('#pageOnboarding .choices');
+  await expect(task).toHaveAccessibleName('转写任务');
+  await expectInlineChoices(page, task);
+  await task.locator('[data-go=batch]').click();
+  await expect(task.locator('[data-go=batch]')).toHaveAttribute('aria-pressed', 'true');
+});
+
+test('production choices keep hotwords and manuscript sources beside their labels in drawers', async ({ page }) => {
+  await openProduction(page);
+  await page.locator('#asrConfigure').click();
+  await page.locator('#asrTermsTab').click();
+  const hotwords = page.locator('#qwenAudioHotwordsField .choices');
+  await expect(hotwords).toHaveAccessibleName('热词');
+  await expectInlineChoices(page, hotwords);
+  await page.locator('#qwenAudioHotwords').fill('音频工程');
+  await page.locator('#qwenAudioHotwordsModeFile').click();
+  await expect(page.locator('#qwenAudioHotwordsFile')).toBeVisible();
+  await page.locator('#qwenAudioHotwordsModeText').click();
+  await expect(page.locator('#qwenAudioHotwords')).toHaveValue('音频工程');
+  await page.locator('#asrModelDone').click();
+
+  await toolbox(page, 'toolboxMatchTab');
+  await page.locator('#toolboxAutoAvailable').check();
+  await page.locator('#navTranscribe').click();
+  await page.locator('#autoPostprocessEnabled').check();
+  await page.locator('#configureAutoMatch').click();
+  await page.locator('#postprocessSheetBody #matchOptions summary').click();
+  const choices = page.locator('#postprocessSheetBody .choices:visible');
+  await expect(choices).toHaveCount(2);
+  await expectInlineChoices(page, choices);
+});
+
+for (const theme of ['light', 'dark']) test(`production toolbox choices share selected styling and follow the recording input mode (${theme})`, async ({ page }) => {
+  await page.emulateMedia({ colorScheme: theme });
+  await openProduction(page);
+  await expect(page.locator('html[data-theme="light"]')).toHaveCount(theme === 'light' ? 1 : 0);
+  await page.locator('#navToolbox').click();
+  await page.locator('#matchOptions summary').click();
+  const groups = page.locator('#pageToolbox .choices');
+  await expect(groups).toHaveCount(5);
+  for (const tool of ['Match', 'ScriptAlignment', 'Alignment']) {
+    await page.locator(`#toolbox${tool}Tab`).click();
+    const visible = page.locator('#pageToolbox .choices:visible');
+    await expect(visible).toHaveCount(tool === 'ScriptAlignment' ? 1 : 2);
+    await expectInlineChoices(page, visible);
+    for (const group of await visible.all()) {
+      for (const index of [1, 0]) {
+        const choice = group.locator('button').nth(index);
+        await choice.click();
+        await expect(choice).toHaveAttribute('aria-pressed', 'true');
+        await expect(group.locator('[aria-pressed=true]')).toHaveCount(1);
+        const idle = group.locator('[aria-pressed=false]');
+        await expect(idle).toHaveCSS('box-shadow', 'none');
+        const compact = await group.evaluate(node => node.classList.contains('segmented'));
+        await expect(group).toHaveCSS('padding', compact ? '3px' : '4px');
+        await expect(group).toHaveCSS('gap', compact ? '2px' : '4px');
+        await expect(choice).toHaveCSS('padding', compact ? '3px 10px' : '8px');
+        if (theme === 'light') {
+          await expect(group).toHaveCSS('background-color', 'rgb(227, 227, 231)');
+          await expect(choice).toHaveCSS('background-color', 'rgb(255, 255, 255)');
+          await expect(choice).toHaveCSS('color', 'rgb(29, 29, 32)');
+          await expect(choice).toHaveCSS('font-weight', '600');
+          await expect(choice).toHaveCSS('box-shadow', 'rgba(0, 0, 0, 0.12) 0px 1px 2px 0px');
+        } else {
+          await expect(choice).toHaveCSS('background-color', 'rgba(240, 154, 80, 0.12)');
+          await expect(choice).toHaveCSS('box-shadow', 'none');
+        }
+        if (await choice.getAttribute('data-recording-mode')) {
+          await expect(page.locator('#toolboxAlignmentProjectDropZone')).toBeVisible({ visible: !index });
+        }
+      }
+    }
+  }
+});
+
+test('manuscript options link to punctuation settings and preserve the selected source', async ({ page }) => {
+  await openProduction(page);
+  await toolbox(page, 'toolboxMatchTab');
+  await page.locator('#matchOptions summary').click();
+  await page.locator('[data-match-mode=text]').click();
+  await expect(page.locator('#matchOptions')).toHaveCSS('border-top-width', '0px');
+  await expect(page.locator('#matchOptions .flip + .hint')).toHaveText(
+    '匹配前移除粗体、斜体、删除线、行内代码和高亮标记，只保留可见文字。');
+  const settings = page.locator('#openPunctSettings');
+  await expect(settings).toHaveAccessibleName('在设置中配置断句与保留符号');
+  await expect(settings.locator('svg use[href="#i-gear"]')).toHaveCount(1);
+  await settings.press('Enter');
+  await expect(page.locator('#settingsProcessingTab')).toHaveAttribute('aria-selected', 'true');
+  await expect(page.locator('#punctuationSettingsSection')).toBeVisible();
+  await page.locator('#settingsButton').click();
+  await expect(page.locator('#toolboxMatchPanel')).toBeVisible();
+  await expect(page.locator('[data-match-mode=text]')).toHaveAttribute('aria-pressed', 'true');
 });
 
 test('production translation drawer keeps the live bilingual checkbox and its change behavior', async ({ page }) => {
@@ -77,6 +479,7 @@ test('production translation drawer keeps the live bilingual checkbox and its ch
   await page.locator('#configureAutoTranslate').click();
   const sheet = page.locator('#postprocessSheet');
   const bilingual = sheet.locator('#postprocessMergeBilingual');
+  await expect(sheet.locator('#toolboxLlmPanel > .toolbox-panel-hint')).toHaveAttribute('data-i18n', 'toolbox_llm_hint');
   await expect(bilingual).toBeVisible();
   expect(await bilingual.evaluate((element, previous) => element === previous, original)).toBe(true);
   await bilingual.click();
@@ -85,8 +488,55 @@ test('production translation drawer keeps the live bilingual checkbox and its ch
   await expect(sheet.locator('#postprocessBilingualOrder')).toBeVisible();
 
   await sheet.locator('#postprocessSheetToolbox').click();
+  await expect(page.locator('#navAI')).toHaveAttribute('aria-current', 'page');
+  await expect(page.locator('#toolboxLlmTab')).toBeFocused();
+  await expect(page.locator('#toolHeading + .toolbox-panel-hint')).toHaveText('生成双语字幕或回填译文');
   await expect(page.locator('#pageToolbox #postprocessMergeBilingual')).toBeChecked();
   await expect(page.locator('#pageToolbox #postprocessBackfill')).not.toBeChecked();
+});
+
+for (const theme of ['light', 'dark']) test(`production step rail distinguishes enabled steps from the current step (${theme})`, async ({ page }, info) => {
+  await page.emulateMedia({ colorScheme: theme });
+  await openProduction(page);
+  await page.locator('#autoPostprocessEnabled').check();
+  await page.locator('#configureAutoReplace').click();
+  await page.locator('#postprocessReplacements').fill('old => new');
+  const enabled = page.locator('#postprocessSheetEnabled');
+  const steps = page.locator('#postprocessSheetSteps button');
+  const replace = steps.filter({ hasText: '固定替换' });
+  const translate = steps.filter({ hasText: '翻译' });
+  const clear = 'rgba(0, 0, 0, 0)';
+  await enabled.check();
+  await expect(replace.locator('.step-number')).not.toHaveCSS('background-color', clear);
+  await translate.click();
+  await expect(enabled).not.toBeChecked();
+  await expect(translate).toHaveAttribute('aria-current', 'step');
+  await expect(translate).toHaveAccessibleDescription('未启用');
+  await expect(translate).not.toHaveCSS('background-color', clear);
+  await expect(translate.locator('.step-number')).toHaveCSS('background-color', clear);
+  await expect(translate.locator('.step-number')).toHaveCSS('border-style', 'solid');
+  await expect(replace).toHaveAttribute('aria-current', 'false');
+  await expect(replace.locator('.step-number')).not.toHaveCSS('background-color', clear);
+  for (const width of [1040, 390]) {
+    await page.setViewportSize({ width, height: 800 });
+    await expect(replace.locator('.step-number')).toBeInViewport({ ratio: 1 });
+    await expect(translate.locator('.step-number')).toBeInViewport({ ratio: 1 });
+    const gap = await translate.evaluate(button => {
+      const [number, label] = [...button.children].map(child => child.getBoundingClientRect());
+      return Math.max(label.left - number.right, label.top - number.bottom);
+    });
+    expect(gap).toBeGreaterThanOrEqual(8);
+    await page.locator('#postprocessSheet').screenshot({ path: info.outputPath(`steps-${theme}-${width}.png`) });
+  }
+  await replace.click();
+  await expect(enabled).toBeChecked();
+  await enabled.uncheck();
+  await expect(replace).toHaveAttribute('aria-current', 'step');
+  await expect(replace).toHaveAccessibleDescription('未启用');
+  await expect(replace.locator('.step-number')).toHaveCSS('background-color', clear);
+  await enabled.check();
+  await expect(replace).toHaveAccessibleDescription('');
+  await expect(replace.locator('.step-number')).not.toHaveCSS('background-color', clear);
 });
 
 test('configuration drawer moves the same form, traps focus and restores it on Escape', async ({ page }) => {
@@ -116,6 +566,7 @@ test('hiding an automatic step disables execution and survives reload', async ({
   await page.locator('#navTranscribe').click();
   await page.locator('#autoPostprocessEnabled').check();
   await page.locator('#autoStepReplace').check();
+  await page.locator('#postprocessSheetDone').click();
   await toolbox(page, 'toolboxReplaceTab');
   await page.locator('#toolboxAutoAvailable').uncheck();
   const plan = await page.evaluate(() => window.MAWLauncher.getAutoPostprocessPayload());
@@ -169,7 +620,7 @@ test('tool-specific shared inputs and output modes match the prototype', async (
   await expect(page.locator('#toolboxInputDropZone')).toBeHidden();
   await expect(page.locator('#toolboxOutputField')).toBeHidden();
   await page.locator('#toolboxAlignmentTab').click();
-  await expect(page.locator('#toolboxUtilityMediaDropZone')).toBeHidden();
+  await expect(page.locator('#toolboxAlignmentInputs #toolboxUtilityMediaDropZone')).toBeVisible();
   await expect(page.locator('#toolboxAlignmentProjectDropZone')).toBeVisible();
   await page.locator('#toolboxTimestampsTab').click();
   await expect(page.locator('#toolboxTimestampsPanel #toolboxInputDropZone')).toBeVisible();
@@ -189,7 +640,7 @@ test('batch has a separate page, multi-file drop routes there and completed rows
   await page.locator('#batchEditSettings').click();
   await expect(page.locator('#pageTranscribe')).toBeVisible();
   await expect(page.locator('#recognitionSettingsBody')).toBeVisible();
-  await page.locator('#apiKey').fill('test-key');
+  await setFixtureKey(page);
   await page.locator('#navBatch').click();
   await page.locator('#startBatch').click();
   await expect(page.locator('#navBatchCount')).toBeVisible();
@@ -222,9 +673,10 @@ test('summary chips show bare names; parenthetical notes move to tooltips', asyn
   await expect(providerChip).toHaveText('阿里云百炼');
   // 共享 tooltip 会把 title 转存为 data-title。
   expect(await providerChip.getAttribute('data-title')).toBe('阿里云百炼（千问）');
-  await page.locator('#recognitionExpand').click();
-  await page.locator('#provider').selectOption('openai');
+  await page.locator('#asrConfigure').click();
+  await page.locator('#asrProviders [data-provider="openai"]').click();
   await page.locator('#model').selectOption('gpt-4o-transcribe-diarize');
+  await page.locator('#asrModelDone').click();
   const modelChip = page.locator('#recognitionSummary .summary-chip').nth(1);
   await expect(modelChip).toHaveText('gpt-4o-transcribe-diarize');
   expect(await modelChip.getAttribute('data-title')).toBe('gpt-4o-transcribe-diarize（说话人分离）');
@@ -232,22 +684,22 @@ test('summary chips show bare names; parenthetical notes move to tooltips', asyn
   expect(payload.modelId).toBe('gpt-4o-transcribe-diarize');
 });
 
-test('unconfigured AI step switch goes to settings instead of flashing the prompt field', async ({ page }) => {
+test('unconfigured AI step offers inline verification before enabling execution', async ({ page }) => {
   await open(page);
   await page.locator('#autoPostprocessEnabled').check();
-  // 未配置供应商时开关不允许保持勾选：点击后弹回并打开设置页定位密钥。
   await page.locator('#autoStepTranslate').click();
   await expect(page.locator('#postprocessSheet')).toBeHidden();
-  await expect(page.locator('#pageSettings')).toBeVisible();
+  await page.locator('#asrApiPrompt button').click();
+  await expect(page.locator('#asrApiSheet')).toBeVisible();
   await expect(page.locator('#llmApiKey')).toBeFocused();
   await expect(page.locator('#autoStepTranslate')).not.toBeChecked();
 });
 
 test('the automatic post-processing card mirrors the prototype layout', async ({ page }, testInfo) => {
   await open(page);
-  await expect(page.locator('.auto-card-head #autoPostprocessSummary')).toContainText('自动处理未启用');
+  await expect(page.locator('.auto-card-head #autoPostprocessSummary')).toHaveText('未启用');
   await page.locator('#autoPostprocessEnabled').check();
-  await expect(page.locator('.auto-card-head #autoPostprocessSummary')).toContainText('勾选需要的工序');
+  await expect(page.locator('.auto-card-head #autoPostprocessSummary')).toHaveText('请选择处理步骤');
   // 固定替换默认显示但未配置；先写入共享表单让它就绪，再勾选。
   await page.evaluate(() => {
     const el = document.getElementById('postprocessReplacements');
@@ -255,7 +707,8 @@ test('the automatic post-processing card mirrors the prototype layout', async ({
     el.dispatchEvent(new Event('input', { bubbles: true }));
   });
   await page.locator('#autoStepReplace').check();
-  await expect(page.locator('.auto-card-head #autoPostprocessSummary')).toContainText('按顺序执行 · 已启用 1 项');
+  await page.locator('#postprocessSheetDone').click();
+  await expect(page.locator('.auto-card-head #autoPostprocessSummary')).toHaveText('已启用 1 项');
   await expect(page.locator('[data-auto-step-row="translate"] > button')).toContainText('去配置');
   const rows = page.locator('#autoPostprocessSteps .auto-step-row:visible');
   const layout = await rows.first().evaluate(row => {
@@ -269,12 +722,11 @@ test('the automatic post-processing card mirrors the prototype layout', async ({
   expect(layout.columns).toBe(4);
   expect(layout.num).toBeCloseTo(22, 0);
   expect(layout.configureBeforeSwitch).toBe(true);
-  // LLM 徽章挂在 AI 步骤上；校对同时带「慎用」。
+  // LLM 徽章挂在 AI 步骤上。
   expect(await page.locator('[data-auto-step-row="translate"] .auto-step-badge').allTextContents()).toEqual(['LLM']);
-  expect(await page.locator('[data-auto-step-row="proofread"] .auto-step-badge').allTextContents()).toEqual(['LLM', '慎用']);
+  expect(await page.locator('[data-auto-step-row="proofread"] .auto-step-badge').allTextContents()).toEqual(['LLM']);
   await page.locator('#autoPostprocessCard').screenshot({ path: testInfo.outputPath('auto-card.png'), animations: 'disabled' });
   // 抽屉带滑入动效：打开后 transform 复位，关闭后回到屏外。
-  // （未配置的翻译入口此刻会去设置页，属于上一条用例的契约。）
   await page.locator('#configureAutoReplace').click();
   await expect(page.locator('#postprocessSheet')).toBeVisible();
   await expect(page.locator('#postprocessSheet')).toHaveClass(/open/);
@@ -288,8 +740,7 @@ test('transcription states show truthful results and invalidate them for new med
   await expect(page.locator('#start')).toBeDisabled();
   await page.evaluate(() => window.MAWLauncher.onBackendEvent({ type: 'dropMedia', path: 'D:\\Demo\\one.wav' }));
   await expect(page.locator('#selectedMediaName')).toHaveText('one.wav');
-  await page.locator('#recognitionExpand').click();
-  await page.locator('#apiKey').fill('test-key');
+  await setFixtureKey(page);
   await expect(page.locator('#start')).toBeEnabled();
   await page.locator('#start').click();
   await expect(page.locator('#transcriptionArtwork')).toHaveAttribute('data-state', 'running');
@@ -307,6 +758,7 @@ for (const retry of [false, true]) {
     await open(page);
     const config = await page.evaluate(() => window.MAWLauncher.config);
     await page.addInitScript(initialConfig => {
+      window.resumeCalls = [];
       window.pywebview = { api: new Proxy({}, { get: (_, method) => method === 'then' ? undefined : async payload => {
         if (method === 'get_config') return initialConfig;
         if (method === 'default_output') return { ok: true, path: payload.mediaPath.replace(/\.(wav|mp4)$/, '.srt') };
@@ -316,31 +768,35 @@ for (const retry of [false, true]) {
           return { ok: true, enabled: true, entries: window.recentPath ? [{ path: window.recentPath, exists: true }] : [] };
         }
         if (method === 'start_transcription') return new Promise(resolve => { window.finishStart = resolve; });
+        if (method === 'resume_background_task' || method === 'retry_postprocess') { window.resumeCalls.push([method, payload]); return { ok: true, taskId: 'a'.repeat(32) }; }
         return { ok: true };
       } }) };
     }, config);
     await page.reload();
     await page.waitForFunction(() => document.body.dataset.workflowReady === 'true');
     await page.evaluate(() => window.MAWLauncher.onBackendEvent({ type: 'dropMedia', path: 'D:\\Demo\\one.mp4' }));
-    await page.locator('#recognitionExpand').click();
-    await page.locator('#apiKey').fill('test-key');
+    await setFixtureKey(page);
     await page.locator('#start').click();
     await page.waitForFunction(() => typeof window.finishStart === 'function');
     await page.evaluate(() => {
       window.MAWLauncher.onBackendEvent({ type: 'dropMedia', path: 'D:\\Demo\\two.wav' });
       window.MAWLauncher.onBackendEvent({ type: 'transcription_stage', runId: 'one', stage: 'prepare', frames: true });
       window.MAWLauncher.onBackendEvent({ type: 'transcription_frames', runId: 'one', status: 'queued' });
-      window.finishStart({ ok: true, outputPath: 'D:\\Demo\\one.srt' });
+      window.finishStart({ ok: true, taskId: 'a'.repeat(32), outputPath: 'D:\\Demo\\one.srt' });
     });
     if (retry) {
       await page.evaluate(() => window.MAWLauncher.onBackendEvent({
-        type: 'error', code: 'postprocess_failed', canRetry: true, originalSrtPath: 'D:\\Demo\\one.srt',
+        type: 'error', taskId: 'a'.repeat(32), taskKind: 'transcription', code: 'postprocess_failed', canRetry: true, originalSrtPath: 'D:\\Demo\\one.srt',
         originalProjectPath: 'D:\\Demo\\one.mosp',
       }));
       await page.locator('#retryPostprocess').click();
-      await expect(page.locator('#taskProgress [aria-current="step"]')).toHaveText('后处理');
+      await expect(page.locator('#batchConfirmMessage')).toContainText('不会重新提交转写');
+      expect(await page.evaluate(() => window.resumeCalls)).toEqual([]);
+      await page.locator('#batchConfirmYes').click();
+      await expect.poll(() => page.evaluate(() => window.resumeCalls)).toEqual([['resume_background_task', { taskId: 'a'.repeat(32), confirmed: true }]]);
+      await expect(page.locator('#taskProgress [aria-current="step"] span:visible')).toHaveText('后处理');
       await page.evaluate(() => window.MAWLauncher.onBackendEvent({ type: 'transcription_frames', runId: 'one', status: 'running' }));
-      await expect(page.locator('#taskProgress [data-step="frames"]')).toContainText('后台生成');
+      await expect(page.locator('#asrFramesStatus')).toContainText('后台生成');
     }
     await page.evaluate(() => window.MAWLauncher.onBackendEvent({
       type: 'done', result: { jsonPath: 'D:\\Demo\\one.mosp', srtPath: 'D:\\Demo\\one.srt' },
@@ -355,6 +811,27 @@ for (const retry of [false, true]) {
     await expect(page.locator('#recentProjectList')).toContainText('one.mosp');
   });
 }
+
+test('unidentified retry never dispatches a background or legacy request', async ({ page }) => {
+  await open(page);
+  const config = await page.evaluate(() => window.MAWLauncher.config);
+  await page.addInitScript(initialConfig => {
+    window.resumeCalls = [];
+    window.pywebview = { api: new Proxy({}, { get: (_, method) => method === 'then' ? undefined : async payload => {
+      if (method === 'get_config') return initialConfig;
+      if (method === 'resume_background_task' || method === 'retry_postprocess') window.resumeCalls.push([method, payload]);
+      return { ok: true };
+    } }) };
+  }, config);
+  await page.reload();
+  await page.waitForFunction(() => document.body.dataset.workflowReady === 'true');
+  await page.evaluate(() => window.MAWLauncher.onBackendEvent({ type: 'error', code: 'postprocess_failed', canRetry: true }));
+  const retry = page.locator('#retryPostprocess');
+  await expect(retry).toBeHidden();
+  await expect(retry).toBeDisabled();
+  await retry.evaluate(button => button.click());
+  expect(await page.evaluate(() => window.resumeCalls)).toEqual([]);
+});
 
 test('recent projects can search, fill Toolbox, disable recording and clear without deleting files', async ({ page }) => {
   await open(page);
@@ -404,16 +881,24 @@ test('new layouts have measurable spacing, no overflow, and readable themes', as
   await open(page);
   for (const width of [1000, 700, 414, 375, 320]) {
     await page.setViewportSize({ width, height: 900 });
-    for (const nav of ['navTranscribe', 'navBatch', 'navToolbox', 'navProjects', 'settingsButton']) {
+    for (const nav of ['navTranscribe', 'navBatch', 'navToolbox', 'navAI', 'navProjects', 'settingsButton']) {
       await page.locator(`#${nav}`).click();
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+      if (nav === 'navAI' || nav === 'navToolbox') {
+        await expect(page.locator('#toolboxToolNav')).toHaveAttribute('aria-orientation', width <= 660 ? 'horizontal' : 'vertical');
+        expect(await page.locator('.topbar').evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+        await expect(page.locator('#toolboxPanelSlot .check-field input:visible:not([role=switch])')).toHaveCount(0);
+      }
     }
   }
   await page.setViewportSize({ width: 1000, height: 900 });
   await toolbox(page, 'toolboxReplaceTab');
-  const spacing = await page.locator('.toolbox-pin-footer').evaluate(node => ({ margin: parseFloat(getComputedStyle(node).marginTop), padding: parseFloat(getComputedStyle(node).paddingTop) }));
-  expect(spacing.margin).toBeGreaterThanOrEqual(8);
-  expect(spacing.padding).toBeGreaterThanOrEqual(8);
+  const spacing = await page.locator('.tool-heading-row').evaluate(row => ({
+    headingGap: row.lastElementChild.getBoundingClientRect().left - row.firstElementChild.getBoundingClientRect().right,
+    switchGap: parseFloat(getComputedStyle(row.lastElementChild).gap),
+    inputGap: document.getElementById('toolboxInputDropZone').getBoundingClientRect().top - row.getBoundingClientRect().bottom,
+  }));
+  for (const gap of Object.values(spacing)) expect(gap).toBeGreaterThanOrEqual(8);
   await page.locator('#themeToggle').click();
   await expect(page.locator('#toolboxReplacePanel')).toBeVisible();
 });
@@ -429,8 +914,7 @@ async function prepareFooterTask(page) {
     };
     runtime.onBackendEvent({ type: 'dropMedia', path: 'D:\\Demo\\one.wav' });
   });
-  await page.locator('#recognitionExpand').click();
-  await page.locator('#apiKey').fill('test-key');
+  await setFixtureKey(page);
 }
 
 test('completed transcription replaces the stages, opens the output directory and stays dismissed', async ({ page }, info) => {
@@ -476,10 +960,14 @@ test('completed transcription replaces the stages, opens the output directory an
     await expect(page.locator('#start')).toBeInViewport({ ratio: 1 });
     const metrics = await panel.evaluate(el => {
       const rect = id => el.querySelector(id).getBoundingClientRect();
+      const gap = (first, second) => {
+        const a = rect(first), b = rect(second);
+        return Math.max(b.left - a.right, a.left - b.right, b.top - a.bottom, a.top - b.bottom);
+      };
       return {
         overflow: el.scrollWidth - el.clientWidth,
-        buttons: rect('#reviewTranscription').left - rect('#openResultFolder').right,
-        files: rect('#transcriptionResultFiles').top - rect('.result-heading').bottom,
+        buttons: gap('#openResultFolder', '#reviewTranscription'),
+        files: gap('.result-heading', '#transcriptionResultFiles'),
       };
     });
     expect(metrics.overflow).toBeLessThanOrEqual(1);
@@ -489,7 +977,7 @@ test('completed transcription replaces the stages, opens the output directory an
     await page.screenshot({ path: info.outputPath('completed-' + width + '.png') });
   }
   await page.locator('#settingsButton').click();
-  await page.locator('#langEn').click();
+  await page.locator('#interfaceLanguage').selectOption('en');
   await page.locator('#navTranscribe').click();
   await expect(close).toHaveAccessibleName('Close transcription result');
   await expect(panel.locator('#openResultFolder')).toHaveText('Open folder');
@@ -530,7 +1018,7 @@ test('transcription stages stay visible with logs, follow background frames and 
   await expect(row('server')).toHaveAttribute('data-state', 'done');
   await expect(row('asr')).toHaveAttribute('data-state', 'active');
   await expect(row('waveform')).toHaveAttribute('data-state', 'waiting');
-  await expect(row('frames')).toHaveText('缩略图');
+  await expect(page.locator('#asrFramesStatus')).toBeHidden();
   await send({ type: 'log', message: '[filetrans] 任务状态: RUNNING' });
   await page.locator('#toggleTaskLog').click();
   await expect(page.locator('#log')).toBeInViewport();
@@ -543,12 +1031,13 @@ test('transcription stages stay visible with logs, follow background frames and 
       return {
         gap: steps.getBoundingClientRect().top - el.querySelector('h2').getBoundingClientRect().bottom,
         overflow: el.scrollWidth - el.clientWidth,
-        footer: document.querySelector('footer.actions').getBoundingClientRect().top - el.getBoundingClientRect().bottom,
+        controlsGap: el.querySelector('#stop').getBoundingClientRect().left - el.querySelector('#toggleTaskLog').getBoundingClientRect().right,
       };
     });
     expect(metrics.gap).toBeGreaterThanOrEqual(8);
     expect(metrics.overflow).toBeLessThanOrEqual(1);
-    expect(metrics.footer).toBeGreaterThanOrEqual(-1);
+    await expect(page.locator('footer.actions')).toBeHidden();
+    expect(metrics.controlsGap).toBeGreaterThanOrEqual(8);
     await page.screenshot({ path: info.outputPath('task-stages-' + width + '.png') });
   }
   await page.setViewportSize({ width: 1080, height: 760 });
@@ -560,11 +1049,11 @@ test('transcription stages stay visible with logs, follow background frames and 
   await step('write');
   await send({ type: 'transcription_frames', runId: 'first', status: 'running' });
   await send({ type: 'postprocess_pipeline', stage: 'step_start', step: 'translate' });
-  await expect(row('post')).toHaveText('翻译');
+  await expect(row('post').locator('span:visible')).toHaveText('翻译');
   await send({ type: 'postprocess_pipeline', stage: 'step_done', step: 'translate' });
-  await expect(row('frames')).toContainText('后台生成');
+  await expect(page.locator('#asrFramesStatus')).toContainText('后台生成');
   await send({ type: 'done', result: { jsonPath: 'demo.mosp', srtPath: 'demo.srt' } });
-  await expect(panel).toContainText('字幕已准备好');
+  await expect(panel).toContainText('字幕已生成');
   await expect(panel.locator('#transcriptionResultFrames')).toHaveText('缩略图 · 后台生成');
   await expect(page.locator('#start')).toBeEnabled();
   await send({ type: 'transcription_frames', runId: 'earlier', status: 'done' });
@@ -585,22 +1074,23 @@ test('transcription stages omit audio thumbnails, handle local ASR, language and
   await expect(panel).not.toContainText('缩略图');
   await expect(panel).not.toContainText('后处理');
   await send({ type: 'transcription_stage', runId: 'local', stage: 'align' });
-  await expect(panel.locator('[aria-current="step"]')).toHaveText('时间码对齐');
+  await expect(page.locator('#status')).not.toContainText('转写已保存');
+  await expect(panel.locator('[aria-current="step"] span:visible')).toHaveText('时间码对齐');
   await page.locator('#settingsButton').click();
-  await page.locator('#langEn').click();
+  await page.locator('#interfaceLanguage').selectOption('en');
   await page.locator('#navTranscribe').click();
   await expect(panel).toContainText('Alignment');
   await expect(panel.locator('[data-step="waveform"]')).toHaveAttribute('data-state', 'waiting');
   await send({ type: 'transcription_stage', runId: 'local', stage: 'waveform_skipped' });
   await send({ type: 'transcription_stage', runId: 'local', stage: 'write' });
   await expect(panel.locator('[data-step="waveform"]')).toContainText('Skipped');
-  await expect(panel.locator('[aria-current="step"]')).toHaveText('Save project');
+  await expect(panel.locator('[aria-current="step"] span:visible')).toHaveText('Save project');
   await send({ type: 'error', code: 'transcription_cancelled' });
   await expect(panel).toBeHidden();
   await page.locator('#start').click();
   await send({ type: 'transcription_stage', runId: 'second', stage: 'prepare', frames: false });
   await send({ type: 'transcription_frames', runId: 'local', status: 'running' });
-  await expect(panel.locator('[aria-current="step"]')).toHaveText('Media');
+  await expect(panel.locator('[aria-current="step"] span:visible')).toHaveText('Media');
   await send({ type: 'error', code: 'transcription_failed', detail: 'test failure' });
   await expect(panel).toBeHidden();
 });
@@ -636,10 +1126,12 @@ test('workflow footer aligns actions and keeps the log readable across window si
   await page.locator('#start').click();
   await expect(page.locator('#stop')).toBeVisible();
   await expect(page.locator('#workflowStages')).toBeHidden();
-  await footer.screenshot({ path: info.outputPath('running.png') });
+  const running = page.locator('#taskProgress');
+  await expect(footer).toBeHidden();
+  await running.screenshot({ path: info.outputPath('running.png') });
   await page.evaluate(() => window.MAWLauncher.onBackendEvent({ type: 'postprocess_pipeline', step: 'translate', stage: 'step_start' }));
   await expect(page.locator('#workflowStages')).toContainText('翻译');
-  expect((await page.locator('#stop').boundingBox()).height).toBe((await page.locator('#openMawe').boundingBox()).height);
+  expect((await running.locator('#stop').boundingBox()).height).toBe((await running.locator('#toggleTaskLog').boundingBox()).height);
   await page.evaluate(() => {
     for (let i = 0; i < 60; i++) window.MAWLauncher.onBackendEvent({ type: 'log', message: 'example ' + i });
   });
@@ -666,7 +1158,7 @@ test('workflow footer aligns actions and keeps the log readable across window si
   await footer.screenshot({ path: info.outputPath('done.png') });
   await page.locator('#settingsButton').click();
   await page.locator('#themeLight').click();
-  await page.locator('#langEn').click();
+  await page.locator('#interfaceLanguage').selectOption('en');
   await page.locator('#navTranscribe').click();
   await expect(page.locator('#status')).toBeHidden();
   for (const width of [880, 420]) {
@@ -686,6 +1178,7 @@ test('workflow footer clears only the failed task detail when media changes manu
   await page.evaluate(() => window.MAWLauncher.onBackendEvent({ type: 'error', detail: 'old task failure' }));
   await expect(page.locator('#status')).toContainText('old task failure');
   await expect(page.locator('.workflow-footer-status')).toHaveAttribute('data-state', 'failed');
+  await page.locator('#toggleMediaPath').click();
   await page.locator('#mediaPath').fill('D:\\Demo\\two.wav');
   await expect(page.locator('#status')).not.toContainText('old task failure');
   await expect(page.locator('#log')).toContainText('old task failure');

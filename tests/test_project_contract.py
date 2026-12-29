@@ -91,11 +91,22 @@ class ProjectContractTests(unittest.TestCase):
             "language": "en",
             "language_source": "detected",
             "split_mode": "word",
+            "asr_limits": {"max_len": 24, "max_words": 11},
             "timestamp_granularity": "segment",
             "segments": [{"start": 0, "end": 1000, "text": "hello"}],
         })
 
         self.assertTrue(result.ok, msg=str([error.to_json() for error in result.errors]))
+
+    def test_validate_project_rejects_invalid_asr_limits(self) -> None:
+        for limits, path in [
+            ("18", "$.asr_limits"),
+            ({"max_len": 18}, "$.asr_limits.max_words"),
+            ({"max_len": 0, "max_words": 12}, "$.asr_limits.max_len"),
+            ({"max_len": 18, "max_words": True}, "$.asr_limits.max_words"),
+        ]:
+            result = validate_project({"asr_limits": limits, "segments": [{"start": 0, "end": 500, "text": "はい"}]})
+            self.assertIn(path, {err.path for err in result.errors})
 
     def test_validate_project_rejects_unknown_transcription_metadata_values(self) -> None:
         result = validate_project({

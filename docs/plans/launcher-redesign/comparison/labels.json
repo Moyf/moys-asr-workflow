@@ -1,8 +1,39 @@
 {
+ "review_summary_disabled": [
+  "未启用",
+  "Off"
+ ],
+ "review_summary_empty": [
+  "请选择处理步骤",
+  "Choose steps"
+ ],
+ "review_summary_steps": [
+  "已启用 {count} 项",
+  "{count} enabled"
+ ],
+ "workspace_nav_ai": [
+  "AI",
+  "AI"
+ ],
  "workspace_ai": [
   "AI 工作台",
   "AI workspace"
  ],
+ "workspace_pin": ["在转写页显示", "Show on Transcribe"],
+ "workspace_combo": ["一次组合校对、重新断句和关键词加粗。", "Combine proofreading, resegmentation and keyword highlighting."],
+ "workspace_preview": ["离线模拟", "Offline demo"],
+ "workspace_try_proof": ["试跑校对", "Preview proofreading"],
+ "workspace_try_translation": ["试跑翻译", "Preview translation"],
+ "workspace_review_example": ["核验示例", "Review example"],
+ "workspace_result": ["结果预览", "Preview"],
+ "workspace_before": ["原文", "Source"],
+ "workspace_after_proof": ["校对后", "Proofread"],
+ "workspace_after_translation": ["翻译后", "Translation"],
+ "workspace_example_output": ["示例输出：{file}（不写入磁盘）", "Sample output: {file} (not written to disk)"],
+ "workspace_continue_proof": ["用校对稿翻译", "Translate corrected text"],
+ "workspace_accept_proof": ["采纳并用校对稿翻译", "Accept and translate"],
+ "workspace_continue_translation": ["用译稿继续", "Continue with translation"],
+ "workspace_accept_translation": ["采纳并用译稿继续", "Accept and continue"],
  "workspace_model": [
   "AI 模型",
   "AI model"

@@ -69,9 +69,11 @@ export function createUtilsModule(dependencies) {
   const buildGapRemovedIntervals = GAP_REMOVE_CORE.buildGapRemovedIntervals;
 
   // Export projection only: raw source cues remain recoverable in the editor.
-  function createAiCleanupProjector(gapRemove) {
-    const aiRanges = gapRemove?.provenance?.sources?.ai_cleanup;
-    if (!Array.isArray(aiRanges) || !aiRanges.length) return (segments) => Array.isArray(segments) ? segments : [];
+  function createAiCleanupProjector(gapRemove, { includeTextCuts = false } = {}) {
+    const sources = gapRemove?.provenance?.sources;
+    const aiRanges = [sources?.ai_cleanup, includeTextCuts && sources?.text_cut]
+      .flatMap((ranges) => Array.isArray(ranges) ? ranges : []);
+    if (!aiRanges.length) return (segments) => Array.isArray(segments) ? segments : [];
     const bySegment = new Map();
     for (const range of aiRanges) {
       const id = range?.cleanup_scope?.segment_id;
@@ -98,6 +100,7 @@ export function createUtilsModule(dependencies) {
       const deleted = segment.items.map((item) => Number.isInteger(item.start) && Number.isInteger(item.end) && item.end > item.start
         && (bySegment.get(segment.id) || []).some((range) => {
           if (!Number.isInteger(range.start) || !Number.isInteger(range.end)) return false;
+          if (range.source === 'text_cut' && !GAP_REMOVE_CORE.getCleanupScopeItems(segment, range).length) return false;
           const scope = range.cleanup_scope;
           if (!scope || typeof scope !== 'object') return false;
           {
@@ -138,13 +141,14 @@ export function createUtilsModule(dependencies) {
   // zero-duration highlight ranges when appropriate.
   function buildGapRemovedDynamicSegments(segments, gaps) {
     const source = Array.isArray(segments) ? segments : [];
+    const { mapTime } = gapRemoveCore.createGapTimeMapping(gaps);
     return source.flatMap((segment) => {
       if (!segment || typeof segment !== 'object') return [];
       const start = Number(segment.start);
       const end = Number(segment.end);
       if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) return [];
-      const mappedStart = mapGapRemovedTime(start, gaps);
-      const mappedEnd = mapGapRemovedTime(end, gaps);
+      const mappedStart = mapTime(start);
+      const mappedEnd = mapTime(end);
       if (mappedEnd <= mappedStart) return [];
       const mapped = { ...segment, start: mappedStart, end: mappedEnd };
       if (Array.isArray(segment.items)) {
@@ -155,8 +159,8 @@ export function createUtilsModule(dependencies) {
           if (!Number.isFinite(itemStart) || !Number.isFinite(itemEnd)) return { ...item };
           return {
             ...item,
-            start: mapGapRemovedTime(itemStart, gaps),
-            end: mapGapRemovedTime(itemEnd, gaps),
+            start: mapTime(itemStart),
+            end: mapTime(itemEnd),
           };
         });
       }

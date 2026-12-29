@@ -1,4 +1,7 @@
+import { execFileSync } from 'node:child_process';
+import { pathToFileURL } from 'node:url';
 import { test, expect } from '@playwright/test';
+import { PYTHON_RUNNER } from './helpers.mjs';
 import { launcherFixtureUrl } from '../helpers/launcher-browser-fixture.mjs';
 import { completeStaticLauncherDiscovery } from './launcher-ready.mjs';
 
@@ -91,7 +94,7 @@ test('offline first launch explains that names come from the bundled snapshot', 
   await expect(page.locator('.supporter-item')).toHaveCount(3);
   await expect(page.locator('#supportersStatus')).toHaveText('暂时无法更新，正在显示随软件附带的名单。');
   await page.locator('#settingsGeneralTab').click();
-  await page.locator('#langEn').click();
+  await page.locator('#interfaceLanguage').selectOption('en', { force: true });
   await page.locator('#settingsAboutTab').click();
   await expect(page.locator('#supportersStatus')).toHaveText('Unable to update. Showing the list included with MAW.');
 });
@@ -99,7 +102,7 @@ test('offline first launch explains that names come from the bundled snapshot', 
 test('keyboard navigation enters the About settings and localizes status and contact actions', async ({ page }) => {
   await openLauncher(page);
   await installDirectory(page);
-  await page.locator('#langEn').click();
+  await page.locator('#interfaceLanguage').selectOption('en', { force: true });
   await page.locator('#settingsGeneralTab').press('End');
   await expect(page.locator('#settingsAboutTab')).toBeFocused();
   await expect(page.locator('#settingsAboutPanel')).toBeVisible();
@@ -305,4 +308,24 @@ test('about spacing, small viewport, and dark/light appearance', async ({ page }
   await page.locator('#supportersContact').scrollIntoViewIfNeeded();
   await expect(page.locator('#supportersContact')).toBeVisible();
   await page.screenshot({ animations: 'disabled', path: '.artifacts/supporters/about-narrow-contact.png' });
+});
+
+test('generated supporters preview opens About offline without a global bridge', async ({ page }, info) => {
+  const file = info.outputPath("preview.html");
+  execFileSync(PYTHON_RUNNER.command,
+    [...PYTHON_RUNNER.prefixArgs, 'scripts/preview_supporters.py', '--count', '38', '--output', file], { timeout: 20000 });
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.message));
+  await page.route(/^https?:/, route => { errors.push('Unexpected network request'); return route.abort(); });
+  await page.goto(pathToFileURL(file).href);
+  await expect(page.locator('#settingsAboutPanel')).toBeVisible();
+  await expect(page.locator('#supportersCount')).toContainText('38');
+  await page.locator('#supportersFullToggle').click();
+  await page.locator('#supportersFullFilter').fill('00025');
+  await expect(page.locator('#supportersFullList')).toHaveValue('示例赞助者 00025');
+  await page.locator('#supportersFullFilter').clear();
+  await page.locator('#supportersRefresh').click();
+  await expect(page.locator('#supportersFullList')).toHaveValue(/00038/);
+  expect(await page.evaluate(() => typeof window.MAWLauncher)).toBe('undefined');
+  expect(errors).toEqual([]);
 });

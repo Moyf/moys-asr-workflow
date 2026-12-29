@@ -29,6 +29,94 @@ function fixture(mode = 'single') {
 }
 const plain = value => JSON.parse(JSON.stringify(value));
 
+function sealed(packet) {
+  const snapshot = JSON.stringify(packet);
+  return { snapshot, sha256: createHash('sha256').update(snapshot).digest('hex') };
+}
+
+test('offline edits retire known styles without deleting extensions or touching retained words', async () => {
+  const packet = JSON.parse(fixture('backfill').snapshot);
+  const first = main(packet.result).segments[0];
+  first.inline_color = { schema: 'maw.inline-color.v1', text_crc32: '00000000', ranges: [[0, 1, '#168A69']] };
+  first.inline_bold = { schema: 'maw.inline-bold.v1', text_crc32: '00000000', ranges: [[0, 1]] };
+  for (const unknown of [false, true]) {
+    if (unknown) first.inline_color.vendor = 'preserve';
+    const { project } = await adapter.applyEdits(sealed(packet), [{ id: 'a', text: 'Welcome' }]);
+    const [updated, untouched] = main(project).segments;
+    assert.equal(updated.inline_bold, undefined);
+    assert.deepEqual(updated.inline_color, unknown ? first.inline_color : undefined);
+    assert.deepEqual(untouched, main(packet.result).segments[1]);
+  }
+});
+
+test('reviewed backfill distinguishes an edit to pre-cut text from keeping the visible source', async () => {
+  const packet = JSON.parse(fixture('backfill').snapshot);
+  packet.reviewed = true;
+  const [cue] = main(packet.source).segments;
+  cue.text = '我们嗯今天开始';
+  cue.items = [...cue.text].map((text, i) => ({ text, start: i * 100, end: i * 100 + 80 }));
+  const cut = { start: 200, end: 280, cleanup_scope: { segment_id: cue.id, item_start: 2, item_end: 3, text: '嗯' } };
+  packet.source.gap_remove = packet.result.gap_remove = {
+    gaps: [{ start: 200, end: 280, removed: true }], provenance: { sources: { ai_cleanup: [cut] } },
+  };
+  main(packet.result).segments[0] = structuredClone(cue);
+  const [entry] = packet.entries;
+  entry.source = entry.translation = '我们今天开始';
+  const kept = await adapter.applyEdits(sealed(packet), [{ id: cue.id, text: entry.source }]);
+  assert.deepEqual(main(kept.project).segments[0], cue);
+  const edited = await adapter.applyEdits(sealed(packet), [{ id: cue.id, text: cue.text }]);
+  assert.equal(edited.changed, 1);
+  assert.equal(main(edited.project).segments[0].text, cue.text);
+  assert.equal(main(edited.project).segments[0].items, undefined);
+  assert.deepEqual(edited.project.gap_remove, packet.source.gap_remove);
+
+  entry.translation = cue.text;
+  await assert.rejects(adapter.readPacket(sealed(packet)), /回填词项/);
+  packet.result = edited.project;
+  const restored = await adapter.applyEdits(sealed(packet), [{ id: cue.id, text: entry.source }]);
+  assert.deepEqual(main(restored.project).segments[0].items, cue.items);
+  assert.equal(main(restored.project).segments[0].text, cue.text);
+});
+
+test('reviewed translation validates visible words and retained disabled binding against source', async () => {
+  const packet = JSON.parse(trackFixture().snapshot);
+  packet.reviewed = true;
+  const [a, b] = main(packet.source).segments;
+  a.text = '甲嗯乙';
+  a.items = [...a.text].map((text, i) => ({ text, start: i * 100, end: i * 100 + 100 }));
+  b.disabled = true;
+  main(packet.result).segments = structuredClone([a, b]);
+  const cut = { start: 100, end: 200, cleanup_scope: { segment_id: 'a', item_start: 1, item_end: 2, text: '嗯' } };
+  packet.source.gap_remove = packet.result.gap_remove = {
+    gaps: [{ start: 100, end: 200, removed: true }], provenance: { sources: { ai_cleanup: [cut] } },
+  };
+  packet.entries[0].source = '甲乙';
+  const old = { id: 'old', text: 'old take', start: b.start, end: b.end };
+  packet.source.tracks.push({ ...extension(packet.result), segments: [old] });
+  extension(packet.result).segments.push({ ...old, disabled: true });
+  packet.entries[1].targetId = old.id;
+  packet.source.bilingual.active_track_id = packet.result.bilingual.active_track_id = 'track';
+  const link = (id, target) => ({ id, source: { track_id: 'main', segment_id: id },
+    target: { track_id: 'track', segment_id: target }, start_offset_ms: 0, end_offset_ms: 0 });
+  packet.source.bindings = [link('b', 'old')];
+  packet.result.bindings = [link('a', 'translated-a'), link('b', 'old')];
+  const result = await adapter.applyEdits(sealed(packet), [{ id: 'a', text: 'New' }]);
+  assert.equal(main(result.project).segments[0].text, '甲嗯乙');
+  assert.deepEqual(extension(result.project).segments[1], { ...old, disabled: true });
+  await assert.rejects(adapter.applyEdits(sealed(packet), [{ id: 'b', text: 'Forged' }]));
+  for (const alter of [
+    p => { p.entries[0].source = '甲'; },
+    p => { p.result.bindings[1].id = 'other'; },
+    p => { p.result.bindings[0].target.segment_id = 'old'; },
+    p => { extension(p.result).segments[1].text = 'forged'; },
+    p => { main(p.result).segments[1].end++; },
+  ]) {
+    const tampered = structuredClone(packet);
+    alter(tampered);
+    await assert.rejects(adapter.readPacket(sealed(tampered)));
+  }
+});
+
 function trackFixture() {
   const packet = JSON.parse(fixture().snapshot);
   packet.mode = 'tracks';

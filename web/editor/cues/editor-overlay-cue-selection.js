@@ -16,11 +16,10 @@ export function updateSelectionCountText() {
 // 叠加字幕行选中高亮与选中计数统一同步：叠加轨没有 multi-cue 类，
 // 不能走 updateMultiSelectionClasses，这里按 data-overlay-idx 直接同步。
 export function syncOverlaySelectionClasses() {
-  MaweCoreState.container.querySelectorAll('.cue[data-overlay-idx].selected').forEach((el) => {
-    if (!MaweState.selection.indices('overlay').has(Number(el.dataset.overlayIdx))) el.classList.remove('selected');
-  });
-  MaweState.selection.indices('overlay').forEach((index) => {
-    MaweCoreState.container.querySelector(`.cue[data-overlay-idx="${index}"]`)?.classList.add('selected');
+  const selected = new Set(MaweState.selection.indices('overlay'));
+  const rows = selected.size ? '.cue[data-overlay-idx]' : '.cue[data-overlay-idx].selected';
+  MaweCoreState.container.querySelectorAll(rows).forEach(el => {
+    el.classList.toggle('selected', selected.has(Number(el.dataset.overlayIdx)));
   });
   updateSelectionCountText();
 }

@@ -125,7 +125,7 @@ test('word timing help stays concise and translates when switching language', as
   await page.locator('#help-panel').screenshot({ path: testInfo.outputPath('word-timing-help-zh.png') });
   await page.locator('#help-close').click();
   await settings(page, 'interface');
-  await page.locator('#language-toggle').click();
+  await page.locator('#language-toggle').selectOption('en');
   await page.locator('#help-toggle').click();
   await page.locator('#help-tab-word-timing').click();
   await expect(panel.getByText(/Q toggles main subtitle word timings/i)).toBeVisible();
@@ -246,7 +246,7 @@ test('settings search finds interface controls outside label wrappers and update
   const search = page.locator('#editor-settings-search');
   for (const [query, control] of [['主题', '[data-editor-theme="light"]'], ['显示语言', '#language-toggle'], ['消息提示显示位置', '#editor-toast-position']]) {
     await search.fill(query);
-    const result = page.locator('#editor-settings-search-results button').filter({ hasText: query });
+    const result = page.locator('#editor-settings-search-results button[data-settings-search-tab="interface"]').filter({ hasText: query });
     await expect(result).toHaveCount(1);
     await result.click();
     await expect(page.locator(control)).toBeFocused();
@@ -263,6 +263,7 @@ test('settings search reaches style fields, external label controls and export o
   const search = page.locator('#editor-settings-search');
   for (const [query, tab, control] of [
     ['背景不透明度', 'subtitle-style', '#subtitle-background-alpha'],
+    ['主题与背景', 'project-ai', '#project-ai-topic'],
     ['默认目录', 'sticker', '#sticker-root-input'],
     ['工程目录', 'project-sticker', '#project-sticker-root-input'],
     ['Lottie 导出参数', 'export-more', '[data-settings-export="download-lottie"]'],
@@ -392,6 +393,52 @@ test('Toast notices fit their copy and keep the close target reachable', async (
     await close.click();
     await expect(cards).toHaveCount(2);
   }
+});
+
+test('Toast shadows follow the combined silhouette on desktop and narrow screens', async ({page}, testInfo) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  for (const theme of ['dark', 'light']) {
+    for (const width of [960, 360]) {
+      await page.setViewportSize({width, height: 720});
+      await page.evaluate(theme => {
+        document.documentElement.dataset.theme = theme;
+        document.getElementById('hint-stack')?.remove();
+        MaweHint.flashHint('已定位字幕终点', undefined, {durationMs: 12000});
+      }, theme);
+      const stack = page.locator('#hint-stack');
+      await expect(stack).toHaveCSS('filter', /drop-shadow/);
+      for (const count of [1, 3]) {
+        if (count === 3) await page.evaluate(() => {
+          for (const text of ['已定位字幕起点', '已定位字幕终点']) MaweHint.flashHint(text, undefined, {durationMs: 12000});
+        });
+        await expect(stack.locator('.hint-card')).toHaveCount(count);
+        const box = await stack.boundingBox();
+        expect(box.y).toBeCloseTo(16);
+        expect(box.x).toBeGreaterThanOrEqual(16);
+        await page.screenshot({path: testInfo.outputPath(`hint-${theme}-${width}-${count}.png`),
+          clip: {x: width / 2 - 160, y: 0, width: 320, height: 130}});
+      }
+    }
+  }
+});
+
+test('hover keeps only the newest three ordinary Toasts while more arrive', async ({page}, testInfo) => {
+  const send = (start, count) => page.evaluate(([start, count]) => {
+    for (let i = start; i < start + count; i++) MaweHint.flashHint('撤销 ' + i, 'default', {durationMs: 2500});
+  }, [start, count]);
+  await send(1, 8);
+  const lane = page.locator('#hint-stack .hint-transient');
+  const cards = lane.locator('.hint-card');
+  await lane.locator('[data-depth="0"]').hover();
+  await expect(lane).toHaveAttribute('data-expanded', 'true');
+  await expect(cards).toHaveText(['撤销 6', '撤销 7', '撤销 8']);
+  await send(9, 3);
+  await expect(cards).toHaveText(['撤销 9', '撤销 10', '撤销 11']);
+  await expect(lane).toHaveAttribute('data-expanded', 'true');
+  await lane.evaluate(el => Promise.all(el.getAnimations({subtree:true}).map(a => a.finished.catch(() => {}))));
+  await page.screenshot({path: testInfo.outputPath('hover.png'), clip: {x: 450, y: 0, width: 380, height: 240}});
+  await page.mouse.move(1, 1);
+  await expect(cards).toHaveCount(0, {timeout: 6000});
 });
 
 test('Toast position changes immediately, stays in the viewport and persists as a personal preference', async ({ page }, testInfo) => {
@@ -705,7 +752,7 @@ test('renamed tabs restore old keys and the English index fits a narrow window',
     await expect(page.locator(`#editor-settings-tab-${key}`)).toHaveAttribute('aria-selected', 'true');
   }
   await settings(page, 'interface');
-  await page.locator('#language-toggle').click();
+  await page.locator('#language-toggle').selectOption('en');
   await expect(page.locator('#editor-settings-tab-subtitle-preview')).toHaveText('Playback & preview');
   await expect(page.locator('#editor-settings-tab-subtitle-color')).toHaveText('Palette');
   await page.setViewportSize({ width: 760, height: 700 });
@@ -786,12 +833,86 @@ test('project ASS and speaker exports are undoable, reloadable and isolated from
   await projectSettings(page, 'timebase');
   await expect(page.locator('#multi-subtitle-main-language-mode')).toHaveValue('word');
 });
+test('WebView sticker folder selection fills only the chosen scope until Apply', async ({ page }, testInfo) => {
+  const browse = page.locator('#sticker-root-browse');
+  const input = page.locator('#sticker-root-input');
+  const status = page.locator('#sticker-root-status');
+  await settings(page, 'sticker');
+  await expect(browse).toBeHidden();
+  const root = join(tempDir, 'default-a'), override = join(tempDir, 'override');
+  await page.addInitScript(({ root, override }) => {
+    const responses = [null, { error: true }, { path: root }, { path: override }, { path: override }];
+    window.pywebview = { api: {
+      editor_close_available: async () => true,
+      editor_pick_sticker_root: async () => responses.shift(),
+    } };
+  }, { root, override });
+  await page.goto(new URL('?maw-webview=1', server.url).href);
+  await expect(page.locator('.waveform-row').first()).toBeVisible();
+  await settings(page, 'sticker');
+  await expect(browse).toHaveText('选择文件夹…');
+  await input.fill('keep');
+  await browse.click();
+  await expect(input).toHaveValue('keep');
+  await expect(status).toBeEmpty();
+  await browse.click();
+  await expect(input).toHaveValue('keep');
+  await expect(status).toContainText('手动输入路径');
+  await browse.click();
+  await expect(input).toHaveValue(root.replaceAll('\\', '/'));
+  await expect(status).toContainText('点击「应用」');
+  expect(await page.evaluate(() => MaweStickerRoot.getDefaultRoot())).toBe('');
+  await page.locator('#sticker-root-read').click();
+  await expect(status).toContainText('读取 1 张');
+  expect(await page.evaluate(() => MaweStickerRoot.getDefaultRoot())).toBe(root.replaceAll('\\', '/'));
+  await page.locator('#editor-settings-close').click();
+  await projectSettings(page, 'project-sticker');
+  const projectBrowse = page.locator('#project-sticker-root-browse');
+  await expect(projectBrowse).toBeDisabled();
+  await page.locator('#project-sticker-root-override').check();
+  await projectBrowse.click();
+  await expect(page.locator('#project-sticker-root-input')).toHaveValue(override.replaceAll('\\', '/'));
+  expect(await page.evaluate(() => MaweBoot.DATA.sticker_root)).toBe('');
+  await page.evaluate(() => MaweProjectLoad.applyCanonicalProject({
+    segments: [{ id: 'new-cue', start: 0, end: 1000, text: '新工程' }],
+  }, 'next.mosp'));
+  await expect(projectBrowse).toBeDisabled();
+  await expect(page.locator('#project-sticker-root-status')).toBeEmpty();
+  await projectSettings(page, 'project-sticker');
+  await page.locator('#project-sticker-root-override').check();
+  await projectBrowse.click();
+  await page.locator('#project-sticker-root-read').click();
+  await expect(page.locator('#project-sticker-root-status')).toContainText('读取 1 张');
+  expect(await page.evaluate(() => MaweBoot.DATA.sticker_root)).toBe(override.replaceAll('\\', '/'));
+  await page.locator('#project-settings-panel').screenshot({
+    path: testInfo.outputPath('picker-project.png'), mask: [page.locator('#project-sticker-root-input')],
+  });
+  await page.locator('#project-settings-close').click();
+  await page.setViewportSize({ width: 830, height: 680 });
+  for (const [lang, label] of [['zh-TW', '選擇資料夾…'], ['ja', 'フォルダーを選択…'], ['en', 'Choose folder…']]) {
+    await settings(page, 'interface');
+    await page.locator('#language-toggle').selectOption(lang);
+    await settings(page, 'sticker');
+    await expect(browse).toHaveText(label);
+    await status.scrollIntoViewIfNeeded();
+    const gaps = await browse.evaluate(button => {
+      const box = button.getBoundingClientRect();
+      return [box.left - button.previousElementSibling.getBoundingClientRect().right,
+        button.nextElementSibling.getBoundingClientRect().left - box.right];
+    });
+    for (const gap of gaps) expect(gap).toBeGreaterThanOrEqual(8);
+    await page.locator('#editor-settings-panel').screenshot({ path: testInfo.outputPath('picker-' + lang + '.png'), mask: [input] });
+  }
+});
 test('default sticker directory and project override are independently validated and restored', async ({ page }) => {
   const roots = Object.fromEntries(['default-a', 'default-b', 'override'].map(key => [key, join(tempDir, key).replaceAll('\\', '/')]));
+  const firstCue = await page.locator('#cues-container > .cue').first().elementHandle();
   await settings(page, 'sticker');
   await page.locator('#sticker-root-input').fill(roots['default-a']);
   await page.locator('#sticker-root-read').click();
   await expect(page.locator('#sticker-root-status')).toContainText('读取 1 张');
+  // Changing an unassigned library must preserve the row the user was editing.
+  expect(await firstCue.evaluate(row => row.isConnected)).toBe(true);
   expect(await page.evaluate(() => JSON.parse(MaweJsonRepair.buildJson()).sticker_root)).toBe('');
   await page.locator('#editor-settings-close').click();
   await projectSettings(page, 'project-sticker');
@@ -988,4 +1109,49 @@ test('enabling the sticker feature auto-checks the preview toggle without overri
   await settings(page, 'subtitle-preview');
   await expect(page.locator('#sticker-overlay-toggle')).toBeEnabled();
   await expect(page.locator('#sticker-overlay-toggle')).not.toBeChecked();
+});
+
+test('project settings open clear of toolbar history controls even after wrapping', async ({ page }, info) => {
+  for (const [width, height] of [[1280, 800], [1024, 720], [1536, 864]]) {
+    await page.setViewportSize({width, height});
+    await projectSettings(page, 'subtitle-style');
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    const metrics = await page.evaluate(() => {
+      const rect = selector => document.querySelector(selector).getBoundingClientRect().toJSON();
+      return { panel: rect('#project-settings-panel'), redo: rect('#redo-btn'), anchor: rect('#project-settings-toggle') };
+    });
+    await page.screenshot({path: info.outputPath('project-settings-' + width + '.png')});
+    expect(metrics.panel.top - Math.max(metrics.redo.bottom, metrics.anchor.bottom), JSON.stringify(metrics)).toBeGreaterThanOrEqual(8);
+    expect(metrics.panel.bottom).toBeLessThanOrEqual(height);
+    await page.locator('#project-settings-close').click();
+  }
+});
+
+test('split notices and video progress leave the regular toast stack usable', async ({ page }, info) => {
+  await page.setViewportSize({ width: 680, height: 640 });
+  await page.evaluate(() => {
+    MaweHint.applyHintPosition('bottom-right');
+    const job = document.createElement('aside');
+    job.className = 'gap-video-job';
+    job.textContent = '正在导出视频';
+    document.body.append(job);
+    MaweHint.flashHint('持续提示', 'info', { durationMs: 0 });
+  });
+  const primary = page.locator('#hint-stack');
+  const reserved = page.locator('#hint-stack-bottom-right');
+  const job = page.locator('.gap-video-job');
+  for (const durationMs of [12000, 0]) {
+    await page.evaluate(durationMs => {
+      MaweHint.flashHint('已拆分字幕', 'success', { position: 'bottom-right', durationMs });
+    }, durationMs);
+    const normal = await primary.boundingBox();
+    const split = await reserved.boundingBox();
+    const progress = await job.boundingBox();
+    expect(split.y - (normal.y + normal.height)).toBeGreaterThanOrEqual(8);
+    expect(normal.x - (progress.x + progress.width)).toBeGreaterThanOrEqual(8);
+    if (durationMs) await page.screenshot({ path: info.outputPath('toast-with-progress.png') });
+    await reserved.locator('.hint-card').evaluate(el => MaweHint.dismissHintCard(el, { animate: false }));
+    // A now-empty transient lane must not reserve space in the corner.
+    expect((await primary.boundingBox()).y).toBeGreaterThan(320);
+  }
 });

@@ -118,11 +118,11 @@ MAW 用爱发电 ❤️
 先从 [下载页面](https://github.com/Moyf/moys-asr-workflow/releases/latest) 下载，解压即可用。
 
 1. **下载安装包**：在所选版本的附件中选择对应系统和架构。完整版 `MAW` 包含 FFmpeg / FFprobe （推荐）；已安装这两个工具时可选 `MAW-lite` 轻量版。
-2. **打开启动器**：Windows 解压完整目录后运行 `MAW.exe` （其他平台同理）。启动问题见 [常见问题](docs/INDEX.md#user-faq)。
+2. **打开启动器**：Windows 解压完整目录后运行 `MAW-Starlight-Portable.exe`。macOS 打开 `MAW-Starlight.app` 或 `MAW-Starlight-Lite.app`。启动问题见 [常见问题](docs/INDEX.md#user-faq)。
 3. **先生成一小段字幕**：选择服务商、配置 API Key，导入一两分钟的短素材，确认转写成功后再处理完整录音。
 4. **校对、保存、导出**：转写完成后点击「打开编辑器」即可进行编辑；完成编辑后可以导出 srt 字幕使用，或直接烧录视频。
 
-> 安装包自动化见[用户 CLI 指南](docs/INDEX.md#user-cli)，MCP 接入进展见[用户 MCP 指南（规划中）](docs/INDEX.md#user-mcp)。源码安装和媒体迁移见[从零完成一次字幕工程](docs/INDEX.md#user-workflow)。
+> 安装包自动化见[用户 CLI 指南](docs/INDEX.md#user-cli)。要让本机 AI 客户端读取编辑器选区、提交建议，见[用户 MCP 指南](docs/INDEX.md#user-mcp)。源码安装和媒体迁移见[从零完成一次字幕工程](docs/INDEX.md#user-workflow)。
 
 ## 星星历史
 <a href="https://www.star-history.com/?repos=Moyf%2Fmoys-asr-workflow&type=date&legend=top-left">

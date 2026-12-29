@@ -1,7 +1,7 @@
 // Existing items are timed text ranges, not necessarily individual words.
 export function createWordTiming(dependencies) {
   'use strict';
-  const { cloneJsonValue, completeMassTextRows, isTimedTextNeutralToken, massMarkedRanges, uniqueStableSegmentId } = dependencies;
+  const { cloneJsonValue, completeMassTextRows, isTimedTextNeutralToken, massMarkedRanges, reconcileTimedTextItems, uniqueStableSegmentId } = dependencies;
   const neutral = ch => isTimedTextNeutralToken(ch, true);
   const audible = text => Array.from(String(text || '')).filter(ch => !neutral(ch));
   // 「特殊文本规则」与 assSpecialSymbolRule 设置同源（默认单双皆可）；编辑器
@@ -396,9 +396,8 @@ export function createWordTiming(dependencies) {
 
   // Text edits remap item texts in place when unambiguous: equal-length
   // replacements always do, and unequal edits do when the whole changed region
-  // (an insertion point included) stays inside a single item span. Other edits
-  // stay untouched and only warn when they cross timed ranges. `details`
-  // carries [before, after] per changed item for user-facing hints.
+  // (an insertion point included) stays inside a single item span. For longer
+  // replacements across spans, reuse the plain-text editor's aligned ranges.
   function planWordTimingTextSync(segment, previousText) {
     const text = segment?.text;
     const items = segment?.items;
@@ -456,11 +455,18 @@ export function createWordTiming(dependencies) {
     // 正确结果——中性归属由显示层的成对符号归位规则自动生效，不再弹
     // 「不是等长替换」警告。等长替换（含标点替换）不受影响，仍走原同步。
     if (audible(text).join('') === audible(previousText).join('')) return null;
-    return {
-      warn: true,
-      before: previousChars.slice(regionStart, regionEnd).join(''),
-      after: nextChars.slice(prefix, nextRegionEnd).join(''),
-    };
+    const before = previousChars.slice(regionStart, regionEnd).join('');
+    const after = nextChars.slice(prefix, nextRegionEnd).join('');
+    // A correction such as 欧|卡 → Orca can reuse the entire original interval.
+    // Keep the original timings on deletion, speaker conflicts or lost alignment.
+    if (crossed.length > 1 && audible(before).length && audible(after).length
+        && new Set(crossed.map(({ index }) => items[index].speaker ?? segment.speaker ?? '')).size === 1) {
+      const mapping = reconcileTimedTextItems(previousText, items, text);
+      if (mapping.items && wordCharRanges(text, mapping.items)) {
+        return { items: mapping.items, changed: 1, details: [{ before, after }] };
+      }
+    }
+    return { warn: true, before, after };
   }
   return Object.freeze({ getWordTimingEntries, editWordTiming, mergeWordTimingItems, planWordTimingConversion, planWordTimingTextSync, wordCharRanges, setMassSymbolRule });
 }

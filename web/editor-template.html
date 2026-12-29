@@ -3,6 +3,18 @@
 <head>
 <meta charset="UTF-8">
 <title>__TITLE__</title>
+<script type="application/json" id="webview-preferences">__WEBVIEW_PREFERENCES_JSON__</script>
+<script>
+/* Restore only known personal settings before the first theme and locale reads. */
+(function () {
+  const preferences = JSON.parse(document.getElementById('webview-preferences').textContent);
+  for (const [key, value] of Object.entries(preferences || {})) {
+    if (value !== null) {
+      try { localStorage.setItem(key, value); } catch (_) { /* Browser storage may be unavailable. */ }
+    }
+  }
+})();
+</script>
 <script data-surface="editor">
 __NEW_FEATURES_STARTUP_JS__
 </script>
@@ -40,6 +52,10 @@ __WAVEFORM_CSS__
 </head>
 <body>
 
+<header id="mawe-titlebar">
+  <strong>MAWE 字幕编辑器</strong>
+  <span class="mawe-version">__APP_VERSION__</span>
+</header>
 <h1>
   <button type="button" class="media-name __MEDIA_NAME_CLASS__" id="media-name" title="__MEDIA_NAME_TITLE__">__MEDIA_NAME_DISPLAY__</button>
   <span class="app-version" id="app-version" data-label="版本号">版本号 __APP_VERSION__</span>
@@ -53,7 +69,7 @@ __WAVEFORM_CSS__
   </div>
 </div>
 <div class="toolbar row-actions">
-  <button type="button" id="new-project" title="创建并保存一个空白工程">新建工程</button>
+  <button type="button" id="new-project" title="创建一个空白工程">新建工程</button>
   <button id="open-project" title="单独打开工程；浏览器无法自动读取关联媒体时会提示选择">打开工程</button>
   <span class="dropdown" id="import-dropdown">
     <button type="button" id="import-btn" title="导入媒体 / 字幕 / 歌词" aria-expanded="false" aria-controls="import-menu" aria-haspopup="menu">导入 ▾</button>
@@ -64,7 +80,7 @@ __WAVEFORM_CSS__
     </div>
   </span>
   <div class="dropdown" id="recent-projects" hidden>
-    <button type="button" id="recent-projects-toggle" title="打开本机最近使用的工程">最近工程</button>
+    <button type="button" id="recent-projects-toggle">最近工程</button>
     <div class="dropdown-menu" id="recent-projects-menu">
       <label class="dropdown-item recent-project-setting" id="server-project-settings" hidden
              title="下次不带 JSON 路径启动服务器时，自动恢复上次打开的工程">
@@ -81,6 +97,7 @@ __WAVEFORM_CSS__
       <div class="dropdown-item" id="save-project-as" role="menuitem" tabindex="0">另存为…</div>
     </div>
   </span>
+  <button type="button" id="recovery-drafts" hidden>恢复草稿</button>
   <span class="sep"></span>
   <span class="undo-redo-group" role="group" aria-label="撤销重做">
     <button type="button" id="undo-btn" aria-label="撤销" aria-keyshortcuts="Control+Z" data-mod-shortcuts data-tooltip-on-focus title="撤销 ({mod}+Z)" disabled>
@@ -89,10 +106,14 @@ __WAVEFORM_CSS__
     <button type="button" id="redo-btn" aria-label="重做" aria-keyshortcuts="Control+Shift+Z Control+Y" data-mod-shortcuts data-tooltip-on-focus title="重做 ({mod}+Shift+Z)" disabled>
       <svg class="toolbar-button-icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="m10.5 3 3.5 3.5-3.5 3.5M14 6.5H6a3.5 3.5 0 0 0 0 7h2"/></svg>
     </button>
+    <button type="button" id="ai-activity-toggle" aria-label="AI 处理记录" data-tooltip-focus aria-controls="ai-activity" aria-haspopup="dialog">
+      <svg class="toolbar-button-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 2v4h4M2 6a6 6 0 1 1 .7 5M8 5v3l2 1.5"/><path d="M13 1v3m-1.5-1.5h3"/></svg>
+    </button>
   </span>
 
 
   <span class="right-group">
+    <button id="export-workbench-btn" type="button" aria-haspopup="dialog">导出工作台</button>
     <span class="dropdown" id="subtitle-export-dropdown">
       <button id="subtitle-export-btn" title="导出 SRT/ASS 字幕，或按颜色拆分导出" aria-expanded="false" aria-controls="subtitle-export-menu" aria-haspopup="menu">导出字幕 ▾</button>
       <div class="dropdown-menu" id="subtitle-export-menu" role="menu">
@@ -171,6 +192,44 @@ __WAVEFORM_CSS__
   </span>
 </div>
 
+<div class="editor-status-row">
+  <aside id="recovery-draft-banner" class="recovery-draft-banner" hidden>
+    <div id="recovery-draft-policy"></div>
+    <div id="recovery-draft-status" role="status"></div>
+    <div id="recovery-project-copy" class="recovery-project-copy" hidden>
+      <label id="recovery-project-copy-label" for="recovery-project-copy-path"></label>
+      <div class="recovery-project-copy-controls">
+        <input id="recovery-project-copy-path" type="text" aria-describedby="recovery-project-copy-help" readonly>
+        <button id="recovery-project-copy-button" type="button"></button>
+      </div>
+      <div id="recovery-project-copy-help"></div>
+    </div>
+  </aside>
+  <div class="ai-task-tray">
+    <div class="ai-preview-entry" id="ai-saved-entry" hidden>
+      <span id="ai-saved-status" role="status"></span>
+      <button type="button" id="ai-saved-open" aria-haspopup="dialog">恢复核对</button>
+      <button type="button" id="ai-saved-delete">删除草稿</button>
+    </div>
+  </div>
+</div>
+<dialog class="modal" id="shortcuts-reset-dialog" aria-labelledby="shortcuts-reset-title" aria-describedby="shortcuts-reset-description">
+  <h3 id="shortcuts-reset-title">恢复全部默认快捷键？</h3>
+  <p id="shortcuts-reset-description">所有自定义按键都会被清除，包括当前筛选之外的操作。此操作无法撤销。</p>
+  <form method="dialog" class="actions">
+    <button value="cancel" autofocus>取消</button>
+    <button value="reset" class="danger">恢复默认</button>
+  </form>
+</dialog>
+
+<dialog id="recovery-drafts-dialog" class="recovery-drafts-dialog" aria-labelledby="recovery-drafts-title">
+  <h2 id="recovery-drafts-title">恢复草稿</h2>
+  <p id="recovery-drafts-policy"></p>
+  <p id="recovery-drafts-feedback" role="status"></p>
+  <ul id="recovery-drafts-list"></ul>
+  <button id="recovery-drafts-close" type="button" autofocus>关闭</button>
+</dialog>
+
 <div class="toolbar main-toolbar">
   <span class="waveform-tool-switch" role="group" aria-label="波形工具">
     <button type="button" data-waveform-tool="select" class="active" title="选择工具（V，默认）：点击选中、拖动移动、拖动边界调整；{mod}/Shift 多选，Shift+空白拖拽框选，{alt} 临时反转相邻字幕联动，{alt}+点击切换禁用">
@@ -230,7 +289,10 @@ __WAVEFORM_CSS__
 
 <dialog id="command-palette" aria-label="命令面板">
   <div class="command-palette-body">
-    <input type="text" id="command-palette-query" role="combobox" aria-autocomplete="list" aria-controls="command-palette-results" aria-expanded="false" aria-label="搜索命令" placeholder="搜索命令…" autocomplete="off" spellcheck="false" autofocus>
+    <div class="command-palette-search">
+      <input type="text" id="command-palette-query" role="combobox" aria-autocomplete="list" aria-controls="command-palette-results" aria-expanded="false" aria-label="搜索命令" placeholder="搜索命令…" autocomplete="off" spellcheck="false" autofocus>
+      <button type="button" id="command-palette-close" class="dialog-dismiss-button" aria-label="关闭" data-tooltip-focus data-dialog-close>×</button>
+    </div>
     <ul id="command-palette-results" role="listbox" aria-label="可用命令"></ul>
     <p id="command-palette-empty" role="status" hidden>未找到匹配的命令</p>
     <footer class="command-palette-keys">
@@ -239,6 +301,80 @@ __WAVEFORM_CSS__
       <span><kbd>Esc</kbd> <span>关闭</span></span>
     </footer>
   </div>
+</dialog>
+
+<dialog class="modal" id="agent-bridge-dialog" aria-labelledby="agent-bridge-title">
+  <div class="dialog-heading">
+    <h3 id="agent-bridge-title" tabindex="-1" autofocus data-agent-en="External AI connection" data-agent-zh="外部 AI 连接">外部 AI 连接</h3>
+    <button type="button" id="agent-bridge-close" class="dialog-dismiss-button" aria-label="关闭" data-tooltip-focus data-dialog-close>×</button>
+  </div>
+  <form id="agent-bridge-form">
+    <p id="agent-bridge-edit-note" hidden>正在准备新授权。提交时会撤销旧授权，选区按提交时重新固定，MCP 需要重新连接。</p>
+    <p data-agent-en="Allow a local agent to read the main and overlay tracks and their selection in this window, and send read-only probes, for up to 10 minutes. Reading and actions are limited to the chosen scope; writing and notifications require separate authorization." data-agent-zh="允许本机 Agent 读取此窗口的主轨、拓展轨及其选区并发送只读探测，有效期 10 分钟。读取和操作受所选范围限制；写入与通知须分别授权。">允许本机 Agent 读取此窗口的主轨、拓展轨及其选区并发送只读探测，有效期 10 分钟。读取和操作受所选范围限制；写入与通知须分别授权。</p>
+    <p>在启动器中选择启用外部 AI 配对并打开新编辑器，然后在此输入本机批准码。使用 MCP 时，授权此窗口后再填客户端的连接码。</p>
+    <p data-agent-en="Canceling Open Project before choosing a file keeps access. Once loading begins (even if it fails or is canceled), or when this window closes or reloads, it stops replying and requests revocation." data-agent-zh="打开工程时，没选文件就取消会保留授权。进入工程加载后（即使失败或取消）、关闭或刷新时，本窗口会停发回执并请求撤销。">打开工程时，没选文件就取消会保留授权。进入工程加载后（即使失败或取消）、关闭或刷新时，本窗口会停发回执并请求撤销。</p>
+    <details>
+      <summary data-agent-en="About revocation and delivery" data-agent-zh="撤销与传输说明">撤销与传输说明</summary>
+      <p data-agent-en="The server rejects the old grant once revocation takes effect or the lease expires. While revocation is unconfirmed, requests already sent can still be processed. The server waits up to 5 seconds for valid delivery confirmation, not for end-to-end delivery. Revocation confirmation waits for the server to finish writing or fail; the client may still be reading. Data already handed to the transport cannot be recalled." data-agent-zh="撤销生效或租约到期后，服务端才拒绝原授权；撤销未确认时，已发出的请求仍可能被处理。服务端最多等待 5 秒接收有效交付确认，这不是端到端时限。撤销确认会等待服务端写入完成或失败，不代表客户端已读完；已交给传输的内容无法收回。">撤销生效或租约到期后，服务端才拒绝原授权；撤销未确认时，已发出的请求仍可能被处理。服务端最多等待 5 秒接收有效交付确认，这不是端到端时限。撤销确认会等待服务端写入完成或失败，不代表客户端已读完；已交给传输的内容无法收回。</p>
+    </details>
+    <label><span data-agent-en="Local approval code" data-agent-zh="本机批准码">本机批准码</span> <input id="agent-bridge-approval" type="password" autocomplete="off" maxlength="256" required></label>
+    <label class="modal-check-row"><input id="agent-bridge-secondary" type="checkbox"><span data-agent-en="Allow the bilingual track named in each request, even if hidden or disabled" data-agent-zh="允许读取每次请求指定的双语轨（即使隐藏或停用）">允许读取每次请求指定的双语轨（即使隐藏或停用）</span></label>
+    <label><span data-agent-en="Scope for reading and actions" data-agent-zh="读取和操作范围">读取和操作范围</span> <select id="agent-bridge-scope"><option value="tracks" data-agent-en="All subtitles in authorized tracks" data-agent-zh="当前授权轨道的全部字幕">当前授权轨道的全部字幕</option><option value="selection" data-agent-en="Only currently selected subtitles (fixed at authorization)" data-agent-zh="仅限当前选中的字幕（授权时固定）">仅限当前选中的字幕（授权时固定）</option></select></label>
+    <fieldset class="agent-bridge-permissions"><legend data-agent-en="Allowed actions (optional)" data-agent-zh="允许的操作（可不选）">允许的操作（可不选）</legend>
+      <label><input type="checkbox" value="replace_text"> <span data-agent-zh="修改字幕文字" data-agent-en="Edit subtitle text">修改字幕文字</span></label><label><input type="checkbox" value="set_color"> <span data-agent-zh="设置颜色" data-agent-en="Set color">设置颜色</span></label><label><input type="checkbox" value="add_review"> <span data-agent-zh="添加复核标记" data-agent-en="Add review marker">添加复核标记</span></label><label><input type="checkbox" value="add_marker"> <span data-agent-zh="添加标记" data-agent-en="Add marker">添加标记</span></label><label><input type="checkbox" value="add_gap"> <span data-agent-zh="建议空隙" data-agent-en="Suggest gap">建议空隙</span></label><label><input type="checkbox" value="bind_sticker"> <span data-agent-zh="绑定表情包" data-agent-en="Bind sticker">绑定表情包</span></label><label><input type="checkbox" value="notify"> <span data-agent-zh="发送通知" data-agent-en="Send notifications">发送通知</span></label>
+    </fieldset>
+    <div class="actions">
+      <button type="submit" class="primary" data-agent-en="Authorize this window" data-agent-zh="授权此窗口">授权此窗口</button>
+      <button type="button" id="agent-bridge-edit-cancel" hidden>保留当前授权</button>
+    </div>
+  </form>
+  <p id="agent-bridge-status" role="status"></p>
+  <p id="agent-bridge-task-status" role="status"></p>
+  <div class="actions"><button type="button" id="agent-bridge-task-open" disabled data-agent-en="Send task" data-agent-zh="发送任务">发送任务</button><button type="button" id="agent-bridge-task-cancel" disabled data-agent-en="Cancel task" data-agent-zh="取消任务">取消任务</button><button type="button" id="agent-bridge-records" data-agent-en="Show records" data-agent-zh="查看记录">查看记录</button></div>
+  <div id="agent-bridge-record-list"></div>
+  <div class="actions"><button type="button" id="agent-bridge-retry" hidden data-agent-en="Retry revocation" data-agent-zh="重试撤销">重试撤销</button></div>
+  <div id="agent-bridge-grant" hidden>
+    <div class="agent-bridge-details">
+      <div class="agent-bridge-heading">
+        <strong>当前授权</strong>
+        <span id="agent-bridge-timer" role="timer" aria-live="off"></span>
+      </div>
+      <p id="agent-bridge-grant-summary"></p>
+      <p id="agent-bridge-client"></p>
+      <div class="actions">
+        <button type="button" id="agent-bridge-renew">重新授权…</button>
+        <button type="button" id="agent-bridge-revoke" data-agent-en="Revoke access" data-agent-zh="撤销授权">撤销授权</button>
+      </div>
+    </div>
+    <form id="agent-bridge-mcp">
+      <label for="agent-bridge-mcp-code">MCP 连接码</label>
+      <div class="actions">
+        <input id="agent-bridge-mcp-code" type="text" autocomplete="off" spellcheck="false" maxlength="24" placeholder="XXXXX-XXXXX" aria-describedby="agent-bridge-mcp-hint">
+        <button type="submit" class="primary" id="agent-bridge-mcp-link">连接 MCP</button>
+      </div>
+      <p id="agent-bridge-mcp-hint">核对上方授权范围，只输入你在可信客户端调用 get_context 或 get_task 得到的连接码。请勿把批准码或配对凭据发到聊天里。</p>
+      <p id="agent-bridge-mcp-status" role="status"></p>
+    </form>
+    <details id="agent-bridge-legacy">
+      <summary>其他本机客户端的配对凭据</summary>
+      <label><span data-agent-en="Pairing credential (share only with a trusted agent)" data-agent-zh="配对凭据（仅提供给你信任的 Agent）">配对凭据（仅提供给你信任的 Agent）</span>
+        <textarea id="agent-bridge-pairing" readonly rows="3" spellcheck="false"></textarea>
+      </label>
+      <div class="actions"><button type="button" id="agent-bridge-copy" data-agent-en="Copy credential" data-agent-zh="复制配对凭据">复制配对凭据</button></div>
+    </details>
+  </div>
+</dialog>
+<div class="agent-bridge-notice" hidden><strong id="agent-bridge-notice-source"></strong><span id="agent-bridge-notification" role="status" aria-live="polite"></span><button type="button" id="agent-bridge-dismiss" data-agent-en="Dismiss" data-agent-zh="关闭">关闭</button></div>
+<dialog class="modal agent-bridge-task" id="agent-bridge-task-dialog" aria-labelledby="agent-bridge-task-title">
+  <div class="dialog-heading">
+    <h3 id="agent-bridge-task-title" data-agent-en="Send selected subtitles to external AI" data-agent-zh="将选中字幕交给外部 AI">将选中字幕交给外部 AI</h3>
+    <button type="button" id="agent-bridge-task-close" class="dialog-dismiss-button" aria-label="关闭" data-tooltip-focus data-dialog-close>×</button>
+  </div>
+  <form id="agent-bridge-task-form">
+    <label><span data-agent-en="Instructions" data-agent-zh="任务要求">任务要求</span><textarea id="agent-bridge-prompt" autofocus maxlength="2000" required></textarea></label>
+    <p id="agent-bridge-task-error" role="status"></p>
+    <div class="actions"><button type="submit" data-agent-en="Send" data-agent-zh="发送">发送</button></div>
+  </form>
 </dialog>
 
 <!-- 可拖动的非模态静音空隙工具窗 -->
@@ -350,6 +486,11 @@ __WAVEFORM_CSS__
       <span>扫描静音</span>
       <small>只替换静音检测结果，保留对齐和手工调整</small>
     </button>
+    <div class="gap-remove-inline-action text-cut-entry">
+      <button type="button" id="text-cut-manage" class="gap-remove-inline-button" aria-haspopup="dialog"
+        aria-controls="text-cut-panel" aria-expanded="false">按词剪切</button>
+      <small>查找填充词或自定义词语</small>
+    </div>
     <div class="gap-remove-list" id="gap-remove-list" aria-live="polite">尚未扫描空隙。</div>
     <footer class="gap-remove-panel-footer">
       <button type="button" id="gap-remove-fill-entire">填满空隙</button>
@@ -359,6 +500,49 @@ __WAVEFORM_CSS__
       </div>
     </footer>
   </div>
+</aside>
+
+<!-- 独立的非模态文字剪切窗口；与静音空隙共用投影但不是其子节点。 -->
+<aside class="gap-remove-panel text-cut-panel" id="text-cut-panel" role="dialog" aria-modal="false"
+  aria-hidden="true" aria-labelledby="text-cut-title">
+  <header class="gap-remove-panel-header" id="text-cut-drag-handle">
+    <div class="gap-remove-heading">
+      <span class="gap-remove-eyebrow">波形处理</span>
+      <h3 id="text-cut-title">按词剪切</h3>
+    </div>
+    <button type="button" id="text-cut-close" class="gap-remove-close" title="关闭（Esc）" aria-label="关闭（Esc）">×</button>
+  </header>
+  <div class="text-cut-search">
+    <div class="text-cut-preset-bar">
+      <label class="text-cut-preset"><input id="text-cut-preset" type="checkbox" checked aria-describedby="text-cut-preset-terms"> 使用填充词预设</label>
+      <small id="text-cut-preset-terms" data-word-project-content></small>
+    </div>
+    <label for="text-cut-custom">自定义词语（用逗号分隔）</label>
+    <div class="text-cut-search-bar">
+      <input id="text-cut-custom" type="text" placeholder="例如：这个，怎么说" maxlength="1000">
+      <button type="button" id="text-cut-scan" class="gap-remove-inline-button">查找候选</button>
+    </div>
+  </div>
+  <div class="text-cut-matches">
+    <div class="text-cut-matches-heading">
+      <span>文字剪切候选</span>
+      <span>仅处理勾选的词</span>
+    </div>
+    <div class="text-cut-scroll">
+      <p id="text-cut-empty">查找后，可逐处定位、试听，再选择要剪切的词。</p>
+      <div id="text-cut-results" aria-label="文字剪切候选"></div>
+    </div>
+  </div>
+  <footer class="text-cut-footer">
+    <div class="text-cut-summary">
+      <p id="text-cut-status" role="status"></p>
+      <p id="text-cut-selected" aria-live="polite"></p>
+    </div>
+    <div class="text-cut-actions">
+      <button id="text-cut-clear" type="button" class="gap-remove-inline-button" disabled>仅清除文字剪切</button>
+      <button id="text-cut-apply" type="button" class="gap-remove-inline-button" disabled>为选中词创建空隙</button>
+    </div>
+  </footer>
 </aside>
 
 <aside id="audio-processing-panel" class="gap-remove-panel audio-processing-panel" role="dialog" aria-modal="false" aria-hidden="true" aria-labelledby="audio-processing-title">
@@ -1093,7 +1277,32 @@ __WAVEFORM_CSS__
   </section>
 </div>
 
-<section class="editor-settings-panel editor-settings-window" id="project-settings-panel" role="dialog" aria-modal="false" aria-label="工程设置" aria-hidden="true"><header class="editor-settings-window-header" id="project-settings-drag-handle"><span class="editor-settings-window-title">工程设置</span><button type="button" class="editor-settings-window-close" id="project-settings-close" title="关闭（Esc）" aria-label="关闭工程设置窗口">×</button></header><div class="editor-settings-window-body"><nav class="editor-settings-nav" role="tablist" aria-orientation="vertical" aria-label="工程设置分区"><input type="search" id="project-settings-search" class="editor-settings-search" placeholder="搜索设置…" aria-label="搜索设置（跨全局设置与工程设置）"><div class="editor-settings-nav-group-label" aria-hidden="true">基础</div><button type="button" class="editor-settings-nav-tab" id="editor-settings-tab-timebase" role="tab" data-settings-tab="timebase" aria-selected="false" aria-controls="editor-settings-page-timebase" tabindex="-1">时间与语言</button><div class="editor-settings-nav-group-label" aria-hidden="true">字幕</div><button type="button" class="editor-settings-nav-tab" id="editor-settings-tab-subtitle-style" role="tab" data-settings-tab="subtitle-style" aria-selected="false" aria-controls="editor-settings-page-subtitle-style" tabindex="-1">字幕样式</button><button type="button" class="editor-settings-nav-tab" id="editor-settings-tab-project-tracks" role="tab" data-settings-tab="project-tracks" aria-selected="false" aria-controls="editor-settings-page-project-tracks" tabindex="-1">字幕轨道</button><button type="button" class="editor-settings-nav-tab" id="editor-settings-tab-multi-subtitle" role="tab" data-settings-tab="multi-subtitle" aria-selected="false" aria-controls="editor-settings-page-multi-subtitle" tabindex="-1">双语字幕</button><div class="editor-settings-nav-group-label" aria-hidden="true">功能</div><button type="button" class="editor-settings-nav-tab" id="editor-settings-tab-project-color" role="tab" data-settings-tab="project-color" aria-selected="false" aria-controls="editor-settings-page-project-color" tabindex="-1">颜色与说话人</button><button type="button" class="editor-settings-nav-tab" id="editor-settings-tab-project-sticker" role="tab" data-settings-tab="project-sticker" aria-selected="false" aria-controls="editor-settings-page-project-sticker" tabindex="-1">表情包</button></nav><div class="editor-settings-pages"><div class="editor-settings-page" id="editor-settings-page-timebase" role="tabpanel" aria-labelledby="editor-settings-tab-timebase" hidden>
+<section class="editor-settings-panel editor-settings-window" id="project-settings-panel" role="dialog" aria-modal="false" aria-label="工程设置" aria-hidden="true"><header class="editor-settings-window-header" id="project-settings-drag-handle"><span class="editor-settings-window-title">工程设置</span><button type="button" class="editor-settings-window-close" id="project-settings-close" title="关闭（Esc）" aria-label="关闭工程设置窗口">×</button></header><div class="editor-settings-window-body"><nav class="editor-settings-nav" role="tablist" aria-orientation="vertical" aria-label="工程设置分区"><input type="search" id="project-settings-search" class="editor-settings-search" placeholder="搜索设置…" aria-label="搜索设置（跨全局设置与工程设置）"><div class="editor-settings-nav-group-label" aria-hidden="true">基础</div><button type="button" class="editor-settings-nav-tab" id="editor-settings-tab-timebase" role="tab" data-settings-tab="timebase" aria-selected="false" aria-controls="editor-settings-page-timebase" tabindex="-1">时间与语言</button><div class="editor-settings-nav-group-label" aria-hidden="true">字幕</div><button type="button" class="editor-settings-nav-tab" id="editor-settings-tab-subtitle-style" role="tab" data-settings-tab="subtitle-style" aria-selected="false" aria-controls="editor-settings-page-subtitle-style" tabindex="-1">字幕样式</button><button type="button" class="editor-settings-nav-tab" id="editor-settings-tab-project-tracks" role="tab" data-settings-tab="project-tracks" aria-selected="false" aria-controls="editor-settings-page-project-tracks" tabindex="-1">字幕轨道</button><button type="button" class="editor-settings-nav-tab" id="editor-settings-tab-multi-subtitle" role="tab" data-settings-tab="multi-subtitle" aria-selected="false" aria-controls="editor-settings-page-multi-subtitle" tabindex="-1">双语字幕</button><div class="editor-settings-nav-group-label" aria-hidden="true">功能</div><button type="button" class="editor-settings-nav-tab" id="editor-settings-tab-project-color" role="tab" data-settings-tab="project-color" aria-selected="false" aria-controls="editor-settings-page-project-color" tabindex="-1">颜色与说话人</button><button type="button" class="editor-settings-nav-tab" id="editor-settings-tab-project-sticker" role="tab" data-settings-tab="project-sticker" aria-selected="false" aria-controls="editor-settings-page-project-sticker" tabindex="-1">表情包</button>
+<button type="button" class="editor-settings-nav-tab" id="editor-settings-tab-project-ai" role="tab" data-settings-tab="project-ai" aria-selected="false" aria-controls="editor-settings-page-project-ai" tabindex="-1">AI 上下文</button></nav>
+<div class="editor-settings-pages">
+<div class="editor-settings-page" id="editor-settings-page-project-ai" role="tabpanel" aria-labelledby="editor-settings-tab-project-ai" hidden>
+  <span class="editor-settings-group-heading">本片的 AI 上下文</span>
+  <div class="editor-settings-group">
+    <div class="editor-settings-sub-group project-ai-fields">
+      <p class="editor-settings-hint">以下内容随工程保存，分享工程时会一起提供。请勿填写密钥等敏感信息。</p>
+      <label class="editor-settings-field"><span>主题与背景</span>
+        <textarea id="project-ai-topic" rows="2" maxlength="2000" placeholder="例如，面向剪辑初学者的达芬奇教程"></textarea>
+      </label>
+      <label class="editor-settings-field"><span>人名、热词与固定译法</span>
+        <textarea id="project-ai-glossary" rows="4" maxlength="2000" placeholder="每行一个，可以写成 误写 → 正确写法"></textarea>
+      </label>
+      <label class="editor-settings-field"><span>语气与格式</span>
+        <textarea id="project-ai-style" rows="2" maxlength="2000" placeholder="例如，保留口语和中英文间的空格"></textarea>
+      </label>
+      <label class="editor-settings-field"><span>本片要求</span>
+        <textarea id="project-ai-notes" rows="2" maxlength="2000" placeholder="例如，片头引用的原话保持不变"></textarea>
+      </label>
+      <label class="toggle editor-settings-item"><input type="checkbox" id="project-ai-share"> 本次打开工程时，向内置 AI 提供这些资料</label>
+      <small class="editor-settings-hint">仅随内置 AI 文字请求发送。临时转写、字词对齐和外部 AI 不会自动收到。重新打开工程需再次勾选。</small>
+    </div>
+  </div>
+</div>
+<div class="editor-settings-page" id="editor-settings-page-timebase" role="tabpanel" aria-labelledby="editor-settings-tab-timebase" hidden>
 
   <div class="editor-settings-group">
     <div class="editor-settings-sub-group">
@@ -1241,6 +1450,33 @@ __WAVEFORM_CSS__
 
 </div></div>
 <div class="editor-settings-page" id="editor-settings-page-subtitle-style" role="tabpanel" aria-labelledby="editor-settings-tab-subtitle-style" hidden>
+
+  <div class="editor-settings-group" id="html-subtitle-style">
+    <label class="toggle editor-settings-item"><input type="checkbox" id="html-subtitle-enabled"> HTML 字幕模式</label>
+    <fieldset disabled>
+      <legend>HTML 字幕样式</legend>
+      <div class="html-subtitle-style-grid">
+        <label>套用预设 <select name="preset"><option value="">选择预设</option></select></label>
+        <label>字体 <input type="text" data-html-style="font" maxlength="128" placeholder="系统默认"></label>
+        <label>字号（1080p） <input type="number" data-html-style="size" step="1"></label>
+        <label>文本对齐 <select data-html-style="align"><option value="left">左对齐</option><option value="center">居中</option><option value="right">右对齐</option></select></label>
+        <label>水平中心（%） <input type="number" data-html-style="x" step="1"></label>
+        <label>底边位置（%） <input type="number" data-html-style="y" step="1"></label>
+        <label>字幕框宽度（%） <input type="number" data-html-style="width" step="1"></label>
+        <label>背景圆角（1080p） <input type="number" data-html-style="radius" step="1"></label>
+        <label>文字颜色 <input type="color" data-html-style="color"></label>
+        <label>背景颜色 <input type="color" data-html-style="background"></label>
+        <label>背景不透明度（%） <input type="number" data-html-style="opacity" step="1"></label>
+        <label class="toggle"><input type="checkbox" data-html-style="bold"> 粗体</label>
+      </div>
+      <label class="html-subtitle-image">导入背景图 <input type="file" accept="image/png,image/jpeg,image/webp"></label>
+      <output aria-live="polite"></output>
+      <div class="html-subtitle-actions">
+        <button type="button" data-remove-image disabled>移除背景图</button>
+        <button type="button" data-export-png>导出当前字幕 PNG</button>
+      </div>
+    </fieldset>
+  </div>
 
   <span class="editor-settings-group-heading" id="ass-preview-mode-title">ASS 字幕模式</span>
   <div class="editor-settings-group ass-preview-mode-group" role="group" aria-labelledby="ass-preview-mode-title">
@@ -1469,7 +1705,7 @@ __WAVEFORM_CSS__
       在导出的字幕开头加上说话人。只影响导出后的字幕，不会改动工程里的字幕文本。
     </small>
     </div></div><div class="editor-settings-page" id="editor-settings-page-project-sticker" role="tabpanel" aria-labelledby="editor-settings-tab-project-sticker" hidden><span class="editor-settings-group-heading" id="project-sticker-root-title">表情包目录</span>
-<div class="editor-settings-group" role="group" aria-labelledby="project-sticker-root-title"><div class="editor-settings-sub-group"><label class="toggle editor-settings-item"><input type="checkbox" id="project-sticker-root-override"> 覆盖默认文件夹</label><label class="editor-settings-item" for="project-sticker-root-input">工程目录</label><div class="sticker-root-controls"><input type="text" id="project-sticker-root-input" placeholder="输入绝对路径" autocomplete="off" aria-describedby="project-sticker-root-status"><button type="button" id="project-sticker-root-read">应用</button></div><p class="editor-settings-hint" id="project-sticker-root-status" role="status" aria-live="polite"></p><small class="editor-settings-hint">关闭覆盖时使用<button type="button" class="editor-settings-inline-action" data-settings-page="sticker" title="打开全局设置的表情包页">全局默认目录</button>，不把默认路径写入工程。</small></div></div>
+<div class="editor-settings-group" role="group" aria-labelledby="project-sticker-root-title"><div class="editor-settings-sub-group"><label class="toggle editor-settings-item"><input type="checkbox" id="project-sticker-root-override"> 覆盖默认文件夹</label><label class="editor-settings-item" for="project-sticker-root-input">工程目录</label><div class="sticker-root-controls"><input type="text" id="project-sticker-root-input" placeholder="输入绝对路径" autocomplete="off" aria-describedby="project-sticker-root-status"><button type="button" id="project-sticker-root-browse" hidden>选择文件夹…</button><button type="button" id="project-sticker-root-read">应用</button></div><p class="editor-settings-hint" id="project-sticker-root-status" role="status" aria-live="polite"></p><small class="editor-settings-hint">关闭覆盖时使用<button type="button" class="editor-settings-inline-action" data-settings-page="sticker" title="打开全局设置的表情包页">全局默认目录</button>，不把默认路径写入工程。</small></div></div>
 </div>
 </div></div></section>
 <section class="editor-settings-panel editor-settings-window" id="editor-settings-panel" role="dialog" aria-modal="false" aria-label="全局设置" aria-hidden="true">
@@ -1539,7 +1775,7 @@ __WAVEFORM_CSS__
     <label class="editor-settings-item">
       消息提示显示位置
       <select id="editor-toast-position">
-        <option value="top-center">上方</option>
+        <option value="top-center">正上方</option>
         <option value="top-right">右上方</option>
         <option value="bottom-right">右下方</option>
       </select>
@@ -1549,8 +1785,14 @@ __WAVEFORM_CSS__
   <div class="editor-settings-group" role="group" aria-labelledby="interface-language-title">
     <div class="editor-settings-sub-group">
       <div class="editor-settings-item interface-language-row">
-        <span>显示语言</span>
-        <button type="button" id="language-toggle" class="language-toggle" title="Switch to English">🌐English</button>
+        <label for="language-toggle">显示语言</label>
+        <select id="language-toggle" class="language-toggle">
+          <option value="system">跟随系统</option>
+          <option value="zh" lang="zh-CN">简体中文</option>
+          <option value="zh-TW" lang="zh-TW">繁體中文</option>
+          <option value="en" lang="en">English</option>
+          <option value="ja" lang="ja">日本語</option>
+        </select>
       </div>
     </div>
   </div>
@@ -1558,14 +1800,18 @@ __WAVEFORM_CSS__
   <div class="editor-settings-page" id="editor-settings-page-shortcuts" role="tabpanel" aria-labelledby="editor-settings-tab-shortcuts" hidden>
     <div class="shortcut-settings">
       <div class="shortcut-settings-filter">
-        <input type="search" id="shortcuts-filter" placeholder="过滤操作名称或快捷键…" aria-label="过滤快捷键" autocomplete="off" spellcheck="false">
+        <div class="shortcut-search">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/></svg>
+          <input type="search" id="shortcuts-filter" placeholder="过滤操作名称或快捷键…" aria-label="过滤快捷键" autocomplete="off" spellcheck="false">
+          <button type="button" id="shortcuts-filter-clear" aria-label="清空过滤" title="清空过滤">×</button>
+        </div>
         <button type="button" id="shortcuts-key-search" aria-pressed="false">按键检索</button>
-        <button type="button" id="shortcuts-filter-clear">清空过滤</button>
       </div>
-      <p class="editor-settings-hint">点击按键按钮，再按下新的单键或组合键；Esc 取消录入。更改立即保存到当前浏览器。</p>
-      <p class="editor-settings-hint">文本输入、弹窗确认 / 取消及鼠标修饰键保持原有行为。快捷键可能被系统或浏览器截获，设置成功不代表一定能收到；刷新键可能刷新页面。</p>
-      <div class="shortcut-settings-actions"><button type="button" id="shortcuts-reset">恢复全部默认快捷键</button></div>
-      <p id="shortcuts-status" class="editor-settings-hint" role="status" aria-live="polite"></p>
+      <div class="shortcut-settings-actions">
+        <p class="editor-settings-hint">点击按键修改，点 ＋ 添加。Esc 取消录入，更改自动保存。</p>
+        <p id="shortcuts-status" class="editor-settings-hint" role="status" aria-live="polite"></p>
+        <button type="button" id="shortcuts-reset">恢复全部默认快捷键</button>
+      </div>
       <div id="shortcuts-list" class="shortcut-settings-list"></div>
     </div>
   </div>
@@ -1578,7 +1824,7 @@ __WAVEFORM_CSS__
 </div><div class="editor-settings-page" id="editor-settings-page-subtitle-color" role="tabpanel" aria-labelledby="editor-settings-tab-subtitle-color" hidden><span class="editor-settings-group-heading" id="subtitle-color-palette-title">自定义颜色</span>
 <div class="editor-settings-group subtitle-color-palette-group" id="subtitle-color-palette-settings" role="group" aria-labelledby="subtitle-color-palette-title">
     <div class="subtitle-preview-settings-fields">
-        <label class="toggle editor-settings-item" title="开启后可自定义五种字幕颜色；关闭时使用内置色值">
+        <label class="toggle editor-settings-item" title="自定义九种标记颜色，关闭后使用内置色值">
           <input type="checkbox" id="subtitle-color-palette-enabled" aria-label="自定义色值">
           自定义色值
         </label>
@@ -1604,6 +1850,22 @@ __WAVEFORM_CSS__
           <label class="subtitle-color-palette-field" data-subtitle-palette-name="blue">
             <span class="subtitle-color-palette-label"><span class="subtitle-color-palette-swatch" data-subtitle-palette-swatch="blue"></span>蓝</span>
             <span class="subtitle-color-palette-value"><input type="color" id="subtitle-color-palette-blue" data-subtitle-palette-color="blue" value="#61a7fa" aria-label="蓝字幕颜色"><input type="text" id="subtitle-color-palette-blue-hex" data-subtitle-palette-hex="blue" value="#61a7fa" maxlength="7" pattern="^#[0-9a-fA-F]{6}$" spellcheck="false" aria-label="蓝字幕颜色十六进制值"></span>
+          </label>
+          <label class="subtitle-color-palette-field" data-subtitle-palette-name="orange">
+            <span class="subtitle-color-palette-label"><span class="subtitle-color-palette-swatch" data-subtitle-palette-swatch="orange"></span>橙</span>
+            <span class="subtitle-color-palette-value"><input type="color" id="subtitle-color-palette-orange" data-subtitle-palette-color="orange" value="#f2a65a" aria-label="橙字幕颜色"><input type="text" id="subtitle-color-palette-orange-hex" data-subtitle-palette-hex="orange" value="#f2a65a" maxlength="7" pattern="^#[0-9a-fA-F]{6}$" spellcheck="false" aria-label="橙字幕颜色十六进制值"></span>
+          </label>
+          <label class="subtitle-color-palette-field" data-subtitle-palette-name="cyan">
+            <span class="subtitle-color-palette-label"><span class="subtitle-color-palette-swatch" data-subtitle-palette-swatch="cyan"></span>青</span>
+            <span class="subtitle-color-palette-value"><input type="color" id="subtitle-color-palette-cyan" data-subtitle-palette-color="cyan" value="#49c5c1" aria-label="青字幕颜色"><input type="text" id="subtitle-color-palette-cyan-hex" data-subtitle-palette-hex="cyan" value="#49c5c1" maxlength="7" pattern="^#[0-9a-fA-F]{6}$" spellcheck="false" aria-label="青字幕颜色十六进制值"></span>
+          </label>
+          <label class="subtitle-color-palette-field" data-subtitle-palette-name="magenta">
+            <span class="subtitle-color-palette-label"><span class="subtitle-color-palette-swatch" data-subtitle-palette-swatch="magenta"></span>紫红</span>
+            <span class="subtitle-color-palette-value"><input type="color" id="subtitle-color-palette-magenta" data-subtitle-palette-color="magenta" value="#d675b9" aria-label="紫红字幕颜色"><input type="text" id="subtitle-color-palette-magenta-hex" data-subtitle-palette-hex="magenta" value="#d675b9" maxlength="7" pattern="^#[0-9a-fA-F]{6}$" spellcheck="false" aria-label="紫红字幕颜色十六进制值"></span>
+          </label>
+          <label class="subtitle-color-palette-field" data-subtitle-palette-name="gray">
+            <span class="subtitle-color-palette-label"><span class="subtitle-color-palette-swatch" data-subtitle-palette-swatch="gray"></span>灰</span>
+            <span class="subtitle-color-palette-value"><input type="color" id="subtitle-color-palette-gray" data-subtitle-palette-color="gray" value="#969fab" aria-label="灰字幕颜色"><input type="text" id="subtitle-color-palette-gray-hex" data-subtitle-palette-hex="gray" value="#969fab" maxlength="7" pattern="^#[0-9a-fA-F]{6}$" spellcheck="false" aria-label="灰字幕颜色十六进制值"></span>
           </label>
           <button type="button" class="subtitle-color-palette-reset" id="subtitle-color-palette-reset">恢复默认</button>
         </div>
@@ -1649,6 +1911,16 @@ __WAVEFORM_CSS__
       <input type="checkbox" id="waveform-drag-playhead" checked> 允许拖动指针
     </label>
 <div class="editor-settings-field">
+    <label class="editor-settings-item">波形空白处拖动
+      <select id="waveform-drag-mode-setting" data-waveform-drag-mode>
+        <option value="move">移动指针</option>
+        <option value="none">拖动无操作</option>
+        <option value="range">创建选区</option>
+      </select>
+    </label>
+    <small class="editor-settings-hint">单击仍可定位。创建选区后，可从波形工具栏转写这段音频。</small>
+</div>
+    <div class="editor-settings-field">
     <label class="toggle editor-settings-item">
       <input type="checkbox" id="allow-cue-drag-overlap" aria-describedby="allow-cue-drag-overlap-hint"> 允许拖动字幕覆盖
     </label>
@@ -1959,22 +2231,98 @@ __WAVEFORM_CSS__
 <div class="sticker-background-controls" id="sticker-background-controls" hidden><label class="editor-settings-item" for="sticker-background-color">背景颜色</label><input type="color" id="sticker-background-color" class="editor-settings-item" value="#000000" title="底衬颜色"><label class="editor-settings-item" for="sticker-background-opacity">不透明度</label><input type="number" id="sticker-background-opacity" class="editor-settings-item" min="0" max="100" step="1" value="35" title="0–100%"><span class="editor-settings-item">%</span></div>
 <small class="editor-settings-hint">底衬垫在表情包图片的 contain 显示矩形上，贴纸透明区域透出底衬颜色，预览与烧录一致；开启后舞台小窗的默认阴影与圆角一并取消。</small></div></div>
 <span class="editor-settings-group-heading" id="default-sticker-root-title">默认文件夹</span>
-<div class="editor-settings-group" role="group" aria-labelledby="default-sticker-root-title"><div class="editor-settings-sub-group"><label class="editor-settings-item" for="sticker-root-input">默认目录</label><div class="sticker-root-controls"><input type="text" id="sticker-root-input" placeholder="输入绝对路径" autocomplete="off" aria-describedby="sticker-root-status"><button type="button" id="sticker-root-read">应用</button></div><p class="editor-settings-hint" id="sticker-root-status" role="status" aria-live="polite"></p><small class="editor-settings-hint">工程设置中的覆盖目录优先；清空覆盖后恢复使用默认目录。</small></div></div>
+<div class="editor-settings-group" role="group" aria-labelledby="default-sticker-root-title"><div class="editor-settings-sub-group"><label class="editor-settings-item" for="sticker-root-input">默认目录</label><div class="sticker-root-controls"><input type="text" id="sticker-root-input" placeholder="输入绝对路径" autocomplete="off" aria-describedby="sticker-root-status"><button type="button" id="sticker-root-browse" hidden>选择文件夹…</button><button type="button" id="sticker-root-read">应用</button></div><p class="editor-settings-hint" id="sticker-root-status" role="status" aria-live="polite"></p><small class="editor-settings-hint">工程设置中的覆盖目录优先；清空覆盖后恢复使用默认目录。</small></div></div>
 </div>
-  <div class="editor-settings-page" id="editor-settings-page-ai" role="tabpanel" aria-labelledby="editor-settings-tab-ai" hidden><span class="editor-settings-group-heading" id="ai-feature-title">AI 辅助</span>
-<div class="editor-settings-group" role="group" aria-labelledby="ai-feature-title"><div class="editor-settings-sub-group"><label class="toggle editor-settings-item" title="开启后，右键菜单提供「AI 处理」入口；关闭时所有 AI 入口隐藏"><input type="checkbox" id="ai-feature-toggle"> 启用 AI 功能</label>
-<small class="editor-settings-hint">供应商、模型与密钥与 Launcher 工具箱共享同一份配置，改一处两边同步；密钥保存在本机 .env，不会上传。</small></div></div>
-<span class="editor-settings-group-heading" id="ai-provider-title">供应商与模型</span>
-<div class="editor-settings-group" role="group" aria-labelledby="ai-provider-title"><div class="editor-settings-sub-group">
-<label class="editor-settings-item" for="ai-provider-select">供应商</label><select id="ai-provider-select" class="editor-settings-item"></select>
-<label class="editor-settings-item" for="ai-base-url-input">API URL</label><input type="text" id="ai-base-url-input" class="editor-settings-item" placeholder="https://api.example.com/v1" autocomplete="off" spellcheck="false">
-<label class="editor-settings-item" for="ai-model-input">模型</label><input type="text" id="ai-model-input" class="editor-settings-item" list="ai-model-datalist" placeholder="模型 ID" autocomplete="off" spellcheck="false"><datalist id="ai-model-datalist"></datalist>
-<label class="editor-settings-item" for="ai-api-key-input">API Key</label><input type="password" id="ai-api-key-input" class="editor-settings-item" placeholder="留空保持当前密钥不变" autocomplete="new-password" aria-describedby="ai-api-key-status">
-<small class="editor-settings-hint" id="ai-api-key-status" role="status" aria-live="polite"></small>
-<label class="editor-settings-item" for="ai-reasoning-select">思考强度</label><select id="ai-reasoning-select" class="editor-settings-item" aria-describedby="ai-reasoning-note"><option value="off">关闭思考</option><option value="auto">自动</option><option value="on">开启思考</option><option value="none">关闭 (none)</option><option value="minimal">极低 (minimal)</option><option value="low">低</option><option value="medium">中</option><option value="high">高</option><option value="xhigh">超高 (xhigh)</option><option value="max">最高 (max)</option></select>
-<small id="ai-reasoning-note" class="editor-settings-hint" hidden>未确认可用档位。建议选自动，手动指定可能被拒绝。</small>
-<div class="ai-settings-actions"><button type="button" id="ai-settings-save">保存设置</button><button type="button" id="ai-settings-test">测试连接</button><button type="button" id="ai-models-refresh" title="从供应商拉取可用模型列表">拉取模型</button></div>
-<p class="editor-settings-hint" id="ai-settings-status" role="status" aria-live="polite"></p></div></div>
+  <div class="editor-settings-page" id="editor-settings-page-ai" role="tabpanel" aria-labelledby="editor-settings-tab-ai" hidden>
+  <span class="editor-settings-group-heading" id="ai-feature-title">AI 辅助</span>
+  <div class="editor-settings-group" role="group" aria-labelledby="ai-feature-title"><div class="editor-settings-sub-group"><label class="toggle editor-settings-item" title="开启后显示内置 AI 处理入口；关闭不影响外部 AI 连接，停止外部访问请撤销授权"><input type="checkbox" id="ai-feature-toggle"> 启用内置 AI 功能</label>
+<small class="editor-settings-hint">开启后，点击右下角的小墨同学，可以改字幕、问用法或检查整个工程。</small>
+</div>
+    <div class="editor-settings-group agent-bridge-preferences"><label class="toggle editor-settings-item"><input type="checkbox" id="agent-bridge-review-internal"> <span data-agent-en="Review internal AI suggestions before applying" data-agent-zh="内置 AI 建议应用前核对">内置 AI 建议应用前核对</span></label><label class="toggle editor-settings-item"><input type="checkbox" id="agent-bridge-review-external"> <span data-agent-en="Review external AI suggestions before applying" data-agent-zh="外部 AI 建议应用前核对">外部 AI 建议应用前核对</span></label>
+      <p class="editor-settings-hint" data-agent-en="Color and sticker changes still require preview, and gaps still require confirmation even when review is off. Internal review applies only to supported tasks." data-agent-zh="关闭核对后，颜色和表情包仍须预览，空隙仍须确认；内置 AI 核对仅对已支持的任务生效。">关闭核对后，颜色和表情包仍须预览，空隙仍须确认；内置 AI 核对仅对已支持的任务生效。</p>
+    </div>
+  </div>
+  <details id="jev-settings" class="editor-settings-group">
+    <summary>
+      <span class="jev-symbol"><svg aria-hidden="true" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M13.5 2 4 14h7l-.5 8L20 10h-7l.5-8Z"/></svg></span>
+      <span class="jev-heading"><strong>智能判断合并</strong><span>合并相邻主字幕时，判断两句之间是否需要空格。</span></span>
+      <span class="jev-state" role="status">
+        <span id="jev-ready" hidden>已配置密钥</span>
+        <span id="jev-empty">未配置密钥</span>
+      </span>
+      <svg aria-hidden="true" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>
+    </summary>
+    <div class="jev-body">
+      <div class="jev-auto">
+        <label for="jev-auto-spacing">
+          <input type="checkbox" id="jev-auto-spacing" aria-describedby="jev-auto-description" disabled>
+          <span>合并时自动判断空格</span>
+        </label>
+        <p id="jev-auto-description">启用内置 AI 后，合并两条相邻主字幕时自动发送交界处各最多 48 个字符到所选服务，可能计费。结果直接应用，可撤销。</p>
+      </div>
+      <div class="jev-fields">
+        <div>
+          <label for="jev-provider">判断服务</label>
+          <select id="jev-provider">
+          <option value="deepseek" data-llm>DeepSeek</option>
+            <option value="bailian">阿里云百炼</option>
+            <option value="typesafe">TypeSafe Jev</option>
+          </select>
+        </div>
+        <div>
+          <label for="jev-model">模型 ID</label>
+          <input type="text" id="jev-model" value="" autocomplete="off" spellcheck="false" maxlength="84">
+        </div>
+        <div id="jev-effort" hidden>
+          <label for="jev-reasoning">思考强度</label>
+          <select id="jev-reasoning">
+          <option value="off">关闭思考</option><option value="auto">自动</option><option value="on">开启思考</option><option value="none">关闭 (none)</option><option value="minimal">极低 (minimal)</option><option value="low">低</option><option value="medium">中</option><option value="high">高</option><option value="xhigh">超高 (xhigh)</option><option value="max">最高 (max)</option>
+          </select>
+        </div>
+        <div id="jev-llm" hidden>
+          <span id="jev-llm-ready">沿用供应商地址和密钥，模型与思考强度仅用于合并。</span>
+          <span id="jev-llm-missing">请先在供应商设置中保存服务地址和密钥。</span>
+          <span id="jev-url" dir="ltr"></span>
+        </div>
+        <div id="jev-credentials" hidden>
+          <div class="jev-key-title">
+            <label for="jev-key">TypeSafe API Key</label>
+            <a id="jev-obtain" href="https://console.typesafe.ai/" target="_blank" rel="noopener noreferrer"><span>获取密钥</span><svg aria-hidden="true" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M7 17 17 7M7 7h10v10"/></svg></a>
+          </div>
+          <input id="jev-key" type="password" autocomplete="new-password" spellcheck="false" placeholder="留空保持当前密钥不变">
+        </div>
+        <div id="jev-bailian" hidden>
+          <span id="jev-reuse" hidden>沿用千问转写密钥，无需另填。</span>
+          <span id="jev-missing" hidden>请先在启动器保存千问转写密钥。</span>
+          <span id="jev-invalid" hidden>请检查千问转写密钥、地域和工作空间 ID。</span>
+        </div>
+      </div>
+      <div class="jev-actions">
+        <button id="jev-save" type="button" class="primary">保存合并设置</button>
+        <button id="jev-clear" hidden type="button" class="ghost" disabled>清除 Jev 密钥</button>
+        <span role="status" aria-live="polite">
+          <span id="jev-saved" hidden>已保存到本机</span>
+          <span id="jev-error" hidden>未能保存，请检查模型、服务地址和密钥。</span>
+        </span>
+      </div>
+      <p class="jev-usage">手动预览时，选中相邻两句，右键选择「AI 处理 → 智能判断合并」。</p>
+    </div>
+  </details>
+  <div class="editor-settings-group ai-provider-card" role="group" aria-labelledby="ai-provider-title">
+    <div class="ai-provider-heading">
+      <strong id="ai-provider-title">供应商与模型</strong>
+      <small class="editor-settings-hint">与启动器共用模型和密钥。密钥保存在本机。</small>
+    </div>
+    <div class="ai-provider-fields">
+    <div class="ai-control"><label class="editor-settings-item" for="ai-provider-select">供应商</label><select id="ai-provider-select" class="editor-settings-item"></select></div>
+    <div class="ai-control"><label class="editor-settings-item" for="ai-model-input">模型</label><input type="text" id="ai-model-input" class="editor-settings-item" list="ai-model-datalist" placeholder="模型 ID" autocomplete="off" spellcheck="false"><datalist id="ai-model-datalist"></datalist></div>
+    <div class="ai-control ai-full"><label class="editor-settings-item" for="ai-base-url-input">API URL</label><input type="text" id="ai-base-url-input" class="editor-settings-item" placeholder="https://api.example.com/v1" autocomplete="off" spellcheck="false"></div>
+    <div class="ai-control"><label class="editor-settings-item" for="ai-api-key-input">API Key</label><input type="password" id="ai-api-key-input" class="editor-settings-item" placeholder="留空保持当前密钥不变" autocomplete="new-password" aria-describedby="ai-api-key-status"><small class="editor-settings-hint" id="ai-api-key-status" role="status" aria-live="polite"></small></div>
+    <div class="ai-control"><label class="editor-settings-item" for="ai-reasoning-select">思考强度</label><select id="ai-reasoning-select" class="editor-settings-item" aria-describedby="ai-reasoning-note"><option value="off">关闭思考</option><option value="auto">自动</option><option value="on">开启思考</option><option value="none">关闭 (none)</option><option value="minimal">极低 (minimal)</option><option value="low">低</option><option value="medium">中</option><option value="high">高</option><option value="xhigh">超高 (xhigh)</option><option value="max">最高 (max)</option></select><small id="ai-reasoning-note" class="editor-settings-hint" hidden>未确认可用档位。建议选自动，手动指定可能被拒绝。</small></div>
+    </div>
+    <div class="ai-settings-actions"><button type="button" id="ai-settings-save">保存设置</button><button type="button" id="ai-settings-test">测试连接</button><button type="button" id="ai-models-refresh" title="从供应商拉取可用模型列表">拉取模型</button></div>
+    <p class="editor-settings-hint" id="ai-settings-status" role="status" aria-live="polite"></p>
+  </div>
 </div>
   <div class="editor-settings-page" id="editor-settings-page-easter-eggs" role="tabpanel" aria-labelledby="editor-settings-tab-easter-eggs" hidden>
 
@@ -2008,9 +2356,12 @@ __WAVEFORM_CSS__
           </label>
         </div>
       </div>
-      <label class="toggle editor-settings-item" title="手动合并字幕时，在波形接缝处显示火花并播放音效">
-        <input type="checkbox" id="merge-forge-effect" checked> 合并铸造特效
-      </label>
+      <div class="editor-settings-toggle-group">
+        <label class="toggle editor-settings-item" title="手动合并字幕时，在波形接缝处显示火花并播放音效">
+          <input type="checkbox" id="merge-forge-effect" checked aria-describedby="merge-forge-hint"> 字幕铁匠
+        </label>
+        <small class="editor-settings-hint" id="merge-forge-hint">手动合并字幕时，在波形接缝处显示火花并播放音效</small>
+      </div>
     </div>
   </div>
   </div>
@@ -2271,8 +2622,8 @@ __WAVEFORM_CSS__
   <footer class="ass-style-window-footer">
     <div class="ass-style-library-notes">
       <span id="ass-style-library-path-hint">样式库将根据打开方式保存。</span>
-      <span id="ass-style-project-hint" role="status" hidden>工程内修改，未同步到用户级配置</span>
-        <button type="button" id="ass-style-project-update" hidden>用样式库更新</button>
+      <span id="ass-style-project-hint" role="status" hidden></span>
+      <button type="button" id="ass-style-project-update" hidden>用样式库更新</button>
     </div>
     <div class="ass-style-library-actions">
       <button type="button" id="ass-style-export-library">导出样式库</button>
@@ -2337,6 +2688,7 @@ __WAVEFORM_CSS__
   <div class="player-wrap">
     <div class="player-stage">
       __MEDIA_HTML__
+      <canvas id="html-subtitle-layer" aria-hidden="true" hidden></canvas>
       <img id="ass-stage-frame" class="ass-stage-frame" alt="ASS 暂停实际画面" hidden>
       <span id="ass-stage-status" class="ass-stage-status" hidden></span>
           <div class="player-empty" id="player-empty">拖入工程、媒体或 SRT/LRC 字幕开始编辑</div>
@@ -2549,6 +2901,17 @@ __WAVEFORM_CSS__
         </div>
       </div>
       <div class="waveform-toolbar-controls">
+      <div class="speech-range-tools">
+        <select id="waveform-drag-mode" data-waveform-drag-mode aria-label="波形空白处拖动" title="波形空白处拖动">
+          <option value="move">移动指针</option>
+          <option value="none">拖动无操作</option>
+          <option value="range">创建选区</option>
+        </select>
+        <div id="speech-range-actions" hidden>
+          <button type="button" id="speech-range-transcribe" aria-haspopup="dialog" aria-controls="speech-range-dialog"><span>转写选区</span> <span id="speech-range-duration"></span></button>
+          <button type="button" id="speech-range-clear" title="清除选区 (Esc)" aria-label="清除选区">×</button>
+        </div>
+      </div>
       <span class="waveform-mode-switch" role="group" aria-label="波形显示模式">
         <button type="button" data-waveform-mode="multi">多行</button>
         <button type="button" data-waveform-mode="basic">单行</button>
@@ -2625,7 +2988,7 @@ __WAVEFORM_CSS__
       </div>
       <input type="search" id="search" placeholder="过滤字幕" autocomplete="off">
       <div class="dropdown color-filter-dropdown" id="color-filter-dropdown">
-        <button type="button" id="color-filter-btn" hidden title="按颜色过滤显示的字幕" aria-expanded="false" aria-controls="color-filter-menu">🎨</button>
+        <button type="button" id="color-filter-btn" hidden title="按说话人或颜色筛选字幕" aria-expanded="false" aria-controls="color-filter-menu">🎨</button>
         <div class="dropdown-menu color-filter-menu" id="color-filter-menu" role="menu"></div>
       </div>
       <span class="info cue-list-count">显示 <b id="visible-count">0</b> / <b id="total-count">0</b></span>
@@ -2868,6 +3231,9 @@ __WAVEFORM_CSS__
             <option value="trim">修剪前后空白</option>
             <option value="wrap">左右添加字符</option>
             <option value="convertChineseNumbers">文字转数字</option>
+            <option value="spaceChineseEnglish">中西文间距</option>
+            <option value="collapseSpaces">合并多余空格</option>
+            <option value="punctuationWidth">统一全角／半角标点</option>
             <option value="capitalize">首字母大写</option>
             <option value="stripMarkdown">去除格式符号</option>
           </select>
@@ -2936,39 +3302,53 @@ __WAVEFORM_CSS__
 </div>
 
 <!-- AI 文本任务的提示词设置：留空使用内置预设，自定义内容保存在本机浏览器。 -->
-<div class="modal-mask" id="ai-prompts-modal">
-  <div class="modal" role="dialog" aria-modal="true"
-       aria-labelledby="ai-prompts-title" aria-describedby="ai-prompts-description">
+<dialog class="modal" id="ai-prompts-modal" aria-labelledby="ai-prompts-title" aria-describedby="ai-prompts-description">
+  <div class="dialog-heading">
     <h3 id="ai-prompts-title">AI 提示词设置</h3>
-    <p class="modal-desc" id="ai-prompts-description">
-      自定义提示词保存在本机浏览器。运行使用该提示词的 AI 文本任务时，它会随请求发送给所配置的 AI 供应商。留空时使用内置预设。
-    </p>
-    <div class="ai-prompts-fields">
-      <div class="ai-prompts-field">
-        <label for="ai-prompt-bold">加粗关键词</label>
-        <textarea id="ai-prompt-bold" rows="3" placeholder="留空使用内置加粗预设提示词" spellcheck="false"></textarea>
-      </div>
-      <div class="ai-prompts-field">
-        <label for="ai-prompt-translate">翻译为副字幕</label>
-        <textarea id="ai-prompt-translate" rows="3" placeholder="留空使用内置翻译预设提示词" spellcheck="false"></textarea>
-      </div>
-      <div class="ai-prompts-field">
-        <label for="ai-prompt-emoji">Emoji 点缀</label>
-        <textarea id="ai-prompt-emoji" rows="3" placeholder="留空使用内置 Emoji 预设提示词" spellcheck="false"></textarea>
-      </div>
+    <button type="button" id="ai-prompts-close" class="dialog-dismiss-button" aria-label="关闭" data-tooltip-focus data-dialog-close>×</button>
+  </div>
+  <p class="modal-desc" id="ai-prompts-description">
+    自定义提示词保存在本机浏览器。运行使用该提示词的 AI 文本任务时，它会随请求发送给所配置的 AI 供应商。留空时使用内置预设。
+  </p>
+  <div class="ai-prompts-fields">
+    <div class="ai-prompts-field">
+      <label for="ai-prompt-bold">加粗关键词</label>
+      <textarea id="ai-prompt-bold" rows="3" placeholder="留空使用内置加粗预设提示词" spellcheck="false"></textarea>
     </div>
-    <div class="actions">
-      <button type="button" id="ai-prompts-reset">恢复默认</button>
-      <button type="button" id="ai-prompts-cancel">取消</button>
-      <button type="button" id="ai-prompts-save" class="primary">保存</button>
+    <div class="ai-prompts-field">
+      <label for="ai-prompt-translate">翻译为副字幕</label>
+      <textarea id="ai-prompt-translate" rows="3" placeholder="留空使用内置翻译预设提示词" spellcheck="false"></textarea>
+    </div>
+    <div class="ai-prompts-field">
+      <label for="ai-prompt-emoji">Emoji 点缀</label>
+      <textarea id="ai-prompt-emoji" rows="3" placeholder="留空使用内置 Emoji 预设提示词" spellcheck="false"></textarea>
     </div>
   </div>
-</div>
+  <div class="actions">
+    <button type="button" id="ai-prompts-reset">恢复默认</button>
+    <button type="button" id="ai-prompts-cancel">取消</button>
+    <button type="button" id="ai-prompts-save" class="primary">保存</button>
+  </div>
+</dialog>
+
+<dialog id="protocol-link-dialog" class="modal protocol-link-dialog" aria-labelledby="protocol-link-title"
+        aria-describedby="protocol-link-message protocol-link-file">
+  <h3 id="protocol-link-title">MAW 工程链接</h3>
+  <p id="protocol-link-message" class="modal-desc" role="status"></p>
+  <code id="protocol-link-file"></code>
+  <div class="actions">
+    <button type="button" id="protocol-link-cancel" autofocus>取消</button>
+    <button type="button" id="protocol-link-open" class="primary">打开工程</button>
+  </div>
+</dialog>
 
 <!-- 支持调整字幕行结构并预览字词时间码映射的纯文本编辑 MVP。 -->
 <dialog id="subtitle-time-offset-dialog" class="subtitle-time-offset-dialog" aria-labelledby="subtitle-time-offset-title">
   <form id="subtitle-time-offset-form" class="subtitle-time-offset-form">
-    <h3 id="subtitle-time-offset-title">调整字幕时间</h3>
+    <div class="dialog-heading">
+      <h3 id="subtitle-time-offset-title">调整字幕时间</h3>
+      <button type="button" id="subtitle-time-offset-close" class="dialog-dismiss-button" aria-label="关闭" data-tooltip-focus data-dialog-close>×</button>
+    </div>
     <p>对选中的字幕整体平移时间范围；正数后移，负数前移。越出媒体范围或挤占其它字幕时会整批拒绝。</p>
     <label for="subtitle-time-offset-ms">偏移量（ms）</label>
     <input type="number" id="subtitle-time-offset-ms" step="1" value="0" inputmode="numeric">
@@ -2988,7 +3368,10 @@ __WAVEFORM_CSS__
   </div>
 </dialog>
 <dialog id="word-conversion-dialog" class="modal word-conversion-dialog" aria-labelledby="word-conversion-title" aria-describedby="word-conversion-description word-conversion-guidance word-conversion-undo">
-  <h3 id="word-conversion-title">字词拆成字幕</h3>
+  <div class="dialog-heading">
+    <h3 id="word-conversion-title">字词拆成字幕</h3>
+    <button type="button" id="word-conversion-close" class="dialog-dismiss-button" aria-label="关闭" data-tooltip-focus data-dialog-close>×</button>
+  </div>
   <p id="word-conversion-description" class="word-conversion-description">此操作会使用字词时间码来生成拆碎后的字幕块，将完整的句子变成一个一个单词逐个显示。</p>
   <p id="word-conversion-guidance" class="word-conversion-description">请确认你需要这个效果再使用。</p>
   <p id="word-conversion-undo" class="word-conversion-description">如果不满意可以撤销，或者多选字幕块后重新合并。</p>
@@ -3104,7 +3487,7 @@ __WAVEFORM_CSS__
 
 <!-- 表情包选择 modal -->
 <div class="modal-mask" id="sticker-modal">
-  <div class="modal" style="width: 720px;">
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="sticker-modal-title" style="width: 720px;">
     <h3 id="sticker-modal-title">分配表情包</h3>
     <input type="text" id="sticker-filter" placeholder="按文件名过滤..." autocomplete="off">
     <div class="sticker-grid" id="sticker-grid"></div>
@@ -3117,7 +3500,7 @@ __WAVEFORM_CSS__
 
 <!-- 表情包预览 modal -->
 <div class="modal-mask" id="sticker-preview-modal">
-  <div class="sticker-preview">
+  <div class="sticker-preview" role="dialog" aria-modal="true" aria-labelledby="sticker-preview-name">
     <img id="sticker-preview-img" alt="">
     <div id="sticker-preview-name" style="color: #aaa; font-size: 12px;"></div>
     <div style="display: flex; gap: 8px;">
@@ -3208,28 +3591,214 @@ __WAVEFORM_CSS__
   </div>
 </div>
 
-<!-- AI 后台任务进度：非阻塞浮条，任务进行中不阻碍继续编辑；完成后自动收起 -->
-<div class="ai-task-tray">
-<div class="ai-task-progress" id="ai-task-progress" hidden role="status" aria-live="polite">
-  <div class="ai-task-progress-header">
-    <span class="ai-task-progress-label" id="ai-task-progress-label">AI 任务…</span>
-    <button type="button" class="ai-task-progress-retry" id="ai-task-progress-retry" hidden>重新连接</button>
-    <button type="button" class="ai-task-progress-cancel" id="ai-task-progress-cancel" title="取消此 AI 任务" aria-label="取消此 AI 任务">✕</button>
+<dialog id="ai-activity" class="modal" aria-labelledby="ai-activity-title">
+  <div class="dialog-heading">
+    <h3 id="ai-activity-title">AI 处理记录</h3>
+    <button type="button" id="ai-usage-toggle" aria-pressed="false" aria-controls="ai-activity-list">Token 与费用</button>
+    <button type="button" id="ai-activity-close" class="dialog-dismiss-button" aria-label="关闭" data-dialog-close>×</button>
   </div>
-  <div class="ai-task-progress-row">
-    <progress id="ai-task-progress-bar" max="100" value="0"></progress>
-    <span id="ai-task-progress-percent">0%</span>
+  <p class="activity-note">仅保留本次打开工程后的记录。点击条目可定位字幕。</p>
+  <div id="ai-activity-list" data-ai-preview-content></div>
+</dialog>
+<div id="moy-dock">
+  <div id="moy-bubbles">
+    <div id="ai-task-progress" class="ai-task-progress" hidden role="status" aria-live="polite">
+      <span class="moy-thinking" aria-hidden="true"><i></i><i></i><i></i></span>
+      <span id="ai-task-progress-label">AI 任务…</span>
+      <span id="ai-task-progress-percent"></span>
+      <progress id="ai-task-progress-bar" aria-labelledby="ai-task-progress-label" max="100"></progress>
+      <span id="ai-task-progress-model" data-ai-preview-content></span>
+      <button type="button" id="ai-task-progress-retry" hidden>重新连接</button>
+      <button type="button" id="ai-task-progress-cancel" title="取消此 AI 任务" aria-label="取消此 AI 任务"></button>
+    </div>
+    <div id="ai-preview-entry" hidden>
+      <button type="button" id="ai-preview-open" aria-haspopup="dialog" aria-controls="ai-preview-dialog">
+        <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="10"/><path d="m5 10 3 3 7-7"/></svg>
+        <span id="ai-preview-ready" role="status" aria-live="polite"></span>
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m6 3 5 5-5 5"/></svg>
+      </button>
+    </div>
+  </div>
+  <button type="button" id="moy-assistant" hidden aria-label="AI 助手 小墨同学" aria-expanded="false" aria-haspopup="dialog" aria-controls="moy-dialog">
+    <img width="60" height="60" src="assets/moy-idea.webp" alt="" draggable="false">
+  </button>
+</div>
+<div class="modal" id="moy-dialog" hidden role="dialog" aria-modal="false" aria-labelledby="moy-title">
+  <header class="moy-top">
+    <svg class="moy-spark" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 2Q11 9 18 10Q11 11 10 18Q9 11 2 10Q9 9 10 2ZM18 14Q18.5 17.5 22 18Q18.5 18.5 18 22Q17.5 18.5 14 18Q17.5 17.5 18 14Z"/></svg>
+    <h3 id="moy-title">AI 助手 小墨同学</h3>
+    <button type="button" id="moy-activity" aria-label="AI 处理记录" data-tooltip-focus aria-controls="ai-activity" aria-haspopup="dialog">
+      <svg class="toolbar-button-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 2v4h4M2 6a6 6 0 1 1 .7 5M8 5v3l2 1.5"/></svg>
+    </button>
+    <button type="button" id="moy-context" aria-label="工程设置中的 AI 上下文" data-tooltip-focus>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/></svg>
+    </button>
+    <button type="button" id="moy-settings" aria-label="AI 设置" data-tooltip-focus>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m10 2-.7 2.8-2 .9L4.5 5 2.5 8.5 4.6 11v2L2.5 15.5l2 3.5 2.8-.7 2 .9L10 22h4l.7-2.8 2-.9 2.8.7 2-3.5-2.1-2.5v-2l2.1-2.5-2-3.5-2.8.7-2-.9L14 2Z"/><circle cx="12" cy="12" r="3.4"/></svg>
+    </button>
+    <button type="button" id="moy-close" aria-label="关闭" data-tooltip-focus>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>
+    </button>
+  </header>
+  <div class="moy-body">
+    <div class="moy-tabs" role="group" aria-label="助手模式">
+      <button type="button" data-moy-mode="edit" aria-pressed="true">改字幕</button>
+      <button type="button" data-moy-mode="chat" aria-pressed="false">问一问</button>
+      <button type="button" data-moy-mode="combo" aria-pressed="false">组合处理</button>
+      <button type="button" data-moy-mode="check" aria-pressed="false">全盘检查</button>
+    </div>
+    <div class="moy-scope">
+      <strong id="moy-count"></strong>
+      <p id="moy-excerpt" data-ai-preview-content></p>
+    </div>
+    <section id="moy-check" hidden>
+      <div class="spoken-tabs">
+        <button type="button" id="mc-general" aria-pressed="true">字幕检查</button>
+        <button type="button" id="mc-spoken" aria-pressed="false">口播整理与打标</button>
+      </div>
+      <div id="mc-inspect">
+        <div class="mc-head">
+          <div><strong id="mc-summary"></strong><p class="moy-note" id="mc-count"></p></div>
+          <button type="button" id="mc-rescan">重新检查</button>
+        </div>
+        <div id="mc-filters" role="group" aria-label="按问题筛选"></div>
+        <p id="mc-advice" class="moy-note"></p>
+        <div id="mc-results" data-ai-preview-content></div>
+        <div class="mc-actions">
+          <button type="button" id="mc-more" hidden>显示更多</button>
+          <button type="button" id="mc-clean" hidden>预览空格修正</button>
+          <button type="button" id="mc-filler" hidden>只删口癖文字</button>
+          <button type="button" id="mc-gap" hidden>连同声音移除</button>
+          <button type="button" id="mc-mark" hidden>批量标记</button>
+          <button type="button" id="mc-review" hidden>查看 AI 建议</button>
+        </div>
+        <div class="mc-proof">
+          <div class="mc-head">
+            <strong id="mc-progress" role="status"></strong>
+            <button type="button" id="mc-run" class="primary">AI 全文校对</button>
+          </div>
+          <p class="moy-note" id="mc-privacy">点击后分批发送主轨字幕文字，检查错字和专名。可能计费，不发送媒体。</p>
+          <p id="mc-error" role="alert"></p>
+        </div>
+      </div>
+      <div id="spoken-panel" hidden>
+        <div id="spoken-options">
+          <div class="mc-head">
+            <strong id="spoken-count"></strong>
+            <select id="spoken-scope" aria-label="分析范围">
+              <option value="all">全部主字幕</option><option value="selection">当前选区</option>
+            </select>
+          </div>
+          <div id="spoken-modes">
+            <label><input type="checkbox" value="cleanup" checked>口播整理</label>
+            <label><input type="checkbox" value="chapter" checked>章节</label>
+            <label><input type="checkbox" value="key" checked>重点</label>
+            <label><input type="checkbox" value="highlight" checked>精彩片段</label>
+          </div>
+          <p class="moy-note">结合上下文找口癖、重复和重录，给重要内容拟定标记。只分批发送范围内启用的主字幕文字，可能计费。</p>
+        </div>
+        <div class="mc-head">
+          <span id="spoken-progress" role="status"></span>
+          <div class="spoken-controls">
+            <button type="button" id="spoken-config" hidden aria-controls="spoken-options">调整范围</button>
+            <button type="button" id="spoken-run">开始分析</button>
+          </div>
+        </div>
+        <p id="spoken-error" role="alert"></p>
+        <div id="spoken-report" hidden>
+          <div class="mc-head">
+            <strong id="spoken-summary"></strong>
+            <select id="spoken-method" aria-label="口播清理方式">
+              <option value="text">只删文字</option><option value="gap">连同声音移除</option>
+            </select>
+          </div>
+          <p class="moy-note" id="spoken-note"></p>
+          <div id="spoken-list" data-ai-preview-content></div>
+          <div class="mc-head">
+            <label><input type="checkbox" id="spoken-all">全选建议</label>
+            <button type="button" id="spoken-review">核对选中建议</button>
+          </div>
+        </div>
+      </div>
+    </section>
+    <section id="moy-chat" hidden>
+      <div id="moy-examples">
+        <button type="button">如何拆分字幕？</button>
+        <button type="button">怎么配置千问 API Key？</button>
+        <button type="button">如何恢复草稿？</button>
+      </div>
+      <div id="moy-messages" role="log" aria-live="polite" data-ai-preview-content></div>
+      <button type="button" hidden id="moy-clear-chat">清空对话</button>
+    </section>
+    <section id="moy-edit">
+      <div class="moy-quick">
+        <button type="button" data-moy-run="ai-proofread"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 18 9 3l6 13M5 12h8"/><path class="moy-accent" d="m13 19 3 3 6-7"/></svg>校对错字</button>
+        <button type="button" data-moy-run="ai-suggest-split"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5H3v6h6zM15 5h6v6h-6zM9 15H3v5h6zM15 15h6v5h-6z"/><path class="moy-accent" d="M12 2v3m0 3v3m0 3v3m0 3v2"/></svg>拆分字幕</button>
+        <button type="button" data-moy-run="ai-terms"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 13 13 3h8v8L11 21a2 2 0 0 1-3 0l-5-5a2 2 0 0 1 0-3Z"/><path class="moy-accent" d="M18 8a2 2 0 1 1-4 0 2 2 0 1 1 4 0Z"/></svg>专名统一（本地）</button>
+        <button type="button" data-moy-run="ai-bold"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4h7a3.5 3.5 0 0 1 0 7H6zm0 7h8a3.5 3.5 0 0 1 0 7H6z"/><path class="moy-accent" d="M4 22h16"/></svg>加粗关键词</button>
+        <button type="button" data-moy-run="ai-translate"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 5h12M8 2v3m3 0q0 7-8 11M5 9l6 6"/><path class="moy-accent" d="M12 21l5-12 5 12m-8-4h6"/></svg>翻译到副轨</button>
+        <button type="button" data-moy-run="align"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6v12M7 9v6m10-6v6m4-9v12"/><path class="moy-accent" d="M12 3v18"/></svg>补字词时间码</button>
+        <button type="button" data-moy-run="external"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 4H4v16h16v-6"/><path class="moy-accent" d="M13 3h8v8M21 3 10 14"/></svg>交给外部 AI…</button>
+      </div>
+    </section>
+    <section id="moy-combo" hidden>
+      <div class="moy-presets"><select id="moy-preset" aria-label="工作流预设"><option value="">选择工作流预设</option></select>
+        <button type="button" id="moy-preset-save">存为预设</button>
+      </div>
+      <div class="moy-presets" id="moy-save-fields" hidden>
+        <input id="moy-preset-name" type="text" placeholder="预设名称" maxlength="64" aria-label="预设名称">
+        <button type="button" id="moy-preset-confirm">保存</button>
+      </div>
+      <div class="moy-options">
+        <label><input type="checkbox" id="moy-proofread" checked> 校对</label>
+        <label><input type="checkbox" id="moy-resegment"> 自然断句</label>
+        <label><input type="checkbox" id="moy-bold"> 关键词加粗</label>
+      </div>
+      <label id="moy-max-field" hidden>每句最多字数（0 表示不限）<input type="number" id="moy-max" min="0" step="1" value="0"></label>
+      <p class="moy-note">与启动器共用预设。按句核对改动，涉及拆分或合并的句子一起应用。</p>
+    </section>
+    <label class="moy-input"><span id="moy-question-label">也可以输入修改要求</span>
+      <textarea id="moy-input" rows="3" maxlength="2000" aria-labelledby="moy-question-label"></textarea>
+    </label>
+    <p id="moy-status" role="status"></p>
+    <div class="actions">
+      <button type="button" id="moy-model" title="AI 设置"><span id="moy-model-name" data-ai-preview-content></span></button>
+      <button type="button" id="moy-submit" class="primary" aria-label="发送" data-tooltip-focus>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" stroke="none" d="M21.8 2.2a1 1 0 0 0-1.08-.16L2.5 10a1 1 0 0 0 .08 1.88l6.12 2.04 8.57-7.2-7.15 8.64 2.05 6.06a1 1 0 0 0 1.87.08l7.94-18.24a1 1 0 0 0-.18-1.06Z"/></svg>
+      </button>
+    </div>
+    <p class="moy-note" id="moy-disclosure"></p>
   </div>
 </div>
-<div class="ai-preview-entry" id="ai-preview-entry" hidden>
-  <span id="ai-preview-ready" role="status" aria-live="polite"></span>
-  <button type="button" id="ai-preview-open" aria-haspopup="dialog" aria-controls="ai-preview-dialog">查看建议</button>
-</div>
-</div>
-
+<dialog class="modal" id="speech-range-dialog" aria-labelledby="speech-range-title">
+  <form class="speech-range-form" id="speech-range-form">
+    <div class="dialog-heading">
+      <h3 id="speech-range-title">临时转写</h3>
+      <button type="button" id="speech-range-close" class="dialog-dismiss-button" aria-label="关闭" data-tooltip-focus data-dialog-close>×</button>
+    </div>
+    <div class="speech-range-times">
+      <label>起点（秒）<input type="number" required step="0.001" min="0" id="speech-range-start" autofocus></label>
+      <label>终点（秒）<input type="number" required step="0.001" min="0" id="speech-range-end"></label>
+    </div>
+    <label>转写服务与模型<select id="speech-range-model" required></select></label>
+    <label id="speech-range-terms-field">热词（每行一个）<textarea id="speech-range-terms" rows="3" maxlength="4096"></textarea></label>
+    <label>写入位置<select id="speech-range-track">
+      <option value="main">主字幕轨</option>
+      <option value="overlay">叠加字幕轨</option>
+    </select></label>
+    <p class="modal-hint" id="speech-range-overlaps"></p>
+    <p class="modal-desc" id="speech-range-note"></p>
+    <p class="modal-hint" id="speech-range-status" role="status"></p>
+    <div class="actions">
+      <button type="button" id="speech-range-cancel">取消</button>
+      <button type="submit" class="primary" id="speech-range-submit">开始转写</button>
+    </div>
+  </form>
+</dialog>
 <dialog class="modal ai-preview-dialog" id="ai-preview-dialog" aria-labelledby="ai-preview-title" aria-describedby="ai-preview-hint">
   <div class="ai-preview-header">
     <h3 id="ai-preview-title">AI 建议</h3>
+    <button type="button" id="ai-preview-save" hidden title="保存当前建议到本机，后续编辑会自动更新。丢弃或全部应用后删除。">存到本机</button>
     <button type="button" id="ai-preview-close" autofocus>稍后查看</button>
   </div>
   <p class="modal-desc" id="ai-preview-hint">检查并编辑建议，再应用勾选的字幕。关闭窗口会保留建议。</p>

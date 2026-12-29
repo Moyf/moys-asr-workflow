@@ -14,12 +14,11 @@ import { createProjectSpeaker, updateProjectSpeaker, bindProjectSpeakerShortcut,
 export let MaweSpeakerLabels;
 import { MAWE_I18N } from '../../shared/editor-i18n.js';
 import { getPreviewGeometry, getSubtitleAppearance, applySubtitleAppearance } from './editor-appearance.js';
-import { rebuildEditorColorPalette } from './editor-colors.js';
 import { AsrEditorUtils } from '../../shared/editor-utils.js';
 
 export function initMaweSpeakerLabels() {
   const global = typeof window !== 'undefined' ? window : globalThis;
-  const ui = (zh, en) => MAWE_I18N?.language === 'en' ? en : zh;
+  const ui = (zh, en) => MAWE_I18N?.language === 'en' ? en : (MAWE_I18N?.translateText?.(zh) ?? zh);
 
 
   const speakerLabelUndoColors = new Set();
@@ -158,12 +157,11 @@ export function initMaweSpeakerLabels() {
       : text;
   }
 
-  function runSpeakerCommand(label, operation) {
-    const result = MaweCommands.run(label, operation,
-      { captureView: true, invalidate: { cueList: true, waveform: 'full', preview: 'update' } });
-    if (MaweColors?.rebuildEditorColorPalette) rebuildEditorColorPalette();
-    MaweSpeakerManager?.sync?.();
-    return result;
+  function runSpeakerCommand(label, operation, speakers = {}) {
+    // Speaker metadata never changes cue order, timings or the editor's color palette.
+    // Shortcut and palette-size changes only affect controls synced by invalidate().
+    return MaweCommands.run(label, operation, { captureView: true, annotationOnly: 'speaker',
+      invalidate: speakers ? { cueListPatch: { speakers }, preview: 'update' } : {} });
   }
 
   function assignIdentity(refs, identity) {
@@ -180,19 +178,19 @@ export function initMaweSpeakerLabels() {
   }
 
   function updateIdentity(identity, patch) {
-    return runSpeakerCommand('修改说话人', () => updateProjectSpeaker(MaweBoot.DATA, identity, patch));
+    return runSpeakerCommand('修改说话人', () => updateProjectSpeaker(MaweBoot.DATA, identity, patch), { identity });
   }
 
   function bindShortcut(slot, identity) {
-    return runSpeakerCommand('设置说话人快捷键', () => bindProjectSpeakerShortcut(MaweBoot.DATA, slot, identity));
+    return runSpeakerCommand('设置说话人快捷键', () => bindProjectSpeakerShortcut(MaweBoot.DATA, slot, identity), null);
   }
 
   function setAnnotationMode(mode) {
-    return runSpeakerCommand('切换颜色用途', () => setProjectAnnotationMode(MaweBoot.DATA, mode));
+    return runSpeakerCommand('切换颜色用途', () => setProjectAnnotationMode(MaweBoot.DATA, mode), { modeChanged: true });
   }
 
   function setPaletteSize(size) {
-    return runSpeakerCommand('切换五色或九色', () => setProjectPaletteSize(MaweBoot.DATA, size));
+    return runSpeakerCommand('切换五色或九色', () => setProjectPaletteSize(MaweBoot.DATA, size), null);
   }
 
   function assignShortcut(refs, slot) {

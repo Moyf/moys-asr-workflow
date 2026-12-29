@@ -1,0 +1,3 @@
+/* P1 快照仍有旧的标签外边距和内联提示，分段选项的布局由正式 Launcher 提供。 */
+.revised #matchModeTitle { margin: 0; }
+.revised .toolbox-page .manuscript-source .workspace-file { margin-top: 0; }

@@ -9,11 +9,17 @@ from pathlib import Path
 import tempfile
 from threading import Lock
 
+from maw.file_mutex import file_mutex
+
 
 class RecentProjects:
     LIMIT = 30
 
-    def __init__(self, path: Path, editor_history: Callable[[], list[dict]] | None = None):
+    def __init__(
+        self, path: Path, editor_history: Callable[[], list[dict]] | None = None,
+        *, editor_settings: Path | None = None,
+    ):
+        self.editor_settings = editor_settings
         self.editor_history = editor_history
         self.path = path
         self.lock = Lock()
@@ -64,15 +70,27 @@ class RecentProjects:
                 entries[self._key(path)] = {**item, "openedAt": ""}
         return entries
 
-    def _save(self, value: dict) -> None:
-        self.path.parent.mkdir(parents=True, exist_ok=True)
+    def _editor_settings(self) -> dict:
+        if self.editor_settings is None:
+            return {}
+        try:
+            value = json.loads(self.editor_settings.read_text(encoding="utf-8"))
+        except FileNotFoundError:
+            return {"version": 1}
+        if not isinstance(value, dict):
+            raise ValueError("Invalid editor settings")
+        return value
+
+    @staticmethod
+    def _save(path: Path, value: dict) -> None:
+        path.parent.mkdir(parents=True, exist_ok=True)
         temporary = None
         try:
-            with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", newline="\n", dir=self.path.parent, delete=False) as stream:
+            with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", newline="\n", dir=path.parent, delete=False) as stream:
                 temporary = Path(stream.name)
                 json.dump(value, stream, ensure_ascii=False, indent=2)
                 stream.write("\n")
-            temporary.replace(self.path)
+            temporary.replace(path)
         finally:
             # Only our short-lived temporary file is removed, never a user project.
             if temporary is not None and temporary.exists():
@@ -91,7 +109,22 @@ class RecentProjects:
             except (OSError, ValueError):
                 exists = False
             entries.append({**entry, "exists": exists})
-        return {"ok": True, "enabled": value["enabled"], "entries": entries, "limit": RecentProjects.LIMIT}
+        # Only the editor can confirm that a project was opened. A transcription
+        # can put a different, never-opened project at the top of the merged list.
+        last = next(iter(editor), None)
+        last_path = ""
+        if value["enabled"] and last and last not in value.get("hiddenEditor", ()):
+            project = editor[last]
+            if project.get("exists") is not False and Path(project["path"]).is_file():
+                last_path = project["path"]
+        try:
+            reopen = self._editor_settings().get("auto_open_last_project") is not False
+        except (OSError, ValueError):
+            reopen = False
+        return {
+            "ok": True, "enabled": value["enabled"], "entries": entries, "limit": self.LIMIT,
+            "reopenLast": reopen, "lastEditedPath": last_path,
+        }
 
     def get(self) -> dict:
         with self.lock:
@@ -99,11 +132,23 @@ class RecentProjects:
             return self._payload(value, self._editor_entries() if value["enabled"] else {})
 
     def update(self, payload: dict) -> dict:
-        with self.lock:
+        with self.lock, file_mutex(self.path.with_suffix(".lock"), timeout=5):
             value = self._load()
             action = payload.get("action")
             editor = self._editor_entries()
-            hidden = set(value.get("hiddenEditor", [])).intersection(editor)
+            # A detached desktop Editor does not load the Launcher's merged
+            # history. Its empty view must not erase tombstones owned by Launcher.
+            hidden = set(value.get("hiddenEditor", []))
+            if action == "reopenLast":
+                path = self.editor_settings
+                if not value["enabled"] or path is None or not isinstance(payload.get("enabled"), bool):
+                    raise ValueError("Invalid reopen preference")
+                # Use the editor's lock and preserve workspaces and all unrelated settings.
+                with file_mutex(path.with_suffix(".lock"), timeout=5):
+                    settings = self._editor_settings()
+                    settings["auto_open_last_project"] = payload["enabled"]
+                    self._save(path, settings)
+                return self._payload(value, editor)
             if action == "enabled":
                 if not isinstance(payload.get("enabled"), bool):
                     raise ValueError("enabled must be a boolean")
@@ -111,7 +156,7 @@ class RecentProjects:
             elif action == "clear":
                 value["entries"] = []
                 hidden.update(editor)
-            elif action in {"remember", "relocate", "remove"}:
+            elif action in {"remember", "opened", "relocate", "remove"}:
                 raw = payload.get("path")
                 if not isinstance(raw, str) or not raw.strip():
                     raise ValueError("Project path is required")
@@ -137,11 +182,13 @@ class RecentProjects:
                         value["entries"] = [entry for entry in value["entries"] if entry["path"] != old and os.path.normcase(entry["path"]) != key]
                         value["entries"].insert(0, {"path": str(path), "openedAt": original["openedAt"]})
                     elif value["enabled"]:
+                        if action == "opened":
+                            hidden.discard(self._key(str(path)))
                         value["entries"] = [entry for entry in value["entries"] if os.path.normcase(entry["path"]) != key]
                         value["entries"].insert(0, {"path": str(path), "openedAt": datetime.now(timezone.utc).isoformat()})
                         value["entries"] = value["entries"][:self.LIMIT]
             else:
                 raise ValueError("Unknown recent project action")
-            value["hiddenEditor"] = sorted(hidden.intersection(editor))
-            self._save(value)
+            value["hiddenEditor"] = sorted(hidden.intersection(editor) if self.editor_history else hidden)
+            self._save(self.path, value)
             return self._payload(value, editor)

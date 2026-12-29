@@ -60,6 +60,9 @@ test('saved text evidence distinguishes matching cue IDs across tracks and check
   cue.text = '';
   assert.equal(differs('en'), true);
   assert.equal(differs('missing'), false);
+  for (const hint of [undefined, null, {}, -1, 0.5, NaN, { trackId: 'en', index: -1 }, { trackId: 'en', index: 99 }]) {
+    assert.equal(state.savedCueTextDiffers(hint), false);
+  }
   assert.equal(differs('overlay'), false);
   overlay.text = 'new title';
   assert.equal(differs('overlay'), true);
@@ -78,9 +81,13 @@ test('saved text evidence distinguishes matching cue IDs across tracks and check
   assert.equal(differs('en', 1), false);
   en.segments.reverse();
   assert.equal(state.hasProjectChanges(), false);
-  overlay.end -= 50;
-  assert.equal(differs('overlay'), false);
-  assert.equal(state.hasProjectChanges(), true);
+  for (const [key, value] of [['end', overlay.end - 50], ['style', 'changed'], ['custom_overlay', { changed: true }]]) {
+    const previous = overlay[key];
+    overlay[key] = value;
+    assert.equal(differs('overlay'), false);
+    assert.equal(state.hasProjectChanges(), true);
+    if (previous === undefined) delete overlay[key]; else overlay[key] = previous;
+  }
   state.beginProjectSession();
   cue.text = 'other project';
   assert.equal(differs('en'), false);
@@ -110,16 +117,21 @@ test('the main text evidence stays unavailable until a valid new checkpoint is e
 test('only the current project load can release saving, and replacement cancels registered media work', () => {
   const state = loadState();
   let cancelled = 0;
-  const stop = state.observeProjectLoad(() => cancelled++);
+  const finished = [];
+  const stop = state.observeProjectLoad(() => cancelled++, () => finished.push(state.projectLoadGeneration));
   const old = state.beginProjectLoad();
   const next = state.beginProjectLoad();
   state.finishProjectLoad(old);
+  assert.deepEqual(finished, []);
   assert.equal(state.projectLoadPending, true);
   state.finishProjectLoad(next);
+  state.finishProjectLoad(next);
+  assert.deepEqual(finished, [next]);
   assert.equal(state.projectLoadPending, false);
   assert.equal(cancelled, 2);
   stop();
-  state.beginProjectLoad();
+  state.finishProjectLoad(state.beginProjectLoad());
+  assert.deepEqual(finished, [next]);
   assert.equal(cancelled, 2);
 });
 
@@ -407,4 +419,46 @@ test('changes flag writes notify on dirty transitions only, and markSaved stays 
   assert.equal(events, 2, 'clearing bookkeeping on save must not fire the dirty event');
   Object.assign(state.changes, { markersDirty: true, projectImportDirty: true });
   assert.equal(events, 4, 'bulk assignment must go through the same notify path');
+});
+
+
+test('a compact receipt compares same-length edits and ignores reordered object keys', () => {
+  const project = runtimeProject([{ id: 'one', text: '旧字' }]);
+  const state = loadState(project);
+  const cue = projectModel.getMainTrack(project).segments[0];
+  project.vendor = JSON.parse('{"__proto__":{"value":1},"codes":[1,2]}');
+  const sent = state.projectCheckpoint();
+  cue.text = '新字';
+  state.noteSavedSegments(sent);
+  state.markSaved();
+  assert.equal(state.hasProjectChanges(), true);
+  cue.text = '旧字';
+  project.vendor = JSON.parse('{"codes":[1,2],"__proto__":{"value":1}}');
+  assert.equal(state.hasProjectChanges(), false);
+  project.vendor.codes.reverse();
+  assert.equal(state.hasProjectChanges(), true);
+  project.vendor.codes.reverse();
+  project.vendor.__proto__.value = 2;
+  assert.equal(state.hasProjectChanges(), true);
+  state.noteSavedSegments();
+  assert.equal(state.hasProjectChanges(), false);
+  state.noteSavedSegments(sent);
+  assert.equal(state.hasProjectChanges(), true, 'same bytes compared against a different checkpoint');
+});
+
+test('checkpoints compare nested edits, reordered extension keys and literal __proto__ fields', () => {
+  const project = runtimeProject();
+  project.vendor = JSON.parse('{"__proto__":{"enabled":true},"notes":[2,1],"future":3}');
+  const state = createEditorState(project);
+  const initial = state.projectFingerprint();
+  assert.equal(JSON.parse(initial).vendor.__proto__.enabled, true);
+  project.vendor = JSON.parse('{"future":3,"notes":[2,1],"__proto__":{"enabled":true}}');
+  assert.equal(state.hasProjectChanges(), false);
+  project.vendor.__proto__.enabled = false;
+  assert.equal(state.hasProjectChanges(), true);
+  assert.notEqual(state.projectFingerprint(), initial);
+  project.vendor.__proto__.enabled = true;
+  assert.equal(state.projectFingerprint(), initial);
+  project.vendor.notes.reverse();
+  assert.equal(state.hasProjectChanges(), true);
 });

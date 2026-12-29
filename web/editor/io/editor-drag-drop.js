@@ -23,6 +23,10 @@ export function initDragDropModule() {
     return f.type === 'application/json' || name.endsWith('.json') || name.endsWith('.mosp');
   }
 
+  function isDesktopEditor() {
+    return new URLSearchParams(window.location.search).get('maw-webview') === '1';
+  }
+
 
   function isSrtFile(f) {
     return f.name.toLowerCase().endsWith('.srt');
@@ -53,11 +57,16 @@ export function initDragDropModule() {
     return;
   }
   if (jsonFile) {
+    if (isDesktopEditor() && (files.filter(isJsonFile).length > 1 || files.filter(MaweCoreState.isMediaFile).length > 1)) {
+      MaweHint.flashHint('一次请拖入一个工程，最多搭配一个音视频文件。', 'warning');
+      return;
+    }
     if (AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments.length > 0) {
       if (MaweServerSave.hasUnsavedProjectChanges()
           && !editorDialogs.confirm('当前有未保存的改动，是否继续处理此工程文件？选择“打开工程”仍会替换当前工程。')) return;
       try {
-        const segments = await MaweLoadingProgress.parseSubtitleImportFile(jsonFile);
+        // 桌面打开工程无需在页面读文件。仅在用户选择导入副字幕时解析。
+        const segments = isDesktopEditor() ? null : await MaweLoadingProgress.parseSubtitleImportFile(jsonFile);
         if (!current()) return;
         await MaweMultiImport.showMultiSubtitleImportChoice(jsonFile, segments, {
           projectFile: jsonFile,
@@ -69,11 +78,8 @@ export function initDragDropModule() {
       return;
     }
     // 工程与媒体一起拖入时，媒体随工程自动加载，不再弹窗要求重选。
-    const opened = await MaweMultiImport.openProjectFile(jsonFile, { suppressMediaPrompt: Boolean(mediaFile) });
-    if (opened && mediaFile) {
-      finishLoading();
-      await MaweMediaLoad.loadMediaFile(mediaFile);
-    }
+    finishLoading();
+    await MaweMultiImport.openProjectFile(jsonFile, { dropped: true, mediaFile });
     return;
   }
   if (reapeaksFile && !mediaFile && !subtitleFile) {
@@ -142,6 +148,7 @@ export function initDragDropModule() {
   MaweDragDrop = Object.freeze({
     dragOverlay,
     isJsonFile,
+    isDesktopEditor,
     isSrtFile,
     isLrcFile,
     handleDroppedFiles,

@@ -2,10 +2,15 @@
 # Keep runtime/bootstrap modules before the modules that consume their exports.
 # 由 scripts/refactor-tools/split-launcher.mjs 自 launcher.js 机械切割而来；
 # 簇边界与等价性说明见 docs/logs/unversioned/2026-10-10/REFACTOR_LAUNCHER_SPLIT.md。
+shared/maw-ui-locale.js
 shared/tooltip.js
+shared/dialog-dismiss.js
+shared/window-frame.js
 launcher/i18n/launcher-strings.js
 launcher/theme/launcher-theme-keys.js
 launcher/boot/launcher-state.js
+launcher/i18n/launcher-zh-TW.js
+launcher/i18n/launcher-ja.js
 launcher/boot/launcher-mock-api.js
 launcher/i18n/launcher-labels.js
 launcher/forms/launcher-form-base.js
@@ -21,15 +26,22 @@ launcher/forms/launcher-key-probe.js
 launcher/forms/launcher-provider-language.js
 launcher/local/launcher-prepare-plan.js
 launcher/presets/launcher-presets.js
+launcher/forms/launcher-batch-settings.js
 launcher/forms/launcher-prefs-zoom.js
 launcher/forms/launcher-media-form.js
 launcher/server/launcher-media-server.js
 launcher/boot/launcher-navigation.js
 launcher/boot/launcher-onboarding.js
 launcher/boot/launcher-postprocess-ui.js
+launcher/forms/launcher-recognition.js
+launcher/forms/launcher-multi-asr.js
+launcher/boot/launcher-task-panel.js
+launcher/boot/launcher-step-progress.js
 launcher/boot/launcher-workflow-ui.js
 launcher/boot/launcher-projects-ui.js
+launcher/boot/launcher-workbench.js
 launcher/boot/launcher-settings-startup.js
+launcher/boot/launcher-background-tasks.js
 launcher/boot/launcher-notify-backend.js
 launcher/batch.js
 launcher/postprocess.js

@@ -12,6 +12,14 @@ from maw import cli
 
 
 class CliTests(unittest.TestCase):
+    def test_cli_help_examples_use_the_invoked_executable(self) -> None:
+        for exe in ("MAW-Starlight.exe", "MAW-Starlight-Portable.exe"):
+            with self.subTest(exe=exe):
+                examples = cli.build_parser(exe).format_help().split("示例:")[-1]
+                self.assertIn(f"{exe} --server 8350", examples)
+                self.assertIn(f"{exe} --inspect-subtitles", examples)
+                self.assertNotIn("MAW.exe ", examples)
+
     def test_compare_opens_one_window_with_preloaded_files_in_order(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

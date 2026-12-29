@@ -1,4 +1,4 @@
-import { assignProjectSpeaker, SPEAKER_IDENTITY_PALETTE } from './speaker-identity.js';
+import { assignProjectSpeaker, expandMainBoundCueRefs, SPEAKER_IDENTITY_PALETTE } from './speaker-identity.js';
 
 export const SPEAKER_SHORTCUT_COLORS = Object.freeze(['yellow', 'green', 'red', 'purple', 'blue', 'orange', 'cyan', 'magenta', 'gray']);
 
@@ -91,15 +91,12 @@ export function assignProjectSpeakerShortcut(project, refs, slot, options = {}) 
   const { color } = options;
   validSlot(slot);
   if (slot > (project.palette_size === 9 ? 9 : 5) || !refs.length) return false;
-  // Validate every target before creating an identity or changing a shortcut.
-  for (const ref of refs) {
-    if (!project.tracks.some(track => track.id === ref.track_id && track.segments.some(segment => segment.id === ref.segment_id))) {
-      throw new Error('Unknown subtitle reference');
-    }
-  }
   let identity = project.speaker_shortcuts?.[String(slot)];
   let created = false;
   if (!identity) {
+    // Validate before creating a slot. Existing slots already validate all refs
+    // atomically in assignProjectSpeaker, using a single track/segment index.
+    expandMainBoundCueRefs(project, refs);
     identity = createProjectSpeaker(project, { slot, color }).id;
     created = true;
   }

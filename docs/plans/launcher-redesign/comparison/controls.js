@@ -1,12 +1,12 @@
   // Keep the real Launcher controls, handlers and translated strings.
-  const directory=nav.parentElement, heading=document.createElement("h2");
+  const directory=nav.parentElement, heading=$("workspaceHeading")||document.createElement("h2");
   heading.className="workspace-heading";
   directory.prepend(heading);
   const settingsLink=$("openLlmSettings"), settingsHome=settingsLink.parentElement;
-  const compareButtons=[$("openTranscriptCompare"),$("openTimestampCompare")];
+  const compareButtons=window.p2Preview?[]:[$("openTranscriptCompare"),$("openTimestampCompare")];
   const fieldRows=Array.from($("toolboxPanel").querySelectorAll('button[id^="pick"]')).filter(b=>b.closest('.path-row,.input-action-row'));
   const originalPicker = $("pickToolboxInput").cloneNode(true);
-  const checkboxesInPanels=Array.from(slot.querySelectorAll('label.check-field > input[type="checkbox"]')).filter(el=>el!==pinToggle);
+  const checkboxesInPanels=window.p2Preview?[]:Array.from(slot.querySelectorAll('label.check-field > input[type="checkbox"]')).filter(el=>el!==pinToggle);
   const originalRoles=new Map(checkboxesInPanels.map(el=>[el,el.getAttribute("role")]));
   const panelSymbol=id=>{
     const svg=document.createElementNS("http://www.w3.org/2000/svg","svg");
@@ -16,11 +16,11 @@
   };
   const modelLabel=document.createElement("h3");
   modelLabel.className="model-heading";
-  titleRow.before(modelLabel);
+  if(!window.p2Preview)titleRow.before(modelLabel);
   const modelIcon=panelSymbol("brain");
   const info=llmPanel.querySelector(".toolbox-panel-hint");
   const holder=info.nextElementSibling;
-  const llmCopy={ai_cleanup:"cleanup",proofread:"proofread",resegment:"resegment",translate_en:"translate",translate_zh:"translate",custom:"custom"};
+  const llmCopy={combo:"combo",ai_cleanup:"cleanup",proofread:"proofread",resegment:"resegment",translate_en:"translate",translate_zh:"translate",custom:"custom"};
   function renderControls(split,llm){
     heading.hidden=!split;
     modelLabel.hidden=!split;
@@ -32,6 +32,7 @@
       if(split)button.prepend(panelSymbol(i?"clock":"doc"));
     });
     for(const b of fieldRows){
+      if(window.p2Preview && b.id==="pickToolboxInput")continue;
       const control=b.closest(".path-row,.input-action-row");
       const field=control.querySelector("input");
       if(!field)continue;
@@ -61,32 +62,40 @@
       }
     }
     for(const box of checkboxesInPanels){
-      const role=split?"switch":originalRoles.get(box);
+      const inDrawer=!!box.closest("#postprocessSheetBody");
+      box.classList.toggle("auto-head-switch",inDrawer);
+      const role=split||inDrawer?"switch":originalRoles.get(box);
       if(role)box.setAttribute("role",role);else box.removeAttribute("role");
     }
     if(split){
       heading.textContent=tr(llm?"workspace_ai":"toolbox_title");
-      modelLabel.textContent=tr("workspace_model");
-      titleRow.insertBefore(modelIcon,$("postprocessProviderStatus"));
-      if(settingsLink.parentElement!==titleRow)titleRow.append(settingsLink);
-      settingsLink.replaceChildren(panelSymbol("gear"),tr("workspace_settings"));
-      settingsLink.setAttribute("aria-label",tr("toolbox_open_settings"));
-      settingsLink.setAttribute("data-tooltip-focus","");
+      if(!window.p2Preview){
+        modelLabel.textContent=tr("workspace_model");
+        titleRow.insertBefore(modelIcon,$("postprocessProviderStatus"));
+        if(settingsLink.parentElement!==titleRow)titleRow.append(settingsLink);
+        settingsLink.replaceChildren(panelSymbol("gear"),tr("workspace_settings"));
+        settingsLink.setAttribute("aria-label",tr("toolbox_open_settings"));
+        settingsLink.setAttribute("data-tooltip-focus","");
+      }
       const readOnly=document.createElement("small");
       readOnly.textContent=tr("workspace_readonly");
       summary.replaceChildren(panelSymbol("book"),tr("workspace_builtin"),readOnly);
       const note=tr("workspace_pin_hint");
       footer.dataset.title=note;pinToggle.dataset.title=note;
       pinToggle.setAttribute("aria-description",note);
-      if(info.previousElementSibling!==null)llmPanel.prepend(info);
-      info.textContent=tr("workspace_"+(llmCopy[currentOperation]||"custom"));
+      if(!window.p2Preview){
+        if(info.previousElementSibling!==null)llmPanel.prepend(info);
+        info.textContent=tr("workspace_"+(llmCopy[currentOperation]||"custom"));
+      }
     }else{
-      if(settingsLink.parentElement!==settingsHome)settingsHome.append(settingsLink);
-      settingsLink.textContent=tr("toolbox_open_settings");
-      settingsLink.removeAttribute("aria-label");settingsLink.removeAttribute("data-tooltip-focus");
-      modelIcon.remove();
+      if(!window.p2Preview){
+        if(settingsLink.parentElement!==settingsHome)settingsHome.append(settingsLink);
+        settingsLink.textContent=tr("toolbox_open_settings");
+        settingsLink.removeAttribute("aria-label");settingsLink.removeAttribute("data-tooltip-focus");
+        modelIcon.remove();
+      }
       pinToggle.removeAttribute("aria-description");
       if(info.nextElementSibling!==holder)holder.before(info);
-      info.textContent=tr("toolbox_llm_hint");
+      info.textContent=tr(currentStep && llm ? "workspace_"+(llmCopy[currentOperation]||"custom") : "toolbox_llm_hint");
     }
   }

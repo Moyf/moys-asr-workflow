@@ -1,5 +1,6 @@
 // 工程属性设置：从活动工程读取的 assMode / 导出说话人标签 / 主字幕拆分模式
 // 覆盖，由共享偏好对象上的访问器读写。
+import { syncProjectAiContext } from '../ai/editor-project-context.js';
 import { MaweBoot } from '../boot/editor-boot.js';
 import { refreshMergeJoinModeHint } from '../cues/editor-split-mode.js';
 import { MaweStickerRoot } from '../io/editor-sticker-root.js';
@@ -33,6 +34,7 @@ function updateTrackControls() {
 
 function updateControls() {
   updateTrackControls();
+  syncProjectAiContext();
   MaweAssManagerWiring?.syncAssModeControl?.();
   if (MaweDom.exportSpeakerLabelsToggle) MaweDom.exportSpeakerLabelsToggle.checked = MaweSettings.EDITOR_SETTINGS.exportSpeakerLabels;
   refreshMergeJoinModeHint();

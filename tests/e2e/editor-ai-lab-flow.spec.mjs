@@ -1,0 +1,157 @@
+// Exercise the actual MAWE server, task runners, local library and ASR child.
+// Both provider protocols terminate on the synthetic loopback fixture.
+import { test, expect } from '@playwright/test';
+import { writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
+import { join } from 'node:path';
+import {
+  cleanupTempDir, disableOnboarding, findFreePort, generateWaveformPayload, generateWav,
+  importProject, makeTempDir, startServer,
+} from './helpers.mjs';
+
+let directory, editor, provider;
+const requests = [];
+const projected = page => page.evaluate(() => AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments.map(
+  ({ text, start, end, items }) => ({ text, start, end, items })));
+
+test.beforeAll(async () => {
+  directory = makeTempDir('ai-lab-integration');
+  const file = join(directory, 'lesson.mosp'), media = join(directory, 'sample.wav');
+  generateWav(media, 12);
+  const { project } = importProject({
+    media: 'sample.wav', waveform: generateWaveformPayload(12000),
+    segments: [{ id: 'first', start: 900, end: 2900, text: '试试达分奇', items: [
+      { text: '试试', start: 950, end: 1400 }, { text: '达分奇', start: 1520, end: 2800 },
+    ] }, { id: 'other', text: '未选字幕', start: 3000, end: 3900 }],
+  });
+  project.ai_context = { topic: '剪辑课程' };
+  writeFileSync(file, JSON.stringify(project));
+  provider = createServer(async (req, res) => {
+    const bytes = [];
+    for await (const part of req) bytes.push(part);
+    const body = Buffer.concat(bytes);
+    res.setHeader('Content-Type', 'application/json');
+    if (req.url === '/v1/audio/transcriptions') {
+      requests.push({ type: 'asr', size: body.length });
+      res.end(JSON.stringify({ text: '临时识别', segments: [{ start: 0.25, end: 1.75, text: '临时识别' }] }));
+      return;
+    }
+    if (req.url !== '/v1/chat/completions') { res.writeHead(404); res.end('{}'); return; }
+    const data = JSON.parse(body.toString('utf8'));
+    const [row] = JSON.parse(data.messages[1].content);
+    const type = row.atoms ? 'combo' : row.id === 'answer' ? 'chat' : 'edit';
+    requests.push({ type, model: data.model, messages: data.messages });
+    const answer = type === 'combo' ? {
+      atoms: row.atoms.map(a => ({ id: a.id, text: a.text.replace('达分奇', '达芬奇') })),
+      end_ids: row.atoms.map(a => a.id), bold: [],
+    } : { groups: [{ source_ids: [row.id], text: type === 'chat' ? '这是剪辑软件。' : '试试达芬奇' }] };
+    res.end(JSON.stringify({ choices: [{ message: { content: JSON.stringify(answer) } }] }));
+  });
+  await new Promise((resolve, reject) => {
+    provider.once('error', reject);
+    provider.listen(0, '127.0.0.1', resolve);
+  });
+  const root = 'http://127.0.0.1:' + provider.address().port + '/v1';
+  const config = join(directory, 'fixture-prefs.txt');
+  const prefs = { MAW_POSTPROCESS_LAST_PROVIDER: 'custom', MAW_POSTPROCESS_CUSTOM_BASE_URL: root,
+    MAW_POSTPROCESS_CUSTOM_MODEL: 'fixture', MAW_POSTPROCESS_CUSTOM_API_KEY: '',
+    MAW_GUI_LAST_MODEL: 'whisper-1', MAW_OPENAI_ASR_BASE_URL: root, MAW_OPENAI_ASR_API_KEY: 'local-fixture' };
+  // Keep the ASR endpoint in the environment only, as in a local proxy setup.
+  writeFileSync(config, Object.entries(prefs).filter(([k]) => k !== 'MAW_OPENAI_ASR_BASE_URL')
+    .map(([k, value]) => k + '=' + value).join('\n') + '\n');
+  editor = await startServer(file, media, await findFreePort(), {
+    readinessPath: '/api/startup-status',
+    env: { ...prefs, MAW_ENV_FILE: config, HTTP_PROXY: 'http://127.0.0.1:1', HTTPS_PROXY: 'http://127.0.0.1:1',
+      NO_PROXY: '127.0.0.1,localhost', no_proxy: '127.0.0.1,localhost' },
+  });
+});
+test.afterAll(async () => {
+  await editor?.stop();
+  if (provider) await new Promise(resolve => provider.close(resolve));
+  cleanupTempDir(directory);
+});
+test.beforeEach(async ({ page }) => {
+  requests.length = 0;
+  await disableOnboarding(page);
+  await page.addInitScript(() => {
+    localStorage.setItem('moy.asr.editor.settings.v1', JSON.stringify({
+      autoSaveProject: false, aiEnabled: true,
+    }));
+    localStorage.setItem('moy.asr.waveform.settings.v1', JSON.stringify({ mode: 'basic', visibleSeconds: 12 }));
+  });
+  await page.goto(editor.url);
+  await expect(page.locator('.waveform-cue-block').first()).toBeVisible();
+  await page.waitForFunction(() => document.getElementById('player').readyState >= 1);
+});
+
+test('chat, proofread, shared preset and timed split via the local service', async ({ page }) => {
+  const before = await projected(page);
+  await page.evaluate(() => MaweSelection.selectRange(0, 0));
+  await page.locator('#moy-assistant').click();
+  await expect(page.locator('#moy-model')).toHaveText(/.+ · fixture/);
+  await page.locator('[data-moy-mode="chat"]').click();
+  await page.locator('#moy-input').fill('什么软件？');
+  await page.locator('#moy-submit').click();
+  await expect(page.locator('#moy-messages')).toContainText('这是剪辑软件。');
+  expect(JSON.stringify(requests)).not.toContain('剪辑课程');
+  expect(await projected(page)).toEqual(before);
+  await page.locator('[data-moy-mode="edit"]').click();
+  await page.locator('#moy-context').click();
+  await page.locator('#project-ai-share').check();
+  await page.locator('#project-settings-close').click();
+  await page.locator('#moy-assistant').click();
+  await page.locator('[data-moy-mode="edit"]').click();
+  await page.locator('[data-moy-run="ai-proofread"]').click();
+  await page.locator('#ai-preview-open').click();
+  await expect(page.locator('.ai-preview-row textarea')).toHaveValue('试试达芬奇');
+  await page.locator('#ai-preview-discard').click();
+  expect(await projected(page)).toEqual(before);
+  await page.locator('#moy-assistant').click();
+  await page.locator('[data-moy-mode="combo"]').click();
+  await page.locator('#moy-resegment').check();
+  await page.locator('#moy-preset-save').click();
+  await page.locator('#moy-preset-name').fill('教学字幕');
+  await page.locator('#moy-preset-confirm').click();
+  await expect(page.locator('#moy-preset')).toHaveValue('教学字幕');
+  await page.locator('#moy-submit').click();
+  await expect(page.locator('#ai-preview-dialog')).toBeVisible();
+  expect(requests.map(r => r.type)).toEqual(['chat', 'edit', 'combo']);
+  expect(requests.map(r => r.model)).toEqual(['fixture', 'fixture', 'fixture']);
+  expect(JSON.stringify(requests)).not.toContain('未选字幕');
+  for (const r of requests.slice(1)) expect(JSON.stringify(r)).toContain('剪辑课程');
+  expect(await projected(page)).toEqual(before);
+  await page.locator('#ai-preview-select-all').check();
+  await page.locator('#ai-preview-apply').click();
+  await expect.poll(() => projected(page)).toMatchObject([
+    { text: '试试', start: 900, end: 1400 }, { text: '达芬奇', start: 1520, end: 2900,
+      items: [{ start: 1520, end: 2800, text: '达芬奇' }] }, before[1],
+  ]);
+  await page.keyboard.press('Control+z');
+  expect(await projected(page)).toEqual(before);
+});
+
+test('selected two-second clip passes through FFmpeg and the ASR subprocess', async ({ page }) => {
+  const before = await projected(page);
+  await page.locator('#waveform-drag-mode').selectOption('range');
+  const box = await page.locator('.waveform-row').first().boundingBox();
+  await page.mouse.move(box.x + box.width * 0.41, box.y + 6);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width * 0.65, box.y + 6, { steps: 6 });
+  await page.mouse.up();
+  await page.locator('#speech-range-transcribe').click();
+  await page.locator('#speech-range-start').fill('5');
+  await page.locator('#speech-range-end').fill('7');
+  const select = page.locator('#speech-range-model');
+  await expect(select.locator('option:checked')).toContainText('whisper-1');
+  expect(requests).toEqual([]);
+  await page.locator('#speech-range-submit').click();
+  await expect(page.locator('#ai-preview-dialog')).toBeVisible({ timeout: 20_000 });
+  expect(requests.map(r => r.type)).toEqual(['asr']);
+  expect(requests[0].size).toBeGreaterThan(64000);
+  expect(requests[0].size).toBeLessThan(68000);
+  expect(await projected(page)).toEqual(before);
+  await page.locator('#ai-preview-apply').click();
+  await expect.poll(() => projected(page)).toMatchObject([...before, { text: '临时识别', start: 5250, end: 6750 }]);
+  await page.keyboard.press('Control+z');
+  expect(await projected(page)).toEqual(before);
+});

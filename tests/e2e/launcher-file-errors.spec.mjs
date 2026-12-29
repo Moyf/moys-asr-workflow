@@ -14,7 +14,7 @@ for (const language of ['zh', 'en']) {
     await page.waitForFunction(() => window.MAWLauncher?.config?.postprocessProviders?.length > 0);
     if (language === 'en') {
       await page.evaluate(() => window.MAWLauncher.openSettings());
-      await page.locator('#langEn').click();
+      await page.locator('#interfaceLanguage').selectOption('en');
       await page.locator('#navTranscribe').click();
     }
     await page.evaluate(() => {
@@ -36,6 +36,22 @@ for (const language of ['zh', 'en']) {
     await page.locator('#errorNoticeCopy').click();
     expect(await page.evaluate(() => window.__reports[0])).toContain('[WinError 206] original diagnostic');
     await page.locator('#errorNotice').screenshot({ path: testInfo.outputPath(`file-path-${language}.png`) });
+    await page.evaluate(() => window.MAWLauncher.onBackendEvent({
+      type: 'error', code: 'alignment_output_incomplete', failedStep: 'alignment',
+      detail: '文件创建或写入失败：自动对齐产物已部分发布', canRetry: false,
+      originalSrtPath: 'C:/media/clip.srt', originalProjectPath: 'C:/media/clip.mosp',
+    }));
+    await expect(message).toContainText(language === 'zh' ? '请先检查输出文件夹' : 'Check the project and SRT');
+    await expect(message).not.toContainText(/重试|retry/i);
+    await expect(page.locator('#retryPostprocess')).toBeHidden();
+    await page.locator('#errorNotice').screenshot({ path: testInfo.outputPath('partial-' + language + '.png') });
+    await page.evaluate(() => window.MAWLauncher.onBackendEvent({
+      type: 'error', code: 'alignment_workspace_incomplete', failedStep: 'alignment', canRetry: false,
+    }));
+    await expect(message).toContainText(language === 'zh' ? '没有交付字幕' : 'No subtitles were delivered');
+    await expect(message).not.toContainText(/原始字幕仍可打开|open the original subtitles/i);
+    await page.locator('#errorNotice').screenshot({ path: testInfo.outputPath('workspace-' + language + '.png') });
+    await expect(page.locator('#retryPostprocess')).toBeHidden();
     await page.evaluate(() => window.MAWLauncher.onBackendEvent({
       type: 'error', code: 'intermediate_file_failed', detail: '[Errno 28] No space left on device', canRetry: true,
     }));
@@ -77,7 +93,7 @@ for (const width of [1100, 380]) {
     await completeStaticLauncherDiscovery(page);
     await page.waitForFunction(() => window.MAWLauncher?.config?.postprocessProviders?.length > 0);
     await page.evaluate(() => window.MAWLauncher.openSettings());
-    await page.locator('#langEn').click();
+    await page.locator('#interfaceLanguage').selectOption('en');
     await page.locator('#navTranscribe').click();
     await page.evaluate(() => window.MAWLauncher.onBackendEvent({
       type: 'error', code: 'intermediate_file_failed', canRetry: true,

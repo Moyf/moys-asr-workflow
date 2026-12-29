@@ -49,7 +49,52 @@ export function initMaweCueListAnchor() {
 
 
 
-  function captureCueListVisualAnchor(cueEl) {
+  const anchorRows = new WeakMap();
+  function rowsNearViewport(top, bottom) {
+    const container = MaweCoreState.container;
+    // In single-column flow the visible rows form a range. Read live children
+    // so reordering, replacement and variable heights need no index invalidation.
+    const children = container.children;
+    if (children?.length > 64 && container.lastElementChild?.classList.contains('cue')) {
+      let lo = 0, hi = children.length;
+      // The dock handle, toolbar and empty-state node precede the rows.
+      while (lo < hi && !children[lo].classList.contains('cue')) lo++;
+      while (lo < hi) {
+        const mid = (lo + hi) >>> 1;
+        const element = children[mid];
+        if (!element.classList.contains('cue')) break;
+        const rect = element.getBoundingClientRect();
+        if (!(rect.height > 0)) break;
+        if (rect.bottom <= top) lo = mid + 1;
+        else hi = mid;
+      }
+      // A filtered row, toolbar or unexpected structure keeps the old path.
+      if (lo === hi) {
+        const visible = [];
+        for (let i = lo; i < children.length; ++i) {
+          const row = children[i];
+          if (!row.classList.contains('cue')) break;
+          const rect = row.getBoundingClientRect();
+          if (rect.top >= bottom) return visible;
+          if (rect.height > 0 && !row.classList.contains('hidden')) visible.push(row);
+          if (i + 1 === children.length) return visible;
+        }
+        if (lo === children.length) return [];
+      }
+    }
+    const batches = container.querySelectorAll(':scope > .cue-list-batch');
+    if (!batches.length) return [...container.querySelectorAll('.cue:not(.hidden)')];
+    const rows = [];
+    for (const batch of batches) {
+      const bounds = batch.getBoundingClientRect();
+      if (bounds.bottom > top && bounds.top < bottom) {
+        rows.push(...batch.querySelectorAll('.cue:not(.hidden)'));
+      }
+    }
+    return rows;
+  }
+
+  function captureCueListVisualAnchor(cueEl, visibleRows = undefined) {
     if (!cueEl?.isConnected || cueEl.classList.contains('hidden')) return null;
     const { containerRect, top, bottom } = cueListVisibleBounds();
     const rect = cueEl.getBoundingClientRect();
@@ -66,13 +111,15 @@ export function initMaweCueListAnchor() {
       scrollTop: MaweCoreState.container.scrollTop,
     };
     // 锚点被删除时，优先保持附近存活字幕自己的屏幕位置。
-    const neighbors = [...MaweCoreState.container.querySelectorAll(':scope > .cue:not(.hidden)')]
+    const neighbors = (visibleRows ?? rowsNearViewport(top, bottom))
       .filter(element => element !== cueEl)
       .map(element => ({ element, rect: element.getBoundingClientRect() }))
       .filter(entry => entry.rect.height > 0 && entry.rect.bottom > top && entry.rect.top < bottom)
       .sort((a, b) => Math.abs(a.rect.top - rect.top) - Math.abs(b.rect.top - rect.top))
       .map(entry => ({ ...cueListIdentity(entry.element), top: entry.rect.top - containerRect.top + correction }));
-    return { ...anchor, neighbors };
+    const result = { ...anchor, neighbors };
+    anchorRows.set(result, cueEl);
+    return result;
   }
 
 
@@ -94,7 +141,7 @@ export function initMaweCueListAnchor() {
       || findCueListRenderAnchor(pending, { replacement: true }));
     if (pendingRow) return captureCueListVisualAnchor(pendingRow);
     const { top, bottom } = cueListVisibleBounds();
-    const candidates = [...MaweCoreState.container.querySelectorAll(':scope > .cue:not(.hidden)')];
+    const candidates = rowsNearViewport(top, bottom);
     const visible = candidates.filter(element => {
       const rect = element.getBoundingClientRect();
       return rect.height > 0 && rect.bottom > top && rect.top < bottom;
@@ -103,14 +150,21 @@ export function initMaweCueListAnchor() {
     const cue = visible.find(element => element.matches('.selected, .selected-extension')
       || element.querySelector('.selected')) || visible.find(element => element.getBoundingClientRect().top >= top)
       || visible[0];
-    return captureCueListVisualAnchor(cue) || { scrollTop: MaweCoreState.container.scrollTop };
+    return captureCueListVisualAnchor(cue, visible) || { scrollTop: MaweCoreState.container.scrollTop };
   }
 
 
 
   function findCueListRenderAnchor(anchor, { replacement = false } = {}) {
     if (!anchor?.segmentId) return null;
-    return [...MaweCoreState.container.querySelectorAll(':scope > .cue:not(.hidden)')].find(element => {
+    const cached = anchorRows.get(anchor);
+    if (!replacement && cached?.isConnected && MaweCoreState.container.contains(cached)
+        && !cached.classList.contains('hidden')) {
+      const identity = cueListIdentity(cached, anchor.kind);
+      if (identity.kind === anchor.kind && identity.trackId === anchor.trackId
+          && identity.segmentId === anchor.segmentId) return cached;
+    }
+    return [...MaweCoreState.container.querySelectorAll('.cue:not(.hidden)')].find(element => {
       const identity = cueListIdentity(element, anchor.kind);
       return identity.kind === anchor.kind && identity.trackId === anchor.trackId
         && (identity.segmentId === anchor.segmentId

@@ -1,4 +1,6 @@
+import { initEditorPreferences } from './editor-preferences.js';
 import { initMaweTooltip } from '../../shared/tooltip.js';
+import { initDialogDismissal } from '../../shared/dialog-dismiss.js';
 import { initMaweAiPreview } from '../ai/editor-ai-preview.js';
 import { initMaweAiSettings } from '../ai/editor-ai-settings.js';
 import { initMaweAiStructureTasks } from '../ai/editor-ai-structure-tasks.js';
@@ -50,6 +52,7 @@ import { initMaweDynamicExports } from '../io/editor-dynamic-exports.js';
 import { initMaweExportMenus } from '../ui/editor-export-menus.js';
 import { initMaweProjectMediaInputs } from '../io/editor-project-media-inputs.js';
 import { initMaweProjectLoad } from '../io/editor-project-load.js';
+import { initEditorProtocolLinks } from '../io/editor-protocol-links.js';
 import { initLoadingProgressModule } from '../io/editor-loading-progress.js';
 import { initMaweMultiImport } from '../io/editor-multi-import.js';
 import { initStickerRootModule } from '../io/editor-sticker-root.js';
@@ -100,6 +103,7 @@ import { initOverlaySplitMergeWiring } from '../cues/editor-wiring-overlay-split
 import { initMaweListNavigationWiring } from '../cues/editor-wiring-list-navigation.js';
 import { initMaweAssPreviewRefresh } from '../media/editor-ass-preview-refresh.js';
 import { initMaweSafeAreaGuides } from '../media/editor-safe-area-guides.js';
+import { initHtmlSubtitleStyles } from '../styles/editor-html-subtitles.js';
 import { bindMaweKeyboardGuards } from '../media/editor-wiring-keyboard-guards.js';
 import { initMaweWordTimingWiring } from '../cues/editor-wiring-word-timing.js';
 import { initMaweMediaControlsWiring } from '../media/editor-wiring-media-controls.js';
@@ -114,6 +118,7 @@ import { initMaweStickerPreviewWiring } from '../media/editor-wiring-sticker-pre
 import { initMaweExportActionsWiring } from '../io/editor-wiring-export-actions.js';
 import { initMaweBurnVideoWiring } from '../io/editor-wiring-burn-video.js';
 import { initMaweToolbarMenusWiring } from '../ui/editor-wiring-toolbar-menus.js';
+import { initExportWorkbench } from '../ui/editor-export-workbench.js';
 import { initMaweProjectInputsWiring } from '../io/editor-wiring-project-inputs.js';
 import { initMaweMediaInputsWiring } from '../media/editor-wiring-media-inputs.js';
 import { initMaweStickerRootWiring } from '../io/editor-wiring-sticker-root.js';
@@ -124,7 +129,8 @@ import { initMaweWaveformHintsWiring } from '../media/editor-wiring-waveform-hin
 import { initMaweServerEventsWiring } from '../io/editor-wiring-server-events.js';
 import { initMaweFileDropWiring } from '../io/editor-wiring-file-drop.js';
 import { initMaweStartup } from './editor-startup.js';
-import { initMaweCommandPalette } from '../ui/editor-command-palette.js';
+import { initMaweCommandPalette, MaweCommandPalette } from '../ui/editor-command-palette.js';
+import { initEditorAgentBridge } from '../io/editor-agent-bridge.js';
 import { initMaweOnboarding } from './editor-onboarding.js';
 
 // Compose startup capabilities before initializing consumers.
@@ -133,7 +139,8 @@ function initializeEditorRuntime() {
   initMaweState();
   initMaweViewUpdates();
   initMaweCommands();
-  initEditorHost();
+  const preferences = initEditorPreferences(MaweBoot.SERVER_CONFIG);
+  initEditorHost(preferences);
   initEditorUtils({
     getNavigator: () => MaweHost.runtime.getNavigator(),
     getProject: () => MaweBoot.DATA,
@@ -141,8 +148,9 @@ function initializeEditorRuntime() {
     getAssFontAliases: () => MaweAssFontAliases,
   });
   initProjectValidation(AsrEditorUtils.importProject);
-  initEditorI18n();
+  initEditorI18n(MaweBoot.SERVER_CONFIG?.startupStatus);
   initMaweTooltip();
+  initDialogDismissal();
   initWaveform();
 }
 
@@ -248,12 +256,14 @@ function bindEditorEvents() {
   initMaweAssPreviewWiring();
   initWiringAssCanvasModule();
   initWiringAssFrameModule();
+  initHtmlSubtitleStyles();
   initWiringAssCuePositionModule();
   initMaweExportContextWiring();
   initMaweStickerPreviewWiring();
   const exportActions = initMaweExportActionsWiring();
   initMaweBurnVideoWiring();
   initMaweToolbarMenusWiring();
+  initExportWorkbench();
   const projectFileActions = initMaweProjectInputsWiring();
   const { pickExtensionSubtitle, ...mediaFileActions } = initMaweMediaInputsWiring();
   initMaweStickerRootWiring();
@@ -272,5 +282,7 @@ initializeEditorServices();
 const fileActions = bindEditorEvents();
 initMaweStartup();
 initMaweCommandPalette(fileActions);
+initEditorAgentBridge(MaweCommandPalette);
 initMaweOnboarding();
 initEditorNewFeatures();
+initEditorProtocolLinks();

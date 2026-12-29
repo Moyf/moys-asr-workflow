@@ -2,7 +2,7 @@
 
 第一次使用从[工作流](INDEX.md#user-workflow)开始，再按需阅读 [Launcher](INDEX.md#user-launcher)、[编辑器](INDEX.md#user-editor)和[常见问题](INDEX.md#user-faq)。
 
-使用成品 MAW 做自动化，从[用户 CLI 指南](INDEX.md#user-cli)进入。通过 MCP 连接 MAW 的交付状态见[用户 MCP 指南](INDEX.md#user-mcp)。
+使用成品 MAW 做自动化，从[用户 CLI 指南](INDEX.md#user-cli)进入。要让本机客户端读取编辑器选区并提交建议，见[外部 AI 协作](INDEX.md#user-external-ai)。MCP 接入状态见[用户 MCP 指南](INDEX.md#user-mcp)。
 
 开发者先确认目标分支并读[根 AGENTS](../AGENTS.md)。涉及子目录时同时读该目录的约定。若稀疏检出未展开根文件，可用 `git show <目标引用>:AGENTS.md` 从 Git 树读取。环境和常用入口见[开发概览](INDEX.md#engineering-development)，对外贡献见[贡献指南](../CONTRIBUTING.md)。阶段证据见[日志索引](logs/INDEX.md)，交接状态见 [CURRENT](logs/CURRENT.md)。
 

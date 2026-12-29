@@ -2,10 +2,12 @@ from __future__ import annotations
 
 import hashlib
 import json
+import mmap
 import os
 import struct
 import subprocess
 import tempfile
+import time
 import unittest
 import wave
 from pathlib import Path
@@ -51,6 +53,20 @@ class MediaResolutionTests(unittest.TestCase):
 
     def tearDown(self) -> None:
         self.temp_dir.cleanup()
+
+    def test_legacy_browser_sample_does_not_grant_v2_source_association(self) -> None:
+        candidate = self.root / "same.wav"
+        candidate.write_bytes(b"new recording")
+        self.project.with_suffix(".wav").write_bytes(b"other recording")
+        for reference in (None, {}, {"needs_relink": True}, {"name": candidate.name, "size": 12}):
+            data = {"browser_media_reference": reference, "media": candidate.name}
+            for preflight in (True, False):
+                with self.subTest(reference=reference, preflight=preflight):
+                    found = resolve_project_media(self.project, data, preflight=preflight)
+                    self.assertFalse(found.loadable)
+                    self.assertIn(candidate, found.candidates)
+                    explicit = resolve_project_media(self.project, data, str(candidate), preflight=preflight)
+                    self.assertEqual(explicit.resolved_path, candidate)
 
     def test_equal_sample_and_restored_mtime_never_authorize_other_bytes(self) -> None:
         path = self.root / "same.mp4"
@@ -104,12 +120,14 @@ class MediaResolutionTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "cancel"):
             resolve_project_media(self.project, project, progress=cancel)
         events = []
-        self.assertEqual(source_fingerprint(path, progress=events.append), expected)
-        self.assertEqual(len(events), 4)
-        self.assertEqual((events[0], events[-1]), (0, 100))
-        self.assertEqual(events, sorted(events))
-        events.clear()
-        self.assertTrue(resolve_project_media(self.project, project, progress=events.append).loadable)
+        # Exercise cache hits once the source's change timestamp has settled.
+        with mock.patch("time.time_ns", return_value=time.time_ns() + 5_000_000_000):
+            self.assertEqual(source_fingerprint(path, progress=events.append), expected)
+            self.assertEqual(len(events), 4)
+            self.assertEqual((events[0], events[-1]), (0, 100))
+            self.assertEqual(events, sorted(events))
+            events.clear()
+            self.assertTrue(resolve_project_media(self.project, project, progress=events.append).loadable)
         stamp = file_revision(path)
         if stamp[0] and stamp[1] and stamp[-1] and not path.drive.startswith("\\\\"):
             self.assertEqual(events, [])
@@ -117,6 +135,76 @@ class MediaResolutionTests(unittest.TestCase):
             events.clear()
             self.assertEqual(source_fingerprint(path, progress=events.append), expected)
             self.assertEqual(len(events), 4)
+
+    def test_two_writes_in_one_filesystem_tick_do_not_share_cached_identity(self) -> None:
+        clip = self.root / "fresh.mp4"
+        clip.write_bytes(b"one")
+        now = time.time_ns()
+        change = now // 100 + 116444736000000000 if os.name == "nt" else now
+        stamp = (1, 2, 3, now, change)
+        if os.name == "nt":
+            stamp += (1234,)
+            self.enterContext(mock.patch("maw.media_identity._windows_usn", return_value=1234))
+        with mock.patch("maw.media_identity._revision", return_value=stamp):
+            with mock.patch("time.time_ns", return_value=now):
+                first = source_fingerprint(clip)
+                clip.write_bytes(b"two")
+                second = source_fingerprint(clip)
+            with mock.patch("time.time_ns", return_value=now + 5_000_000_000):
+                self.assertNotEqual(first, second)
+                self.assertEqual(source_fingerprint(clip), second)
+
+    def test_equal_timestamps_without_a_windows_journal_cannot_authorize_other_bytes(self) -> None:
+        path = self.root / "clip.wav"
+        path.write_bytes(b"first")
+        # A Windows volume without a USN reports zero even for a valid file.
+        stamp = (*file_revision(path)[:5], 0)
+        with mock.patch("maw.media_identity._revision", return_value=stamp):
+            proof = source_fingerprint(path)
+            self.assertIsNotNone(proof)
+            path.write_bytes(b"other")
+            project = {"media": path.name, "media_metadata": {"source_fingerprint": proof}}
+            self.assertFalse(resolve_project_media(self.project, project).loadable)
+            self.assertIsNotNone(source_fingerprint(path))
+
+    def test_mapped_overwrite_requires_relink_even_outside_the_sampled_regions(self) -> None:
+        path = self.root / "clip.wav"
+        with wave.open(str(path), "wb") as writer:
+            writer.setparams((1, 2, 48000, 0, "NONE", "not compressed"))
+            writer.writeframes(bytes(2 * BLOCK_SIZE + 116))
+        original = source_fingerprint(path)
+        self.assertIsNotNone(original)
+        project = {"media": path.name, "media_metadata": {"source_fingerprint": original}}
+        self.assertTrue(resolve_project_media(self.project, project).loadable)
+        offset = BLOCK_SIZE + 128 * 1024
+        with path.open("r+b") as writer, mmap.mmap(writer.fileno(), 0) as view:
+            view[offset] = 1
+            view.flush()
+            changed = source_fingerprint(path)
+            # More writes through the same view need not advance the file's clocks.
+            view[offset] = 2
+            view.flush()
+            latest = source_fingerprint(path)
+        self.assertFalse(resolve_project_media(self.project, project).loadable)
+        self.assertIsNotNone(changed)
+        self.assertIsNotNone(latest)
+        self.assertNotEqual(changed, original)
+        self.assertNotEqual(latest, changed)
+        self.assertEqual(source_fingerprint(path), latest)
+        self.assertEqual(resolve_project_media(self.project, project, str(path)).resolved_path, path)
+
+    def test_mapped_edits_with_a_reader_kept_open_do_not_share_a_digest(self) -> None:
+        path = self.root / "recording.wav"
+        path.write_bytes(bytes(4096))
+        with path.open("rb", buffering=0) as listener:
+            for value in (1, 2):
+                with path.open("r+b") as writer, mmap.mmap(writer.fileno(), 0) as view:
+                    view[100] = value
+                    view.flush()
+                listener.seek(100)
+                self.assertEqual(listener.read(1), bytes([value]))
+                expected = hashlib.sha256((4096).to_bytes(8, "big") + hashlib.sha256(path.read_bytes()).digest())
+                self.assertEqual(source_fingerprint(path), "content-v1:" + expected.hexdigest())
 
     def test_digest_checks_middle_and_tail_and_survives_file_copy(self) -> None:
         clip = self.root / "clip.mp4"

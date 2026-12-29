@@ -7,6 +7,7 @@ Legacy containers are read only in this module; all returned projects use v2.
 from __future__ import annotations
 
 import copy
+import json
 from dataclasses import dataclass
 from typing import Any, Iterator
 
@@ -128,8 +129,7 @@ def make_project(
     project.setdefault("bindings", [])
     project.setdefault("bilingual", {"display_mode": "both"})
     project.setdefault("subtitle_groups", {"next_id": 1, "color": [], "sticker": []})
-    _validate_canonical(project, speaker_contract="speakers" in project)
-    return _upgrade_speaker_contract(project)
+    return _validate_and_upgrade_speakers(project)
 
 
 def _validate_groups(project: dict[str, Any]) -> None:
@@ -163,7 +163,11 @@ def _validate_groups(project: dict[str, Any]) -> None:
 
 def _validate_bindings(project: dict[str, Any]) -> None:
     bindings = _array(project.get("bindings"), "$.bindings")
+    if not bindings:
+        return
     tracks = {track["id"]: track for track in project["tracks"]}
+    cues_by_track = {track_id: {cue["id"]: cue for cue in track["segments"]}
+                     for track_id, track in tracks.items() if track["role"] in ("main", "secondary")}
     binding_ids: set[str] = set()
     used_source: set[tuple[str, str]] = set()
     used_target: set[str] = set()
@@ -184,7 +188,7 @@ def _validate_bindings(project: dict[str, Any]) -> None:
             if not isinstance(track_id, str) or track_id not in tracks or tracks[track_id]["role"] != role:
                 _fail(f"{path}.{side}.track_id", f"must reference an existing {role} track")
             cue_id = _identifier(ref.get("segment_id"), f"{path}.{side}.segment_id")
-            cue = next((cue for cue in tracks[track_id]["segments"] if cue["id"] == cue_id), None)
+            cue = cues_by_track[track_id].get(cue_id)
             if cue is None:
                 _fail(f"{path}.{side}.segment_id", "must reference a cue on the specified track")
             endpoints.append(cue)
@@ -201,6 +205,28 @@ def _validate_bindings(project: dict[str, Any]) -> None:
 
 
 def _validate_styles(project: dict[str, Any], tracks: list[Any]) -> None:
+    cue_ids = set()
+    for i, value in enumerate(_array(project.get("cue_styles", []), "$.cue_styles")):
+        path = f"$.cue_styles[{i}]"
+        entry = _object(value, path)
+        identifier = _identifier(entry.get("id"), f"{path}.id")
+        if identifier in cue_ids:
+            _fail(f"{path}.id", "must be a unique style ID")
+        cue_ids.add(identifier)
+        _object(entry.get("style"), f"{path}.style")
+        if "library_id" in entry:
+            _identifier(entry["library_id"], f"{path}.library_id")
+    for i, track in enumerate(tracks):
+        if not isinstance(track, dict) or not isinstance(track.get("segments"), list):
+            continue
+        for j, cue in enumerate(track["segments"]):
+            if not isinstance(cue, dict) or "cue_style_id" not in cue:
+                continue
+            path = f"$.tracks[{i}].segments[{j}]"
+            if "assStyle" in cue:
+                _fail(f"{path}.assStyle", "cannot coexist with cue_style_id")
+            if not isinstance(cue["cue_style_id"], str) or cue["cue_style_id"] not in cue_ids:
+                _fail(f"{path}.cue_style_id", "must reference an existing cue style")
     style_ids: set[str] = set()
     if "styles" in project:
         for index, value in enumerate(_array(project["styles"], "$.styles")):
@@ -296,7 +322,7 @@ def _validate_canonical(project: dict[str, Any], *, speaker_contract: bool = Tru
             seen_cues.add(cue_id)
             # Existing ASS validation normalizes its argument; validate a copy so
             # v2 validation and unknown ASS metadata round trips are non-mutating.
-            _validate_segment(copy.deepcopy(cue), cue_path, previous_end, errors)
+            _validate_segment(cue.copy(), cue_path, previous_end, errors)
             timed_values = [(cue, cue_path)]
             if isinstance(cue.get("items"), list):
                 timed_values.extend((item, f"{cue_path}.items[{index}]")
@@ -335,7 +361,11 @@ def _validate_canonical(project: dict[str, Any], *, speaker_contract: bool = Tru
             raise ProjectValidationFailed(tuple(ProjectValidationError(issue["path"], issue["message"]) for issue in issues))
 
 
-def _upgrade_speaker_contract(project: dict[str, Any]) -> dict[str, Any]:
+def _validate_and_upgrade_speakers(project: dict[str, Any]) -> dict[str, Any]:
+    has_speakers = "speakers" in project
+    _validate_canonical(project, speaker_contract=has_speakers)
+    if has_speakers:
+        return project
     try:
         upgraded = upgrade_project_speakers(project)
     except SpeakerMigrationError as error:
@@ -698,16 +728,54 @@ class ProjectTracksImport:
     changes: tuple[JsonDict, ...]
 
 
+def _migration_candidate(source: JsonDict) -> JsonDict:
+    schema = source.get("schema", LEGACY_PROJECT_SCHEMA)
+    if schema not in {LEGACY_PROJECT_SCHEMA, TRACKS_PROJECT_SCHEMA, *GROUP_PROJECT_SCHEMAS}:
+        _fail("$.schema", "unsupported project schema")
+    return copy.deepcopy(source) if schema == TRACKS_PROJECT_SCHEMA else _migrate_legacy(source)
+
+
+def cue_style_writer(project: dict[str, Any]):
+    """Return a writer that interns definitions and preserves entry extension fields."""
+    entries = project.get("cue_styles", [])
+    used = {entry["id"] for entry in entries}
+    by_content = {json.dumps({k: v for k, v in entry.items() if k != "id"}, sort_keys=True): entry["id"]
+                  for entry in entries}
+    sequence = 1
+
+    def store(definition):
+        nonlocal sequence
+        key = json.dumps(definition, sort_keys=True)
+        if key not in by_content:
+            while f"cue-style-{sequence}" in used:
+                sequence += 1
+            identifier = f"cue-style-{sequence}"
+            used.add(identifier)
+            by_content[key] = identifier
+            entries.append({"id": identifier, **copy.deepcopy(definition)})
+            project["cue_styles"] = entries
+        return by_content[key]
+
+    return store
+
+
+def _migrate_cue_styles(project: dict[str, Any]) -> None:
+    store = None
+    for cue in iter_segments(project):
+        if "assStyle" in cue:
+            if store is None:
+                store = cue_style_writer(project)
+            cue["cue_style_id"] = store({"style": cue.pop("assStyle")})
+
+
 def import_project(raw: JsonValue) -> ProjectTracksImport:
     """Migrate once at an input boundary; never change the supplied object."""
     source = _object(raw, "$")
     schema = source.get("schema", LEGACY_PROJECT_SCHEMA)
-    if schema not in {LEGACY_PROJECT_SCHEMA, TRACKS_PROJECT_SCHEMA, *GROUP_PROJECT_SCHEMAS}:
-        _fail("$.schema", "unsupported project schema")
-    candidate = copy.deepcopy(source) if schema == TRACKS_PROJECT_SCHEMA else _migrate_legacy(source)
-    _validate_canonical(candidate, speaker_contract="speakers" in candidate)
-    canonical_bindings = candidate["bindings"]
-    candidate = _upgrade_speaker_contract(candidate)
+    original = _migration_candidate(source)
+    candidate = _validate_and_upgrade_speakers(original)
+    canonical_bindings = original["bindings"]
+    _migrate_cue_styles(candidate)
     changes = _changes(source, candidate)
     # v1/v1.5 store bindings inside multi_subtitle. A raw structural diff only
     # says that container was removed and a new root bindings array was added;
@@ -721,4 +789,6 @@ def import_project(raw: JsonValue) -> ProjectTracksImport:
 
 
 def migrate_project_tracks(raw: JsonValue) -> JsonDict:
-    return import_project(raw).project
+    candidate = _validate_and_upgrade_speakers(_migration_candidate(_object(raw, "$")))
+    _migrate_cue_styles(candidate)
+    return candidate

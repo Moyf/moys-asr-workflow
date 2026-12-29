@@ -23,9 +23,14 @@ test('VBR import writes one M4A and saves its reference, CBR and failed imports 
     await page.evaluate(async () => {
       const dir = await navigator.storage.getDirectory();
       window.showDirectoryPicker = async () => dir;
-      MaweServerSave.projectFileHandle = await dir.getFileHandle('sample.mosp', { create: true });
-      MaweServerSave.projectCheckpointed = true;
+      window.savePickerCalls = 0;
+      window.showSaveFilePicker = async () => {
+        window.savePickerCalls++;
+        return dir.getFileHandle('sample.mosp', { create: true });
+      };
     });
+    await page.keyboard.press('ControlOrMeta+Shift+s');
+    await expect(page.locator('#json-name')).toHaveText('sample.mosp');
     const select = async file => {
       const picker = page.waitForEvent('filechooser');
       await page.locator('#load-media').evaluate(button => button.click());
@@ -46,6 +51,7 @@ test('VBR import writes one M4A and saves its reference, CBR and failed imports 
     await select(cbr);
     await waitForImport('constant.mp3');
     expect(await saved()).toBe('constant.mp3');
+    expect(await page.evaluate(() => window.savePickerCalls)).toBe(1);
     expect(encodes).toBe(0);
     const dialog = page.locator('#mp3-m4a-dialog');
     await select(vbr);

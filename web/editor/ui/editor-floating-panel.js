@@ -1,3 +1,4 @@
+import { writeEditorPreference } from '../boot/editor-preferences.js';
 // 非模态浮层前置栈：层级管理、激活绑定与通用浮动面板工厂（settings-panels 加载期依赖）。
 // 由 split-cluster codemod 自 editor.js 拆出。
 import { MaweShortcuts } from '../cues/editor-shortcuts.js';
@@ -122,7 +123,7 @@ export function initMaweFloatingPanel() {
       panel.style.right = 'auto';
       if (persist) {
         try {
-          localStorage.setItem(positionKey, JSON.stringify({ left: nextLeft, top: nextTop }));
+          writeEditorPreference(positionKey, JSON.stringify({ left: nextLeft, top: nextTop }));
         } catch (_) {
           // file:// 隐私模式可能拒绝 localStorage；拖动本身仍保持可用。
         }
@@ -146,9 +147,16 @@ export function initMaweFloatingPanel() {
     function positionNearAnchor() {
       if (!anchorButton) return false;
       const anchorRect = anchorButton.getBoundingClientRect();
-      const panelRect = panel.getBoundingClientRect();
       const margin = 6;
-      const gap = 6;
+      const belowToolbar = panel.classList.contains('editor-settings-window');
+      const gap = belowToolbar ? 8 : 6;
+      if (belowToolbar) {
+        // Wrapped toolbars can grow beyond the original 60 px reserve. Limit
+        // only automatic placement; an explicitly dragged position still wins.
+        const reserve = Math.ceil(anchorRect.bottom + gap + margin);
+        panel.style.setProperty('--settings-window-reserve', `${reserve}px`);
+      }
+      const panelRect = panel.getBoundingClientRect();
       let left = anchorRect.left;
       if (left + panelRect.width > window.innerWidth - margin) {
         left = anchorRect.right - panelRect.width;

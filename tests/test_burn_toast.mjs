@@ -5,6 +5,7 @@ import vm from 'node:vm';
 import { initModuleSource } from './helpers/init-module-source.mjs';
 import { fixtureImports } from './helpers/editor-fixture-imports.mjs';
 import { publishFixtureBindings } from './helpers/editor-fixture-bindings.mjs';
+import { stickerRevisionFields, stickerRevisionError } from '../web/editor/io/editor-sticker-revision.js';
 
 function fixture() {
   let now = 0, next = 0;
@@ -16,6 +17,7 @@ function fixture() {
     remove() { if (this.parentElement) this.parentElement.children = this.parentElement.children.filter(c => c !== this); this.parentElement = null; }
     setAttribute(name, value) { this.attributes[name] = value; }
     removeAttribute(name) { delete this.attributes[name]; }
+    matches() { return false; } // Burn notices do not include undo controls.
     contains(node) { return this === node || this.children.some(child => child.contains(node)); }
     addEventListener(name, fn) { (this.listeners[name] ||= []).push(fn); }
     dispatch(name, event = {}) { return Promise.all((this.listeners[name] || []).map(fn => fn({ currentTarget: this, ...event }))); }
@@ -28,7 +30,8 @@ function fixture() {
     querySelectorAll: selector => selector === '.hint-burn-open'
       ? allElements(body).filter(element => element.className === 'hint-burn-open') : [] };
   const window = { document, performance: { now: () => now }, addEventListener() {}, removeEventListener() {} };
-  const context = vm.createContext({ window, document, Node: Element, performance: window.performance, console, Number, String,
+  const context = vm.createContext({ window, document, Node: Element, performance: window.performance, console, Number, String, stickerRevisionFields, stickerRevisionError,
+    htmlSubtitleEnabled: () => false,
     createConsoleMirrorModule: () => ({mirrorFeedback() {}}),
     setTimeout(fn, ms) { const id = ++next; timers.set(id, { fn, at: now + ms }); return id; },
     clearTimeout(id) { timers.delete(id); },

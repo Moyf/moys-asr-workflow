@@ -1,3 +1,4 @@
+import { saveReceipt } from './helpers/editor-save-receipt.mjs';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {test} from 'node:test';
@@ -15,18 +16,15 @@ function fixture({accept = true, failure = new TypeError('Failed to fetch'), rep
     TypeError,
     document: {getElementById: () => null},
     confirm: () => {calls.confirmed += 1; return accept;},
-    MaweBoot: {DATA: data, SERVER_CONFIG: {saveUrl: '/api/project'}, FILENAME_BASE: 'captions'},
+    MaweProjectMediaInputs: {nativeMediaPath: ''},
+    MaweBoot: {DATA: data, SERVER_CONFIG: {saveUrl: '/api/project', contentRevision: 'initial'}, FILENAME_BASE: 'captions'},
     MaweSettings: {EDITOR_SETTINGS: {projectBackupEnabled: false}},
     MaweInlineEdit: {}, MaweDom: {}, MaweCuePanel: {commitCuePanelEdit() {}},
     MaweHistory: {}, MaweAppearance: {},
     MaweCoreState: {container: {querySelectorAll: () => []}},
     MaweProjectLoad: {projectBindingEpoch: 0},
-    MaweServerSave: {
-      serverProjectSavingEnabled: () => true,
-      acceptSavedBinding(result) { calls.binding = result; },
-      showProjectSaveError(error) { calls.errors.push(error); },
-    },
-    MaweJsonRepair: {buildJson(options) {
+    MaweServerSave: {serverProjectSavingEnabled: () => true, showProjectSaveError(error) {calls.errors.push(error);}},
+    MaweJsonRepair: {buildServerProject() { return JSON.parse(this.buildJson()); }, buildJson(options) {
       calls.build.push(options?.forFileExport === true);
       const media = options?.forFileExport && !replacement ? 'D:/demo/clip.mp4' : data.media;
       return JSON.stringify({...data, media});
@@ -34,7 +32,7 @@ function fixture({accept = true, failure = new TypeError('Failed to fetch'), rep
     MaweHost: {server: {fetch: async (_url, request) => {
       calls.posted.push(JSON.parse(request.body));
       if (failure) throw failure;
-      return {ok: true, json: async () => ({ok: true, filename: 'captions.mosp', bindingGeneration: 2, sourceMediaId: 'new'})};
+      return {ok: true, json: async () => saveReceipt(context.MaweBoot.SERVER_CONFIG, 'captions.mosp')};
     }}},
     MaweExportTimeline: {downloadFile: async (body, filename) => {
       calls.downloaded.push({project: JSON.parse(body), filename});
@@ -260,12 +258,29 @@ test('declining recovery leaves the project unsaved and does not build an export
 test('successful server saves keep their project-relative reference', async () => {
   const {calls, save} = fixture({failure: null});
   assert.equal(await save(), true);
-  assert.equal(calls.binding.bindingGeneration, 2);
-  assert.equal(calls.binding.sourceMediaId, 'new');
   assert.equal(calls.posted[0].project.media, '../clip.mp4');
   assert.equal(calls.downloaded.length, 0);
   assert.equal(calls.saved, 1);
   assert.deepEqual(calls.build, [false]);
+});
+
+test('a converted media receipt adopts the next binding without detaching the audio', async () => {
+  const {context, calls, save} = fixture({failure: null});
+  Object.assign(context.MaweBoot.SERVER_CONFIG, {bindingGeneration: 1, sourceMediaId: 'old', projectSwitchPageId: 'page'});
+  context.MaweServerSave.adoptServerProjectBinding = result => { calls.binding = result; };
+  context.MawePreviewAudio = {rebindAfterSave: old => { calls.previous = old; }};
+  context.MaweHost.server.fetch = async (_url, options) => {
+    const request = JSON.parse(options.body);
+    const {bindingGeneration, sourceMediaId, contentRevision} = request;
+    return {ok: true, json: async () => ({...saveReceipt(request, 'captions.mosp'),
+      previousBinding: {bindingGeneration, sourceMediaId, contentRevision},
+      bindingGeneration: 2, sourceMediaId: 'new', sourceDetached: false})};
+  };
+  assert.equal(await save(), true);
+  assert.equal(calls.binding.bindingGeneration, 2);
+  assert.equal(calls.binding.sourceMediaId, 'new');
+  assert.equal(calls.previous.sourceMediaId, 'old');
+  assert.equal(context.MaweBoot.SERVER_CONFIG.sourceMediaId, 'new');
 });
 
 test('changing only the timed-text view during a save keeps the newer preference dirty', async () => {
@@ -281,13 +296,13 @@ test('changing only the timed-text view during a save keeps the newer preference
   context.MaweBoot.DATA.timed_text_edit_view = 'single';
   const pending = save();
   context.MaweBoot.DATA.timed_text_edit_view = 'rows';
-  finish({ok: true, json: async () => ({ok: true, filename: 'captions.mosp'})});
+  finish({ok: true, json: async () => saveReceipt(context.MaweBoot.SERVER_CONFIG, 'captions.mosp')});
   assert.equal(await pending, true);
   assert.equal(context.MaweState.hasProjectChanges(), true);
   context.MaweBoot.DATA.timed_text_edit_view = 'single';
   assert.equal(context.MaweState.hasProjectChanges(), false);
   context.MaweBoot.DATA.timed_text_edit_view = 'rows';
-  context.MaweHost.server.fetch = async () => ({ok: true, json: async () => ({ok: true, filename: 'captions.mosp'})});
+  context.MaweHost.server.fetch = async () => ({ok: true, json: async () => saveReceipt(context.MaweBoot.SERVER_CONFIG, 'captions.mosp')});
   assert.equal(await save(), true);
   assert.equal(context.MaweState.hasProjectChanges(), false);
 });
@@ -319,7 +334,7 @@ test('old server success and failure never mark a newly opened project or offer 
     let release;
     context.MaweHost.server.fetch = () => new Promise((resolve, reject) => {
       release = () => failure ? reject(new TypeError('offline'))
-        : resolve({ok: true, json: async () => ({ok: true, filename: 'old.mosp'})});
+        : resolve({ok: true, json: async () => saveReceipt(context.MaweBoot.SERVER_CONFIG, 'old.mosp')});
     });
     const pending = save();
     context.MaweProjectLoad.projectBindingEpoch++;
@@ -393,13 +408,13 @@ function indicatorFixture() {
     document: {getElementById: () => jsonEl, addEventListener() {}},
     setInterval: (fn) => { tick = fn; return 7; },
     confirm: () => false,
-    MaweBoot: {DATA: project, SERVER_CONFIG: {saveUrl: '/api/project'}, FILENAME_BASE: 'captions'},
+    MaweBoot: {DATA: project, SERVER_CONFIG: {saveUrl: '/api/project', contentRevision: 'initial'}, FILENAME_BASE: 'captions'},
     MaweSettings: {EDITOR_SETTINGS: {projectBackupEnabled: false}},
     MaweInlineEdit: {}, MaweDom: {}, MaweCuePanel: {commitCuePanelEdit() {}},
     MaweHistory: {}, MaweAppearance: {},
     MaweCoreState: {container: {querySelectorAll: () => []}},
     MaweState: {
-      projectFingerprint: (value = project) => JSON.stringify(projectModel.snapshotProjectContent(value)),
+      projectCheckpoint: (value = project) => JSON.stringify(projectModel.snapshotProjectContent(value)),
       projectEpoch: 0,
       noteSavedSegments() {},
       markSaved() {},
@@ -421,8 +436,8 @@ function indicatorFixture() {
         return state.unsaved;
       },
     },
-    MaweJsonRepair: {buildJson: () => JSON.stringify(project)},
-    MaweHost: {server: {fetch: async () => ({ok: true, json: async () => ({ok: true, filename: 'captions.mosp'})})}},
+    MaweJsonRepair: {buildServerProject: () => structuredClone(project), buildJson: () => JSON.stringify(project)},
+    MaweHost: {server: {fetch: async () => ({ok: true, json: async () => saveReceipt(context.MaweBoot.SERVER_CONFIG, 'captions.mosp')})}},
     MaweHint: {flashHint() {}},
   });
   context.window = context;
@@ -482,7 +497,8 @@ test('typing and the next poll skip the full check while saved text proves the e
   view.runTick();
   assert.deepEqual(view.textChecks.at(-1), { index: hint, cachedOnly: true });
   assert.equal(view.fullCheckCount(), checksBefore);
-  view.batch(() => view.fireDirtyEvent(), 4);
+  view.fireDirtyEvent();
+  assert.equal(view.fullCheckCount(), checksBefore, 'a later event rechecks the saved text first');
   view.state.textDiffers = false;
   view.runTick();
   assert.equal(view.fullCheckCount(), checksBefore + 1);

@@ -45,15 +45,18 @@ function launcherFunction(name) {
   return source.slice(start, start + 1 + next);
 }
 
-test("resegmentation validates optional character limits before starting", () => {
+test("resegmentation validates only the independent custom limit", () => {
   const field = { value: "" };
-  const context = vm.createContext({ $: () => field });
+  const mode = { value: "inherit" };
+  const context = vm.createContext({ $: id => id === "postprocessResegmentLimitMode" ? mode : field });
   vm.runInContext(launcherFunction("resegmentMaxCharsValid"), context);
-  for (const value of ["", "1", "18", "500"]) {
+  assert.equal(context.resegmentMaxCharsValid(), true);
+  mode.value = "custom";
+  for (const value of ["1", "18", "500"]) {
     field.value = value;
     assert.equal(context.resegmentMaxCharsValid(), true, value);
   }
-  for (const value of ["0", "-1", "501", "1.5", "1e2", "invalid"]) {
+  for (const value of ["", "0", "-1", "501", "1.5", "1e2", "invalid"]) {
     field.value = value;
     assert.equal(context.resegmentMaxCharsValid(), false, value);
   }
@@ -71,6 +74,7 @@ function aiLifecycleHarness() {
       elements.set(id, {
         textContent: "", value: fields[id] || "", checked: true, disabled: false,
         scrollTop: 0, scrollHeight: 0,
+        replaceChildren() { this.textContent = ""; },
         classList: {
           add: (...names) => names.forEach((name) => classes.add(name)),
           remove: (...names) => names.forEach((name) => classes.delete(name)),
@@ -86,20 +90,24 @@ function aiLifecycleHarness() {
     }
     return elements.get(id);
   }
+  element("postprocessManualReview").checked = false;
+  const watches = [];
   const runs = [];
   const cancels = [];
   let sequence = 0;
   let cancelResult = { ok: true, active: true, cancelled: true };
   const context = vm.createContext({
     $: element, busy: false, activeToolId: "llm", runningToolId: "", toolboxResultTool: "", toolboxStreamTool: "",
-    activePostprocessOperationId: "",
+    launcherRuntime: { reviewWorkbench: { watch: (task, enabled) => watches.push([task, enabled]) } },
+    activePostprocessOperationId: "", lastResegmentSummary: null,
     displayedPostprocessOperationId: "", postprocessOperationReady: false,
     postprocessOperationSequence: 0, postprocessCancelling: false,
-    postprocessSettingsActionVisible: false,
+    postprocessSettingsActionVisible: false, comboRetry: null,
     window: { crypto: { randomUUID: () => `operation-${++sequence}` } },
     document: { querySelector: () => null },
     t: (key) => key, autoLlmReady: () => true, setFieldError() {},
     stepProviderId: () => "deepseek",
+    checkToolboxModel: async () => ({ expectedModel: "saved-model" }),
     resolveInputPaths: () => ({ projectPath: "source.mosp" }),
     provider: () => ({ id: "deepseek" }), taskPromptText: () => "task",
     postprocessFieldId: () => "", postprocessErrorText: (result) => result.code || "failed",
@@ -123,7 +131,7 @@ function aiLifecycleHarness() {
     },
   });
   const functions = [
-    "renderPostprocessResultActions", "setResult", "newPostprocessOperationId",
+    "renderPostprocessResultActions", "renderResegmentSummary", "setResult", "newPostprocessOperationId",
     "beginAiPostprocessOperation", "finishAiPostprocessOperation", "cancelAiPostprocess",
     "renderPostprocessStatus", "resetStreamOutput", "beginStreamOutput", "appendStreamText",
     "renderPostprocessStream", "syncSharedOutputVisibility", "toolIdentity", "resultOwningTool",
@@ -131,9 +139,13 @@ function aiLifecycleHarness() {
   ];
   vm.runInContext(functions.map(launcherFunction).join("\n"), context);
   return {
-    runs, cancels, element,
+    runs, cancels, element, watches,
     switchTool(tool) { context.activeToolId = tool; context.syncSharedOutputVisibility(); },
-    run: (entry) => entry === "cleanup" ? context.runAiCleanup({ projectPath: "source.mosp" }, "script.txt") : context.runLlm(),
+    async run(entry) {
+      const done = entry === "cleanup" ? context.runAiCleanup({ projectPath: "source.mosp" }, "script.txt") : context.runLlm();
+      await new Promise(resolve => setImmediate(resolve)); // Wait for preflight, not the deferred provider.
+      return { done };
+    },
     admit: (operationId) => context.renderPostprocessStatus({ stage: "admitted", key: "toolbox_status_starting", operationId }),
     stream: (operationId, kind, text = "") => context.renderPostprocessStream({ operationId, kind, text, batch: 1 }),
     cancel: () => context.cancelAiPostprocess(),
@@ -145,11 +157,40 @@ function aiLifecycleHarness() {
   };
 }
 
+test("spoken cleanup human review watches the operation independently of extra model review", async () => {
+  for (const manualReview of [false, true]) {
+    const ui = aiLifecycleHarness();
+    ui.element("postprocessManualReview").checked = manualReview;
+    ui.element("postprocessCleanupReviewEnabled").checked = !manualReview;
+    const { done } = await ui.run("cleanup");
+    assert.equal(ui.runs.length, 1);
+    assert.equal(ui.runs[0].method, "run_ai_cleanup");
+    assert.equal(ui.runs[0].payload.manualReview, manualReview);
+    assert.equal(ui.runs[0].payload.reviewEnabled, !manualReview);
+    assert.deepEqual(ui.watches, manualReview ? [["toolbox", true]] : []);
+    ui.runs[0].resolve({ ok: false, code: "postprocess_cancelled" });
+    await done;
+    assert.deepEqual(ui.watches.at(-1), ["toolbox", false]);
+  }
+});
+
+test("manual toolbox review watches the admitted operation until its promise settles", async () => {
+  const ui = aiLifecycleHarness();
+  ui.element("postprocessManualReview").checked = true;
+  const { done } = await ui.run("llm");
+  assert.equal(ui.runs[0].payload.manualReview, true);
+  assert.deepEqual(ui.watches, [["toolbox", true]]);
+  ui.runs[0].resolve({ ok: false, code: "postprocess_cancelled" });
+  await done;
+  assert.deepEqual(ui.watches, [["toolbox", true], ["toolbox", false]]);
+});
+
 test("toolbox requests use the saved provider effort, never another open settings form", async () => {
   const ui = aiLifecycleHarness();
   ui.element("llmReasoningMode").value = "max";
-  const running = ui.run("llm");
+  const { done: running } = await ui.run("llm");
   const { payload, resolve } = ui.runs[0];
+  assert.equal(payload.expectedModel, "saved-model");
   assert.equal(Object.hasOwn(payload, "reasoningMode"), false);
   resolve({ ok: true });
   await running;
@@ -158,7 +199,7 @@ test("toolbox requests use the saved provider effort, never another open setting
 for (const entry of ["cleanup", "llm"]) {
   test(`${entry} accumulates stream output while another tool is visible`, async () => {
     const ui = aiLifecycleHarness();
-    const running = ui.run(entry);
+    const { done: running } = await ui.run(entry);
     const { payload, resolve } = ui.runs[0];
     ui.stream(payload.operationId, 'content', 'before');
     ui.switchTool('extractAudio');
@@ -174,7 +215,7 @@ for (const entry of ["cleanup", "llm"]) {
   });
   test(`${entry} keeps queued reasoning/content after the completion Promise settles`, async () => {
     const ui = aiLifecycleHarness();
-    const running = ui.run(entry);
+    const { done: running } = await ui.run(entry);
     const { payload, resolve } = ui.runs[0];
     assert.equal(ui.element("stopToolboxPostprocess").disabled, true);
     await ui.cancel();
@@ -197,7 +238,7 @@ for (const entry of ["cleanup", "llm"]) {
 
   test(`${entry} rejects cancelled and previous-operation streams before and after a new run`, async () => {
     const ui = aiLifecycleHarness();
-    const running = ui.run(entry);
+    const { done: running } = await ui.run(entry);
     const first = ui.runs[0];
     ui.admit(first.payload.operationId);
     ui.stream(first.payload.operationId, "content", "partial");
@@ -208,7 +249,7 @@ for (const entry of ["cleanup", "llm"]) {
     ui.stream(first.payload.operationId, "reset");
     ui.stream(first.payload.operationId, "content", "late cancelled content");
     assert.equal(ui.element("toolboxModelOutput").textContent, "partial");
-    const nextRunning = ui.run(entry);
+    const { done: nextRunning } = await ui.run(entry);
     const next = ui.runs[1];
     ui.admit(first.payload.operationId);
     assert.equal(ui.element("stopToolboxPostprocess").disabled, true);
@@ -226,7 +267,7 @@ for (const entry of ["cleanup", "llm"]) {
 
   test(`${entry} rejects a backend cancellation's late reset even without a Stop click`, async () => {
     const ui = aiLifecycleHarness();
-    const running = ui.run(entry);
+    const { done: running } = await ui.run(entry);
     const { payload, resolve } = ui.runs[0];
     ui.stream(payload.operationId, "content", "partial");
     resolve({ ok: false, code: "postprocess_cancelled" });
@@ -238,7 +279,7 @@ for (const entry of ["cleanup", "llm"]) {
 
   test(`${entry} preserves tail events arriving before a pending Stop is rejected`, async () => {
     const ui = aiLifecycleHarness();
-    const running = ui.run(entry);
+    const { done: running } = await ui.run(entry);
     const { payload, resolve } = ui.runs[0];
     ui.admit(payload.operationId);
     const resolveCancel = ui.deferCancel();
@@ -257,7 +298,7 @@ for (const entry of ["cleanup", "llm"]) {
 
 test("missing AI provider offers settings and media rebuild tab alone stays hidden", () => {
   assert.match(source, /toolbox_ai_cleanup_need_provider"\), "error", \{ showAiSettings: true \}\)/);
-  assert.match(source, /openSettings\("llmSettingsSection"\)/);
+  assert.match(source, /\$\("toolboxPostprocessSettings"\)\.addEventListener\("click", autoApi\.openForTool\)/);
   assert.match(html, /id="toolboxPostprocessSettings"[^>]*data-i18n="toolbox_open_ai_settings"/);
   assert.match(html, /id="toolboxFfconcatTab" class="toolbox-tab hidden"/);
   assert.match(html, /id="toolboxFfconcatPanel"/);
@@ -268,9 +309,9 @@ test("provider key status prefers a loaded key, then local no-key, then missing"
   const context = vm.createContext({ t: (key) => key });
   vm.runInContext(launcherFunction("providerKeyStatusText"), context);
   const status = context.providerKeyStatusText;
-  assert.equal(status({ maskedApiKey: "sk-…1", apiKeyRequired: true }), "toolbox_key_loaded");
+  assert.equal(status({ maskedApiKey: "sk-…1", apiKeyRequired: true }), "redesign_key_ready");
   assert.equal(status({ maskedApiKey: "", apiKeyRequired: false }), "toolbox_key_not_required");
-  assert.equal(status({ maskedApiKey: "", apiKeyRequired: true }), "toolbox_key_empty");
+  assert.equal(status({ maskedApiKey: "", apiKeyRequired: true }), "redesign_key_missing");
   assert.match(strings, /toolbox_key_not_required:\s*"本地服务，无需密钥"/);
   assert.match(strings, /toolbox_key_not_required:\s*"Local service; no API key needed"/);
 });
@@ -295,7 +336,8 @@ function providerOwnershipHarness({ remembered = {} } = {}) {
       const options = [];
       const classes = new Set();
       elements.set(id, {
-        id, options, dataset: {}, textContent: "", placeholder: "", checked: false,
+        id, options, textContent: "", placeholder: "", checked: false, dataset: {},
+        querySelector: () => null,
         get value() { return value; },
         set value(next) { value = !selects.has(id) || options.some(option => option.value === next) ? next : ""; },
         set innerHTML(_next) { options.length = 0; value = ""; },
@@ -305,6 +347,8 @@ function providerOwnershipHarness({ remembered = {} } = {}) {
     }
     return elements.get(id);
   }
+  element("autoTranslateTarget").add({ value: "zh" });
+  element("autoTranslateTarget").add({ value: "en" });
   const providers = [
     { id: "deepseek", label: "DeepSeek", maskedApiKey: "deepseek-mask" },
     { id: "qwen", label: "Qwen", maskedApiKey: "qwen-mask" },
@@ -330,9 +374,9 @@ function providerOwnershipHarness({ remembered = {} } = {}) {
     reasoningChoices, syncReasoningSelect,
     renderModelChoices: noop, clearSettingsErrors: noop, setSettingsSaveStatus: noop,
     AUTO_STEP_ORDER: ["match", "cleanup"], AUTO_STEP_CHECKBOXES: { match: "autoStepMatch", cleanup: "autoStepCleanup" },
-    llmPrompts: {}, activeLlmOperation: "", ocrVideoManual: false, redesignUI: null,
+    llmPrompts: {}, activeLlmOperation: "", otherComparison: false, ocrVideoManual: false, redesignUI: null,
     defaultAutoPlan: () => ({ enabled: false, steps: [] }),
-    renderAiCleanupMode: noop, validateMatchPunctuation: noop, refreshScriptPreview: noop,
+    setManuscriptMode: noop, renderAiCleanupMode: noop, validateMatchPunctuation: noop, refreshScriptPreview: noop,
     syncReplacementSeparator: noop, renderReplacementPreview: noop,
     autoLlmOperation: value => value, saveLlmPrompts: noop, loadLlmPrompt: noop,
     renderOcrRegion: noop, setAutoStepsExpanded: noop, renderAutoPostprocessState: noop,
@@ -343,11 +387,12 @@ function providerOwnershipHarness({ remembered = {} } = {}) {
     extension: path => path.slice(path.lastIndexOf(".")),
   });
   const functions = [
+    "resegmentLimitPayload", "renderResegmentLimit",
     "provider", "isCustomSlot", "customSlotLabelKey", "customSlotVisibleInToolbox",
     "fillProviderSelects", "syncProviderOptionLabels", "providerLabel", "providerKeyStatusText",
-    "renderProviderKeyStatus", "loadPostprocessApiKey",
+    "autoLlmReady", "renderLlmVerification", "renderProviderKeyStatus", "hasLlmDraft", "loadPostprocessApiKey",
     "updateCustomDisplayName", "syncReasoning", "renderProvider", "knownProviderId", "llmTaskGroup",
-    "loadLlmProviderByTask", "saveLlmProviderByTask", "providerIdForTask", "rememberProviderForTask", "stepProviderId", "manuscriptInput", "setManuscriptMode", "applyAutoPostprocessPlan", "initializeAutoPostprocess", "autoPlanFromControls",
+    "loadLlmProviderByTask", "saveLlmProviderByTask", "providerIdForTask", "rememberProviderForTask", "stepProviderId", "manuscriptInput", "setManuscriptMode", "applyAutoPostprocessPlan", "initializeAutoPostprocess", "autoComparison", "autoPlanFromControls",
   ];
   vm.runInContext(functions.map(launcherFunction).join("\n"), context);
   context.fillProviderSelects("deepseek");
@@ -378,6 +423,22 @@ test("Chat Completions reasoning profiles prefer explicit levels and isolate loo
   assert.equal(select.value, "xhigh");
 });
 
+test("older numeric limits stay custom and unlimited stays explicit on reload", () => {
+  const ui = providerOwnershipHarness();
+  for (const [saved, expected] of [
+    [{}, "inherit"], [{ maxChars: 0 }, "inherit"], [{ maxChars: 16 }, "custom"],
+    [{ maxChars: 0, limitMode: "unlimited" }, "unlimited"],
+  ]) {
+    ui.context.applyAutoPostprocessPlan({ steps: [{ id: "resegment", ...saved }] });
+    const plan = ui.context.autoPlanFromControls();
+    const step = plan.steps.find(s => s.id === "resegment");
+    assert.equal(step.limitMode, expected);
+    if (expected === "custom") assert.equal(step.maxChars, "16");
+    ui.context.applyAutoPostprocessPlan(plan);
+    assert.equal(ui.element("postprocessResegmentLimitMode").value, expected);
+  }
+});
+
 test("editing an unconfigured settings slot preserves the toolbox provider and loads its own key", async () => {
   const ui = providerOwnershipHarness();
   ui.element("llmProvider").value = "custom2";
@@ -390,7 +451,16 @@ test("editing an unconfigured settings slot preserves the toolbox provider and l
   await new Promise(setImmediate);
   assert.equal(ui.element("llmApiKey").value, "test-second-slot-key");
   assert.match(ui.element("postprocessProviderStatus").textContent, /DeepSeek/);
-  assert.match(ui.element("llmKeyStatus").textContent, /toolbox_key_loaded/);
+  assert.equal(ui.element("llmKeyStatus").textContent, "redesign_key_ready");
+});
+
+test("a delayed refresh leaves a key cleared by hand untouched", async () => {
+  const ui = providerOwnershipHarness();
+  ui.context.renderProvider("custom2", { syncToolbox: false });
+  ui.context.renderLlmVerification("edited");
+  ui.requests[0].resolve({ ok: true, apiKey: "test-second-slot-key" });
+  await new Promise(setImmediate);
+  assert.equal(ui.element("llmApiKey").value, "");
 });
 
 test("late settings key responses cannot replace another settings slot", async () => {
@@ -599,7 +669,8 @@ function providerGateHarness({ providers, storedTaskMemory = {}, backendProvider
     AUTO_STEP_CHECKBOXES: { cleanup: "autoStepCleanup", proofread: "autoStepProofread" },
     setTestConnectionAttention() {}, setSettingsSaveStatus() {}, clearSettingsErrors() {}, fillProviderSelects() {},
     providerLabel: (item) => item.label,
-    renderProviderKeyStatus() {},
+    renderProviderKeyStatus() {}, renderLlmVerification() {},
+    refreshJev() {},
     renderAutoPostprocessState() {},
     persistAutoPlanSoon() {},
   });

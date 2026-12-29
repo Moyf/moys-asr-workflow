@@ -1,5 +1,6 @@
 import { MaweServerSave } from '../io/editor-server-save.js';
 import { MawePreviewAudio } from './editor-preview-audio.js';
+import { bindProjectPlaybackPosition, syncProjectPlaybackPrivacy } from './editor-project-playhead.js';
 import { MaweBoot } from '../boot/editor-boot.js';
 import { MaweCueListAnchor } from '../cues/editor-cue-list-anchor.js';
 import { MaweShortcuts } from '../cues/editor-shortcuts.js';
@@ -275,8 +276,8 @@ function refreshMediaSeekControlLabels() {
   const value = MaweTimeline.timelineMediaSeekStepValue();
   const unit = MaweTimeline.timelineIsFrameMode() ? 'F' : 'ms';
   const language = MAWE_I18N?.language === 'en' ? 'en' : 'zh';
-  const backLabel = language === 'en' ? `Back ${value}${unit}` : `后退 ${value}${unit}`;
-  const forwardLabel = language === 'en' ? `Forward ${value}${unit}` : `前进 ${value}${unit}`;
+  const backLabel = language === 'en' ? `Back ${value}${unit}` : (MAWE_I18N?.formatText?.('后退 {0}{1}', [value, unit]) ?? `后退 ${value}${unit}`);
+  const forwardLabel = language === 'en' ? `Forward ${value}${unit}` : (MAWE_I18N?.formatText?.('前进 {0}{1}', [value, unit]) ?? `前进 ${value}${unit}`);
   if (MaweDom.mediaStepBack) {
     MaweDom.mediaStepBack.setAttribute('aria-label', backLabel);
     MaweDom.mediaStepBack.title = backLabel;
@@ -437,6 +438,18 @@ function bindPlayerEvents(mediaElement) {
   MaweAssFrame?.bindPlayer(mediaElement);
   observeAssSubtitlePreviewPlayer(mediaElement);
   observeSafeAreaGuidesPlayer(mediaElement);
+  const config = MaweBoot.SERVER_CONFIG;
+  const projectPath = config?.projectFilePath;
+  const mediaPath = config?.autoLoadedMediaPath;
+  // Uploads, preview-only files and browser project imports must not share a local project's position.
+  if (config) syncProjectPlaybackPrivacy(() => window.localStorage, config.workbenchHistoryEnabled, config.workbenchHistoryRevision);
+  if (config?.workbenchResumeKey && projectPath && mediaPath && mediaElement.querySelector('source')?.getAttribute('src') === '/media') {
+    bindProjectPlaybackPosition(mediaElement, config.workbenchResumeKey,
+      () => MaweCoreState.player === mediaElement && config.projectFilePath === projectPath
+        && config.autoLoadedMediaPath === mediaPath
+        && !MaweState.projectLoadPending && !mediaElement.hasAttribute('src'),
+      (seconds) => setPlayerCurrentTime(seconds), () => window.localStorage);
+  }
   mediaElement.addEventListener('timeupdate', MawePlaybackLoop.update);
   mediaElement.addEventListener('timeupdate', () => watchAuditionBoundary(mediaElement));
   mediaElement.addEventListener('seeking', () => {
@@ -639,5 +652,11 @@ export const MaweMediaPlayback = Object.freeze({
   seekMediaBy,
   seekMediaTo,
   get isAuditioning() { return auditionStopSeconds !== null; },
-  auditionRange
+  auditionRange,
+  stopAudition() {
+    if (auditionStopSeconds === null) return;
+    auditionSeekPending = false;
+    MaweGapPlayback?.cancelPendingPlayback();
+    stopAtAuditionBoundary(MaweCoreState.player);
+  },
 });

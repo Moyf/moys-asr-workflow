@@ -7,13 +7,20 @@ function onDragEnter(event) { if (!hasFileDrag(event) || !isInsideMediaCard(even
 function onDragLeave(event) { if (!isInsideMediaCard(event.target)) return; if (isInsideMediaCard(event.relatedTarget)) return; dragState.depth = Math.max(0, dragState.depth - 1); if (dragState.depth === 0) setDropHighlight(false); }
 function bindDropField(id, target, controlId) { const field = $(id); const control = $(controlId || id); field.addEventListener("dragenter", (event) => { if (!hasFileDrag(event) || control.getAttribute("aria-disabled") === "true") return; event.preventDefault(); state.dropTarget = target; control.classList.add("drag-over"); }); field.addEventListener("dragover", (event) => { if (!hasFileDrag(event) || control.getAttribute("aria-disabled") === "true") return; event.preventDefault(); state.dropTarget = target; control.classList.add("drag-over"); }); field.addEventListener("dragleave", (event) => { if (!field.contains(event.relatedTarget)) { control.classList.remove("drag-over"); if (state.dropTarget === target) state.dropTarget = ""; } }); }
 function handleRoutedDrop(path, fileCount, targetId) {
-  const target = fileCount === 1 && ["jsonPath", "projectDropZone", "pickJson"].includes(targetId) ? "json"
+  const target = fileCount === 1 && ["jsonPath", "projectDrop", "projectDropZone", "pickJson"].includes(targetId) ? "json"
     : fileCount === 1 && targetId === "mediaPath" ? "media" : state.dropTarget;
   const droppedOnMedia = (targetId === "dropZone" || targetId === "mediaPath") && !$('singleMediaFields').classList.contains('hidden');
   clearDropState();
   if (target === "toolboxUtilityMedia" && $("toolboxUtilityMediaPath").disabled) return;
   const value = String(path || "").trim();
   const suffix = ext(value);
+  // 工作台没有路径输入框。只为可接收的文件显示对应页面，不启动任务。
+  if (activePage === "workbench") {
+    if ((!target || target === "media") && MEDIA_EXTS.has(suffix)) {
+      navigateTo("transcribe");
+      if (activePage !== "transcribe") return; // 批量运行中不能切换，不能改写隐藏的单文件输入。
+    } else if ((!target || target === "json") && PROJECT_EXTS.has(suffix)) navigateTo("projects");
+  }
   if (droppedOnMedia && fileCount === 1 && suffix === ".mosp" && launcherRuntime.openDroppedMosp?.(value)) {
     setError("mediaPath", "");
     return;
@@ -99,7 +106,10 @@ function handleRoutedDrop(path, fileCount, targetId) {
     if (PROJECT_EXTS.has(suffix)) {
       setJsonPath(value);
       setStatus(t("json_project"));
-    } else setError("jsonPath", t("drop_reject_json"));
+    } else {
+      expandServer();
+      setError("jsonPath", t("drop_reject_json"));
+    }
     return;
   }
   if (target === "text" || target === "file") {
@@ -140,7 +150,9 @@ async function refreshServerMedia() {
   const projectError = result.field === "jsonPath";
   const hint = $("serverMediaHint");
   if (hint?.dataset) {
-    hint.dataset.i18n = result.status === "verification_needed" ? "server_media_verifying" : "server_media_missing";
+    hint.dataset.i18n = result.canEditWithoutMedia ? (result.hasMedia ? "project_media_offline" : "project_media_optional")
+      : result.status === "verification_needed" ? "server_media_verifying" : "server_media_missing";
+    hint.classList.toggle("warn", !result.canEditWithoutMedia);
     hint.textContent = t(hint.dataset.i18n);
   }
   $("serverMediaField").classList.toggle("hidden", state.serverMediaOk || projectError);

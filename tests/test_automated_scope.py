@@ -68,6 +68,49 @@ class AutomatedScopeTests(unittest.TestCase):
         with mock.patch.object(os, "name", "nt"):
             self.assertFalse(test_policy.allowed_platform_skip(identity, reason))
 
+    def test_jev_key_storage_only_skips_for_windows_dpapi_on_other_platforms(self):
+        reason = "Windows DPAPI required"
+        for name in ("test_dpapi_storage_is_provider_scoped",
+                     "test_local_key_use_requires_matching_provider_session_and_success"):
+            identity = "tests.test_jev_eval.JevEvalTests." + name
+            with mock.patch.object(os, "name", "posix"):
+                self.assertTrue(test_policy.allowed_platform_skip(identity, reason))
+                self.assertFalse(test_policy.allowed_platform_skip(identity, "Missing dependency"))
+                self.assertFalse(test_policy.allowed_platform_skip(identity + "_other", reason))
+            with mock.patch.object(os, "name", "nt"):
+                self.assertFalse(test_policy.allowed_platform_skip(identity, reason))
+
+    def test_windowed_python_skip_only_applies_outside_windows(self):
+        identity = "tests.test_editor_webview.EditorWebviewTests.test_blank_editor_uses_windowed_python_and_no_console_fallback"
+        with mock.patch.object(os, "name", "posix"):
+            self.assertTrue(test_policy.allowed_platform_skip(identity, "Windows console handling"))
+            self.assertFalse(test_policy.allowed_platform_skip(identity, "Missing dependency"))
+            self.assertFalse(test_policy.allowed_platform_skip(identity + "_other", "Windows console handling"))
+        with mock.patch.object(os, "name", "nt"):
+            self.assertFalse(test_policy.allowed_platform_skip(identity, "Windows console handling"))
+
+    def test_protocol_skip_only_applies_to_known_native_windows_cases(self):
+        identity = "tests.test_protocol_uri.EditorProtocolInboxTests.test_normal_editor_registration_waits_past_the_dispatch_deadline"
+        reason = "Windows file locks"
+        with mock.patch.object(os, "name", "posix"):
+            self.assertTrue(test_policy.allowed_platform_skip(identity, reason))
+            self.assertFalse(test_policy.allowed_platform_skip(identity, "Missing dependency"))
+            self.assertFalse(test_policy.allowed_platform_skip(identity + "_other", reason))
+            self.assertFalse(test_policy.allowed_platform_skip(
+                "tests.test_protocol_uri.ProtocolUriTests.test_unc_and_integer_millisecond_links", reason))
+    def test_recovery_dacl_skip_is_exact_and_host_specific(self):
+        identity = (
+            "tests.test_editor_recovery_drafts.RecoveryDraftTests."
+            "test_new_directory_does_not_inherit_read_access_from_its_parent"
+        )
+        reason = "Windows inherited DACLs"
+        with mock.patch.object(os, "name", "posix"):
+            self.assertTrue(test_policy.allowed_platform_skip(identity, reason))
+            self.assertFalse(test_policy.allowed_platform_skip(identity, "icacls unavailable"))
+            self.assertFalse(test_policy.allowed_platform_skip(identity + "_other", reason))
+        with mock.patch.object(os, "name", "nt"):
+            self.assertFalse(test_policy.allowed_platform_skip(identity, reason))
+
 
 if __name__ == "__main__":
     unittest.main()

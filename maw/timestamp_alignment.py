@@ -27,6 +27,7 @@ from pathlib import Path
 from typing import Any, Protocol
 
 from maw.project_tracks import get_main_track, project_tracks, make_project
+from maw.project_io import selected_audio_track_from_metadata
 from maw.project import normalize_project
 from maw.alignment_models import (
     FIRERED_ASR2_CTC_MODEL_ID,
@@ -45,6 +46,7 @@ from maw.language import (
     timestamp_granularity_for_items,
     timestamp_items_cover_text,
 )
+from maw.media import requires_source_confirmation
 from maw.postprocess_io import SubtitleArtifact, read_project, read_srt, write_artifacts
 from maw.project_preview import JsonDict
 
@@ -111,6 +113,7 @@ class TimestampAlignmentRequest:
     model_cache_root: Path | None = None
     device: str = "auto"
     output_directory: Path | None = None
+    skip_output_on_total_failure: bool = False
 
 
 class AlignmentBackend(Protocol):
@@ -369,6 +372,7 @@ def align_project(
     ffmpeg_path: str | Path | None = None,
     on_event: Callable[[str], None] | None = None,
     cancel_event: Any = None,
+    audio_track: int | None = None,
 ) -> TimestampAlignmentReport:
     """Fill or regenerate item timestamps in every subtitle track."""
     original_project = project
@@ -420,6 +424,7 @@ def align_project(
                         language=language,
                         ffmpeg_path=ffmpeg_path,
                         temp_dir=Path(temp_dir),
+                        audio_track=audio_track,
                         cancel_event=cancel_event,
                     )
                 except TimestampAlignmentCancelled:
@@ -535,11 +540,14 @@ def align_local_transcription(
 
 
 def run_timestamp_alignment(
-    request: TimestampAlignmentRequest, *, ffmpeg_path: str | Path | None = None,
+    request: TimestampAlignmentRequest, *, ffmpeg_path: str | Path | None = None, cancel_event: Any = None,
 ) -> tuple[SubtitleArtifact, TimestampAlignmentReport]:
+    _check_cancel(cancel_event)
     project, source_project, source_srt = _load_input(request.project_path, request.srt_path)
     media = request.media_path
     if media is None:
+        if requires_source_confirmation(project):
+            raise TimestampAlignmentError("请在字词时间码工具中重新选择原始媒体文件。")
         raw_media = project.get("media")
         if isinstance(raw_media, str) and raw_media.strip():
             media = Path(raw_media).expanduser()
@@ -548,19 +556,29 @@ def run_timestamp_alignment(
     if media is None:
         raise TimestampAlignmentError("生成字词时间码需要选择原始媒体文件。")
     media = media.expanduser().resolve(strict=False)
+    if source_project and request.media_path and requires_source_confirmation(project):
+        from maw.project_io import update_confirmed_media
+        update_confirmed_media(project, source_project, str(media))
     report = align_project(
         project,
         media_path=media,
         model_id=request.model_id,
         mode=request.mode,
+        audio_track=selected_audio_track_from_metadata(project.get("media_metadata")),
         model_path=request.model_path or "",
         model_cache_root=request.model_cache_root,
         device=request.device,
         ffmpeg_path=ffmpeg_path,
+        cancel_event=cancel_event,
     )
+    _check_cancel(cancel_event)
     warnings = report.warnings
     if report.failed_segments:
         warnings = (*warnings, f"共有 {report.failed_segments} 段未能生成字词时间码，原字幕时间范围已保留。")
+    if request.skip_output_on_total_failure and report.failed_segments and not report.aligned_segments:
+        # A saved MOSS result can be retried. Report the failure to the Launcher
+        # without publishing unchanged subtitles or consuming an output name.
+        return SubtitleArtifact(source_project, source_srt, None, None, warnings=warnings), report
     artifact = write_artifacts(
         project,
         source_project_path=source_project,
@@ -571,6 +589,7 @@ def run_timestamp_alignment(
         warnings=warnings,
         output_directory=request.output_directory,
         media_path=media,
+        grouped_pair=request.skip_output_on_total_failure,
     )
     return artifact, report
 
@@ -586,6 +605,7 @@ def _align_span(
     ffmpeg_path: str | Path | None,
     temp_dir: Path,
     cancel_event: Any,
+    audio_track: int | None = None,
 ) -> list[TimedToken]:
     duration = end_ms - start_ms
     chunks = _split_text_for_duration(text, duration)
@@ -594,7 +614,8 @@ def _align_span(
     for index, (chunk_text, chunk_duration) in enumerate(chunks):
         _check_cancel(cancel_event)
         chunk_path = temp_dir / f"span-{start_ms}-{index}.wav"
-        _extract_audio_span(media_path, chunk_path, cursor_ms, chunk_duration, ffmpeg_path=ffmpeg_path)
+        _extract_audio_span(media_path, chunk_path, cursor_ms, chunk_duration,
+                            ffmpeg_path=ffmpeg_path, audio_track=audio_track)
         raw_items = backend.align(chunk_path, chunk_text, language=language)
         all_items.extend(
             TimedToken(item.text, item.start + cursor_ms, item.end + cursor_ms)
@@ -611,6 +632,7 @@ def _extract_audio_span(
     duration_ms: int,
     *,
     ffmpeg_path: str | Path | None,
+    audio_track: int | None = None,
 ) -> None:
     ffmpeg = resolve_ffmpeg_tool("ffmpeg", ffmpeg_path, allow_missing_explicit=bool(ffmpeg_path))
     if ffmpeg is None:
@@ -621,6 +643,7 @@ def _extract_audio_span(
         "-v", "error",
         "-ss", f"{max(start_ms, 0) / 1000:.3f}",
         "-i", str(media_path),
+        *(["-map", f"0:a:{audio_track}"] if audio_track is not None else []),
         "-t", f"{max(duration_ms, 1) / 1000:.3f}",
         "-vn",
         "-acodec", "pcm_s16le",

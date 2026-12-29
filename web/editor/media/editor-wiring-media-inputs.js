@@ -94,8 +94,7 @@ MaweDom.multiSubtitleImportResultConfirm?.addEventListener('click', async () => 
   if (pending.choice === 'open-project') {
     const { projectFile, projectMediaFile } = pending;
     MaweMultiImport.closeMultiSubtitleImportModal();
-    const opened = await MaweMultiImport.openProjectFile(projectFile, { suppressMediaPrompt: Boolean(projectMediaFile) });
-    if (opened && projectMediaFile) await MaweMediaLoad.loadMediaFile(projectMediaFile);
+    await MaweMultiImport.openProjectFile(projectFile, { dropped: true, mediaFile: projectMediaFile });
     return;
   }
   if (pending.choice === 'replace-main') {

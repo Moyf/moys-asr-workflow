@@ -23,6 +23,9 @@ __pycache__/
 /examples/*
 !/examples/preview.html
 !/examples/serve_ograf_preview.py
+!/examples/orca_editor_read.py
+!/examples/orca_editor_agent.py
+!/examples/orca_editor_agent.md
 *.mp4
 *.mov
 *.mkv

@@ -11,7 +11,8 @@ async function chooseTaskProvider(page, provider) {
   await page.locator('#llmProvider').selectOption(provider);
   await page.locator('#saveLlmSettings').click();
   await expect(page.locator('#postprocessProvider')).toHaveValue(provider);
-  await page.evaluate(() => window.MAWLauncher.closeSettings());
+  await page.locator('#asrApiSheet footer button').click();
+  await expect(page.locator('#asrApiSheet')).toBeHidden();
 }
 
 test('startup migrates legacy cleanup memory, preserves newer choices and restores comparison from other AI steps', async ({ page }, testInfo) => {
@@ -37,12 +38,17 @@ test('startup migrates legacy cleanup memory, preserves newer choices and restor
   await page.evaluate(() => window.MAWLauncher.openToolboxAiProcessing());
   await expect(page.locator('#postprocessProvider')).toHaveValue('deepseek');
   await expect(page.locator('#postprocessGenerateComparison')).toBeChecked();
-  await expect(page.locator('#toolboxLlmPanel > .toolbox-panel-hint')).toHaveText('调用大语言模型，对字幕进行翻译、校对等操作，支持自定义提示词。');
+  await expect(page.locator('#toolHeading + .toolbox-panel-hint')).toHaveText('清理重录、重复和磕巴片段');
   const gap = await page.locator('#postprocessGenerateComparisonHint').evaluate(hint =>
     hint.getBoundingClientRect().top - hint.previousElementSibling.getBoundingClientRect().bottom);
-  expect(gap).toBeGreaterThan(0);
-  expect(gap).toBeLessThan(8);
-  console.log(`Comparison checkbox → hint spacing: ${gap}px`);
+  expect(gap).toBe(8);
+  const comparison = page.locator('#postprocessGenerateComparison');
+  await expect(comparison).toHaveAccessibleName('生成处理前后对比结果');
+  await page.locator('#postprocessGenerateComparisonHint').click();
+  await expect(comparison).not.toBeChecked();
+  await comparison.press('Space');
+  await expect(comparison).toBeChecked();
+  console.log(`Comparison switch → hint spacing: ${gap}px`);
   await page.locator('#toolboxLlmPanel').screenshot({ path: testInfo.outputPath('ai-processing-copy.png') });
   await page.locator('#postprocessGenerateComparisonHint').locator('xpath=..').screenshot({
     path: testInfo.outputPath('ai-processing-comparison-hint.png'),
@@ -86,6 +92,7 @@ test('AI cleanup independently remembers its provider for manual requests and sa
     window.__cleanupSavedPlans = [];
     const original = window.MAWLauncher.callBackend;
     window.MAWLauncher.callBackend = async (method, payload) => {
+      if (method === 'get_config' && payload?.postprocessOnly) return { postprocessProviders: structuredClone(window.MAWLauncher.config.postprocessProviders) };
       if (method === 'save_postprocess_plan') window.__cleanupSavedPlans.push(payload.plan);
       if (method === 'run_ai_cleanup') {
         window.__cleanupProviderRequest = payload;
@@ -122,10 +129,11 @@ test('DeepSeek links to AI Processing and translation restores its own provider'
   await page.goto(launcherUrl);
   await completeStaticLauncherDiscovery(page);
   await page.waitForFunction(() => window.MAWLauncher?.config?.postprocessProviders?.length);
-  await page.locator('#recognitionExpand').click();
-  await page.locator('#provider').selectOption('deepseek');
+  await page.locator('#asrConfigure').click();
+  await page.locator('#asrProviders [data-provider="deepseek"]').click();
   await expect(page.locator('#start')).toBeDisabled();
   await page.locator('#providerNote button').click();
+  await expect(page.locator('#navAI')).toHaveAttribute('aria-current', 'page');
   await expect(page.locator('#pageToolbox')).toBeVisible();
   await expect(page.locator('#toolboxLlmTab')).toHaveAttribute('aria-selected', 'true');
   await page.locator('#toolboxLlmTab').click();

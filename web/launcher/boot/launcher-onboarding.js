@@ -3,7 +3,6 @@
 function initializeLauncherOnboarding() {
   const guide = $("pageOnboarding");
   const entry = $("helpOnboarding");
-  const say = (zh, en) => state.lang === "en" ? en : zh;
   const icon = k => `<svg class="i" aria-hidden="true"><use href="#i-${k}"></use></svg>`;
   const compass = entry.querySelector("svg").outerHTML;
   const next = `<span class="guide-arrow">${icon("back")}</span>`;
@@ -53,7 +52,7 @@ function initializeLauncherOnboarding() {
     const p = cloud().find(v => v.id === providerId) || cloud()[0];
     const same = $("provider").value === p.id;
     draft = {
-      batch: draft.batch, provider: p.id,
+      batch: draft.batch, quick: draft.quick, provider: p.id,
       model: same ? $("model").value : "",
       lang: same ? $("language").value : "",
       region: $("region").value || state.config.region || "beijing",
@@ -84,80 +83,128 @@ function initializeLauncherOnboarding() {
   const primary = (action, title) => `<button type="button" class="primary" data-go="${action}">${title}${action === "console" ? "" : next}</button>`;
   const title = (heading, sub) => `<h1 id="guideTitle" tabindex="-1">${heading}</h1><p class="guide-lead">${sub}</p>`;
   const section = (heading, contents) => `<h2>${heading}</h2><div class="guide-list">${contents}</div>`;
-  const group = (heading, contents) => `<div class="guide-label">${heading}</div><div class="guide-choice choices" role="group" aria-label="${heading}">${contents}</div>`;
+  const group = (heading, contents) => `<div class="field">
+    <h3 id="guideTaskLabel" class="guide-label">${heading}</h3>
+    <div id="guideTask" class="choices" role="group" aria-labelledby="guideTaskLabel">${contents}</div>
+  </div>`;
   const choice = (action, caption, on) => `<button data-go="${action}" aria-pressed="${on}">${caption}</button>`;
   const field = (id, caption) => `<div><label for="${id}">${caption}</label><select id="${id}"></select></div>`;
   const row = (caption, id) => `<div class="guide-kv"><span>${caption}</span><b id="${id}"></b></div>`;
-  const footer = (back, action, caption) => `<div class="guide-actions">${secondary(back, say("上一步", "Back"))}${primary(action, caption)}</div>`;
-  const steps = () => `<ol class="guide-progress" aria-label="${say("转写设置进度", "Transcription setup")}">${[say("识别设置", "Recognition"), say("连接服务", "Connect"), say("准备就绪", "Ready")].map((v, i) => {
+  const footer = (back, action, caption) => `<div class="guide-actions">${secondary(back, t("guide_back"))}${primary(action, caption)}</div>`;
+  const steps = () => `<ol class="guide-progress" aria-label="${t("guide_progress")}">${[t("guide_recognition"), t("guide_connect"), t("guide_ready")].map((v, i) => {
     const n = ["asr", "key", "ready"].indexOf(step);
     return `<li ${i === n ? 'aria-current="step"' : i < n ? 'class="complete"' : ""}><span>${i < n ? icon("check") : i + 1}</span>${v}</li>`;
   }).join("")}</ol>`;
   function home() {
-    return title(say("想从哪里开始？", "What would you like to do?"), say("选一个场景，跟着引导开始。之后可以从「帮助」重新进入。", "Choose a starting point. You can reopen this guide from Help.")) +
-      `<div class="guide-heroes">${hero("asr", say("启动器转写", "Transcribe media"), say("把音视频转成字幕和工程。", "Turn video or audio into subtitles and a project."), say("设置转写", "Set up recognition"))}
-       ${hero("edit", say("字幕编辑器", "Subtitle editor"), say("校对字幕，调整时间码。", "Open a project, edit text and adjust timing."), say("选择打开方式", "Choose how to open"))}</div>` +
-      section(say("其他常用任务", "Already have files?"), [
-        item("align", "mic", say("文稿匹配", "Align a script"), say("有录音和完整文稿，按原声为文稿配上时间码。", "Time an existing script against a recording.")),
-        item("burn", "play", say("烧录字幕", "Burn in subtitles"), say("有视频和字幕，把字幕直接压进画面。", "Render your subtitles into a video.")),
-        item("translate", "language", say("AI 翻译", "AI translation"), say("有字幕或工程，翻译成另一种语言，或生成双语字幕。", "Translate a subtitle file or create bilingual captions."))
-      ].join(""));
+    const quickStart = cloud().some(p => p.id === "qwen");
+    const welcome = quickStart ? `<section class="guide-welcome">
+      <div><h1>${t("welcome_title")}</h1><p>${t("welcome_path")}</p>
+      ${primary("quick", t("welcome_cta"))}</div>
+      <svg class="welcome-track" viewBox="0 0 254 128" fill="currentColor" aria-hidden="true">
+        <path opacity=".45" stroke="currentColor" stroke-dasharray="1 11" stroke-width="6" d="M5 13h246"/>
+        <g opacity=".18"><rect x="5" y="77" width="64" height="31" rx="6"/><rect x="157" y="77" width="92" height="31" rx="6"/></g>
+        <rect x="75" y="77" width="76" height="31" rx="6"/>
+        <path d="M16 92h24m7 0h10m111 0h16m7 0h45" stroke="currentColor" stroke-width="4" stroke-linecap="round" opacity=".65"/>
+        <path d="M87 92h15m8 0h28" stroke="var(--bg-panel)" stroke-width="4" stroke-linecap="round"/>
+        ${[5,12,20,10,26,37,28,11,8,16,5,8,17,35,24,42,29,11,23,36,16,7,9,19,13,5,14,11,23,41,29,14,7,14,30,19,8,12,6,10,5].map((h,i) =>
+          `<rect x="${5+i*6}" y="${46-h/2}" width="3" height="${h}" rx="1.5" opacity="${i<18 ? 1 : .45}"/>`).join("")}
+        <path d="M106 6h14v7l-6 6v103h-2V19l-6-6z"/>
+      </svg></section>
+      <h2 id="guideTitle" tabindex="-1">${t("guide_start")}</h2>` : title(t("guide_start"), t("guide_intro"));
+    return welcome +
+      `<div class="guide-heroes">${hero("asr", t("guide_transcribe"), t("guide_transcribe_hint"), t("guide_configure"))}
+       ${hero("edit", t("guide_editor"), t("guide_editor_hint"), t("guide_choose_entry"))}</div>` +
+      section(t("guide_more"), [
+        item("align", "mic", t("guide_match"), t("guide_match_hint")),
+        item("burn", "play", t("guide_burn"), t("guide_burn_hint")),
+        item("translate", "language", t("guide_translate"), t("guide_translate_hint"))
+      ].join("")) + (quickStart ? `<p class="guide-help">${t("guide_intro")}</p>` : "");
   }
   function editor() {
-    return title(say("打开字幕编辑器", "Open the subtitle editor"), say("编辑和校对不需要转写 API Key。", "Editing and proofreading do not require an ASR API key.")) +
-      `<div class="guide-list">${item("project", "folder", say("打开已有工程", "Open a project"), say("选择或拖入 .mosp 或旧版 .json 工程，继续上次的工作。", "Continue working on a .mosp or legacy .json project."))}
-      ${item("blank", "doc", say("从空白编辑器开始", "Start with an empty editor"), say("进入后再导入字幕或媒体，适合手里只有 SRT 的情况。", "Import subtitles or media in the editor. Use this for an SRT file."))}
-      ${item("recent", "clock", say("从最近工程中选择", "Browse recent projects"), say("查看本机记录的工程，或在工程页打开示例。", "Find a recent project or open the example from Projects."))}</div>
-      <div class="guide-actions">${secondary("home", say("返回场景选择", "Back to start"))}</div>`;
+    return title(t("guide_open_editor"), t("guide_no_key")) +
+      `<div class="guide-list">${item("project", "folder", t("guide_open_existing"), t("guide_open_existing_hint"))}
+      ${item("blank", "doc", t("guide_blank"), t("guide_blank_hint"))}
+      ${item("recent", "clock", t("guide_recent"), t("guide_recent_hint"))}</div>
+      <div class="guide-actions">${secondary("home", t("guide_back_home"))}</div>`;
   }
   function settings() {
-    return title(say("设置语音识别", "Set up speech recognition"), say("第一次使用可以保留默认选项。转写时仍能更换模型和语言。", "The defaults work as a starting point. You can change the model and language later.")) +
-      `<div class="guide-panel">${group(say("转写任务", "Task"), choice("single", say("单个文件", "Single file"), !draft.batch) + choice("batch", say("批量转写", "Batch"), draft.batch))}
-      <div class="guide-pair">${field("guideProvider", say("识别方式", "Recognition service"))}${field("guideLanguage", say("音频语言", "Audio language"))}</div>
-      <div class="guide-model">${field("guideModel", say("识别模型", "Recognition model"))}</div>
+    if (draft.quick) return title(t("guide_speech"), t("welcome_defaults")) +
+      `<div class="guide-panel"><div class="guide-pair">${field("guideModel", t("guide_model"))}${field("guideLanguage", t("guide_audio"))}</div>
+      <div class="guide-check" role="status" id="guideTools"></div>
+      <p class="guide-help">${t("guide_paid")}</p>
+      <p class="guide-help">${t("welcome_local")}</p>
+      ${footer("home", "key", t("guide_next"))}</div>`;
+    return title(t("guide_speech"), t("guide_defaults")) +
+      `<div class="guide-panel">${group(t("guide_task"), choice("single", t("guide_single"), !draft.batch) + choice("batch", t("guide_batch"), draft.batch))}
+      <div class="guide-pair">${field("guideProvider", t("guide_service"))}${field("guideLanguage", t("guide_audio"))}</div>
+      <div class="guide-model">${field("guideModel", t("guide_model"))}</div>
       <p class="guide-help" id="guideModelNote"></p>
-      <div class="guide-linkline"><button class="inline-link" data-go="advanced">${say("使用本地模型或其他接口", "Local models and other endpoints")}${next}</button></div>
-      ${footer("home", "key", say("下一步", "Next"))}</div>`;
+      <div class="guide-linkline"><button class="inline-link" data-go="advanced">${t("guide_other_model")}${next}</button></div>
+      ${footer("home", "key", t("guide_next"))}</div>`;
   }
   function syncSettings() {
-    draft.provider = fill("guideProvider", "provider", cloud(), draft.provider);
+    if (!draft.quick) draft.provider = fill("guideProvider", "provider", cloud(), draft.provider);
     draft.model = fill("guideModel", "model", models(), draft.model);
     const options = languages();
-    if (!options.some(o => !o.id)) options.unshift({ id: "", label: say("自动识别", "Auto-detect") });
+    if (!options.some(o => !o.id)) options.unshift({ id: "", label: t("guide_auto") });
     draft.lang = fill("guideLanguage", "language", options, draft.lang);
     $("guideLanguage").disabled = selected().supportsLanguage === false;
-    $("guideModelNote").textContent = say("生成时会将音频发送给所选服务商，可能产生费用。", "Transcribing sends audio to the selected provider and may incur charges.");
+    if ($("guideModelNote")) $("guideModelNote").textContent = t("guide_paid");
+  }
+  async function checkTools() {
+    const box = $("guideTools");
+    if (!box) return;
+    box.textContent = "FFmpeg · ffprobe …";
+    const pick = guide.querySelector('[data-go="pick"]');
+    if (pick) pick.disabled = true;
+    let tools;
+    try { tools = await bridge("check_ffmpeg"); } catch { tools = null; }
+    if (box !== $("guideTools") || !active()) return;
+    const ready = tools?.ok && tools.found;
+    box.classList.toggle("missing", !ready);
+    box.innerHTML = ready ? icon("check") + t("welcome_tools")
+      : `<span>${t("ffmpeg_missing")} · ${t("ffmpeg_need")}</span>${secondary("tools", t("welcome_repair"))}`;
+    if (pick) pick.disabled = !ready;
   }
   function key() {
     const q = draft.provider === "qwen";
-    return title(say("连接转写服务", "Connect the service"), say("使用所选服务商的语音识别密钥。此处无需配置 AI 翻译模型。", "Use an ASR key for this service. Translation is configured separately.")) +
+    return title(t("guide_connect_title"), t("guide_connect_hint")) +
       `<div class="guide-panel"><div class="guide-provider">${icon("mic")}<strong id="guideProviderName"></strong><span id="guideModelName"></span></div>
-      ${q ? `<div class="guide-pair">${field("guideRegion", say("地域", "Region"))}
-       <div><label for="guideWorkspace">${say("工作空间 ID", "Workspace ID")} <small id="guideRequired"></small></label>
-       <input id="guideWorkspace" type="text" autocomplete="off" spellcheck="false" aria-describedby="guideStatus" placeholder="${say("与密钥所属工作空间一致", "Same workspace as the key")}"></div></div>` : ""}
-      <div class="guide-key"><div><label for="guideKey">API Key</label><button class="inline-link" data-go="obtain">${say("如何获取密钥？", "How do I get a key?")}</button></div>
+      ${draft.quick ? `<ol class="guide-key-steps"><li>${t("welcome_account")}</li><li>${t("welcome_region")}</li><li>${t("welcome_copy")}</li></ol>` : ""}
+      <div class="guide-key"><div><label for="guideKey">API Key</label><button class="inline-link" data-go="obtain">${t("guide_key_help")}</button></div>
       <div class="guide-key-row">
         <input type="password" id="guideKey" autocomplete="off" spellcheck="false" aria-describedby="guideKeyHelp guideStatus">
-        <button type="button" class="ghost" data-go="get-key">${say("获取密钥 ↗", "Get API key ↗")}</button>
+        <button type="button" class="ghost" data-go="get-key">${t("guide_get_key")}</button>
       </div>
       <p class="guide-help" id="guideKeyHelp"></p></div>
+      ${q ? `<details id="guideAdvanced"${draft.region === "singapore" ? " open" : ""}><summary>${t("advanced")}</summary>
+       <div class="guide-pair">${field("guideRegion", t("guide_region"))}
+       <div><label for="guideWorkspace">${t("guide_workspace")} <small id="guideRequired"></small></label>
+       <input id="guideWorkspace" type="text" autocomplete="off" spellcheck="false" aria-describedby="guideStatus" placeholder="${t("guide_workspace_hint")}"></div></div></details>` : ""}
       <div id="guideStatus" role="status" aria-live="polite"></div>
-      ${footer("asr", "probe", say("测试并保存", "Test and save"))}</div>`;
+      ${footer("asr", "probe", t("guide_test"))}</div>`;
   }
   function ready() {
-    return title(say("可以开始转写了", "Ready to transcribe"), say("选择媒体后点击「开始生成」，就能获得字幕和可编辑的工程。", "Select media and start transcription to generate subtitles and an editable project.")) +
-      `<div class="guide-panel"><div class="guide-success">${icon("check")}${say("验证通过，密钥已保存在本机。", "Key verified and saved on this device.")}</div>
-      ${row(say("识别方式", "Service"), "guideProviderName")}${row(say("识别模型", "Model"), "guideModelName")}${row(say("音频语言", "Audio language"), "guideLanguageName")}
-      ${row(say("转写任务", "Task"), "guideModeName")}
+    if (draft.quick) return title(t("welcome_saved"), t("welcome_output")) +
+      `<div class="guide-panel"><div class="guide-success">${icon("check")}${t("guide_verified")}</div>
+      ${row(t("guide_service_summary"), "guideProviderName")}${row(t("guide_model_summary"), "guideModelName")}
+      ${row(t("guide_audio"), "guideLanguageName")}
+      <div class="guide-check" role="status" id="guideTools"></div>
       <p class="guide-help" id="guideResult"></p>
-      ${footer("key", "finish", draft.batch ? say("前往批量转写", "Go to batch") : say("前往转写", "Go to Transcribe"))}</div>`;
+      <div class="guide-actions">${secondary("finish", t("guide_go_single"))}${primary("pick", t("welcome_pick"))}</div></div>`;
+    return title(t("guide_done"), t("guide_done_hint")) +
+      `<div class="guide-panel"><div class="guide-success">${icon("check")}${t("guide_verified")}</div>
+      ${row(t("guide_service_summary"), "guideProviderName")}${row(t("guide_model_summary"), "guideModelName")}${row(t("guide_audio"), "guideLanguageName")}
+      ${row(t("guide_task"), "guideModeName")}
+      <p class="guide-help" id="guideResult"></p>
+      ${footer("key", "finish", draft.batch ? t("guide_go_batch") : t("guide_go_single"))}</div>`;
   }
   function render(to) {
     step = to; guide.lang = state.lang;
     const flow = ["asr", "key", "ready"].includes(step);
     const content = { home, edit: editor, asr: settings, key, ready }[step]();
     guide.innerHTML = `<div class="page-scroll"><div class="guide-wrap">
-       <div class="guide-head"><span>${compass}${t("help_onboarding")}</span><button class="ghost small" data-go="skip">${say("退出引导", "Exit guide")}${icon("x")}</button></div>
+       <div class="guide-head"><span>${compass}${t("help_onboarding")}</span><button class="ghost small" data-go="skip">${t("guide_exit")}${icon("x")}</button></div>
        <div class="guide-content ${flow ? "flow" : ""}">${flow ? steps() : ""}${content}</div></div></div>`;
     if (step === "asr") syncSettings();
     if (step === "key" || step === "ready") {
@@ -172,31 +219,32 @@ function initializeLauncherOnboarding() {
       }
       const saved = selected().apiKey;
       $("guideKey").placeholder = saved
-        ? say("留空使用该服务商已保存的密钥", "Leave blank to use the saved key")
-        : say("粘贴服务商提供的 API Key", "Paste your API key");
+        ? t("guide_saved_key")
+        : t("guide_paste_key");
       if (launcherRuntime.backend === "mock") {
         $("guideKey").readOnly = true;
         $("guideKeyHelp").textContent = t("key_probe_demo");
       } else {
         $("guideKeyHelp").textContent = draft.provider === "openai"
-          ? say("仅连接 api.openai.com。其他接口请返回上一步，打开完整识别设置。", "Only api.openai.com is used. For another endpoint, go back and open full settings.")
-          : say("验证通过后才会保存。测试不会上传你的媒体文件。", "Saved only after verification. Your media is not used for this test.");
+          ? t("guide_official")
+          : t("guide_test_hint");
       }
     }
     if (step === "ready") {
       $("guideResult").textContent = draft.warning
-        ? say("模型和语言仅应用于本次使用，未能保存偏好。", "The model and language were applied for this session only. Preferences could not be saved.")
+        ? t("guide_prefs_error")
         : draft.code === "probe_success"
-          ? say("测试未上传媒体或发起转写。余额和完整转写权限请在服务商后台确认。", "No media was uploaded or transcribed. Check your balance and transcription access with the provider.")
+          ? t("guide_test_scope")
           : keyProbeMessage(draft.provider, draft.code);
-      $("guideLanguageName").textContent = $("language").selectedOptions[0]?.textContent || say("自动识别", "Auto-detect");
-      $("guideModeName").textContent = draft.batch ? say("批量转写", "Batch") : say("单个文件", "Single file");
+      $("guideLanguageName").textContent = $("language").selectedOptions[0]?.textContent || t("guide_auto");
+      if (!draft.quick) $("guideModeName").textContent = draft.batch ? t("guide_batch") : t("guide_single");
     }
+    if ($("guideTools")) void checkTools();
     $("guideTitle").focus({ preventScroll: true });
   }
   function syncRegion() {
     const required = draft.region === "singapore";
-    $("guideRequired").textContent = required ? say("必填", "Required") : say("选填", "Optional");
+    $("guideRequired").textContent = required ? t("guide_required") : t("guide_optional");
     $("guideWorkspace").required = required;
   }
   function status(msg, error = false) {
@@ -206,23 +254,14 @@ function initializeLauncherOnboarding() {
   function obtain() {
     const box = document.createElement("dialog");
     box.className = "guide-dialog"; box.setAttribute("aria-labelledby", "guideHelpTitle");
-    box.innerHTML = `<h2 id="guideHelpTitle">${say("获取 API Key", "Get an API key")}</h2>
-      <ol><li>${say("登录", "Sign in to ")}<strong></strong>${say("，打开 API Key 管理页。", " and open API key management.")}</li>
-      <li>${draft.provider === "qwen" ? say("选择与上面相同的地域和工作空间，创建密钥。", "Choose the same region and workspace, then create a key.") : say("确认账号已开通语音识别服务，创建密钥。", "Enable speech recognition for this account, then create a key.")}</li>
-      <li>${say("复制密钥本身，回到启动器粘贴，再点击「测试并保存」。", "Copy just the key, paste it in the Launcher, then choose Test and save.")}</li></ol>
-      <div class="guide-actions">${secondary("close", say("关闭", "Close"))}${primary("console", say("获取密钥 ↗", "Get API key ↗"))}</div>`;
+    box.innerHTML = `<h2 id="guideHelpTitle">${t("guide_key_title")}</h2>
+      <ol><li>${t("guide_manage_keys").replace("{provider}", "<strong></strong>")}</li>
+      <li>${draft.provider === "qwen" ? t("welcome_region") : t("guide_enable_speech")}</li>
+      <li>${t("guide_copy_key")}</li></ol>
+      <div class="guide-actions">${secondary("close", t("guide_close"))}${primary("console", t("guide_get_key"))}</div>`;
     box.querySelector("strong").textContent = selected().keyButtonLabel || label("provider", selected());
-    const outside = e => {
-      const r = box.getBoundingClientRect();
-      return e.target === box && (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom);
-    };
-    let down = false;
-    box.onpointerdown = e => { down = outside(e); };
-    box.onclick = e => {
-      if ((down && outside(e)) || e.target.closest('[data-go="close"]')) box.close();
-      down = false;
-    };
-    box.onclose = () => box.remove();
+    box.querySelector('[data-go="close"]').onclick = () => box.close();
+    box.onclose = () => { box.remove(); refreshGuideLanguage(); };
     guide.append(box); box.showModal();
   }
 
@@ -262,10 +301,11 @@ function initializeLauncherOnboarding() {
     if (pending) return;
     if (launcherRuntime.backend !== "real") return status(t("key_probe_demo"), true);
     if (state.running || keySavePending) {
-      return status(say("请等待当前任务结束后再试。", "Wait for the current task to finish."), true);
+      return status(t("guide_busy"), true);
     }
     if ($("guideWorkspace")?.required && !draft.workspace) {
-      return failField("guideWorkspace", say("新加坡地域需要工作空间 ID。", "Singapore requires a workspace ID."));
+      $("guideAdvanced").open = true;
+      return failField("guideWorkspace", t("guide_workspace_required"));
     }
     const apiKey = $("guideKey").value.trim() || selected().apiKey;
     if (!apiKey || apiKeyFormatInvalid(apiKey)) {
@@ -294,9 +334,9 @@ function initializeLauncherOnboarding() {
       }
       if (!result.ok) {
         if (!result.code) {
-          status(say("已取消测试，原有设置未改变。", "Test cancelled. Settings unchanged."));
+          status(t("guide_cancelled"));
         } else if (draft.provider === "qwen" && result.code === "probe_auth") {
-          failField("guideKey", say("密钥验证失败，请核对密钥及上方所选地域。", "Check your API key and make sure it was created in the region selected above."));
+          failField("guideKey", t("guide_invalid"));
         } else {
           status(keyProbeMessage(draft.provider, result.code), true);
         }
@@ -311,6 +351,7 @@ function initializeLauncherOnboarding() {
       pending = keySavePending = false;
       renderKeyProbe();
       controls.forEach(el => el.disabled = false);
+      refreshGuideLanguage();
       if (ownsForm() && step === "key") {
         const focus = guide.querySelector('[aria-invalid="true"]') || guide.querySelector('[data-go="probe"]');
         focus.focus({ preventScroll: true });
@@ -351,18 +392,32 @@ function initializeLauncherOnboarding() {
       return;
     }
     if (action === "skip") return leave();
-    if (action === "asr" && step === "home") startDraft($("provider").value);
+    if (action === "quick") {
+      draft = { quick: true, batch: false };
+      startDraft("qwen");
+      draft.lang = "";
+      return render("asr");
+    }
+    if (action === "tools") return openSettings("ffmpegSettingsSection", "ffmpegPath");
+    if (action === "pick") {
+      navigateTo("transcribe");
+      $("pickMedia").click();
+      return;
+    }
+    if (action === "asr" && step === "home") {
+      draft = { batch: from === "batch" };
+      startDraft($("provider").value);
+    }
     if (["home", "asr", "key", "edit"].includes(action)) return render(action);
     if (action === "single" || action === "batch") {
       draft.batch = action === "batch";
-      for (const b of guide.querySelectorAll(".guide-choice button")) {
+      for (const b of guide.querySelectorAll("#guideTask button")) {
         b.setAttribute("aria-pressed", String(b.dataset.go === action));
       }
     }
     if (action === "advanced") {
       navigateTo("transcribe");
-      if ($("recognitionExpand").getAttribute("aria-expanded") !== "true") $("recognitionExpand").click();
-      $("provider").focus();
+      launcherWorkflow.openModel();
     }
     if (action === "obtain") obtain();
     if (action === "probe") void probe();
@@ -380,11 +435,30 @@ function initializeLauncherOnboarding() {
     if (action === "translate") routeTool("toolboxLlmTab");
   });
 
+  const previousLanguageChanged = launcherRuntime.onLanguageChanged;
+  function refreshGuideLanguage() {
+    if (!active() || pending || guide.lang === state.lang || !guide.lang || guide.querySelector("dialog[open]")) return;
+    // Keep the actual password field, never write its contents into HTML or the draft.
+    const key = $("guideKey");
+    const focused = guide.contains(document.activeElement) ? document.activeElement.id : "";
+    render(step);
+    const replacement = $("guideKey");
+    if (key && replacement) {
+      key.placeholder = replacement.placeholder;
+      replacement.replaceWith(key);
+    }
+    if (focused) $(focused)?.focus({ preventScroll: true });
+  }
+  launcherRuntime.onLanguageChanged = () => {
+    previousLanguageChanged?.();
+    refreshGuideLanguage();
+  };
   entry.addEventListener("click", open);
   window.addEventListener("mawpagechange", () => {
     $("helpButton").classList.toggle("active", active());
     if (active()) {
-      if (guide.lang && guide.lang !== state.lang) render(step);
+      refreshGuideLanguage();
+      if ($("guideTools")) void checkTools();
       return;
     }
     generation++;
@@ -392,17 +466,8 @@ function initializeLauncherOnboarding() {
     if ($("guideKey")) $("guideKey").value = "";
   });
 
-  const confirm = $("batchConfirmModal");
-  confirm.querySelector(".modal-backdrop").addEventListener("click", event => {
-    if (active() && pending && event.target === event.currentTarget) finishConfirm(false);
-  });
   document.addEventListener("keydown", event => {
     if (event.key !== "Escape" || event.defaultPrevented || !active()) return;
-    if (pending && !confirm.classList.contains("hidden")) {
-      event.preventDefault();
-      finishConfirm(false);
-      return;
-    }
     if (pending || document.querySelector("dialog[open], .modal:not(.hidden)") || !$("helpMenu").classList.contains("hidden")) return;
     event.preventDefault();
     if (step === "home") leave();

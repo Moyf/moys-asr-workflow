@@ -87,7 +87,16 @@ test('style library pins track assignments and per-cue references without reorde
     .toEqual(library.styles.map(style => style.id));
   // The inactive extension default no longer applies; a saved cue reference still belongs to the project.
   await page.locator('#ass-style-window-close').click();
-  await page.evaluate(() => { MaweMultiSubtitleCore.getActiveExtensionTrack().enabled = false; });
+  await page.evaluate(() => {
+    const data = MaweBoot.DATA;
+    MaweMultiSubtitleCore.getActiveExtensionTrack().enabled = false;
+    // The new representation stores the library link separately from the saved style.
+    const mainCue = AsrEditorUtils.getMainTrack(data).segments[0];
+    delete mainCue.assStyle;
+    mainCue.cue_style_id = 'cs-1';
+    data.cue_styles = [{ id: 'cs-1', library_id: 'main-cue', style: { id: 'previous-name' } }];
+    AsrEditorUtils.ensureOverlayTrack(data).segments.length = 1;
+  });
   await page.locator('#ass-style-manager-open').click();
   await expect.poll(ids).toEqual(['primary', 'overlay-cue', 'main-cue', 'secondary-cue',
     'default', 'ass', 'ass-extension', 'unused', 'secondary']);
@@ -302,13 +311,17 @@ fontSearchTest('ASS font search leaves style and linked cue untouched until expl
     if (req.url().endsWith('/api/ass-styles') && req.method() === 'POST') postRequests.push(req);
   });
   await page.evaluate(() => {
-    AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments[0].assStyle = JSON.parse(JSON.stringify(
-      ASS_STYLE_LIBRARY.styles.find(style => style.id === 'ass'),
-    ));
+    const cue = AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments[0];
+    cue.cue_style_id = 'cs-font';
+    MaweBoot.DATA.cue_styles = [{
+      id: cue.cue_style_id, library_id: 'ass',
+      style: JSON.parse(JSON.stringify(ASS_STYLE_LIBRARY.styles.find(style => style.id === 'ass'))),
+    }];
   });
   const fonts = () => page.evaluate(() => [
     ASS_STYLE_LIBRARY.styles.find(style => style.id === 'ass').fontName,
-    AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments[0].assStyle.fontName,
+    MaweBoot.DATA.cue_styles.find(entry =>
+      entry.id === AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments[0].cue_style_id).style.fontName,
   ]);
   await input.fill('Micr');
   await expect(list).toBeVisible();
