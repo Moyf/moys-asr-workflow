@@ -3713,7 +3713,8 @@ export function initLauncherPostprocess(launcherRuntime) {
 
   redesignUI = launcherRuntime.createPostprocessUI({
     steps: AUTO_STEP_ORDER, checkboxes: AUTO_STEP_CHECKBOXES, tools: AUTO_STEP_TOOLS, panels,
-    label: autoStepLabel, ready: autoStepReady, selectTool, switchOperation: switchLlmOperation,
+    label: autoStepLabel, ready: autoStepReady, isChecking: (id) => autoStepCheckRequests.has(id),
+    selectTool, switchOperation: switchLlmOperation,
     render: renderAutoPostprocessState, persist: persistAutoPlanSoon,
     onClose: () => { toolboxOpenMode = "manual"; pendingAutoStep = ""; },
   });

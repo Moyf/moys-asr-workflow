@@ -80,6 +80,59 @@ for (const dismiss of ['sidebar', 'escape']) {
   });
 }
 
+for (const verified of [false, true]) {
+  test(`drawer step number waits for provider confirmation (${verified ? 'success' : 'failure'})`, async ({ page }, info) => {
+    await openLauncher(page);
+    await page.locator('#configureAutoReplace').click();
+    await page.locator('#postprocessReplacements').fill('old => new');
+    const steps = page.locator('#postprocessSheetSteps button');
+    const replace = steps.filter({ hasText: '固定替换' });
+    const translate = steps.filter({ hasText: '翻译' });
+    const enabled = page.locator('#postprocessSheetEnabled');
+    const clear = 'rgba(0, 0, 0, 0)';
+    await translate.click();
+    await page.evaluate(() => {
+      const runtime = window.MAWLauncher;
+      const callBackend = runtime.callBackend;
+      runtime.callBackend = (method, payload) => method === 'get_config'
+        ? new Promise(resolve => { window.finishProviderRefresh = resolve; })
+        : callBackend(method, payload);
+    });
+    if (verified) await enabled.press('Space');
+    else await enabled.click();
+    await page.waitForFunction(() => typeof window.finishProviderRefresh === 'function');
+    await expect(enabled).toBeChecked();
+    await expect(translate.locator('.step-number')).toHaveCSS('background-color', clear);
+    await expect(translate).toHaveAccessibleDescription('未启用');
+    await expect(replace.locator('.step-number')).not.toHaveCSS('background-color', clear);
+    await page.locator('#postprocessSheet').screenshot({ path: info.outputPath('pending.png') });
+    if (verified) {
+      await replace.click();
+      await expect(translate.locator('.step-number')).toHaveCSS('background-color', clear);
+    }
+    await page.evaluate(verified => {
+      const runtime = window.MAWLauncher;
+      const { providerId } = runtime.getAutoPostprocessPayload().steps.find(step => step.id === 'translate');
+      window.finishProviderRefresh({
+        postprocessProviders: runtime.config.postprocessProviders.map(item => item.id === providerId
+          ? { ...item, verified, hasApiKey: true, hasBaseUrl: true, hasModel: true } : item),
+      });
+    }, verified);
+    if (verified) {
+      await expect(translate.locator('.step-number')).not.toHaveCSS('background-color', clear);
+      await expect(translate).toHaveAccessibleDescription('');
+      await expect(replace).toHaveAttribute('aria-current', 'step');
+      await expect(page.locator('#asrApiPrompt')).toBeHidden();
+    } else {
+      await expect(page.locator('#asrApiPrompt')).toBeVisible();
+      await expect(enabled).not.toBeChecked();
+      await expect(translate.locator('.step-number')).toHaveCSS('background-color', clear);
+      await expect(translate).toHaveAccessibleDescription('未启用');
+    }
+    await page.screenshot({ path: info.outputPath('confirmed.png'), animations: 'disabled' });
+  });
+}
+
 test('canceling a checkbox during the provider refresh does not open settings', async ({ page }) => {
   await openLauncher(page);
   await page.evaluate(() => {

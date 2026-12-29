@@ -1,5 +1,5 @@
 // 原型 v4 的工具导航、可见步骤和配置抽屉。移动真实面板，绝不克隆表单。
-function createLauncherPostprocessUI({ steps, checkboxes, tools, panels, label, ready, selectTool, switchOperation, render, persist, onClose }) {
+function createLauncherPostprocessUI({ steps, checkboxes, tools, panels, label, ready, isChecking, selectTool, switchOperation, render, persist, onClose }) {
   const $ = (id) => document.getElementById(id);
   const tr = (key) => launcherRuntime.translate(key);
   const storageKey = "maw.launcher.postprocess.visible_steps";
@@ -160,7 +160,8 @@ function createLauncherPostprocessUI({ steps, checkboxes, tools, panels, label, 
       button.setAttribute("aria-current", id === currentStep ? "step" : "false");
       const n = document.createElement("span"); n.className = "step-number"; n.textContent = String(index + 1);
       const text = document.createElement("span"); text.textContent = label(id);
-      if (!$(checkboxes[id]).checked) {
+      // 校验中的勾选可再次点击撤销，序号和读屏提示等确认通过再更新。
+      if (!$(checkboxes[id]).checked || isChecking(id)) {
         button.classList.add("inactive");
         button.setAttribute("aria-description", tr("auto_status_disabled"));
       }
