@@ -230,7 +230,7 @@ class PostprocessTests(unittest.TestCase):
 
     def test_group_fallback_keeps_other_proofread_results(self) -> None:
         source = {"segments": [
-            {"id": "first", "start": 0, "end": 200, "text": "甲", "color": {"name": "red"}},
+            {"id": "first", "start": 0, "end": 200, "text": "甲的校队", "color": {"name": "red"}},
             {"id": "second", "start": 200, "end": 400, "text": "乙", "color_ref": {"name": "red", "headIdx": 0}},
             {"id": "third", "start": 400, "end": 600, "text": "丙"},
         ]}
@@ -239,7 +239,7 @@ class PostprocessTests(unittest.TestCase):
                                                            "proofread", ""),
             complete=lambda _prompt, _rows: {"groups": [
                 {"source_ids": ["c0001"], "text": "甲的校对"},
-                {"source_ids": ["c0002", "c0003"], "text": "乙丙的校对"},
+                {"source_ids": ["c0002", "c0003"], "text": "乙丙！"},
             ]})
         segments = main_segments(read_project(result.project_path))
         self.assertEqual([segment["text"] for segment in segments], ["甲的校对", "乙", "丙"])
@@ -624,7 +624,8 @@ class PostprocessTests(unittest.TestCase):
         self.assertEqual(project_segments(read_project(self.project_path))[0], original)
         self.assertEqual(list(self.root.glob('*.mosp')), [self.project_path])
 
-    def test_resegment_network_failure_preserves_source_with_both_success_protocols(self) -> None:
+    @mock.patch('maw.postprocess_resegment._backoff')
+    def test_resegment_network_failure_preserves_source_with_both_success_protocols(self, delay) -> None:
         for mode, failed_batch in [(mode, batch) for mode in ["cues", "atoms"] for batch in [1, 2]]:
             with self.subTest(mode=mode, failed_batch=failed_batch):
                 project = sample_project(self.media)
@@ -641,7 +642,7 @@ class PostprocessTests(unittest.TestCase):
                 def complete(_prompt, cues):
                     nonlocal calls
                     calls += 1
-                    if calls == failed_batch:
+                    if failed_batch <= calls < failed_batch + 3:
                         raise LlmClientError('timeout', category='network')
                     if mode == 'cues':
                         return {'groups': [{'id': cue['id'], 'text': text} for cue in cues
@@ -683,7 +684,7 @@ class PostprocessTests(unittest.TestCase):
         self.assertEqual(list(self.root.glob('*.mosp')), [self.project_path])
         self.assertEqual(calls, 3)
 
-    def test_failed_batch_and_unusable_response_do_not_write_output(self) -> None:
+    def test_failed_batch_and_unusable_response_preserve_originals_for_review(self) -> None:
         calls = 0
         before = {path for path in self.root.iterdir() if not path.name.endswith(".md")}
 
@@ -695,11 +696,12 @@ class PostprocessTests(unittest.TestCase):
             return {"groups": [{"id": cues[0]["id"], "text": ""}]}
 
         with mock.patch("maw.postprocess.MAX_LLM_CUES_PER_REQUEST", 1):
-            with self.assertRaisesRegex(ValueError, "没有生成可用字幕"):
-                run_llm_postprocess(LlmPostprocessRequest(
-                    project_path=self.project_path, srt_path=None, output_mode=OutputMode.JSON,
-                    operation="proofread", custom_prompt=""), complete=complete)
-        self.assertEqual({path for path in self.root.iterdir() if not path.name.endswith(".md")}, before)
+            result = run_llm_postprocess(LlmPostprocessRequest(
+                project_path=self.project_path, srt_path=None, output_mode=OutputMode.JSON,
+                operation="proofread", custom_prompt=""), complete=complete)
+        output = read_project(result.project_path)
+        self.assertTrue(all("review" in marker for marker in output["markers"]["items"]))
+        self.assertTrue({path for path in self.root.iterdir() if not path.name.endswith(".md")} > before)
 
     def test_llm_transient_provider_status_degrades_batch_to_original_text(self) -> None:
         # 429 / 5xx 是长任务中最常见的中途失败，与网络中断同等对待。
@@ -3390,7 +3392,8 @@ class MediaToolTests(CompactContainerAssertions, unittest.TestCase):
         self.assertIn("-select_streams", command)
         self.assertIn("a", command)
         self.assertIn(
-            "stream=index,codec_name,channels,sample_rate:stream_tags=language,title,name,handler_name:stream_disposition=default",
+            "stream=index,codec_name,channels,sample_rate,codec_type,width,height,duration"
+            ":stream_tags=language,title,name,handler_name:stream_disposition=default,attached_pic:format=duration",
             command,
         )
         self.assertIn(str(self.media.resolve()), command)

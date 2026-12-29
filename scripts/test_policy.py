@@ -10,6 +10,8 @@ WINDOWS_FFMPEG_TESTS = (
     "tests.test_ffmpeg.FfmpegResolverTests.test_windows_scripts_are_not_accepted_as_ffmpeg_executables",
 )
 WINDOWS_RUNTIME_SKIP_REASONS = {
+    "test_jev_eval.JevEvalTests.test_dpapi_storage_is_provider_scoped": "Windows DPAPI required",
+    "test_jev_eval.JevEvalTests.test_local_key_use_requires_matching_provider_session_and_success": "Windows DPAPI required",
     "test_editor_webview.EditorWebviewTests.test_blank_editor_uses_windowed_python_and_no_console_fallback":
         "Windows console handling",
     "test_runtime_pathwin.Win32RealApiSmokeTests.test_existing_temp_dir_converts_and_points_to_same_dir":

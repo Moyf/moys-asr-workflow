@@ -602,7 +602,7 @@ export function initWiringAssCanvasModule() {
       records.push(drawTrack(track, width, height));
     });
     lastRender = { playResX: width, playResY: height, tracks: records };
-    MaweAssCuePosition?.sync();
+    MaweAssCuePosition?.sync({ frameOnly: true });
   }
 
 

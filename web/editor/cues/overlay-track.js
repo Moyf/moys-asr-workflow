@@ -1,3 +1,4 @@
+import { showMergeSeparatorNotice } from './editor-merge-separator.js';
 import { captureForgeSeam, showForgeSeam } from '../ui/editor-forge.js';
 import { MaweBoot } from '../boot/editor-boot.js';
 import { MawePlaybackLoop } from '../media/editor-playback-loop.js';
@@ -269,33 +270,66 @@ function convertOverlayCueToMain(index) {
   });
 }
 
-function deleteOverlayCues(indices) {
+export function prepareOverlayDeletion(indices) {
   const overlay = getOverlayTrack();
   const sorted = [...new Set(Array.isArray(indices) ? indices : [])]
     .filter((idx) => Number.isInteger(idx) && idx >= 0 && idx < (overlay?.segments?.length || 0))
     .sort((a, b) => a - b);
   if (!sorted.length) return;
-  detachCuePanelFromTrackEdits();
-  return MaweCommands.run(`删除 ${sorted.length} 条叠加字幕`, (command) => {
-    const removed = new Set(sorted);
-    MaweSegmentOps.splitGroupsAtCutPoints(removed, 'color', 'color_ref', overlay.segments);
-    MaweSegmentOps.splitGroupsAtCutPoints(removed, 'sticker', 'sticker_ref', overlay.segments);
-    for (let index = sorted.length - 1; index >= 0; index -= 1) {
-      resetOverlayGroupRefs(sorted[index]);
-      overlay.segments.splice(sorted[index], 1);
-    }
-    MaweState.selection.clear('overlay');
-    MaweState.selection.overlayAnchor = -1;
-    overlay._dirty = true;
+  return {
+    count: sorted.length,
+    apply() {
+      const removed = new Set(sorted);
+      MaweSegmentOps.splitGroupsAtCutPoints(removed, 'color', 'color_ref', overlay.segments);
+      MaweSegmentOps.splitGroupsAtCutPoints(removed, 'sticker', 'sticker_ref', overlay.segments);
+      for (let index = sorted.length - 1; index >= 0; index -= 1) {
+        resetOverlayGroupRefs(sorted[index]);
+        overlay.segments.splice(sorted[index], 1);
+      }
+      MaweState.selection.clear('overlay');
+      MaweState.selection.overlayAnchor = -1;
+      overlay._dirty = true;
+    },
+  };
+}
+
+function deleteOverlayCues(indices) {
+  const removal = prepareOverlayDeletion(indices);
+  if (!removal) return;
+  commitCuePanelEdit();
+  const selection = MaweHistory.snapshotEditorSelection();
+  return MaweCommands.run('删除叠加字幕', (command) => {
+    detachCuePanelFromTrackEdits();
+    removal.apply();
+    MaweHistory.restoreEditorSelection(selection);
+    MaweSelection.retargetAfterDeselect('overlay');
     if (command.commit({ cueList: true, waveform: 'full' })) {
-      MaweHistory.notifyDeleted(command.record, sorted.length, `已删除 ${sorted.length} 条叠加字幕`);
+      MaweHistory.notifyDeleted(command.record, removal.count, '已删除 ' + removal.count + ' 条叠加字幕');
     }
-  });
+  }, { captureView: true });
 }
 
 // === 叠加轨的颜色标记 ===
 // 叠加段的颜色组只引用叠加轨自身段；这里按「单段自持 head」分配，
 // 不产生跨轨引用，也不走主轨的组拆分逻辑。
+function updateOverlayColors(overlay, targets, color) {
+  let changed = 0;
+  for (const index of new Set(targets)) {
+    const segment = overlay?.segments?.[index];
+    if (!segment) continue;
+    if (color) {
+      AsrEditorUtils.assignSubtitleGroup(MaweBoot.DATA, overlay.segments, [index], 'color', color);
+    } else {
+      if (!segment.color_group_id) continue;
+      AsrEditorUtils.clearSubtitleGroupMembers(MaweBoot.DATA, overlay.segments, [index], 'color');
+    }
+    segment._dirty = true;
+    changed++;
+  }
+  if (changed) overlay._dirty = true;
+  return changed;
+}
+
 function assignOverlayColor(idxs, colorName) {
   if (MaweSpeakerLabels?.assignFromColorShortcut(getOverlayTrack(), idxs, colorName)) return;
   const overlay = getOverlayTrack();
@@ -304,12 +338,7 @@ function assignOverlayColor(idxs, colorName) {
   const targets = [...new Set(idxs)].filter((index) => Number.isInteger(index) && overlay.segments[index]);
   if (!targets.length) return;
   return MaweCommands.run('标记颜色', () => {
-    targets.forEach((index) => {
-      const segment = overlay.segments[index];
-      AsrEditorUtils.assignSubtitleGroup(MaweBoot.DATA, overlay.segments, [index], 'color', { name: colorName, value: def.value });
-      segment._dirty = true;
-    });
-    overlay._dirty = true;
+    updateOverlayColors(overlay, targets, { name: colorName, value: def.value });
     MaweColorFilter.refreshColorAssignmentUi();
 
     MaweHint.flashHint(targets.length === 1
@@ -365,17 +394,12 @@ function clearOverlayColorOnTargets(idxs) {
   if (!overlay) return;
   const targets = [...new Set(idxs)].filter((index) => Number.isInteger(index) && overlay.segments[index]);
   if (!targets.length) return;
-  return MaweCommands.run('清除颜色', () => {
-    targets.forEach((index) => {
-      const segment = overlay.segments[index];
-      if (!segment) return;
-      AsrEditorUtils.clearSubtitleGroupMembers(MaweBoot.DATA, overlay.segments, [index], 'color');
-      segment._dirty = true;
-    });
-    overlay._dirty = true;
+  return MaweCommands.run('清除颜色', (command) => {
+    const count = updateOverlayColors(overlay, targets, null);
+    if (!count) return;
     MaweColorFilter.refreshColorAssignmentUi();
 
-    MaweHint.flashHint('已清除颜色', 'success');
+    command.commit({}, { text: '已清除 ' + count + ' 条字幕的颜色', undo: true });
   });
 }
 
@@ -383,13 +407,14 @@ function clearOverlaySticker(index) {
   const overlay = getOverlayTrack();
   const segment = overlay?.segments?.[index];
   if (!segment || !segment.sticker_group_id) return;
-  AsrEditorUtils.clearSubtitleGroupMembers(MaweBoot.DATA, overlay.segments, [index], 'sticker');
-  segment._dirty = true;
-  overlay._dirty = true;
-  MaweState.markProjectDirty();
-  renderAll({ waveform: 'full' });
-  MaweViewUpdates.invalidate({ save: true });
-  MaweHint.flashHint('已删除', 'success');
+  return MaweCommands.run('清除叠加字幕表情包', (command) => {
+    AsrEditorUtils.clearSubtitleGroupMembers(MaweBoot.DATA, overlay.segments, [index], 'sticker');
+    segment._dirty = true;
+    overlay._dirty = true;
+    command.commit({ cueList: true, waveform: 'full', preview: 'update' }, {
+      text: '已清除叠加字幕表情包', undo: true,
+    });
+  });
 }
 
 // === 叠加轨合并 ===
@@ -425,7 +450,7 @@ function mergeOverlaySegments(idxs, { detachPanel = false, onMerged = null, sour
     MaweHint.flashHint('不同说话人的字幕不能合并，请先统一归属', 'invalid');
     return false;
   }
-  if (detachPanel) detachCuePanelFromTrackEdits();
+  if (detachPanel) commitCuePanelEdit();
   const sourceEl = MaweCoreState.container.querySelector(`.overlay-track-cue[data-overlay-idx="${sorted[0]}"]`);
   const cueListAnchor = MaweCueListAnchor.captureVisibleCueListVisualAnchor(sourceEl);
   const stickerGroup = AsrEditorUtils.resolveMergedGroupInheritance(
@@ -436,10 +461,15 @@ function mergeOverlaySegments(idxs, { detachPanel = false, onMerged = null, sour
   // 组未被整组继承时按切点拆组（合并前下标），避免 head 被并走后留下悬空引用；
   // 拆组是对 track.segments 的变更，必须放在 MaweCommands.run 内保证可撤销。
   const mergeSet = new Set(sorted);
+  const separator = MaweMultiSubtitleCore.mergeJoinSeparatorForMode(MaweMultiSubtitleCore.getMainSubtitleSplitMode({ text: segments.map((s) => s.text || '').join('\n') }));
   const overlayJoin = AsrEditorUtils.joinSegmentTextsMassFold(
     segments,
-    MaweMultiSubtitleCore.mergeJoinSeparatorForMode(MaweMultiSubtitleCore.getMainSubtitleSplitMode({ text: segments.map((s) => s.text || '').join('\n') })),
+    separator,
     MaweSettings.EDITOR_SETTINGS.assSpecialSymbolRule,
+    { deduplicate: MaweSettings.EDITOR_SETTINGS.mergeIdenticalCaptions !== false },
+  );
+  const correction = AsrEditorUtils.planInsertedMergeSeparator(
+    segments, separator, MaweSettings.EDITOR_SETTINGS.assSpecialSymbolRule, overlayJoin,
   );
   const merged = {
     ...AsrEditorUtils.cloneJsonValue(segments[0]),
@@ -466,8 +496,9 @@ function mergeOverlaySegments(idxs, { detachPanel = false, onMerged = null, sour
   if (segments[0].cue_style_id) merged.cue_style_id = segments[0].cue_style_id;
   if (segments[0].assStyle) merged.assStyle = JSON.parse(JSON.stringify(segments[0].assStyle));
   if (Array.isArray(merged.items) && merged.items.length === 0) merged.items = null;
-  MaweSelection.clearSelection();
   return MaweCommands.run('合并叠加字幕', (command) => {
+    if (detachPanel) detachCuePanelFromTrackEdits();
+    MaweSelection.clearSelection();
     if (!stickerGroup.groupId) {
       MaweSegmentOps.splitGroupsAtCutPoints(mergeSet, 'sticker', 'sticker_ref', track.segments);
     }
@@ -488,7 +519,8 @@ function mergeOverlaySegments(idxs, { detachPanel = false, onMerged = null, sour
     const el = MaweCoreState.container.querySelector(`.overlay-track-cue[data-overlay-idx="${sorted[0]}"]`);
     if (cueListAnchor) MaweCueListAnchor.restoreCueListVisualAnchor(el, cueListAnchor);
     MaweHint.flashHint(`已合并 ${sorted.length} 条叠加字幕`, 'success');
-    if (committed) onMerged?.(sorted[0], merged, overlayJoin.firstJunctionOffset);
+    if (committed) showMergeSeparatorNotice(command.record, correction, 'overlay', merged);
+    if (committed) onMerged?.(sorted[0], merged, overlayJoin.firstJunctionOffset, forgeSeam);
     if (committed) showForgeSeam(forgeSeam);
     return true;
   });
@@ -616,6 +648,7 @@ export {
   convertOverlayCueToMain,
   deleteOverlayCues,
   assignOverlayColor,
+  updateOverlayColors,
   colorGroupHeadIndex,
   detachColorFromGroup,
   clearOverlayColorOnTargets,

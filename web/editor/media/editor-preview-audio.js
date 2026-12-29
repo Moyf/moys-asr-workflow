@@ -92,7 +92,10 @@ export function initPreviewAudio() {
   // the previous project. Rebuild the active audition with the new credentials.
   function rebindAfterSave(previous) {
     const state = binding;
-    if (!state?.overridden || state.generation !== previous.bindingGeneration
+    // Switching back also replaces the player with a project-bound /media URL.
+    const original = boundSource(state?.player);
+    const needsRefresh = state?.overridden || (original && new URL(original).searchParams.has('bindingGeneration'));
+    if (!needsRefresh || state.generation !== previous.bindingGeneration
         || state.sourceId !== previous.sourceMediaId || state.player !== MaweCoreState.player
         || state.epoch !== MaweProjectLoad.projectBindingEpoch || state.config !== MaweBoot.SERVER_CONFIG) {
       sync();
@@ -269,6 +272,11 @@ export function initPreviewAudio() {
       }
       const mediaUrl = new URL(source, location.href);
       if (mediaUrl.origin !== location.origin || mediaUrl.pathname !== '/media') throw new Error('Invalid preview URL');
+      if (restoringOriginal) {
+        mediaUrl.search = '';
+        mediaUrl.searchParams.set('bindingGeneration', state.generation);
+        mediaUrl.searchParams.set('sourceMediaId', state.sourceId);
+      }
       const oldPlayer = state.player;
       candidate = document.createElement(oldPlayer.tagName.toLowerCase());
       candidate.id = oldPlayer.id;

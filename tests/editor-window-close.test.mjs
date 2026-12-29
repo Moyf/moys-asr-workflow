@@ -30,7 +30,8 @@ function setup({ dirty = true, save = async () => true } = {}) {
     MaweHint: { flashHint(message) { state.hints.push(message); } }, timedTextEditHasUnappliedChanges: () => false,
     MaweAssStorageWiring: { flushBeforeWindowClose: async () => true }, MAWE_I18N: { language: 'en' },
     MaweProjectSave: { saveCurrentProject: async () => { state.saves++; return save(state); } },
-    document: { body: { inert: false, append() {} }, createElement: element }, console, setTimeout, clearTimeout };
+    flushEditorPreferences: async () => {}, MaweAiSettings: { flushPreferences: async () => {} },
+    document: { addEventListener() {}, body: { inert: false, append() {} }, createElement: element }, console, setTimeout, clearTimeout };
   const { request, cancel, ping } = vm.runInNewContext(`${decision}\n({ request: requestWindowClose, cancel: cancelWindowClose, ping: id => windowCloseOperation?.id === id && !windowCloseOperation.cancelled })`, context);
   return { state, server, context, request, cancel, ping, choose: value => dialog.close(value), getDialog: () => dialog };
 }

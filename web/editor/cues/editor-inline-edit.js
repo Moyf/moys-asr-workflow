@@ -10,11 +10,13 @@ import { MaweContextMenus } from '../ui/editor-context-menus.js';
 import { MaweDom } from '../ui/editor-dom.js';
 import { MaweNavPreview } from './editor-nav-preview.js';
 import { MaweSelection } from './editor-selection.js';
+import { MaweExportSrt } from '../io/editor-export-srt.js';
+import { applySearch } from './editor-search.js';
 import { applyCharCount, setTextHtml } from './editor-cue-elements.js';
 import { scrollCueToCenter } from './editor-cue-list-anchor.js';
-import { getCurrentCuePanelTarget, setCurrentCuePanelExtensionIndex } from './editor-cue-panel.js';
+import { getCurrentCuePanelTarget, setCurrentCuePanelExtensionIndex, updateCuePanelMetrics } from './editor-cue-panel.js';
 import { hideCueSplitPreview, scheduleCueSplitPreview } from './editor-nav-preview.js';
-import { extendCueSelection, selectOnlyExtension, toggleExtensionSelection } from './editor-selection.js';
+import { captureBoundSelectionHint, extendCueSelection, selectOnlyExtension, toggleExtensionSelection } from './editor-selection.js';
 import { toggleDisabled } from './editor-sticker-picker.js';
 import { seekFromWaveform } from './editor-text-cleanup.js';
 import { syncTextChange } from './editor-word-timing.js';
@@ -96,6 +98,7 @@ export function syncCuePanelAfterInlineEdit(kind, index, trackId = null) {
   if (kind === 'extension' && target.trackId !== trackId) return;
   if (MaweDom.cuePanelText && document.activeElement !== MaweDom.cuePanelText) {
     MaweDom.cuePanelText.value = target.segment?.text || '';
+    if (kind === 'extension') updateCuePanelMetrics(target);
   }
 }
 
@@ -117,6 +120,8 @@ export function finishExtensionEdit(save) {
         MaweMultiSubtitleCore.markMultiSubtitleDirty();
 
       });
+      applySearch(MaweDom.searchEl.value, { refreshText: false });
+      MaweExportSrt.updateSubtitleExportUi();
     }
   }
   if (segment) {
@@ -147,7 +152,8 @@ export function bindExtensionCueEvents(el, index, track = MaweMultiSubtitleCore.
       pointerDown = null;
       return;
     }
-    pointerDown = { x: event.clientX, y: event.clientY };
+    pointerDown = { x: event.clientX, y: event.clientY,
+      boundHint: captureBoundSelectionHint('extension', index, event, track) };
     const toggle = event.ctrlKey || event.metaKey;
     if (event.shiftKey && (!toggle || MaweSelection.lastClickedExtensionIdx >= 0)) {
       extendCueSelection('extension', index, { onlyVisibleListRows: true });
@@ -158,7 +164,9 @@ export function bindExtensionCueEvents(el, index, track = MaweMultiSubtitleCore.
   el.addEventListener('click', (event) => {
     event.stopPropagation();
     if (!pointerDown) return;
+    const boundHint = pointerDown.boundHint;
     pointerDown = null;
+    if (event.isTrusted) boundHint?.();
     const segment = track.segments[index];
     const previousSuppress = MawePlaybackLoop.suppressCueListAutoScroll;
     // 副字幕点击后 seek 会同步刷新主字幕 active 状态；这次刷新不能把
@@ -205,11 +213,22 @@ export function bindExtensionCueEvents(el, index, track = MaweMultiSubtitleCore.
   el.addEventListener('dblclick', (event) => {
     event.preventDefault();
     event.stopPropagation();
+    if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
     startExtensionEdit(el, index, track, event.clientX, event.clientY, { deferCaret: true });
+  });
+  // 面板失焦会重绘双语行；鼠标按下时就失焦会让 Chromium 把右键菜单发给
+  // 重绘前后的共同父节点（主字幕）。先确定副字幕目标，再提交旧面板。
+  el.addEventListener('mousedown', (event) => {
+    if (event.button === 2 && document.activeElement === MaweDom.cuePanelText) event.preventDefault();
   });
   el.addEventListener('contextmenu', (event) => {
     event.preventDefault();
     event.stopPropagation();
+    if (document.activeElement === MaweDom.cuePanelText) {
+      const target = track.segments[index];
+      MaweDom.cuePanelText.blur();
+      if (track !== MaweMultiSubtitleCore.getActiveExtensionTrack() || track.segments[index] !== target) return;
+    }
     MaweContextMenus.showExtensionContextMenu(event.clientX, event.clientY, index, null, track);
   });
 }

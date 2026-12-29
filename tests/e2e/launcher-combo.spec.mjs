@@ -14,6 +14,8 @@ test.beforeEach(async ({ page }) => {
 test('partial output offers retry against the original source and clears it on success', async ({ page }, info) => {
   await page.locator('#toolboxInputPath').fill('source.srt');
   await page.evaluate(() => {
+    document.querySelector('#maxLen').value = '24';
+    document.querySelector('#maxWords').value = '10';
     const runtime = window.MAWLauncher, original = runtime.callBackend;
     window.comboCalls = [];
     runtime.callBackend = async (method, payload) => {
@@ -25,6 +27,9 @@ test('partial output offers retry against the original source and clears it on s
   });
   await page.locator('#runLlmPostprocess').click();
   await expect(page.locator('#toolboxResult.partial')).toContainText('40/84');
+  expect(await page.evaluate(() => window.comboCalls[0])).toMatchObject({
+    operation: 'combo', limitMode: 'inherit', maxChars: 0, asrMaxLen: '24', asrMaxWords: '10',
+  });
   await expect(page.locator('#toolboxInputPath')).toHaveValue('partial.mosp');
   await expect(page.locator('#toolboxResult')).toHaveCSS('gap', '8px');
   await page.locator('#toolboxResult').screenshot({ path: info.outputPath('partial.png') });
@@ -59,6 +64,48 @@ test('a matching draft requires confirmation and never falls back to a new paid 
   expect(calls[2]).toEqual({ ...calls[1], restoreDraft: true });
 });
 
+test('an incompatible review defaults to keeping edits and only removes the confirmed draft', async ({ page }, info) => {
+  await page.locator('#toolboxInputPath').fill('source.srt');
+  await page.locator('#postprocessManualReview').check();
+  await page.evaluate(() => {
+    const runtime = window.MAWLauncher, original = runtime.callBackend;
+    window.comboCalls = [];
+    runtime.callBackend = async (method, payload) => {
+      if (method !== 'run_llm_postprocess') return original(method, payload);
+      window.comboCalls.push(payload);
+      if (payload.discardDraft) return { ok: true, discarded: true };
+      return payload.restoreDraft ? { ok: false, code: 'review_draft_incompatible', draftRevision: 'v1' }
+        : { ok: false, code: 'review_draft_available' };
+    };
+  });
+  await page.locator('#runLlmPostprocess').click();
+  await expect(page.locator('#batchConfirmMessage')).toContainText('恢复上次建议');
+  await page.locator('#batchConfirmYes').dblclick({ delay: 60 });
+  await expect(page.locator('#toolboxResultText')).toContainText('草稿已保留');
+  expect(await page.evaluate(() => window.comboCalls.length)).toBe(2);
+  for (const discard of [false, true]) {
+    await page.locator('#runLlmPostprocess').click();
+    await expect(page.locator('#batchConfirmMessage')).toContainText('恢复上次建议');
+    await page.locator('#batchConfirmYes').click();
+    await expect(page.locator('#batchConfirmMessage')).toContainText('永久删除');
+    await expect(page.locator('#batchConfirmNo')).toBeFocused();
+    if (!discard) {
+      const keep = await page.locator('#batchConfirmNo').boundingBox();
+      const remove = await page.locator('#batchConfirmYes').boundingBox();
+      expect(remove.x - keep.x - keep.width).toBeGreaterThanOrEqual(8);
+      await page.locator('.batch-confirm-card').screenshot({ path: info.outputPath('draft-confirm.png') });
+      await page.keyboard.press('Enter');
+    } else {
+      await page.locator('#batchConfirmYes').click();
+    }
+    await expect(page.locator('#toolboxResultText')).toContainText(discard ? '草稿已删除' : '草稿已保留');
+    await expect(page.locator('#toolboxInputPath')).toHaveValue('source.srt');
+  }
+  const calls = await page.evaluate(() => window.comboCalls);
+  expect(calls).toHaveLength(7);
+  expect(calls[6]).toEqual({ ...calls[5], restoreDraft: true, discardDraft: 'v1' });
+});
+
 test('visible navigation sends one combined call and preserves single-task settings', async ({ page }) => {
   await expect(page.locator('#toolboxComboTab')).toBeVisible();
   await expect(page.locator('#comboProofread')).toBeChecked();
@@ -81,7 +128,7 @@ test('visible navigation sends one combined call and preserves single-task setti
   await page.locator('#runLlmPostprocess').click();
   const calls = await page.evaluate(() => window.comboCalls);
   expect(calls).toHaveLength(1);
-  expect(calls[0]).toMatchObject({ operation: 'combo', maxChars: '18', comboOptions: { proofread: true, resegment: true, bold: true } });
+  expect(calls[0]).toMatchObject({ operation: 'combo', limitMode: 'custom', maxChars: '18', comboOptions: { proofread: true, resegment: true, bold: true } });
   await expect(page.locator('#toolboxResult')).toContainText('fixture warning');
   await expect(page.locator('#toolboxResult')).toContainText('1');
   await page.locator('#toolboxResegmentTab').click();

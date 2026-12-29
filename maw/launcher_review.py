@@ -337,7 +337,7 @@ class LauncherReview:
         return {"ok": True, "pending": True, "reviewId": token, "view": deepcopy(pending.view)}
 
     def draft(self, root, payload):
-        from maw.review_drafts import ReviewDraft
+        from maw.review_drafts import ReviewDraft, draft_view
         with self._lock:
             self._expire()
             token = payload.get("reviewId")
@@ -347,7 +347,7 @@ class LauncherReview:
             if pending.cancel.is_set():
                 return _error("stale_review", "核验已取消。")
             if pending.draft is None:
-                draft = ReviewDraft(root, [pending.scope, pending.view])
+                draft = ReviewDraft(root, [pending.scope, draft_view(pending.view)])
                 draft.load()
                 draft.attach(pending.view)
                 pending.draft = draft

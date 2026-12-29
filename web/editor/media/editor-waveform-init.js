@@ -1,3 +1,5 @@
+import { countShiftedCues } from '../state/editor-scoped-undo.js';
+import { MAWE_I18N } from '../../shared/editor-i18n.js';
 import { MaweTextTiming } from './editor-text-timing.js';
 import { MawePreviewAudio } from './editor-preview-audio.js';
 import { AsrWaveform } from './waveform.js';
@@ -42,7 +44,24 @@ import * as markerEditing from '../markers/editor-marker-editing.js';
 import { AsrEditorUtils } from '../../shared/editor-utils.js';
 
 // 波形初始化：WaveformEditor 装配与 reapeaks 懒加载。
-function initWaveformEditor() {
+const CUE_DRAG_OVERLAP_HINT_SEEN = 'maw.editor.cue-drag-overlap-hint-seen.v1';
+  let cueDragOverlapHintShown = false;
+
+  function showCueDragOverlapHint() {
+    if (cueDragOverlapHintShown) return;
+    cueDragOverlapHintShown = true;
+    try {
+      if (window.localStorage.getItem(CUE_DRAG_OVERLAP_HINT_SEEN)) return;
+      window.localStorage.setItem(CUE_DRAG_OVERLAP_HINT_SEEN, '1');
+    } catch (_) {
+      // If persistent storage is unavailable, still show only once per page.
+    }
+    const message = '已停在相邻字幕边界。按住 {alt} 拖动可覆盖。';
+    MaweHint.flashHint(MAWE_I18N?.translateText?.(message)
+      || message.replace('{alt}', AsrEditorUtils.altKeyLabel()), 'info', { dismissible: true });
+  }
+
+  function initWaveformEditor() {
   let timingCommand = null;
   let boundDrag = null;
   if (!AsrWaveform) {
@@ -98,14 +117,19 @@ function initWaveformEditor() {
     getBindingMarkerTargets: MaweMultiSubtitleCore.getBindingMarkerTargets,
     multiSubtitleVisible: () => MaweMultiSubtitleCore.multiSubtitleVisible(),
     // 波形上已经选中的块不会再次调用 selectCue；单独提供激活回调，
-    // 保留当前选区，同时让编辑面板和下一次 Shift 扩选跟随实际点击。
+    // 避免联动选中主副字幕后点击另一条字幕时编辑区不切换。
+    isPassiveMain: (idx) => MaweState.selection.isPassiveMain(idx),
     activateCue: (idx) => {
+      MaweState.selection.add('main', idx);
       setCurrentCuePanelIndex(idx);
       MaweSelection.lastClickedIdx = idx;
+      MaweCoreState.waveformEditor?.updateSelection();
     },
     activateExtensionCue: (idx) => {
+      MaweState.selection.add('extension', idx);
       setCurrentCuePanelExtensionIndex(idx, MaweMultiSubtitleCore.getActiveExtensionTrack());
       MaweSelection.lastClickedExtensionIdx = idx;
+      MaweCoreState.waveformEditor?.updateSelection();
     },
     selectOverlayCue: (idx) => {
       selectOverlayCueRow(idx);
@@ -272,6 +296,7 @@ function initWaveformEditor() {
       return mainIndex;
     },
     showOverlayContextMenu: (x, y, idx) => showOverlayContextMenu(x, y, idx),
+    captureBoundSelectionHint: (track, idx, event) => MaweSelection.captureBoundSelectionHint(track, idx, event),
     selectCue: (idx) => {
       selectCueByClick(idx);
       MaweSelection.lastClickedIdx = idx;
@@ -370,6 +395,8 @@ function initWaveformEditor() {
     getClickBehavior: () => MaweSettings.EDITOR_SETTINGS.clickBehavior,
     getClickTarget: () => MaweSettings.EDITOR_SETTINGS.clickTarget,
     getAutoSnapAdjacentCues: () => MaweSettings.EDITOR_SETTINGS.autoSnapAdjacentCues,
+    getAllowCueDragOverlap: () => MaweSettings.EDITOR_SETTINGS.allowCueDragOverlap,
+    onCueDragOverlapBlocked: showCueDragOverlapHint,
     getAdjacentBoundaryMode: () => MaweSettings.EDITOR_SETTINGS.adjacentBoundaryMode,
     getCueTiming: () => MaweTimeline.timelineTimingAdapter(),
     getSnapToFrame: () => MaweTimeline.timelineIsFrameMode() && MaweSettings.EDITOR_SETTINGS.timelineSnapToFrame,
@@ -447,26 +474,43 @@ function initWaveformEditor() {
         ? (track === 'main' ? { mainIndices: idxs } : { overlayIndices: idxs })
         : null;
       const listInvalidation = cueListPatch ? { cueListPatch } : { cueList: true };
-      if (command && !command.commit(listInvalidation)) return;
-      if (!command) MaweViewUpdates.invalidate(listInvalidation);
-      MaweViewUpdates.invalidate({ preview: 'update' });
-      if (details?.transferred) {
-        const unbound = details.dragImpacts?.some(impact => impact.unbound);
-        const message = track === 'main' ? '已转为主字幕'
-          : unbound ? '已转为叠加字幕并解除副字幕绑定' : '已转为叠加字幕';
-        MaweHint.flashHint(message);
-        return;
-      }
-      if (details?.dragImpacts?.length) {
-        const shortened = details.dragImpacts.filter(impact => impact.action === 'shorten').length;
-        const removed = details.dragImpacts.filter(impact => impact.action === 'remove').length;
-        const unbound = details.dragImpacts.filter(impact => impact.unbound).length;
-        const results = [
+      const impactMessages = () => {
+        const impacts = details?.dragImpacts || [];
+        const shortened = impacts.filter(({ action }) => action === 'shorten').length;
+        const removed = impacts.filter(({ action }) => action === 'remove').length;
+        const unbound = impacts.filter(({ unbound }) => unbound).length;
+        return [
           shortened && `已裁短 ${shortened} 条副字幕`,
           removed && `已移除 ${removed} 条副字幕`,
           unbound && `已解绑 ${unbound} 条副字幕`,
         ].filter(Boolean);
-        MaweHint.flashHint(results.map(MaweProjectSave.translatedEditorText).join(' · '), 'warning');
+      };
+      let showedMoveNotice = false;
+      const moveNotice = kind === 'move' && !details?.transferred ? record => {
+        const count = countShiftedCues(record?.segs, MaweBoot.DATA, { frameMode: MaweTimeline.timelineIsFrameMode() });
+        if (count < 2) return null;
+        showedMoveNotice = true;
+        const impacts = impactMessages();
+        const messages = [`已移动 ${count} 条字幕`, ...impacts];
+        const fallback = !impacts.length && MaweMultiSubtitleCore.boundSyncImpactText(syncImpact);
+        if (fallback) messages.push(fallback);
+        return {
+          text: messages.map(MaweProjectSave.translatedEditorText).join(' · '),
+          type: messages.length > 1 ? 'warning' : 'success',
+          undo: true,
+        };
+      } : null;
+      if (command && !command.commit(listInvalidation, moveNotice)) return;
+      if (!command) MaweViewUpdates.invalidate(listInvalidation);
+      MaweViewUpdates.invalidate({ preview: 'update' });
+      if (showedMoveNotice) return;
+      if (details?.transferred) {
+        MaweHint.flashHint(track === 'main' ? '已转为主字幕'
+          : details.dragImpacts?.some(({ unbound }) => unbound) ? '已转为叠加字幕并解除副字幕绑定' : '已转为叠加字幕');
+        return;
+      }
+      if (details?.dragImpacts?.length) {
+        MaweHint.flashHint(impactMessages().map(MaweProjectSave.translatedEditorText).join(' · '), 'warning');
         return;
       }
       const impactText = MaweMultiSubtitleCore.boundSyncImpactText(syncImpact);

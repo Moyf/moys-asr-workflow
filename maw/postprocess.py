@@ -31,6 +31,14 @@ from maw.text_conversion import TextConversion, apply_text_conversion
 from maw.speaker_identity import can_merge_speaker_segments
 
 
+PROOFREAD_INSTRUCTION = (
+    "\n校对时优先逐条修正；不要为了拼出长句而合并多条字幕。"
+    "合并时 source_ids 必须列出文字涉及的全部源字幕 ID，不得吞入未声明字幕的文字。"
+    "输入条目可能带有 no_merge_before: true，表示其前方是不可跨越的合并边界。"
+    "可以参考边界两侧的语境，但禁止在同一个输出组中包含边界两侧的字幕 ID。"
+)
+
+
 @dataclass(frozen=True, slots=True)
 class Replacement:
     source: str
@@ -71,6 +79,16 @@ class LlmPostprocessRequest:
     skip_target_language: bool = True
     trigger: str = "direct"
     review: Callable[[dict], dict] | None = field(default=None, repr=False, compare=False)
+    diagnostic_provider: str = ""
+    diagnostic_model: str = ""
+    diagnostic_reasoning_mode: str = ""
+    diagnostic_secret: str = field(default="", repr=False)
+    # Non-secret transport identity. Legacy callbacks use the original cue protocol.
+    boundary_profile: tuple[str, ...] = ()
+    pack_boundaries: bool = False
+    limit_mode: str = ""
+    asr_max_len: int = 18
+    asr_max_words: int = 13
 
 
 class PostprocessStepError(RuntimeError):
@@ -293,8 +311,19 @@ def run_llm_postprocess(
     from maw.postprocess_llm_diagnostics import LlmFailureTrace
 
     trace = LlmFailureTrace(complete, request.project_path or request.srt_path, request.output_directory, request.operation)
+    trace.metadata = {"provider": request.diagnostic_provider, "model": request.diagnostic_model,
+                      "reasoning_mode": request.diagnostic_reasoning_mode, "secret": request.diagnostic_secret}
     try:
-        return _run_llm_postprocess(request, complete=trace, on_status=on_status, is_cancelled=is_cancelled, begin_commit=begin_commit)
+        artifact = _run_llm_postprocess(request, complete=trace, on_status=on_status, is_cancelled=is_cancelled, begin_commit=begin_commit)
+        if request.operation == "proofread" and request.output_directory is not None:
+            try:
+                path = trace.success(provider=request.diagnostic_provider, model=request.diagnostic_model,
+                                     reasoning_mode=request.diagnostic_reasoning_mode, secret=request.diagnostic_secret)
+                if path:
+                    artifact = replace(artifact, diagnostic_path=path)
+            except (OSError, ValueError, UnicodeError):
+                artifact = replace(artifact, warnings=(*artifact.warnings, "校对诊断记录保存失败，结果仍已写出。"))
+        return artifact
     except Exception as error:
         hint = trace.failure(error)
         if hint:
@@ -318,12 +347,10 @@ def _run_llm_postprocess(
     begin_commit: Callable[[], bool] | None,
 ) -> SubtitleArtifact:
     _raise_if_cancelled(is_cancelled)
-    if request.operation == "resegment":
-        from maw.postprocess_resegment import run_resegment
-        return run_resegment(request, complete=complete, on_status=on_status, is_cancelled=is_cancelled, begin_commit=begin_commit)
     _notify_status(on_status, "toolbox_status_reading")
     strict_translation = request.operation in ONE_TO_ONE_TRANSLATION_OPERATIONS
-    scoped = strict_translation or request.operation == "proofread" or request.review is not None
+    proofread = request.operation == "proofread"
+    scoped = strict_translation or proofread or request.review is not None
     source_path = request.project_path or request.srt_path
     if scoped and source_path:
         source_path = source_path.expanduser().resolve()
@@ -352,33 +379,42 @@ def _run_llm_postprocess(
         strict_translation=strict_translation,
         item_aware_resegment=item_aware_resegment,
     )
+    if proofread:
+        system_prompt += PROOFREAD_INSTRUCTION
     system_prompt += ANNOTATION_PROMPT
     original_project = project
     reviewed_translation = strict_translation and request.review is not None
     if reviewed_translation:
         project = visible_translation_source(original_project)
-    cues = _llm_cues(project, include_items=item_aware_resegment)
-    if request.operation == "proofread" and not cues:
+    cues = _llm_cues(project, include_items=item_aware_resegment, include_merge_boundaries=proofread)
+    if proofread and not cues:
         raise ValueError("工程没有可校对的字幕，未写出输出产物。")
     preserved_disabled_source_ids: set[str] = set()
     preserved_blank_source_ids: set[str] = set()
     preserved_target_source_ids: set[str] = set()
-    if strict_translation:
-        if request.review is not None:
-            # Bind host state to the original aliases before any filtering.
-            # A partial cleanup scope leaves the cue enabled and translatable.
-            preserved_disabled_source_ids = {
-                str(cue["id"]) for cue, source in zip(cues, _segments(project), strict=True)
-                if source.get("disabled") is True
-            }
-            cues = [cue for cue in cues if str(cue["id"]) not in preserved_disabled_source_ids]
+    if strict_translation and request.review is not None:
+        # Bind host state to the original aliases before any filtering.
+        # A partial cleanup scope leaves the cue enabled and translatable.
+        preserved_disabled_source_ids = {
+            str(cue["id"]) for cue, source in zip(cues, _segments(project), strict=True)
+            if source.get("disabled") is True
+        }
+        cues = [cue for cue in cues if str(cue["id"]) not in preserved_disabled_source_ids]
+    if strict_translation or proofread:
         preserved_blank_source_ids = {
             str(cue["id"])
             for cue in cues
             if not str(cue.get("text") or "").strip()
         }
         if preserved_blank_source_ids:
+            if proofread:
+                for previous, current in zip(cues, cues[1:]):
+                    if previous["id"] in preserved_blank_source_ids:
+                        current["no_merge_before"] = True
             cues = [cue for cue in cues if str(cue["id"]) not in preserved_blank_source_ids]
+    if proofread and not cues:
+        raise ValueError("工程没有可校对的字幕，未写出输出产物。")
+    if strict_translation:
         if cues and request.skip_target_language:
             source_is_chinese = _can_prefilter_chinese(project, cues)
             preserved_target_source_ids = {
@@ -414,6 +450,9 @@ def _run_llm_postprocess(
     degraded_warnings: list[str] = []
     degraded_batches = 0
     degraded_source_ids: set[str] = set()
+    failed_proofread_ids: set[str] = set()
+    proofread_reasons_by_id: dict[str, set[str]] = {}
+    proofread_offset = 0
     for index, batch in enumerate(batches, 1):
         _raise_if_cancelled(is_cancelled)
         _notify_status(on_status, "toolbox_status_llm_batch", current=index, total=len(batches))
@@ -427,6 +466,20 @@ def _run_llm_postprocess(
                     total_batches=len(batches), repair_budget=repair_budget,
                 )
                 response_mode = "cues"
+            elif proofread:
+                # Only adjacent cues can provide extra drift evidence. Keep the
+                # neighbours across batch boundaries, including after a failed batch.
+                start = max(0, proofread_offset - 1)
+                proofread_offset += len(batch)
+                context = cues[start:proofread_offset + 1]
+                clean_response, batch_skipped, batch_warnings, signals = _complete_proofread_batch(
+                    complete, system_prompt, batch, context, batch_number=index, failed_ids=failed_proofread_ids,
+                    is_cancelled=is_cancelled,
+                )
+                response_mode = "cues"
+                if signals:
+                    for cue in batch:
+                        proofread_reasons_by_id[str(cue["id"])] = signals
             else:
                 response = complete(system_prompt, batch)
                 clean_response, batch_skipped, batch_warnings, response_mode = _sanitize_llm_response(
@@ -465,7 +518,7 @@ def _run_llm_postprocess(
     if strict_translation and degraded_batches:
         raise ValueError("翻译批次未全部成功，未替换原有副字幕，未写出输出产物。")
     source_ids = {str(cue["id"]) for cue in cues} - degraded_source_ids
-    if source_ids and skipped_source_ids >= source_ids:
+    if source_ids and skipped_source_ids >= source_ids and not proofread:
         report = _format_skip_report(skipped_source_ids, response_warnings)
         detail = f"\n{report}" if report else ""
         raise ValueError(f"LLM 没有生成可用字幕，未写出输出产物。{detail}")
@@ -475,6 +528,10 @@ def _run_llm_postprocess(
         raise ValueError(f"翻译结果仍有遗漏，未写出输出产物。{detail}")
     _notify_status(on_status, "toolbox_status_reorganizing")
     response = _combine_llm_responses(responses)
+    # A response that needs human review is still distinct from every
+    # request failing before it yielded a decision.
+    if failed_proofread_ids and failed_proofread_ids >= source_ids:
+        raise ValueError("校对请求失败，没有可用的校对结果，未写出输出产物。")
     if item_aware_resegment and all(mode == "atoms" for mode in response_modes):
         processed, warnings = _apply_llm_atom_groups_with_warnings(
             project,
@@ -514,7 +571,7 @@ def _run_llm_postprocess(
         )
     if skipped_source_ids:
         warnings = (
-            _format_skip_summary(skipped_source_ids),
+            (f"校对未采用结果已保留原文并标记待核查：{len(skipped_source_ids)} 条。" if proofread else _format_skip_summary(skipped_source_ids)),
             *_format_skip_report_lines(response_warnings),
             *warnings,
         )
@@ -527,9 +584,16 @@ def _run_llm_postprocess(
             f"已保留 {len(preserved_disabled_source_ids)} 条停用字幕，未发送给模型。",
             *warnings,
         )
+    if proofread and (proofread_reasons_by_id or degraded_source_ids):
+        proofread_review_reasons = {reason for reasons in proofread_reasons_by_id.values() for reason in reasons}
+        if degraded_source_ids:
+            proofread_review_reasons.add("网络/服务请求失败")
+        warnings = (f"校对需人工核查：{'、'.join(sorted(proofread_review_reasons))}；已拆批重试或保留原文。", *warnings)
+    elif proofread and any(note["kind"] == "review" for note in response.get("annotations", [])):
+        warnings = ("校对需人工核查：模型已标记待确认的字幕。", *warnings)
     if preserved_blank_source_ids:
         warnings = (
-            f"翻译时已跳过并原样保留 {len(preserved_blank_source_ids)} 条空字幕；这些字幕未发送给模型。",
+            f"{'校对' if proofread else '翻译'}时已跳过并原样保留 {len(preserved_blank_source_ids)} 条空字幕；这些字幕未发送给模型。",
             *warnings,
         )
     if preserved_target_source_ids:
@@ -541,9 +605,14 @@ def _run_llm_postprocess(
     if len(batches) > 1:
         warnings = (f"字幕较长，已分批处理（共 {len(batches)} 批）。",) + warnings
     sources_for_notes = {f"c{i:04d}": segment for i, segment in enumerate(_segments(project), 1)}
-    task_annotations = list(response.get("annotations", []))
+    # The marker message has a length limit. Local safety/recovery reasons
+    # must remain visible even if the model supplies a full-length review.
+    task_annotations = []
     for source_id in sorted(degraded_source_ids):
         task_annotations.append({"source_ids": [source_id], "kind": "review", "message": "网络/服务请求失败，本段保留原文，需重试处理。"})
+    for source_id, reasons in sorted(proofread_reasons_by_id.items()):
+        task_annotations.append({"source_ids": [source_id], "kind": "review", "message": f"校对异常信号：{'、'.join(sorted(reasons))}；请核查本批字幕。"})
+    task_annotations.extend(response.get("annotations", []))
     note_warnings = write_annotations(processed, sources_for_notes, task_annotations, request.operation)
     warnings = (*warnings, *note_warnings)
     mode = request.output_mode
@@ -1120,6 +1189,61 @@ def _format_skip_report(skipped_source_ids: Collection[str], details: Sequence[s
     return "\n".join(lines)
 
 
+def _complete_proofread_batch(
+    complete: LlmComplete,
+    prompt: str,
+    batch: list[dict[str, JsonValue]],
+    context: Sequence[dict[str, JsonValue]],
+    *,
+    batch_number: int,
+    failed_ids: set[str],
+    is_cancelled: Callable[[], bool] | None,
+) -> tuple[JsonDict, frozenset[str], tuple[str, ...], set[str]]:
+    from maw.proofread_guard import review_signals
+
+    # A full binary tree of depth three caps each original batch at 15 calls.
+    def attempt(part: list[dict[str, JsonValue]], depth: int) -> tuple[JsonDict, set[str], list[str], set[str]]:
+        _raise_if_cancelled(is_cancelled)
+        try:
+            raw = complete(prompt, part)
+        except (LlmClientError, PostprocessStepError) as error:
+            # Keep the ordinary top-level failure contract (including an all-
+            # failed run). A failed child must not discard a verified sibling.
+            if depth == 0 or (error.category != "protocol" and not _is_transient_llm_failure(error)):
+                raise
+            reason = "回复格式无效" if error.category == "protocol" else "网络/服务请求失败"
+            ids = [str(cue["id"]) for cue in part]
+            failed_ids.update(ids)
+            return ({"groups": [], "annotations": []}, set(ids),
+                    [f"第 {batch_number} 批校对重试（{ids[0]}–{ids[-1]}）{reason}，该段保留原文。"],
+                    {reason})
+        try:
+            cleaned, missing, details, _ = _sanitize_llm_response(
+                raw, part, batch_number=batch_number, strict_translation=False,
+                item_aware_resegment=False,
+            )
+        except ValueError:
+            cleaned, missing, details = {"groups": [], "annotations": []}, frozenset(str(c["id"]) for c in part), ()
+        signals = review_signals(cleaned, part, context)
+        if missing:
+            signals.add("空结果")
+        record_cleaned = getattr(complete, "record_cleaned", None)
+        if callable(record_cleaned):
+            record_cleaned(cleaned, missing, signals)
+        if not signals:
+            return cleaned, set(), list(details), set()
+        if len(part) > 1 and depth < 3:
+            midpoint = len(part) // 2
+            left = attempt(part[:midpoint], depth + 1)
+            right = attempt(part[midpoint:], depth + 1)
+            return (_combine_llm_responses([left[0], right[0]]), left[1] | right[1],
+                    left[2] + right[2], signals | left[3] | right[3])
+        return {"groups": [], "annotations": []}, {str(c["id"]) for c in part}, [], signals
+
+    result, missing, details, signals = attempt(batch, 0)
+    return result, frozenset(missing), tuple(details), signals
+
+
 def _sanitize_llm_response(
     response: Mapping[str, JsonValue],
     batch: Sequence[dict[str, JsonValue]],
@@ -1173,6 +1297,9 @@ def _sanitize_llm_response(
             raw_id = raw_group.get("id")
             raw_source_ids = raw_group.get("source_ids")
             if isinstance(raw_id, str) and raw_id:
+                if "source_ids" in raw_group and raw_source_ids != [raw_id]:
+                    reject(group_index, "翻译 id 与 source_ids 不一致", [raw_id])
+                    continue
                 raw_ids: object = [raw_id]
             elif isinstance(raw_source_ids, list):
                 # Qwen models commonly use the generic source_ids schema even
@@ -1422,7 +1549,10 @@ def _apply_llm_groups_with_warnings(
                 safe_groups.extend(((source_id,), str(source["text"]))
                                    for source_id, source in zip(source_ids, sources))
                 warnings.append(f"校对拟合并字幕的启用状态或说话人不一致，已保留原文和时间码（{source_ids[0]}–{source_ids[-1]}）。")
-            elif len(source_ids) > 1 and _unsafe_proofread_merge(sources):
+            elif len(source_ids) > 1 and (
+                index_by_id[source_ids[-1]] - index_by_id[source_ids[0]] + 1 != len(source_ids)
+                or _unsafe_proofread_merge(sources)
+            ):
                 protected_ids.update(source_ids)
                 safe_groups.extend(((source_id,), str(source_segments[index_by_id[source_id]]["text"]))
                                    for source_id in source_ids)
@@ -1433,7 +1563,7 @@ def _apply_llm_groups_with_warnings(
         if blocked_ranges:
             examples = "、".join(blocked_ranges[:3]) + ("等" if len(blocked_ranges) > 3 else "")
             warnings.append(
-                f"校对有 {len(blocked_ranges)} 组拟合并字幕跨较长停顿或合并后显示过久，已保留原文和时间码（{examples}）。"
+                f"校对有 {len(blocked_ranges)} 组拟合并字幕跨空字幕、较长停顿或合并后显示过久，已保留原文和时间码（{examples}）。"
             )
     if launcher_task is not None:
         launcher_task.review_groups(parsed, protected_ids, preserved, pending_review=pending_review)
@@ -2253,10 +2383,17 @@ def _protocol_prompt(
     )
 
 
-def _llm_cues(project: JsonDict, *, include_items: bool = False) -> list[dict[str, JsonValue]]:
+def _llm_cues(
+    project: JsonDict, *, include_items: bool = False, include_merge_boundaries: bool = False,
+) -> list[dict[str, JsonValue]]:
     cues: list[dict[str, JsonValue]] = []
+    previous_end = None
     for index, segment in enumerate(_segments(project), 1):
         cue: dict[str, JsonValue] = {"id": f"c{index:04d}", "text": str(segment["text"])}
+        if include_merge_boundaries:
+            if previous_end is not None and _proofread_gap_is_boundary(previous_end, _required_ms(segment, "start")):
+                cue["no_merge_before"] = True
+            previous_end = _required_ms(segment, "end")
         if include_items:
             items = _validated_items(segment)
             if items is None:

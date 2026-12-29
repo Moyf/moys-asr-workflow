@@ -56,7 +56,7 @@ function deferOrIgnoreTaskTerminal(event) {
   return !state.running || event.taskId !== launcherTaskIds.get("transcription");
 }
 
-async function submitLauncherTask(mediaPath, submit, payload) {
+async function submitLauncherTask(mediaPath, submit, payload, retry) {
   // Ignore any pending editor-status probe from the previous result.
   serverStatusRequest += 1;
   launcherTaskIds.delete("transcription");
@@ -74,7 +74,9 @@ async function submitLauncherTask(mediaPath, submit, payload) {
   }
   if (!result.ok) {
     setRunning(false);
-    applyErrorResult(result, false);
+    const canRetry = retry && result.canRetry !== false;
+    if (canRetry) $("retryPostprocess").classList.remove("hidden");
+    applyErrorResult(result, false, canRetry ? retry : undefined);
     launcherWorkflow?.onEvent({ type: "error" });
   } else {
     rememberTask("transcription", result);

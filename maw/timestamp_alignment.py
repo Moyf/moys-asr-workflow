@@ -46,6 +46,7 @@ from maw.language import (
     timestamp_granularity_for_items,
     timestamp_items_cover_text,
 )
+from maw.media import requires_source_confirmation
 from maw.postprocess_io import SubtitleArtifact, read_project, read_srt, write_artifacts
 from maw.project_preview import JsonDict
 
@@ -112,6 +113,7 @@ class TimestampAlignmentRequest:
     model_cache_root: Path | None = None
     device: str = "auto"
     output_directory: Path | None = None
+    skip_output_on_total_failure: bool = False
 
 
 class AlignmentBackend(Protocol):
@@ -538,11 +540,14 @@ def align_local_transcription(
 
 
 def run_timestamp_alignment(
-    request: TimestampAlignmentRequest, *, ffmpeg_path: str | Path | None = None,
+    request: TimestampAlignmentRequest, *, ffmpeg_path: str | Path | None = None, cancel_event: Any = None,
 ) -> tuple[SubtitleArtifact, TimestampAlignmentReport]:
+    _check_cancel(cancel_event)
     project, source_project, source_srt = _load_input(request.project_path, request.srt_path)
     media = request.media_path
     if media is None:
+        if requires_source_confirmation(project):
+            raise TimestampAlignmentError("请在字词时间码工具中重新选择原始媒体文件。")
         raw_media = project.get("media")
         if isinstance(raw_media, str) and raw_media.strip():
             media = Path(raw_media).expanduser()
@@ -551,6 +556,9 @@ def run_timestamp_alignment(
     if media is None:
         raise TimestampAlignmentError("生成字词时间码需要选择原始媒体文件。")
     media = media.expanduser().resolve(strict=False)
+    if source_project and request.media_path and requires_source_confirmation(project):
+        from maw.project_io import update_confirmed_media
+        update_confirmed_media(project, source_project, str(media))
     report = align_project(
         project,
         media_path=media,
@@ -561,10 +569,16 @@ def run_timestamp_alignment(
         model_cache_root=request.model_cache_root,
         device=request.device,
         ffmpeg_path=ffmpeg_path,
+        cancel_event=cancel_event,
     )
+    _check_cancel(cancel_event)
     warnings = report.warnings
     if report.failed_segments:
         warnings = (*warnings, f"共有 {report.failed_segments} 段未能生成字词时间码，原字幕时间范围已保留。")
+    if request.skip_output_on_total_failure and report.failed_segments and not report.aligned_segments:
+        # A saved MOSS result can be retried. Report the failure to the Launcher
+        # without publishing unchanged subtitles or consuming an output name.
+        return SubtitleArtifact(source_project, source_srt, None, None, warnings=warnings), report
     artifact = write_artifacts(
         project,
         source_project_path=source_project,
@@ -575,6 +589,7 @@ def run_timestamp_alignment(
         warnings=warnings,
         output_directory=request.output_directory,
         media_path=media,
+        grouped_pair=request.skip_output_on_total_failure,
     )
     return artifact, report
 

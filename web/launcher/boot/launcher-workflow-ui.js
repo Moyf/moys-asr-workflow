@@ -127,6 +127,9 @@ function initializeLauncherWorkflow() {
       const stages = transcriptionStages(progress);
       if (stages.indexOf(next) < stages.indexOf(progress.current)) return;
       if (event.stage === "waveform_skipped") progress.waveformSkipped = true;
+      if (event.stage === "align" && progress.align === "after_write") {
+        setStatus(t("recovery_running_step").replace("{step}", t("recovery_alignment")));
+      }
       progress.current = next;
       progress.detail = event.stage;
     }
@@ -137,6 +140,7 @@ function initializeLauncherWorkflow() {
   let footerPage = "transcribe";
   const pageStatusNodes = { transcribe: [], batch: [] };
   const artifacts = [];
+  let resegmentSummary = null;
   const footer = document.querySelector("#pageTranscribe > .actions");
   const singleScroll = document.querySelector("#pageTranscribe > .shell-scroll");
   $("status").classList.add("workflow-status-detail");
@@ -416,6 +420,7 @@ function initializeLauncherWorkflow() {
       chain.prepend(controls.icon("i-folder"), controls.make("small", t(chain.querySelector("button") ? "asr_result_intermediate" : "asr_result_stages")));
     }
     chain.classList.toggle("hidden", !chain.childElementCount);
+    launcherRuntime.renderResegmentSummary?.($("transcriptionResegmentSummary"), resegmentSummary);
   }
   function onEvent(event) {
     if (event.type === "postprocess_pipeline" && (phase !== "running" ||
@@ -439,6 +444,7 @@ function initializeLauncherWorkflow() {
       phase = cancelled ? "ready" : "failed";
       refresh();
     } else if (event.type === "postprocess_pipeline" && phase === "running") {
+      if (event.stage === "done") resegmentSummary = event.resegmentSummary || null;
       if (event.step) {
         if (activeStep !== event.step || event.comboOptions) activeCombo = event.comboOptions;
         activeStep = event.step;
@@ -510,8 +516,12 @@ function initializeLauncherWorkflow() {
         startedAt = performance.now();
         phase = "running";
         if (mediaPath === undefined && progress) {
-          progress.current = progress.detail = "post";
-          progress.postprocess = true;
+          if (progress.current === "align" && progress.align === "after_write") {
+            setStatus(t("recovery_running_step").replace("{step}", t("recovery_alignment")));
+          } else {
+            progress.current = progress.detail = "post";
+            progress.postprocess = true;
+          }
         } else {
           progress = { current: "prepare", detail: "prepare", local: isLocalProvider(),
             frames: false, frameState: "waiting" };
@@ -520,6 +530,7 @@ function initializeLauncherWorkflow() {
         taskErrorNode = null;
         activeStep = "";
         artifacts.length = 0;
+        resegmentSummary = null;
       }
       refresh();
     },

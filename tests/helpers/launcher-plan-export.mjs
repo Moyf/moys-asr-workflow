@@ -14,6 +14,9 @@ function launcherFunction(name) {
 
 const symbols = JSON.parse(readFileSync(0, 'utf8'));
 const fields = {
+  postprocessResegmentLimitMode: 'inherit',
+  maxLen: '27',
+  maxWords: '8',
   postprocessExtraSplitPunctuation: symbols.split.join('\n'),
   postprocessPreservePunctuation: symbols.preserve.join('\n'),
 };
@@ -24,10 +27,11 @@ const context = vm.createContext({
   getLlmPrompt: () => '',
   parseReplacements: () => [],
   autoLlmOperation: (id) => id,
+  autoComparison: () => false,
   ocrVideoManual: false,
   redesignUI: null,
 });
-for (const name of ['punctuationLines', 'defaultAutoPlan', 'autoPlanFromControls']) {
+for (const name of ['punctuationLines', 'resegmentLimitPayload', 'defaultAutoPlan', 'autoPlanFromControls']) {
   vm.runInContext(launcherFunction(name), context);
 }
 process.stdout.write(JSON.stringify({ defaults: context.defaultAutoPlan(), controls: context.autoPlanFromControls() }));

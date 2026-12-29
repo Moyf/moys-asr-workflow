@@ -4,6 +4,7 @@ import { stubAssFontCoverage, waitForAssFonts } from './ass-font-readiness.mjs';
 import {
   getMainTrack, getOverlayTrack, materializeTrackSegments,
   cleanupTempDir,
+  importProject,
   disableOnboarding,
   buildBrowserEditorFixture,
   findFreePort,
@@ -98,7 +99,57 @@ for (const target of ['main', 'overlay']) test(`clears ${target} stickers throug
   expect(typeof other.sticker_group_id).toBe('string');
   expect(saved.subtitle_groups.sticker).toHaveLength(1);
   expect(saved.subtitle_groups.sticker[0].id).toBe(other.sticker_group_id);
+  await page.locator('.hint-card').filter({ hasText: '已移除表情包' }).locator('.hint-undo').click();
+  const restored = await page.evaluate(() => JSON.parse(MaweJsonRepair.buildJson()));
+  expect(getMainTrack(restored).segments[0].sticker_group_id).toBeTruthy();
+  expect(getOverlayTrack(restored).segments[0].sticker_group_id).toBeTruthy();
+  await page.evaluate(target => MaweStickerPicker.openStickerPreview(0, { overlay: target === 'overlay' }), target);
+  await page.locator('#sticker-preview-delete').click();
+  expect(await page.evaluate(() => JSON.parse(MaweJsonRepair.buildJson()).subtitle_groups.sticker)).toEqual(saved.subtitle_groups.sticker);
+  await page.locator('.hint-card').filter({ hasText: '已移除表情包' }).locator('.hint-undo').last().click();
+  expect(await page.evaluate(() => JSON.parse(MaweJsonRepair.buildJson()).subtitle_groups.sticker)).toEqual(restored.subtitle_groups.sticker);
   expect(pageErrors).toEqual([]);
+});
+
+for (const preview of [false, true]) test('switching projects clears the sticker ' + (preview ? 'preview' : 'picker'), async ({ page }) => {
+  const sticker = { name: 'bind', filename: 'bind.png', rel: 'bind.png' };
+  const project = {
+    segments: [{ id: 'main-001', start: 0, end: 1000, text: 'main A', sticker }],
+    overlay_track: { enabled: true, segments: [{ id: 'overlay-001', start: 0, end: 1000, text: 'overlay', sticker }] },
+    waveform: generateWaveformPayload(2000),
+  };
+  await page.goto(server.url);
+  await dropProject(page, importProject(project).project);
+  const cue = page.locator('.cue[data-idx="0"]').first();
+  await expect(cue).toContainText('main A');
+  await page.evaluate(({ preview, sticker }) => {
+    MaweBoot.STICKERS.push(sticker);
+    if (preview) MaweStickerPicker.openStickerPreview(0, { overlay: true });
+    else MaweStickerPicker.openStickerPicker([0], false);
+  }, { preview, sticker });
+  const modal = page.locator(preview ? '#sticker-preview-modal' : '#sticker-modal');
+  await expect(modal).toBeVisible();
+  project.segments[0].text = 'main B';
+  page.on('dialog', dialog => dialog.accept());
+  await dropProject(page, importProject(project).project);
+  await expect(page.locator('#multi-subtitle-import-replace')).toHaveText('打开工程');
+  await page.locator('#multi-subtitle-import-result-confirm').click();
+  await expect(cue).toContainText('main B');
+  await expect(modal).toBeHidden();
+  expect(await page.evaluate(() => [MaweStickerPicker.previewIdx, MaweStickerPicker.stickerTargetIdxs])).toEqual([-1, []]);
+  expect(await page.evaluate(() => JSON.parse(MaweJsonRepair.buildJson()).subtitle_groups.sticker)).toHaveLength(2);
+  await page.evaluate(() => {
+    MaweSettings.EDITOR_SETTINGS.cueEditorShowSticker = true;
+    MaweDisplaySettings.applyCueEditorDisplaySettings();
+    MaweCuePanel.setCuePanelTarget('main', 0);
+    MaweCuePanel.renderAll({ waveform: 'none' });
+  });
+  await expect(page.locator('#cue-panel-target')).toHaveText('主字幕');
+  await page.locator('#cue-panel-sticker').click({ button: 'right' });
+  const hints = page.locator('.hint-card').filter({ hasText: /已移除表情包|已删除当前表情包/ });
+  await expect(hints).toHaveCount(1);
+  await hints.locator('.hint-undo').click();
+  expect(await page.evaluate(() => JSON.parse(MaweJsonRepair.buildJson()).subtitle_groups.sticker)).toHaveLength(2);
 });
 
 test.beforeAll(async () => {
@@ -1145,9 +1196,8 @@ test('assigns colors and disabled state to overlay cues with main-track parity',
   await expect(page.locator('#ctxmenu .item', { hasText: '分配表情包…' })).toBeVisible();
   await expect(page.locator('#ctxmenu .item', { hasText: '转为主字幕' })).toBeVisible();
   await expect(page.locator('#ctxmenu .item', { hasText: '转为主字幕' })).toHaveClass(/disabled/);
-  // 色块在颜色行第二个子容器中；选择器不依赖 tooltip 转存/翻译的属性。
   await page.locator('#ctxmenu .item', { hasText: '标记颜色' })
-    .locator(':scope > div').nth(1).locator(':scope > span').first().click();
+    .locator('.speaker-context-swatches button').first().click();
   const firstPalette = await page.evaluate(() => MaweColors.COLOR_PALETTE[0].name);
   await expect.poll(() => page.evaluate(() => AsrEditorUtils.getSubtitleGroupValue(MaweBoot.DATA, AsrEditorUtils.getOverlayTrack(MaweBoot.DATA).segments[0], 'color')?.name)).toBe(firstPalette);
   await page.locator('.overlay-track-cue').click();

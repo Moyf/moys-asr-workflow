@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import hashlib
 import json
 import tempfile
 import time
@@ -14,9 +13,12 @@ from threading import Event
 from unittest.mock import Mock, patch
 
 from maw import postprocess_pipeline as pipeline
-from maw.gui_web import LauncherApi, _matches_plan_digest
+from tests.compact_assertions import CompactContainerAssertions
+
+from maw.gui_web import LauncherApi
 from maw.launcher_ai_task import LauncherTask
-from maw.launcher_task_workflow import plan_digest
+from maw.launcher_task_workflow import plan_digest, resume_plan
+from maw.task_ledger import TaskUnavailable
 from maw.inline_bold import make_inline_bold, valid_inline_bold
 from maw.inline_color import valid_inline_color
 from maw.launcher_review import LauncherReview, ReviewGate, _public_view, _valid_answer
@@ -340,6 +342,45 @@ class LauncherReviewTests(unittest.TestCase):
             task.result(timeout=2)
             self.assertFalse(list(Path(directory).rglob("*.json")))
 
+    def test_local_draft_matches_option_content_but_uses_the_current_session_token(self):
+        data = view("resegment")
+        group = data["groups"][0]
+        group["suggested"][0]["text"] = "原文"
+        rows = [{"text": "原", "start": 0, "end": 200}, {"text": "文", "start": 300, "end": 500}]
+        group.update(start=0, end=500, alternatives=[{"id": "first", "type": "split", "rows": rows, "reason": "停顿"}])
+        with (tempfile.TemporaryDirectory() as directory,
+              patch("maw.gui_web.default_app_data_root", return_value=Path(directory))):
+            for option in ("first", "second", "changed"):
+                group["alternatives"][0]["id"] = option
+                if option == "changed":
+                    rows[0]["end"] = 250
+                job = self.workers.submit(self.api._ai_review.wait, data, cancel=Event())
+                token = self.pending()["reviewId"]
+                state = {"focus": "g1", "changes": [dict(id="g1", choice="alternative", alternativeId=option)]}
+                if option == "first":
+                    self.assertTrue(self.api.review_draft({"action": "save", "reviewId": token, "state": state})["ok"])
+                loaded = self.api.review_draft({"action": "load", "reviewId": token})
+                self.assertEqual(loaded["state"], None if option == "changed" else state)
+                self.submit(token, {"action": "cancel"})
+                job.result(timeout=2)
+
+    def test_review_draft_preserves_recoverable_protocol_failure(self):
+        from maw.review_drafts import ReviewDraft
+        from maw.postprocess_llm import LlmClientError
+
+        with tempfile.TemporaryDirectory() as directory:
+            draft = ReviewDraft(Path(directory), ["proofread"])
+
+            def invalid_reply():
+                raise LlmClientError("invalid JSON", category="protocol")
+
+            with self.assertRaises(LlmClientError):
+                draft.complete("proofread", [], invalid_reply)
+            draft.replay = True
+            with self.assertRaises(LlmClientError) as replay:
+                draft.complete("proofread", [], lambda: self.fail("must replay"))
+            self.assertEqual(replay.exception.category, "protocol")
+
     def test_concurrent_draft_cannot_overwrite_or_delete_newer_edits(self):
         from maw.review_drafts import ReviewDraft
 
@@ -478,7 +519,7 @@ class LauncherReviewTests(unittest.TestCase):
             gate(view("custom"))
 
 
-class PipelineReviewTests(unittest.TestCase):
+class PipelineReviewTests(CompactContainerAssertions, unittest.TestCase):
     def setUp(self):
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
         project, srt = self.pair("sample")
@@ -501,14 +542,36 @@ class PipelineReviewTests(unittest.TestCase):
         self.assertIs(plan["reviewBold"], False)
         self.assertEqual(json.dumps(plan, sort_keys=True), json.dumps(pipeline.normalize_plan(plan), sort_keys=True))
         self.assertEqual(plan_digest({}), plan_digest(plan))
-        old = {key: value for key, value in plan.items() if key not in ("manualReview", "reviewBold")}
-        digest = hashlib.sha256(json.dumps(old, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
-        self.assertTrue(_matches_plan_digest(plan, digest))
-        self.assertFalse(_matches_plan_digest({**plan, "manualReview": True}, digest))
-        self.assertFalse(_matches_plan_digest({**plan, "reviewBold": True}, digest))
-        self.assertFalse(_matches_plan_digest(plan, plan_digest({**plan, "manualReview": True})))
+        self.assertEqual(resume_plan(plan, plan_digest(plan)), plan)
+        with self.assertRaises(TaskUnavailable):
+            resume_plan(plan, plan_digest({**plan, "manualReview": True}))
         with self.assertRaises(ValueError):
             pipeline.normalize_plan({"manualReview": "false"})
+
+    def test_resume_actual_pre_limit_task_formats(self):
+        # Historical hashes from normalize_plan at e7078eb77 and 3ab2ad4de,
+        # not a projection reconstructed by the code under test.
+        translate = {"enabled": True, "steps": [{"id": "translate", "enabled": True}]}
+        for digest in ("6a0efac1e220946b747d2391d5aa305d8b2781484a9b485d1fd3bef14cb6f524",
+                       "5cc4fb2b3351ad07fa2d7298bc004297974bde70e9d4ceb3d6e23db73615f4cf"):
+            self.assertEqual(pipeline.enabled_steps(resume_plan(translate, digest))[0]["id"], "translate")
+            for change in ({"manualReview": True}, {"reviewBold": True}, {"enabled": False}):
+                with self.assertRaises(TaskUnavailable):
+                    resume_plan({**translate, **change}, digest)
+
+        step = {"id": "resegment", "enabled": True}
+        plan = {"enabled": True, "steps": [step]}
+        digest = "ead38c5cbdd7ed4a3a676b3d26b68f6eee100854c5d65557b80959231f96078b"
+        self.assertEqual(pipeline.enabled_steps(resume_plan(plan, digest))[0]["limitMode"], "unlimited")
+        digest = "5d836d278e3e5a3de3f94502d85f9e2af7e60667ac36b96c80817010d2debf55"
+        plan["manualReview"] = True
+        step["maxChars"] = 15
+        old = resume_plan(plan, digest)
+        self.assertTrue(old["manualReview"])
+        self.assertEqual(pipeline.enabled_steps(old)[0]["limitMode"], "custom")
+        step["maxChars"] = 16
+        with self.assertRaises(TaskUnavailable):
+            resume_plan(plan, digest)
 
     def test_no_callback_refused_before_preflight(self):
         with patch.object(pipeline, "validate_plan") as validate, self.assertRaisesRegex(ValueError, "核验"):
@@ -537,6 +600,17 @@ class PipelineReviewTests(unittest.TestCase):
                                                    media_path=Path("clip.mp4"))
             provider.assert_not_called()
             self.assertEqual(errors[0]["field"], "autoReviewBold")
+
+    def test_compiled_combo_keeps_resegment_limits(self):
+        for bold in (False, True):
+            limits = {"limitMode": "inherit", "maxChars": 0, "asrMaxWords": 6, "asrMaxLen": 15}
+            plan = pipeline.normalize_plan({"manualReview": True, "reviewBold": bold, "steps": [
+                {"id": "proofread", "enabled": not bold},
+                {"id": "resegment", "enabled": True, **limits},
+            ]})
+            combo, = pipeline._execution_steps(plan)
+            self.assertEqual(combo["id"], "combo")
+            self.assertEqual({k: combo[k] for k in limits}, limits)
 
     def test_combo_review_before_translation_and_old_automatic_sequence(self):
         plan = {"enabled": True, "manualReview": True, "reviewBold": True, "steps": [

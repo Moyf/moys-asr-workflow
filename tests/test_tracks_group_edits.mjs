@@ -66,6 +66,7 @@ test('deleting a middle cue uses stable groups and restores the complete project
     MaweCommands: { run(_label, mutate) { history = utils.buildSegmentsHistorySnapshot(f.data); return mutate({ commit() {} }); } },
     MaweSelection: { clearSelection() {} }, MawePlaybackLoop: {}, MaweHint: { flashHint() {} },
   });
+  vm.runInContext(plainModuleSource('editor/cues/overlay-track.js'), f.context);
   f.api.deleteSegments([1]);
   assert.deepEqual(plain(f.main.segments.map(cue => cue.id)), ['cue-0', 'cue-2']);
   assert.equal(f.main.segments[0].color_group_id, id);

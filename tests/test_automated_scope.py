@@ -68,6 +68,18 @@ class AutomatedScopeTests(unittest.TestCase):
         with mock.patch.object(os, "name", "nt"):
             self.assertFalse(test_policy.allowed_platform_skip(identity, reason))
 
+    def test_jev_key_storage_only_skips_for_windows_dpapi_on_other_platforms(self):
+        reason = "Windows DPAPI required"
+        for name in ("test_dpapi_storage_is_provider_scoped",
+                     "test_local_key_use_requires_matching_provider_session_and_success"):
+            identity = "tests.test_jev_eval.JevEvalTests." + name
+            with mock.patch.object(os, "name", "posix"):
+                self.assertTrue(test_policy.allowed_platform_skip(identity, reason))
+                self.assertFalse(test_policy.allowed_platform_skip(identity, "Missing dependency"))
+                self.assertFalse(test_policy.allowed_platform_skip(identity + "_other", reason))
+            with mock.patch.object(os, "name", "nt"):
+                self.assertFalse(test_policy.allowed_platform_skip(identity, reason))
+
     def test_windowed_python_skip_only_applies_outside_windows(self):
         identity = "tests.test_editor_webview.EditorWebviewTests.test_blank_editor_uses_windowed_python_and_no_console_fallback"
         with mock.patch.object(os, "name", "posix"):

@@ -147,6 +147,8 @@ test('ASR preset library manages metadata and options independently with keyboar
     const previewsAfterReclick = await page.evaluate(() => window.presetCalls.filter(call => call.name === 'recognition_presets' && call.payload.action === 'preview').length);
     assert.equal(previewsAfterReclick, previewsBeforeReclick, 're-clicking the selected preset must not refetch or flash its preview');
     assert.equal(await page.locator('#qwenAudioContext').inputValue(), '页面当前未保存值', 'selecting a list item must not load it');
+    // Separate the previous single click from this double click (500 ms window).
+    await page.waitForTimeout(550);
     await page.getByRole('option', { name: /访谈/ }).dblclick();
     await page.locator('#batchConfirmYes').click();
     await page.waitForFunction(() => document.querySelector('#asrPresetModal').classList.contains('hidden'));

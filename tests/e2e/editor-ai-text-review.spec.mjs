@@ -93,7 +93,10 @@ async function submit(page, kind, suggestions, whileRunning = async () => {}) {
     await menu.hover();
     await menu.getByRole('button', { name: kind === 'ai-bold' ? '加粗关键词…' : 'Emoji 点缀…' }).click();
     await expect.poll(() => submitted).toEqual({
-      kind, payload: { cues: segments.map(({ id, text }) => ({ id, text })), lang: 'zh', customPrompt: null },
+      kind, payload: {
+        providerId: 'custom', expectedBaseUrl: 'http://127.0.0.1:1234/v1', expectedModel: 'test',
+        cues: segments.map(({ id, text }) => ({ id, text })), lang: 'zh', customPrompt: null,
+      },
     });
     await whileRunning();
   } finally {

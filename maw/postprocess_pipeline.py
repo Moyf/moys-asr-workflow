@@ -41,7 +41,7 @@ from maw.postprocess import (
 )
 from maw.postprocess_translation import attach_translation_project
 from maw.postprocess_ai_cleanup import AiCleanupRequest, llm_complete, run_ai_cleanup
-from maw.postprocess_resegment import complete_boundaries, normalize_max_chars
+from maw.postprocess_resegment import complete_boundaries, fallback_limit, limit_mode, normalize_max_chars
 from maw.postprocess_io import (
     _available_output, SourceChangedError, SubtitleArtifact, read_project, verify_source, write_artifacts,
 )
@@ -117,7 +117,7 @@ def default_postprocess_plan() -> dict[str, object]:
             {"id": "cleanup", "enabled": False, "scriptPath": "", "providerId": "deepseek", "customPrompt": "", "generateComparison": False, "cleanMarkdownSymbols": True, "reviewEnabled": False},
             {"id": "replace", "enabled": False, "replacements": [], "replacementSeparator": "arrow", "replacementTrim": True, "replacementCustomSeparator": "", "conversion": TextConversion.OFF.value},
             {"id": "proofread", "enabled": False, "providerId": "deepseek", "customPrompt": "", "generateComparison": False},
-            {"id": "resegment", "enabled": False, "providerId": "deepseek", "customPrompt": "", "generateComparison": False, "maxChars": 0},
+            {"id": "resegment", "enabled": False, "providerId": "deepseek", "customPrompt": "", "generateComparison": False, "limitMode": "inherit", "maxChars": 0, "asrMaxLen": 18, "asrMaxWords": 13},
             {"id": "ocr", "enabled": False, "videoPath": "", "videoPathMode": "", "regionMode": "full", "regionX1": 0.0, "regionY1": 0.0, "regionX2": 100.0, "regionY2": 100.0, "threshold": 0.5, "report": False},
             {"id": "translate", "enabled": False, "providerId": "deepseek", "target": "zh", "mergeBilingual": False, "embedTranslations": False, "bilingualLineOrder": "", "customPrompt": "", "generateComparison": False, "skipTargetLanguage": True},
             {"id": "burn", "enabled": False, "videoEncoder": "auto"},
@@ -182,13 +182,16 @@ def normalize_plan(raw: object) -> dict[str, object]:
                 step[key] = bool(value)
             elif key == "conversion":
                 step[key] = normalize_text_conversion_mode(value).value
+            elif key in ("asrMaxLen", "asrMaxWords"):
+                step[key] = fallback_limit(value, int(default_step[key]))
             elif key == "maxChars":
                 try:
                     step[key] = normalize_max_chars(value)
                 except ValueError:
                     step[key] = str(value)
             elif key == "target":
-                step[key] = str(value or "zh") if str(value or "zh") in TRANSLATION_TARGETS else "zh"
+                # Keep unsupported explicit targets visible to validate_plan.
+                step[key] = str(value or "zh")
             elif key == "mergeBilingual":
                 step[key] = bool(value)
             elif key == "embedTranslations":
@@ -222,6 +225,8 @@ def normalize_plan(raw: object) -> dict[str, object]:
                 step[key] = [str(item).strip() for item in value if str(item).strip()] if isinstance(value, Sequence) and not isinstance(value, (str, bytes)) else []
             else:
                 step[key] = str(value or "").strip()
+        if step_id == "resegment" and not source.get("limitMode"):
+            step["limitMode"] = "custom" if step["maxChars"] else "inherit"
         if step_id == "match":
             extra = step.get("extraSplitPunctuation")
             preserve = step.get("preservePunctuation")
@@ -289,7 +294,8 @@ def _execution_steps(plan: Mapping[str, object], manifest: Mapping[str, object] 
                     return steps
             combo = {
                 "id": "combo", "providerId": provider, "customPrompt": prompt,
-                "maxChars": selected[-1].get("maxChars", 0),
+                **{key: selected[-1][key] for key in ("maxChars", "limitMode", "asrMaxLen", "asrMaxWords")
+                   if selected[-1]["id"] == "resegment" and key in selected[-1]},
                 "generateComparison": any(s.get("generateComparison") for s in selected),
                 "comboOptions": {"proofread": selected[0]["id"] == "proofread",
                                  "resegment": selected[-1]["id"] == "resegment", "bold": bold},
@@ -525,7 +531,7 @@ def validate_plan(
                 if "taskPrompt" in step:
                     errors.append({"step": step_id, "field": "postprocessPrompt", "message": "断句协议不允许替换任务提示词，请使用附加要求。"})
                 try:
-                    normalize_max_chars(step.get("maxChars"))
+                    limit_mode(step.get("limitMode"), normalize_max_chars(step.get("maxChars")))
                 except ValueError as error:
                     errors.append({"step": step_id, "field": "postprocessResegmentMaxChars", "message": str(error)})
             if step_id == "cleanup" and str(step.get("scriptPath") or "").strip():
@@ -583,6 +589,9 @@ class PipelineResult:
     media_path: Path | None = None
     skipped_steps: tuple[str, ...] = ()
     completion_manifest_path: Path | None = None
+    fallback_batches: int = 0
+    resegment_summary: dict[str, object] | None = None
+    proofread_review: bool = False
 
 
 class PostprocessCancelled(RuntimeError):
@@ -977,6 +986,8 @@ def run_postprocess_pipeline(
                 if not managed.task.update("postprocess", billing_unknown=step_id in _BILLABLE_STEPS,
                                            resumable=step_id not in _BILLABLE_STEPS, starting=True):
                     raise PostprocessCancelled("后处理已取消。")
+            manifest_steps[index - 1].pop("boundaryStats", None)
+            manifest_steps[index - 1].pop("comparisonPath", None)
             manifest_steps[index - 1]["status"] = "running"
             _write_manifest(run_directory, manifest)
             options = {"comboOptions": dict(step["comboOptions"])} if step_id == "combo" else {}
@@ -1124,9 +1135,10 @@ def run_postprocess_pipeline(
                     translation_target, bilingual_output, embed_output = translation_before
                     failed_directory = run_directory / f"failed-{index}-{step_id}"
                     failed_directory.mkdir(exist_ok=True)
-                    _copy_atomic(current_project, failed_directory / "input.mosp", project_file=True)
-                    _copy_atomic(current_srt, failed_directory / "input.srt")
-                    detail = redact_sensitive_text(error)
+                    if step_id != "proofread":
+                        _copy_atomic(current_project, failed_directory / "input.mosp", project_file=True)
+                        _copy_atomic(current_srt, failed_directory / "input.srt")
+                    detail = "校对请求或结果校验失败。" if step_id == "proofread" else redact_sensitive_text(error)
                     _atomic_failure_report(failed_directory, step_id, detail)
                     warning = f"AI 步骤 {step_id} 失败，已跳过并沿用该步前结果。原因：{detail}\n失败资料：{run_directory}"
                     skipped.append(step_id)
@@ -1195,6 +1207,16 @@ def run_postprocess_pipeline(
                         managed.remember_intermediates(destination)
                 manifest_steps[index - 1]["comparisonPath"] = str(destination)
             warnings.extend(artifact.warnings)
+            if step_id == "proofread":
+                review_warnings = [warning for warning in artifact.warnings if warning.startswith("校对需人工核查：")]
+                if review_warnings:
+                    manifest_steps[index - 1]["reviewRequired"] = True
+                    manifest_steps[index - 1]["reviewWarnings"] = review_warnings
+                diagnostic_path = getattr(artifact, "diagnostic_path", None)
+                if isinstance(diagnostic_path, Path) and bool(normalized.get("retainIntermediate")):
+                    manifest_steps[index - 1]["diagnosticPath"] = str(diagnostic_path)
+            if step_id == "resegment" and getattr(artifact, "stats", None):
+                manifest_steps[index - 1]["boundaryStats"] = dict(artifact.stats)
             step_elapsed = time.perf_counter() - step_t0
             manifest_steps[index - 1]["status"] = "done"
             manifest_steps[index - 1]["elapsedSeconds"] = round(step_elapsed, 3)
@@ -1239,6 +1261,7 @@ def run_postprocess_pipeline(
                 "stage": "step_done",
                 **options,
                 **({"aiReceipt": receipt} if receipt is not None else {}),
+                "boundaryStats": manifest_steps[index - 1].get("boundaryStats", {}),
                 "index": index,
                 "total": len(steps),
                 "step": step_id,
@@ -1250,6 +1273,12 @@ def run_postprocess_pipeline(
                 "warnings": list(artifact.warnings),
             })
         _check_cancel(cancel_event)
+        fallback_batches = sum(s.get("boundaryStats", {}).get("fallbackBatches", 0) for s in manifest_steps if s.get("status") == "done")
+        manifest["fallbackBatches"] = fallback_batches
+        # In manual mode the user has already decided what to keep before delivery.
+        proofread_review = review is None and any(step.get("reviewRequired") for step in manifest_steps)
+        partial = bool(skipped or fallback_batches or proofread_review)
+        keep_intermediate = bool(normalized.get("retainIntermediate") or partial)
         completion = None
         # A later stage or event handler may have modified the translation
         # input after composition. Never publish that stale run.
@@ -1282,7 +1311,7 @@ def run_postprocess_pipeline(
                 inputs.verify()
             publishing = True
             delivered = managed.commit(current_project, current_srt, translated=current_translated_srt,
-                                       video=final_media, comparisons=comparisons, partial=bool(skipped),
+                                       video=final_media, comparisons=comparisons, partial=partial,
                                        **({"review_project": True} if review_project else {}))
             final_project = Path(delivered["jsonPath"]) if "jsonPath" in delivered else current_project
             final_srt = Path(delivered["srtPath"])
@@ -1300,7 +1329,27 @@ def run_postprocess_pipeline(
                 translation_target=translation_target, bilingual=bilingual_output,
                 backfill=embed_output, ui_language=language,
             )
-        manifest["status"] = "partial" if managed is not None and skipped else "done"
+        manifest["status"] = "partial" if managed is not None and partial else "done"
+        # Compare this step only, even when proofread or translation also ran.
+        resegment_summary = None
+        before = str(initial_project_path)
+        reports = iter(delivered_comparisons or ())
+        for item in manifest_steps:
+            if item.get("status") != "done":
+                continue
+            after = item.get("projectPath") or before
+            comparison = item.get("comparisonPath")
+            if comparison and managed is not None:
+                comparison = next(reports, None)
+            if item.get("id") == "resegment" and item.get("boundaryStats"):
+                resegment_summary = {"stats": item["boundaryStats"]}
+                if comparison:
+                    resegment_summary["comparisonPath"] = comparison
+                elif keep_intermediate and before != after:
+                    resegment_summary["paths"] = [before, after]
+                elif completed == ["resegment"] and managed is None:
+                    resegment_summary["paths"] = [str(srt_path), str(final_srt)]
+            before = after
         manifest["skippedSteps"] = skipped
         manifest["warnings"] = warnings
         manifest["finalProjectPath"] = str(final_project)
@@ -1314,14 +1363,16 @@ def run_postprocess_pipeline(
         if managed is not None:
             # The completion receipt/ledger is now authoritative. Failure to
             # refresh an intermediate report is not failure to publish.
-            if not discard or skipped:
+            if keep_intermediate:
                 _write_failure_manifest(run_directory, manifest)
         else:
             _write_manifest(run_directory, manifest)
         print(f"后处理总用时: {format_elapsed(pipeline_elapsed)}")
         _emit(on_event, {
             "stage": "done",
+            "resegmentSummary": resegment_summary,
             "skippedSteps": skipped,
+            "fallbackBatches": fallback_batches,
             "warnings": warnings,
             "total": len(steps),
             "elapsedSeconds": round(pipeline_elapsed, 3),
@@ -1346,8 +1397,11 @@ def run_postprocess_pipeline(
             final_media,
             tuple(skipped),
             completion,
+            fallback_batches,
+            resegment_summary,
+            proofread_review=proofread_review,
         )
-        if managed is None and not bool(normalized.get("retainIntermediate")) and not skipped:
+        if managed is None and not keep_intermediate:
             shutil.rmtree(run_directory, ignore_errors=True)
             # 中间产物清掉后，只为这次运行而建的「后处理」根目录如果是空的也一并移除；
             # 仍有其他运行的目录或用户文件时不动（rmdir 只在空目录时成功）。
@@ -1537,7 +1591,7 @@ def _run_step(
     def complete(prompt: str, cues: list[dict[str, JsonValue]]) -> Mapping[str, JsonValue]:
         _check_cancel(cancel_event)
         completion = complete_boundaries if step_id == "resegment" else complete_subtitle_groups
-        if review is not None:
+        if review is not None or step_id == "resegment":
             return completion(settings, prompt, cues, is_cancelled=cancel_event.is_set)
         return completion(settings, prompt, cues)
 
@@ -1558,6 +1612,16 @@ def _run_step(
         bilingual_line_order=str(step.get("bilingualLineOrder") or ""),
         skip_target_language=step.get("skipTargetLanguage") is not False,
         max_chars=normalize_max_chars(step.get("maxChars")) if step_id in ("resegment", "combo") else 0,
+        limit_mode=str(step.get("limitMode") or ""),
+        asr_max_len=fallback_limit(step.get("asrMaxLen"), 18),
+        asr_max_words=fallback_limit(step.get("asrMaxWords"), 13),
+        boundary_profile=(settings.provider_id, settings.model, settings.base_url, settings.reasoning_mode)
+        if step_id == "resegment" else (),
+        pack_boundaries=step_id == "resegment",
+        diagnostic_provider=provider_id if step_id == "proofread" else "",
+        diagnostic_model=settings.model if step_id == "proofread" else "",
+        diagnostic_reasoning_mode=settings.reasoning_mode if step_id == "proofread" else "",
+        diagnostic_secret=settings.api_key if step_id == "proofread" else "",
         # In manual backfill the final project may be single- or dual-track.
         # Render one comparison only after the replacement guard decides.
         generate_comparison=bool(step.get("generateComparison")) and not (
@@ -1573,6 +1637,8 @@ def _run_step(
         result = run_file(request, Options(**step["comboOptions"]), settings, on_status=on_status,
                           is_cancelled=cancel_event.is_set, begin_commit=review.begin_commit)
     elif review is None:
+        if step_id == "resegment":
+            return run_llm_postprocess(request, complete=complete, on_status=on_status, is_cancelled=cancel_event.is_set)
         return run_llm_postprocess(request, complete=complete, on_status=on_status)
     else:
         result = run_llm_postprocess(request, complete=complete, on_status=on_status,

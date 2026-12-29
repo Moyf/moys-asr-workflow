@@ -216,9 +216,19 @@ test('same-speaker main merge overrides secondary identity conflicts and reports
     expect(secondary[1].text).toContain('secondary-a');
     expect(secondary[1].text).toContain('secondary-b');
     expect(after.bindings).toHaveLength(1);
-    await expect(page.locator('#hint-stack .hint-card').last()).toContainText(language === 'zh'
-      ? /副字幕.*说话人.*主字幕/ : /secondary.*speaker.*main/i);
-    if (language === 'en') await expect(page.locator('#hint-stack .hint-card').last()).not.toContainText(/[\u3400-\u9fff]/);
+    const impact = page.locator('#hint-stack .hint-card:not([inert])').filter({
+      hasText: language === 'zh' ? /副字幕.*说话人.*主字幕/ : /secondary.*speaker.*main/i,
+    });
+    const separator = page.locator('#hint-stack .hint-card:not([inert])').filter({
+      hasText: language === 'zh' ? '已添加中间空格' : 'Inserted a space at the join',
+    });
+    await expect(impact).toBeVisible();
+    await expect(separator.locator('.hint-undo')).toBeEnabled();
+    if (language === 'en') await expect(impact).not.toContainText(/[\u3400-\u9fff]/);
+    await expect.poll(async () => {
+      const [a, b] = await Promise.all([impact.boundingBox(), separator.boundingBox()]);
+      return a && b ? Math.max(b.y - a.y - a.height, a.y - b.y - b.height) : -1;
+    }).toBeGreaterThanOrEqual(8);
     await page.locator('#hint-stack').screenshot({ path: info.outputPath(`primary-authority-${language}.png`) });
     await page.locator('#undo-btn').click();
     expect(await mergeSnapshot(page)).toEqual(before);

@@ -88,7 +88,9 @@ export function initLauncherBatch(launcherRuntime, options) {
     if ((previousStatus === "running" || previousStatus === "queued") && ["done", "partial", "failed", "cancelled", "skipped"].includes(item.status)) {
       const index = runItems.indexOf(item) + 1;
       const name = fileName(item.mediaPath);
-      const key = item.status === "done" ? "batch_item_done" : item.status === "partial" ? "batch_item_partial" : item.status === "failed" ? "batch_item_failed" : "batch_item_cancelled";
+      const key = item.status === "done" && !item.partial ? "batch_item_done"
+        : ["partial", "done"].includes(item.status) ? "batch_item_partial"
+        : item.status === "failed" ? "batch_item_failed" : "batch_item_cancelled";
       const message = t(key).replace("{index}", String(index)).replace("{name}", () => name);
       launcherRuntime.appendLog?.(message);
     }
@@ -96,6 +98,7 @@ export function initLauncherBatch(launcherRuntime, options) {
   }
 
   function statusLabel(item) {
+    if (["done", "partial"].includes(item.status) && item.partial) return t("batch_status_partial");
     const key = {
       queued: "batch_status_queued",
       running: "batch_status_running",
@@ -290,10 +293,11 @@ export function initLauncherBatch(launcherRuntime, options) {
     name.textContent = fileName(item.mediaPath);
     name.title = item.mediaPath;
     const status = document.createElement("span");
-    status.className = `batch-status ${item.status}`;
+    const displayStatus = item.status === "done" && item.partial ? "partial" : item.status;
+    status.className = `batch-status ${displayStatus}`;
     status.textContent = statusLabel(item);
     status.classList.add("batch-chip");
-    if (item.status === "done") status.prepend(icon("check"));
+    if (displayStatus === "done") status.prepend(icon("check"));
 
     const subtitle = item.result?.srtPath;
     const path = document.createElement(subtitle ? "button" : "span");
@@ -306,6 +310,12 @@ export function initLauncherBatch(launcherRuntime, options) {
       path.onclick = () => openResult(subtitle);
     }
     body.append(name, path);
+    if (["done", "partial"].includes(item.status) && item.resegmentSummary) {
+      const summary = document.createElement("div");
+      summary.className = "resegment-summary";
+      launcherRuntime.renderResegmentSummary?.(summary, item.resegmentSummary);
+      body.append(summary);
+    }
 
     if (item.detail || item.logs.length) {
       const details = document.createElement("details");
@@ -491,11 +501,11 @@ export function initLauncherBatch(launcherRuntime, options) {
       return;
     }
     // Restore the last receipt if preflight fails or the user declines a new billable run.
-    const previous = itemsToRun.map(({ status, detail, rawDetail, errorCode, logs, result, stage }) =>
-      ({ status, detail, rawDetail, errorCode, logs, result, stage }));
+    const previous = itemsToRun.map(({ status, detail, rawDetail, errorCode, logs, result, stage, partial, resegmentSummary }) =>
+      ({ status, detail, rawDetail, errorCode, logs, result, stage, partial, resegmentSummary }));
     runItems = itemsToRun.slice();
     for (const item of runItems) {
-      Object.assign(item, { status: "queued", detail: "", rawDetail: "", errorCode: "", logs: [], result: null, stage: null });
+      Object.assign(item, { status: "queued", detail: "", rawDetail: "", errorCode: "", logs: [], result: null, stage: null, partial: false, resegmentSummary: null });
     }
     $("batchDropNotice").classList.add("hidden");
     const run = ++runNumber;
@@ -588,6 +598,8 @@ export function initLauncherBatch(launcherRuntime, options) {
       item.result = resultPaths(event) || item.result;
       const detail = event.error || event.detail || nested.error || nested.detail || "";
       const code = event.code || nested.code || "";
+      item.partial = (event.postprocessStatus || nested.postprocessStatus) === "partial";
+      item.resegmentSummary = event.resegmentSummary || nested.resegmentSummary || null;
       const nextStatus = event.status || nested.status || (item.result ? "done" : item.status);
       if (["done", "partial"].includes(nextStatus) && item.result?.jsonPath) launcherRuntime.rememberRecentProject?.(item.result.jsonPath);
       if (nextStatus === "running") showCurrentItem(item);
@@ -617,6 +629,8 @@ export function initLauncherBatch(launcherRuntime, options) {
         if (["done", "partial"].includes(item.status) && item.result?.jsonPath && prior !== item.result.jsonPath) {
           launcherRuntime.rememberRecentProject?.(item.result.jsonPath);
         }
+        item.partial = (outcome.postprocessStatus || outcome.postprocess_status) === "partial";
+        item.resegmentSummary = outcome.resegmentSummary || null;
         setItemDetail(item, outcome.error || outcome.detail || "", outcome.code || "");
       });
       // Only this run's rows are covered by outcomes. A retry may have skipped other rows.
@@ -640,9 +654,10 @@ export function initLauncherBatch(launcherRuntime, options) {
         $("status").textContent = launcherRuntime.errorText(event.code);
       } else if (!cancelled) {
         const count = status => finished.filter(item => item.status === status).length;
-        const partial = count("partial");
+        const postprocessPartial = finished.filter(item => item.status === "done" && item.partial).length;
+        const partial = count("partial") + postprocessPartial;
         batchStatus(partial ? "batch_progress_partial" : "batch_progress_done", {
-          done: count("done"), failed: count("failed"), partial,
+          done: count("done") - postprocessPartial, failed: count("failed"), partial,
         });
         launcherRuntime.appendLog?.($("status").textContent);
       } else {

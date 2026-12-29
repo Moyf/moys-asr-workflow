@@ -28,7 +28,7 @@ function fixture() {
     MaweCueListAnchor: { rememberCueListMutation() {}, captureCueListRenderAnchor() {} },
     MaweCuePanelState: { currentCuePanelIdx: -1, currentCuePanelKind: 'main', resetCuePanelEditState() {} },
     MaweMultiSubtitleCore: { multiSubtitleWaveformStructureKey: () => '', normalizeMultiSubtitleState() {} },
-    MaweSelection: { selectedIdxs: new Set(), selectedExtensionIdxs: new Set(), clearSelection() {}, updateMultiSelectionClasses() {} },
+    MaweSelection: { selectedIdxs: new Set(), selectedExtensionIdxs: new Set(), clearSelection() {}, pruneHiddenSelections() {}, updateMultiSelectionClasses() {} },
     MaweCoreState: { container: { querySelector: () => null } },
     MaweDom: { selCountEl: {} }, MaweWordTiming: { clearSelection() {} },
     MaweInlineEdit: {}, MaweHint: { flashHint() {} }, MaweProjectLoad: {}, MaweServerSave: {},

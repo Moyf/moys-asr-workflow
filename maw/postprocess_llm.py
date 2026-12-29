@@ -338,10 +338,10 @@ def complete_subtitle_groups(
                     "模型返回了空内容，无法解析 JSON。"
                     "这通常是推理模型（Qwen3、DeepSeek-R1 蒸馏等）与 JSON 输出约束冲突的已知问题"
                     "（LM Studio #1773）：请更换非推理模型，或在本地服务端关闭该模型的思考模式。"
-                    "已尝试过无约束重试。"
+                    "已尝试过无约束重试。", category="protocol",
                 ) from error
             raise LlmClientError(
-                f"LLM returned invalid JSON after retry: {error}"
+                f"LLM returned invalid JSON after retry: {error}", category="protocol",
             ) from error
         protocol_error = _response_protocol_error(parsed)
         if protocol_error is not None:
@@ -353,7 +353,7 @@ def complete_subtitle_groups(
             if isinstance(parsed, dict):
                 return parsed
             raise LlmClientError(
-                f"LLM response violates the JSON protocol after retry: {protocol_error}"
+                f"LLM response violates the JSON protocol after retry: {protocol_error}", category="protocol",
             )
         return parsed
     raise AssertionError("LLM response retry loop did not return or raise")
@@ -586,7 +586,7 @@ def _request_completion_once(
             operation="completion",
         ) from error
     if not isinstance(body, dict):
-        raise LlmClientError("LLM response must be a JSON object")
+        raise LlmClientError("LLM response must be a JSON object", category="protocol")
     editor_ai_usage.record_usage(settings, body.get("usage"))
     return body
 
@@ -1428,16 +1428,16 @@ def _is_loopback_host(host: str | None) -> bool:
 
 def _response_content(body: JsonValue) -> str:
     if not isinstance(body, dict):
-        raise LlmClientError("LLM response must be a JSON object")
+        raise LlmClientError("LLM response must be a JSON object", category="protocol")
     choices = body.get("choices")
     if not isinstance(choices, list) or not choices or not isinstance(choices[0], dict):
-        raise LlmClientError("LLM response is missing choices[0]")
+        raise LlmClientError("LLM response is missing choices[0]", category="protocol")
     message = choices[0].get("message")
     if not isinstance(message, dict):
-        raise LlmClientError("LLM response is missing message content")
+        raise LlmClientError("LLM response is missing message content", category="protocol")
     content = message.get("content")
     if not isinstance(content, str):
-        raise LlmClientError("LLM response is missing message content")
+        raise LlmClientError("LLM response is missing message content", category="protocol")
     return content
 
 
@@ -1488,6 +1488,15 @@ def _close_truncated_json(value: str) -> str | None:
     return repaired + "".join(closer_for[opener] for opener in reversed(stack))
 
 
+def _unique_fields(pairs: list[tuple[str, JsonValue]]) -> dict[str, JsonValue]:
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise json.JSONDecodeError("Duplicate JSON field", "", 0)
+        result[key] = value
+    return result
+
+
 def _loads_with_trailing_repair(content: str) -> JsonValue:
     """json.loads with one best-effort repair for truncated JSON suffixes.
 
@@ -1497,12 +1506,12 @@ def _loads_with_trailing_repair(content: str) -> JsonValue:
     protocol retry still happens.
     """
     try:
-        return json.loads(content)
+        return json.loads(content, object_pairs_hook=_unique_fields)
     except json.JSONDecodeError as error:
         repaired = _close_truncated_json(content)
         if repaired is not None:
             try:
-                return json.loads(repaired)
+                return json.loads(repaired, object_pairs_hook=_unique_fields)
             except json.JSONDecodeError:
                 pass
         raise error from None

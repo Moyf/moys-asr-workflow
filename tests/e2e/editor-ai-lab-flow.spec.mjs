@@ -89,11 +89,13 @@ test('chat, proofread, shared preset and timed split via the local service', asy
   await page.evaluate(() => MaweSelection.selectRange(0, 0));
   await page.locator('#moy-assistant').click();
   await expect(page.locator('#moy-model')).toHaveText(/.+ · fixture/);
+  await page.locator('[data-moy-mode="chat"]').click();
   await page.locator('#moy-input').fill('什么软件？');
   await page.locator('#moy-submit').click();
   await expect(page.locator('#moy-messages')).toContainText('这是剪辑软件。');
   expect(JSON.stringify(requests)).not.toContain('剪辑课程');
   expect(await projected(page)).toEqual(before);
+  await page.locator('[data-moy-mode="edit"]').click();
   await page.locator('#moy-context').click();
   await page.locator('#project-ai-share').check();
   await page.locator('#project-settings-close').click();

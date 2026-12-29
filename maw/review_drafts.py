@@ -20,6 +20,32 @@ def _digest(value):
                                      allow_nan=False).encode("utf-8")).hexdigest()
 
 
+def draft_view(view):
+    """Keep every option in the view digest, replacing only per-session tokens."""
+    groups = []
+    for group in view["groups"]:
+        if group.get("alternatives"):
+            group = {**group, "alternatives": [
+                {**option, "id": str(index)} for index, option in enumerate(group["alternatives"])]}
+        groups.append(group)
+    return {**view, "groups": groups}
+
+
+def _rebind_state(state, source, target):
+    """Translate a validated choice between a live view and its exact draft copy."""
+    if not _valid_state(source, state):
+        raise ValueError
+    aliases = {(group["id"], option["id"]): other["alternatives"][index]["id"]
+               for group, other in zip(source["groups"], target["groups"], strict=True)
+               for index, option in enumerate(group.get("alternatives", []))}
+    changes = []
+    for item in state["changes"]:
+        if "alternativeId" in item:
+            item = {**item, "alternativeId": aliases[item["id"], item["alternativeId"]]}
+        changes.append(item)
+    return {**state, "changes": changes}
+
+
 def _valid_state(view, state):
     """Draft edits may be unfinished; final submission still requires _valid_answer."""
     if not isinstance(state, dict) or set(state) != {"focus", "changes"}:
@@ -68,6 +94,7 @@ class ReviewDraft:
         self.revision = None
         self.saved = None
         self.replay = False
+        self.incompatible = False
         self.calls = []
         self.cursor = 0
         self.view_key = None
@@ -121,19 +148,26 @@ class ReviewDraft:
         self.replay = True
         self.calls = self.saved["calls"]
 
-    def complete(self, prompt, cues, send):
+    def _mismatch(self):
+        # Stop even a partially replayed combo, before showing or writing a different result.
+        self.incompatible = True
+        raise RuntimeError("无法重建原核验内容，未请求模型。")
+
+    def complete(self, prompt, cues, send, *, previous=None):
         """Replay only parsed subtitle data, never HTTP headers, credentials or prompts."""
         key = _digest([prompt, cues])
         if self.replay:
             if self.cursor >= len(self.calls):
-                raise ValueError("草稿批次不匹配，未请求模型。")
+                self._mismatch()
             entry = self.calls[self.cursor]
             self.cursor += 1
-            if not isinstance(entry, dict) or entry.get("key") != key:
-                raise ValueError("草稿与本次输入不匹配，未请求模型。")
+            if not isinstance(entry, dict):
+                self._mismatch()
+            if entry.get("key") != key and (previous is None or entry.get("key") != _digest(previous)):
+                self._mismatch()
             if type(entry.get("status")) is int:
                 category = entry.get("category")
-                if category not in ("network", "provider_response"):
+                if category not in ("network", "provider_response", "protocol"):
                     category = "client"
                 raise LlmClientError("恢复时保留上次失败的批次。", category=category, status_code=entry["status"] or None)
             if not isinstance(entry.get("result"), dict):
@@ -152,9 +186,9 @@ class ReviewDraft:
         return result
 
     def attach(self, view):
-        self.view_key = _digest(view)
+        self.view_key = _digest(draft_view(view))
         if self.replay and (self.cursor != len(self.calls) or self.saved.get("view") != self.view_key):
-            raise ValueError("无法重建原核验内容。")
+            self._mismatch()
 
     def update(self, view, payload):
         action = payload.get("action")
@@ -162,14 +196,15 @@ class ReviewDraft:
             raise ValueError
         if action == "load":
             state = self.saved.get("state") if self.saved and self.saved.get("view") == self.view_key else None
-            if state is not None and not _valid_state(view, state):
-                raise ValueError
+            if state is not None:
+                state = _rebind_state(state, draft_view(view), view)
             return {"ok": True, "state": state}
         if action == "delete":
             self.discard()
-        elif action == "save" and _valid_state(view, payload["state"]):
+        elif action == "save":
+            state = _rebind_state(payload["state"], view, draft_view(view))
             self._store("save", {"schema": 1, "key": self.path.stem, "view": self.view_key,
-                                 "state": payload["state"], "calls": self.calls})
+                                 "state": state, "calls": self.calls})
         else:
             raise ValueError
         return {"ok": True}

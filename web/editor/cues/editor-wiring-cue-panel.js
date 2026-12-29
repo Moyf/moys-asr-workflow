@@ -8,11 +8,10 @@ import { MaweSettings } from '../state/editor-settings.js';
 import { MaweState } from '../state/editor-state.js';
 import { MaweViewUpdates } from '../state/editor-view-updates.js';
 import { MaweDom } from '../ui/editor-dom.js';
-import { MaweHint } from '../ui/editor-hint.js';
 import { MaweCueElements } from './editor-cue-elements.js';
 import { getConfiguredEnterAction } from './editor-cue-events.js';
 import { MaweCueListAnchor } from './editor-cue-list-anchor.js';
-import { navigateCuePanel, captureCuePanelTextEditSnapshot, cancelCuePanelTextEdit, exitCuePanelEdit, splitCuePanelAtCursor, getCurrentCuePanelTarget, ensureCuePanelUndo, getCuePanelTextElement, commitCuePanelEdit, renderAll } from './editor-cue-panel.js';
+import { navigateCuePanel, captureCuePanelTextEditSnapshot, cancelCuePanelTextEdit, exitCuePanelEdit, splitCuePanelAtCursor, getCurrentCuePanelTarget, ensureCuePanelUndo, getCuePanelTextElement, commitCuePanelEdit } from './editor-cue-panel.js';
 import { MaweStickerPicker } from './editor-sticker-picker.js';
 import { AsrEditorUtils } from '../../shared/editor-utils.js';
 export function initMaweCuePanelWiring() {
@@ -219,8 +218,6 @@ MaweDom.cuePanelSticker?.addEventListener('contextmenu', (event) => {
   const target = getCurrentCuePanelTarget();
   if (target?.kind !== 'main') return;
   MaweStickerPicker.removeStickerCascade(target.index);
-  renderAll();
-  MaweHint.flashHint('已删除当前表情包', 'success');
 });
 MaweDom.cuePanelSplit?.addEventListener('click', splitCuePanelAtCursor);
 

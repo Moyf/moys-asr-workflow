@@ -573,6 +573,7 @@
           <div id="multiAsrDelivery" role="status" hidden></div>
         </div>
         <div id="transcriptionResultChain" class="result-chain hidden"></div>
+        <div id="transcriptionResegmentSummary" class="resegment-summary hidden"></div>
         <div class="result-actions">
           <button id="openResultFolder" class="ghost" type="button"><svg class="i" aria-hidden="true"><use href="#i-folder"></use></svg><span data-i18n="batch_open_folder">打开文件夹</span></button>
           <button id="reviewTranscription" class="primary" type="button" data-i18n="redesign_review">在编辑器中校对</button>
@@ -608,7 +609,7 @@
       </div>
       <button id="stopServer" class="ghost server-stop hidden" type="button" data-i18n="server_stop">停止服务器</button>
       <button id="openFolder" class="ghost hidden" type="button" data-i18n="open_folder">打开输出文件夹</button>
-      <button id="retryPostprocess" class="ghost hidden" type="button" data-i18n="retry_postprocess">重新尝试自动处理</button>
+      <button id="retryPostprocess" class="ghost hidden" type="button" data-i18n="retry_postprocess">从失败步骤继续</button>
     </footer>
     </section>
     <section id="pageBatch" class="page hidden" data-page="batch" aria-labelledby="pageBatchTitle">
@@ -852,8 +853,9 @@
       <div id="toolboxProgress" class="progress hidden" aria-hidden="true"><span></span></div>
       <div id="toolboxResult" class="toolbox-result hidden" aria-live="polite" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
         <span id="toolboxResultText" style="flex:1 1 160px;min-width:0"></span>
+        <div id="toolboxResegmentSummary" class="resegment-summary hidden"></div>
         <button id="retryCombo" class="ghost hidden" type="button" data-i18n="combo_retry">仅重试未完成部分</button>
-        <div style="display:flex;align-items:center;gap:8px;flex:0 0 auto">
+        <div id="toolboxResultActions" style="display:flex;align-items:center;gap:8px;flex:0 0 auto">
           <button id="toolboxPostprocessSettings" class="ghost hidden" type="button" data-i18n="toolbox_open_ai_settings" aria-haspopup="dialog" aria-controls="asrApiSheet">打开 AI 设置</button>
           <button id="stopToolboxPostprocess" class="ghost hidden" type="button" data-i18n="toolbox_stop_ai">停止字幕处理</button>
         </div>
@@ -1385,7 +1387,7 @@
           <svg class="i" aria-hidden="true"><use href="#i-gear"></use></svg><span data-i18n="auto_configure">配置</span>
         </button>
       </div>
-      <p class="hint toolbox-panel-hint" data-i18n="toolbox_llm_hint">调用大语言模型，对字幕进行翻译、校对等操作，支持自定义提示词。</p>
+      <p id="toolboxLlmHint" class="hint toolbox-panel-hint" data-i18n="toolbox_llm_hint">调用大语言模型，对字幕进行翻译、校对等操作，支持自定义提示词。</p>
       <div class="adv-group">
         <div class="toolbox-grid hidden">
           <div class="field">
@@ -1428,7 +1430,7 @@
           </fieldset>
           <p id="comboBoldHint" class="hint" style="margin-top: 8px;" data-i18n="combo_bold_hint" hidden>整行已加粗时，关键词的差别可能不明显。</p>
           <div class="field" style="margin-top: 12px;">
-            <label for="comboMaxChars" data-i18n="toolbox_resegment_max_chars">每条字幕最大字数（可选）</label>
+            <label for="comboMaxChars" data-i18n="combo_max_chars">最大字符数（留空沿用转写上限）</label>
             <input id="comboMaxChars" type="number" min="1" max="500" step="1" inputmode="numeric" style="display: block; margin-top: 8px; width: 160px; max-width: 100%;">
             <p id="comboMaxCharsError" class="field-error"></p>
           </div>
@@ -1451,10 +1453,21 @@
           </div>
         </div>
         <div id="postprocessResegmentOptions" class="hidden" style="margin-top: 16px;">
-          <label for="postprocessResegmentMaxChars" data-i18n="toolbox_resegment_max_chars">每条字幕最大字数（可选）</label>
-          <input id="postprocessResegmentMaxChars" type="number" min="1" max="500" step="1" inputmode="numeric" style="display: block; margin-top: 8px; width: 160px;" data-i18n-placeholder="toolbox_resegment_max_placeholder">
+          <div class="resegment-limit-heading">
+            <label for="postprocessResegmentLimitMode" data-i18n="toolbox_resegment_limit">每条字幕长度上限</label>
+            <button id="openResegmentSettings" class="inline-link" type="button"></button>
+          </div>
+          <select id="postprocessResegmentLimitMode" aria-describedby="postprocessResegmentLimitHint" style="display: block; margin-top: 8px; width: 100%;">
+            <option value="inherit" data-i18n="toolbox_resegment_inherit">沿用转写上限</option>
+            <option value="custom" data-i18n="toolbox_resegment_custom">自定义字数</option>
+            <option value="unlimited" data-i18n="toolbox_resegment_unlimited">不限长度</option>
+          </select>
+          <div id="postprocessResegmentCustom" class="hidden" style="margin-top: 12px;">
+            <label for="postprocessResegmentMaxChars" data-i18n="toolbox_resegment_max_chars">最大字符数</label>
+            <input id="postprocessResegmentMaxChars" type="number" min="1" max="500" step="1" inputmode="numeric" aria-describedby="postprocessResegmentMaxCharsError postprocessResegmentLimitHint" style="display: block; margin-top: 8px; width: 160px;" data-i18n-placeholder="toolbox_resegment_max_placeholder">
+          </div>
           <p id="postprocessResegmentMaxCharsError" class="field-error"></p>
-          <p class="hint" style="margin-top: 8px;" data-i18n="toolbox_resegment_max_hint">留空按自然语义断句；中文、英文和标点逐字符计数，空白不计。无法安全拆分的超长词项或缺时间码段会保留并提示。</p>
+          <p id="postprocessResegmentLimitHint" class="hint" style="margin-top: 8px;" data-i18n="toolbox_resegment_inherit_hint">优先使用工程记录的转写上限。旧工程和 SRT 使用当前转写设置。</p>
         </div>
         <div id="postprocessTranslationOptions" class="toolbox-translation-options hidden">
           <div class="ai-options">
@@ -1968,7 +1981,7 @@
         </div>
         <div id="localModelList" class="local-model-list" role="list" data-i18n-aria-label="local_model_list_label" aria-label="本地模型列表"></div>
         <details id="localPreparePlan" class="field">
-          <summary data-i18n="plan_title">准备清单</summary>
+          <summary id="localPlanSummary" data-i18n="plan_title">准备清单</summary>
           <ul id="localPlanRows"></ul>
           <p id="localPlanStatus" class="hint" aria-live="polite"></p>
           <div class="field"><button id="localPlanRun" class="ghost" type="button" data-i18n="plan_run">准备并验证</button></div>
@@ -2214,6 +2227,35 @@
             <button id="aboutSupport" class="primary small" type="button"><svg class="i" aria-hidden="true"><use href="#i-heart"></use></svg><span data-i18n="support_maw">支持 MAW</span></button>
           </div>
         </div>
+        <section class="settings-section about-credits" aria-labelledby="aboutCreditsTitle">
+          <h3 id="aboutCreditsTitle" data-i18n="about_credits_title">特别感谢</h3>
+          <p><span data-i18n="about_credits_development">协助开发：</span><span>荆轲剑术精、量子猫</span></p>
+          <p><span data-i18n="about_credits_stickers">表情包：</span><span>刘大狗</span></p>
+        </section>
+        <section class="settings-section supporters-section" aria-labelledby="supportersTitle">
+          <div class="supporters-heading">
+            <h3 id="supportersTitle" data-i18n="supporters_title">感谢每一份支持</h3>
+            <button id="supportersRefresh" class="ghost small" type="button" data-i18n="supporters_refresh">刷新名单</button>
+          </div>
+          <p class="supporters-intro" data-i18n="supporters_intro">这些朋友的支持，让 MAW 能继续变得更好。</p>
+          <p id="supportersCount" class="supporters-count hint"></p>
+          <ul id="supportersList" class="supporters-list" aria-busy="false"></ul>
+          <div id="supportersFullSection" class="supporters-full-section hidden">
+            <div class="supporters-full-controls">
+              <button id="supportersFullToggle" class="ghost small" type="button" aria-expanded="false" aria-controls="supportersFullPanel supportersFullFilter">显示完整名单</button>
+              <input id="supportersFullFilter" class="hidden" type="text" data-i18n-placeholder="supporters_full_filter_hint" data-i18n-aria-label="supporters_full_filter_label" aria-label="过滤公开昵称" placeholder="过滤公开昵称…">
+            </div>
+            <div id="supportersFullPanel" class="supporters-full-panel hidden">
+              <p class="hint" data-i18n="supporters_full_hint">完整昵称名单，可选中复制；按赞助金额排序。</p>
+              <textarea id="supportersFullList" readonly rows="7" data-i18n-aria-label="supporters_full_label" aria-label="完整赞助者昵称名单"></textarea>
+            </div>
+          </div>
+          <p id="supportersEmpty" class="supporters-empty" data-i18n="supporters_empty">感谢每一位支持 MAW 的朋友，赞助名单正在整理中。</p>
+          <p id="supportersStatus" class="supporters-status" role="status" aria-live="polite"></p>
+          <p class="supporters-contact"><span data-i18n="supporters_contact_before">如果你想要显示出名称，可以B站联系</span><button id="supportersContact" class="inline-link" type="button">Moy</button><span data-i18n="supporters_contact_after">！</span></p>
+          <p class="supporters-contact"><span data-i18n="supporters_source_before">名单由B站小店购买记录生成，如果你通过其他方式捐赠并且没列在上面，同样请联系</span><button id="supportersContactSource" class="inline-link" type="button">Moy</button><span data-i18n="supporters_source_after">！</span></p>
+          <p id="supportersPrivacy" class="supporters-status" data-i18n="supporters_privacy">名单仅展示公开展示名，默认打码；如需修改或移除，请联系 Moy。</p>
+        </section>
       </section>
       </div>
     </div>

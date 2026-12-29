@@ -264,6 +264,25 @@ test('successful server saves keep their project-relative reference', async () =
   assert.deepEqual(calls.build, [false]);
 });
 
+test('a converted media receipt adopts the next binding without detaching the audio', async () => {
+  const {context, calls, save} = fixture({failure: null});
+  Object.assign(context.MaweBoot.SERVER_CONFIG, {bindingGeneration: 1, sourceMediaId: 'old', projectSwitchPageId: 'page'});
+  context.MaweServerSave.adoptServerProjectBinding = result => { calls.binding = result; };
+  context.MawePreviewAudio = {rebindAfterSave: old => { calls.previous = old; }};
+  context.MaweHost.server.fetch = async (_url, options) => {
+    const request = JSON.parse(options.body);
+    const {bindingGeneration, sourceMediaId, contentRevision} = request;
+    return {ok: true, json: async () => ({...saveReceipt(request, 'captions.mosp'),
+      previousBinding: {bindingGeneration, sourceMediaId, contentRevision},
+      bindingGeneration: 2, sourceMediaId: 'new', sourceDetached: false})};
+  };
+  assert.equal(await save(), true);
+  assert.equal(calls.binding.bindingGeneration, 2);
+  assert.equal(calls.binding.sourceMediaId, 'new');
+  assert.equal(calls.previous.sourceMediaId, 'old');
+  assert.equal(context.MaweBoot.SERVER_CONFIG.sourceMediaId, 'new');
+});
+
 test('changing only the timed-text view during a save keeps the newer preference dirty', async () => {
   const {context, save} = fixture({failure: null});
   // Use the content checkpoint owner; markSaved being called no longer means

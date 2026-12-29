@@ -69,8 +69,10 @@ test('a WAV drop replaces the visible startup success and imports once', async (
   await successes.first().dispatchEvent('mouseenter');
   await page.evaluate(() => MaweHint.flashHint('Unrelated success', 'success', { durationMs: 0 }));
   const generation = await page.evaluate(() => MaweMediaLoad.mediaLoadGeneration);
+  await page.evaluate(() => { MaweBoot.DATA.browser_media_reference = { needs_relink: true }; });
 
   await dropWav(page);
+  await expect.poll(() => page.evaluate(() => 'browser_media_reference' in MaweBoot.DATA)).toBe(false);
   await expect(page.locator('#media-name')).toHaveText('replacement.wav');
   await expect(page.locator('#editor-loading')).toBeHidden();
 
@@ -129,11 +131,13 @@ test('cancelling or dropping damaged media keeps the current source and its feed
   await chooser.element().dispatchEvent('cancel');
   expect(await page.evaluate(() => MaweMediaLoad.mediaLoadGeneration)).toBe(generation);
 
+  await page.evaluate(() => { MaweBoot.DATA.browser_media_reference = { needs_relink: true }; });
   await dropWav(page, 'damaged.wav', Buffer.from('Invalid WAV').toString('base64'));
   await expect(page.locator('#hint-stack .hint-warning').filter({ hasText: /无法播放 damaged\.wav/ }))
     .toBeVisible({ timeout: 12_000 });
   await expect(successes).toHaveText([startupMessage]);
   await expect(page.locator('#media-name')).toHaveText('startup.mp4');
+  expect(await page.evaluate(() => MaweBoot.DATA.browser_media_reference)).toEqual({ needs_relink: true });
   expect(await page.evaluate(() => window.mediaSuccessHistory)).toEqual([startupMessage]);
 });
 

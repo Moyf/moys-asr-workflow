@@ -540,6 +540,30 @@ class ComboFileTests(unittest.TestCase):
         response = {"atoms": rows, "end_ids": data["original_end_ids"], "bold": [{"id": rows[0]["id"], "start": 0, "end": 1, "text": rows[0]["text"][0]}]}
         return {"choices": [{"message": {"content": json.dumps(response, ensure_ascii=False)}}]}
 
+    def test_combo_uses_recorded_limits_then_transcription_defaults(self):
+        source = self.root / "source.mosp"
+        for text, split, saved, label, accepted in [
+            ("New York", "word", {"max_words": 2, "max_len": 18}, "2 个单词", True),
+            ("New York City", "word", {"max_words": 2, "max_len": 18}, "2 个单词", False),
+            ("编号，甲。", "continuous", {}, "3 个正文字", True),
+            ("编号，甲乙。", "continuous", {}, "3 个正文字", False),
+        ]:
+            project = make_project([{"start": 0, "end": 1000, "text": text}])
+            get_main_track(project)["split_mode"] = split
+            if saved:
+                project["asr_limits"] = saved
+            source.write_text(json.dumps(project), encoding="utf-8")
+            request = replace(self.request(source), trigger="pipeline", limit_mode="inherit", asr_max_len=3)
+            with self.subTest(text=text), patch("maw.postprocess_combo._request_completion", side_effect=self.identity) as call:
+                if accepted:
+                    result = run_file(request, Options(resegment=True, bold=True), self.settings)
+                    self.assertEqual(get_main_track(read_project(result.project_path))["segments"][0]["text"], text)
+                else:
+                    with self.assertRaisesRegex(ValueError, "超过最大"):
+                        run_file(request, Options(resegment=True, bold=True), self.settings)
+                call.assert_called_once()
+                self.assertIn(label, call.call_args.args[1])
+
     def test_srt_round_trip_bold_mosp_and_stale_hash(self):
         source = self.root / "source.srt"
         source.write_text("1\n00:00:00,000 --> 00:00:01,000\n词词\n", encoding="utf-8")

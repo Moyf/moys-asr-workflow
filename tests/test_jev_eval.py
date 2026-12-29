@@ -4,6 +4,8 @@ import importlib.util
 import struct
 import json
 import unittest
+from tests.compact_assertions import CompactContainerAssertions
+
 import tempfile
 import threading
 import http.client
@@ -39,7 +41,7 @@ class BenchmarkBoundaries(unittest.TestCase):
         self.assertIsNone(propose("请先保存，", "再关闭窗口。", -40))
 
 
-class JevEvalTests(unittest.TestCase):
+class JevEvalTests(CompactContainerAssertions, unittest.TestCase):
     def setUp(self):
         self.connect = self.enterContext(patch.object(server.http.client, "HTTPSConnection"))
         self.connection = self.connect.return_value

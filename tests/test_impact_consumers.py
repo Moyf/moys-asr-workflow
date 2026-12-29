@@ -196,6 +196,11 @@ class ConsumerSelectionTests(unittest.TestCase):
         self.assertEqual(impact.select_packs([source, 'uv.lock'])['mode'], 'full')
 
     def test_preparation_follows_real_bundle_and_python_imports(self):
+        packaging = impact.select_packs(['tests/test_editor_entry_retirement.py'])
+        self.assertEqual(packaging['mode'], 'targeted')
+        self.assertTrue(packaging['preparation']['editor_bundle'])
+        self.assertTrue(packaging['preparation']['launcher_bundle'])
+        self.assertFalse(impact.select_packs(['tests/test_packaging_contract.py'])['preparation']['application'])
         for path in ('tests/test_editor_assets.py', 'tests/test_editor_bundle.mjs'):
             self.assertTrue(impact.select_packs([path])['preparation']['application'], path)
         for path in ('tests/test_web_build.py', 'tests/test_web_build_artifact.mjs'):
