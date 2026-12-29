@@ -506,23 +506,24 @@ export function createUtilsModule() {
     const extensions = multi.tracks ?? [];
     if (!Array.isArray(extensions)) fail('$.multi_subtitle.tracks', 'must be an array');
     if (extensions.length > 1) fail('$.tracks', 'supports at most one secondary track');
+    const secondary = extensions[0];
     const reservedTracks = new Set();
-    extensions.forEach((track, index) => {
-      if (!object(track)) fail(`$.multi_subtitle.tracks[${index}]`, 'must be an object');
-      if (track.role != null && track.role !== 'extension') fail(`$.multi_subtitle.tracks[${index}].role`, 'must be extension');
-      if (own(track, 'enabled') && track.enabled !== (multi.enabled ?? false)) fail(`$.multi_subtitle.tracks[${index}].enabled`, 'migration metadata conflict');
-      for (const field of ['name', 'language', 'source_name']) if (own(track, field) && typeof track[field] !== 'string') fail(`$.multi_subtitle.tracks[${index}].${field}`, 'must be a string');
-      if (own(track, 'id')) {
-        const trackId = id(track.id);
-        if (!trackId || reservedTracks.has(trackId)) fail(`$.multi_subtitle.tracks[${index}].id`, 'must be a unique track ID');
-        reservedTracks.add(trackId);
-      }
-    });
-    const oldExtensionIds = legacyNormalizedIds(extensions, 'extension');
-    const trackAliases = new Map();
-    const oldTrackIds = new Map();
-    const usedTracks = new Set();
-    const mainId = unique('main', reservedTracks, usedTracks); usedTracks.add(mainId);
+    let legacySecondaryId;
+    if (extensions.length) {
+      const path = '$.multi_subtitle.tracks[0]';
+      if (!object(secondary)) fail(path, 'must be an object');
+      if (secondary.role != null && secondary.role !== 'extension') fail(`${path}.role`, 'must be extension');
+      if (own(secondary, 'enabled') && secondary.enabled !== (multi.enabled ?? false)) fail(`${path}.enabled`, 'migration metadata conflict');
+      for (const field of ['name', 'language', 'source_name']) if (own(secondary, field) && typeof secondary[field] !== 'string') fail(`${path}.${field}`, 'must be a string');
+      const explicit = id(secondary.id);
+      if (own(secondary, 'id') && !explicit) fail(`${path}.id`, 'must be a unique track ID');
+      // Old implicit references use three digits, even when the track omits its ID.
+      legacySecondaryId = explicit ?? 'extension-001';
+      secondary.id = explicit ?? 'extension-1';
+      reservedTracks.add(secondary.id);
+    }
+    const mainId = unique('main', reservedTracks);
+    reservedTracks.add(mainId);
     const main = { id: mainId, role: 'main', name: '主字幕', enabled: true, segments: project.segments };
     for (const field of SOURCE_FIELDS) if (own(project, field)) main[field] = project[field];
     if (multi.main_split_mode != null) main.split_mode_override = multi.main_split_mode;
@@ -531,16 +532,17 @@ export function createUtilsModule() {
       const overlay = project.overlay_track;
       if (!object(overlay)) fail('$.overlay_track', 'must be an object');
       for (const field of ['id', 'role']) if (own(overlay, field)) fail(`$.overlay_track.${field}`, 'conflicts with canonical track field');
-      const overlayId = unique('overlay', reservedTracks, usedTracks); usedTracks.add(overlayId);
+      const overlayId = unique('overlay', reservedTracks);
       tracks.push({ ...overlay, id: overlayId, role: 'overlay', name: own(overlay, 'name') ? overlay.name : '叠加字幕', enabled: overlay.enabled ?? false, segments: overlay.segments ?? [] });
     }
-    extensions.forEach((track, index) => {
-      const trackId = id(track.id) || unique(`extension-${index + 1}`, reservedTracks, usedTracks);
-      usedTracks.add(trackId);
-      trackAliases.set(oldExtensionIds[index], trackId);
-      oldTrackIds.set(trackId, oldExtensionIds[index]);
-      tracks.push({ ...track, id: trackId, role: 'secondary', name: own(track, 'name') ? track.name : '副字幕', enabled: multi.enabled ?? false, split_mode: track.split_mode ?? 'word', segments: track.segments ?? [] });
-    });
+    if (secondary) {
+      secondary.role = 'secondary';
+      if (!own(secondary, 'name')) secondary.name = '副字幕';
+      secondary.enabled = multi.enabled ?? false;
+      secondary.split_mode ??= 'word';
+      secondary.segments ??= [];
+      tracks.push(secondary);
+    }
     for (const track of tracks) {
       if (!own(track, 'preview_visible')) track.preview_visible = true;
       if (!own(track, 'variant')) track.variant = 'plain';
@@ -584,7 +586,7 @@ export function createUtilsModule() {
       const trackIndex = Number(match[1]);
       const track = tracks[trackIndex];
       const inputPath = track.role === 'main' ? '$' : track.role === 'overlay' ? '$.overlay_track'
-        : `$.multi_subtitle.tracks[${trackIndex - tracks.filter(entry => entry.role !== 'secondary').length}]`;
+        : '$.multi_subtitle.tracks[0]';
       return { ...error, path: inputPath + error.path.slice(match[0].length) };
     }));
     for (const track of tracks) for (const segment of track.segments) {
@@ -601,7 +603,7 @@ export function createUtilsModule() {
     const mappings = new Map();
     for (const track of tracks) {
       const mapping = new Map(); mappings.set(track.id, mapping);
-      const prefix = track.role === 'secondary' ? `${oldTrackIds.get(track.id)}-segment` : track.role;
+      const prefix = track === secondary ? `${legacySecondaryId}-segment` : track.role;
       const oldIds = legacyNormalizedIds(track.segments, prefix);
       track.segments.forEach((segment, index) => {
         const oldId = id(segment.id);
@@ -648,9 +650,10 @@ export function createUtilsModule() {
     }
     const bilingual = Object.fromEntries(Object.entries(multi).filter(([key]) => !['schema', 'enabled', 'tracks', 'bindings', 'main_split_mode'].includes(key)));
     bilingual.display_mode ??= 'both';
-    const extensionTracks = tracks.filter(track => track.role === 'secondary');
-    if (!own(bilingual, 'active_track_id') && extensionTracks.length) bilingual.active_track_id = extensionTracks[0].id;
-    else if (typeof bilingual.active_track_id === 'string') bilingual.active_track_id = trackAliases.get(bilingual.active_track_id.trim()) ?? bilingual.active_track_id;
+    if (secondary && (!own(bilingual, 'active_track_id')
+      || (typeof bilingual.active_track_id === 'string' && bilingual.active_track_id.trim() === legacySecondaryId))) {
+      bilingual.active_track_id = secondary.id;
+    }
     const oldBindings = multi.bindings ?? [];
     if (!Array.isArray(oldBindings)) fail('$.multi_subtitle.bindings', 'must be an array');
     const bindingIds = new Set(oldBindings.map(binding => id(binding?.id)).filter(Boolean));
@@ -663,10 +666,8 @@ export function createUtilsModule() {
       if (own(binding, 'id') && (!bindingId || usedBindings.has(bindingId))) fail(`${path}.id`, 'must be a unique binding ID');
       if (!bindingId) bindingId = unique(`binding-${index + 1}`, bindingIds, usedBindings);
       usedBindings.add(bindingId);
-      const oldTargetId = id(binding.track_id);
-      const targetId = binding.track_id == null ? (extensionTracks.length === 1 ? extensionTracks[0].id : null) : (trackAliases.get(oldTargetId) ?? oldTargetId);
-      const target = extensionTracks.find(track => track.id === targetId);
-      if (!target) fail(`${path}.track_id`, 'must reference an extension track');
+      const targetId = binding.track_id == null ? secondary?.id : id(binding.track_id);
+      if (!secondary || (targetId !== legacySecondaryId && targetId !== secondary.id)) fail(`${path}.track_id`, 'must reference an extension track');
       const endpoints = (plural, singular, trackId) => {
         if (binding[plural] != null && own(binding, singular) && (!Array.isArray(binding[plural]) || binding[plural].length !== 1 || id(binding[plural][0]) !== id(binding[singular]))) fail(`${path}.${singular}`, 'conflicts with plural endpoint');
         const values = binding[plural] ?? (own(binding, singular) ? [binding[singular]] : []);
@@ -674,11 +675,11 @@ export function createUtilsModule() {
         return values.map(value => mappings.get(trackId)?.get(id(value)) ?? value);
       };
       const sourceIds = endpoints('main_segment_ids', 'main_segment_id', main.id);
-      const targetIds = endpoints('extension_segment_ids', 'extension_segment_id', target.id);
+      const targetIds = endpoints('extension_segment_ids', 'extension_segment_id', secondary.id);
       const sourceCue = main.segments.find(segment => segment.id === sourceIds[0]);
-      const targetCue = target.segments.find(segment => segment.id === targetIds[0]);
+      const targetCue = secondary.segments.find(segment => segment.id === targetIds[0]);
       const out = { ...binding, id: bindingId, source: { track_id: main.id, segment_id: sourceIds[0] },
-        target: { track_id: target.id, segment_id: targetIds[0] },
+        target: { track_id: secondary.id, segment_id: targetIds[0] },
         start_offset_ms: binding.start_offset_ms ?? (targetCue?.start - sourceCue?.start),
         end_offset_ms: binding.end_offset_ms ?? (targetCue?.end - sourceCue?.end) };
       for (const key of ['track_id', 'main_segment_ids', 'main_segment_id', 'extension_segment_ids', 'extension_segment_id']) delete out[key];

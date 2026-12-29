@@ -12,7 +12,7 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
-from maw.app_paths import default_env_path
+from maw.app_paths import default_env_path, read_env_file
 
 
 def load_env(path: Path | None = None) -> dict[str, str]:
@@ -22,17 +22,7 @@ def load_env(path: Path | None = None) -> dict[str, str]:
     忽略空行和 # 注释行。调用方若需系统环境变量优先，请用 os.getenv 覆盖。
     文件不存在时返回空字典。
     """
-    env_path = Path(path) if path is not None else default_env_path()
-    if not env_path.exists():
-        return {}
-    result: dict[str, str] = {}
-    for line in env_path.read_text(encoding="utf-8").splitlines():
-        line = line.strip()
-        if not line or line.startswith("#") or "=" not in line:
-            continue
-        k, v = line.split("=", 1)
-        result[k.strip()] = v.strip()
-    return result
+    return read_env_file(Path(path) if path is not None else default_env_path())
 
 
 def get_default_sticker_dir() -> str | None:

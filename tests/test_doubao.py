@@ -450,6 +450,30 @@ class DoubaoSegmentTests(unittest.TestCase):
         self.assertEqual(MAX_AUDIO_SECONDS, 120 * 60)
 
 
+class DoubaoMediaTests(unittest.TestCase):
+    def test_ogg_extraction_keeps_duration_track_and_explicit_tool_path(self) -> None:
+        from maw.asr.doubao import extract_audio_ogg
+
+        with mock.patch("maw.asr.common.resolve_ffmpeg_tool", return_value=Path("ffmpeg")) as resolve, \
+             mock.patch("maw.asr.common.subprocess.run") as run:
+            extract_audio_ogg("input.wav", "out.ogg", 15, ffmpeg_path="tools", audio_track=2)
+        resolve.assert_called_once_with("ffmpeg", "tools", allow_missing_explicit=True)
+        run.assert_called_once_with([
+            "ffmpeg", "-i", "input.wav", "-map", "0:a:2", "-t", "15", "-vn", "-acodec", "libopus",
+            "-b:a", "24k", "-ar", "16000", "-ac", "1", "-y", "out.ogg",
+        ], check=True, capture_output=True)
+
+    def test_missing_tool_hint_is_specific_to_ffmpeg(self) -> None:
+        from maw.asr.doubao import extract_audio_ogg
+
+        with mock.patch("maw.asr.doubao._resolve_media_tool", side_effect=["ffmpeg", "custom-tool"]), \
+             mock.patch("maw.asr.common.subprocess.run", side_effect=FileNotFoundError):
+            with self.assertRaisesRegex(RuntimeError, "找不到 FFmpeg"):
+                extract_audio_ogg("input.wav", "out.ogg")
+            with self.assertRaises(FileNotFoundError):
+                extract_audio_ogg("input.wav", "out.ogg")
+
+
 class DoubaoCliOutputTests(unittest.TestCase):
     """豆包 CLI：默认名附加 doubao 段；MAW_STAT 与 debug-raw 落盘。"""
 

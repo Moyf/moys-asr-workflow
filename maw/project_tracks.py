@@ -9,7 +9,7 @@ from __future__ import annotations
 import copy
 import json
 from dataclasses import dataclass
-from typing import Any, Iterator
+from typing import Any, Iterator, NoReturn
 
 from maw.project import (
     ProjectValidationError, ProjectValidationFailed, ProjectValidationResult,
@@ -31,7 +31,7 @@ TRACK_SOURCE_FIELDS = (
 LEGACY_CONTAINERS = ("segments", "overlay_track", "multi_subtitle")
 
 
-def _fail(path: str, message: str) -> None:
+def _fail(path: str, message: str) -> NoReturn:
     raise ProjectValidationFailed((ProjectValidationError(path, message),))
 
 
@@ -453,23 +453,6 @@ def _legacy_normalized_ids(values: list[dict[str, Any]], prefix: str) -> list[st
     return identifiers
 
 
-def _legacy_track_ids(extensions: list[Any]) -> tuple[set[str], dict[str, str]]:
-    reserved: set[str] = set()
-    for index, raw in enumerate(extensions):
-        track = _object(raw, f"$.multi_subtitle.tracks[{index}]")
-        if "id" in track:
-            identifier = _identifier(track["id"], f"$.multi_subtitle.tracks[{index}].id", trim=True)
-            if identifier in reserved:
-                _fail(f"$.multi_subtitle.tracks[{index}].id", "must be a unique track ID")
-            reserved.add(identifier)
-            track["id"] = identifier
-    old_ids = _legacy_normalized_ids(extensions, "extension")
-    for index, track in enumerate(extensions):
-        if "id" not in track:
-            track["id"] = _fresh_id(f"extension-{index + 1}", reserved)
-    return reserved, {old_id: track["id"] for old_id, track in zip(old_ids, extensions)}
-
-
 def _validate_legacy_content(project: dict[str, Any], multi: dict[str, Any], *, has_legacy_groups: bool) -> None:
     """Report independent field failures before any reference is migrated."""
     errors: list[ProjectValidationError] = []
@@ -477,13 +460,11 @@ def _validate_legacy_content(project: dict[str, Any], multi: dict[str, Any], *, 
     _validate_media_metadata(project, errors)
     _validate_transcription_metadata(project, errors)
     errors.extend(ProjectValidationError(path, message) for path, message in validate_preview(project))
-    extension_index = 0
     for index, track in enumerate(project["tracks"]):
         path = f"$.tracks[{index}]"
         source_path = "$.segments" if track["role"] == "main" else "$.overlay_track.segments"
         if track["role"] == "secondary":
-            source_path = f"$.multi_subtitle.tracks[{extension_index}].segments"
-            extension_index += 1
+            source_path = "$.multi_subtitle.tracks[0].segments"
         metadata_errors: list[ProjectValidationError] = []
         _validate_transcription_metadata({field: track[field] for field in TRACK_SOURCE_FIELDS if field in track}, metadata_errors)
         errors.extend(ProjectValidationError(path + error.path[1:], error.message) for error in metadata_errors)
@@ -559,7 +540,15 @@ def _migrate_legacy(raw: dict[str, Any]) -> dict[str, Any]:
     extensions = _array(multi["tracks"] if multi.get("tracks") is not None else [], "$.multi_subtitle.tracks")
     if len(extensions) > 1:
         _fail("$.tracks", "supports at most one secondary track")
-    reserved_tracks, track_aliases = _legacy_track_ids(extensions)
+    secondary = _object(extensions[0], "$.multi_subtitle.tracks[0]") if extensions else None
+    reserved_tracks: set[str] = set()
+    legacy_secondary_id = None
+    if secondary is not None:
+        # A v1 binding can refer to the implicit ID even when the track omits it.
+        if "id" in secondary:
+            secondary["id"] = _identifier(secondary["id"], "$.multi_subtitle.tracks[0].id", trim=True)
+        legacy_secondary_id = secondary.get("id", "extension-001")
+        reserved_tracks.add(secondary.setdefault("id", "extension-1"))
     main: dict[str, Any] = {
         "id": _fresh_id("main", reserved_tracks), "role": "main", "name": "主字幕",
         "enabled": True, "segments": main_segments,
@@ -586,18 +575,18 @@ def _migrate_legacy(raw: dict[str, Any]) -> dict[str, Any]:
     enabled = multi["enabled"] if multi.get("enabled") is not None else False
     if type(enabled) is not bool:
         _fail("$.multi_subtitle.enabled", "must be a boolean")
-    for index, track in enumerate(extensions):
-        if track.get("role") is not None and track["role"] != "extension":
-            _fail(f"$.multi_subtitle.tracks[{index}].role", "must be extension")
-        if "enabled" in track and track["enabled"] != enabled:
-            _fail(f"$.multi_subtitle.tracks[{index}].enabled", "migration metadata conflict")
-        track.update(role="secondary", enabled=enabled)
-        track.setdefault("name", "副字幕")
-        if track.get("segments") is None:
-            track["segments"] = []
-        if track.get("split_mode") is None:
-            track["split_mode"] = "word"
-        tracks.append(track)
+    if secondary is not None:
+        if secondary.get("role") is not None and secondary["role"] != "extension":
+            _fail("$.multi_subtitle.tracks[0].role", "must be extension")
+        if "enabled" in secondary and secondary["enabled"] != enabled:
+            _fail("$.multi_subtitle.tracks[0].enabled", "migration metadata conflict")
+        secondary.update(role="secondary", enabled=enabled)
+        secondary.setdefault("name", "副字幕")
+        if secondary.get("segments") is None:
+            secondary["segments"] = []
+        if secondary.get("split_mode") is None:
+            secondary["split_mode"] = "word"
+        tracks.append(secondary)
     for track in tracks:
         track.setdefault("preview_visible", True)
         track.setdefault("variant", "plain")
@@ -609,10 +598,10 @@ def _migrate_legacy(raw: dict[str, Any]) -> dict[str, Any]:
                  if key not in ("schema", "tracks", "bindings", "enabled", "main_split_mode")}
     if bilingual.get("display_mode") is None:
         bilingual["display_mode"] = "both"
-    if extensions and "active_track_id" not in bilingual:
-        bilingual["active_track_id"] = extensions[0]["id"]
-    elif isinstance(bilingual.get("active_track_id"), str):
-        bilingual["active_track_id"] = track_aliases.get(bilingual["active_track_id"].strip(), bilingual["active_track_id"])
+    active = bilingual.get("active_track_id")
+    if secondary is not None and ("active_track_id" not in bilingual
+                                  or isinstance(active, str) and active.strip() == legacy_secondary_id):
+        bilingual["active_track_id"] = secondary["id"]
     project["bilingual"] = bilingual
     _validate_legacy_content(project, multi, has_legacy_groups=schema == LEGACY_PROJECT_SCHEMA)
 
@@ -633,10 +622,9 @@ def _migrate_legacy(raw: dict[str, Any]) -> dict[str, Any]:
                 _fail(f"$.tracks[{ti}].segments[{si}].id", "group projects require stable cue IDs")
     used_cues: set[str] = set()
     mappings: dict[str, dict[str, str]] = {}
-    old_track_ids = {current: old for old, current in track_aliases.items()}
     for track in tracks:
         mapping: dict[str, str] = {}
-        prefix = f"{old_track_ids[track['id']]}-segment" if track["role"] == "secondary" else track["role"]
+        prefix = f"{legacy_secondary_id}-segment" if track is secondary else track["role"]
         old_ids = _legacy_normalized_ids(track["segments"], prefix)
         for index, cue in enumerate(track["segments"]):
             original = cue.get("id")
@@ -664,15 +652,14 @@ def _migrate_legacy(raw: dict[str, Any]) -> dict[str, Any]:
         if "id" not in binding:
             binding["id"] = _fresh_id(f"binding-{index + 1}", reserved_bindings)
         target_id = binding.pop("track_id", None)
-        if target_id is None and len(extensions) == 1:
-            target_id = extensions[0]["id"]
+        if target_id is None and secondary is not None:
+            target_id = secondary["id"]
         target_id = _identifier(target_id, f"{path}.track_id", trim=True)
-        target_id = track_aliases.get(target_id, target_id)
-        if not any(track["id"] == target_id for track in extensions):
+        if secondary is None or target_id not in (legacy_secondary_id, secondary["id"]):
             _fail(f"{path}.track_id", "must reference an existing extension track")
         for old_field, side, track_id in (
             ("main_segment_ids", "source", main["id"]),
-            ("extension_segment_ids", "target", target_id),
+            ("extension_segment_ids", "target", secondary["id"]),
         ):
             singular = old_field[:-1]
             if binding.get(old_field) is not None and singular in binding:
@@ -690,8 +677,7 @@ def _migrate_legacy(raw: dict[str, Any]) -> dict[str, Any]:
                 _fail(f"{path}.{old_field}[0]", "must reference an existing cue")
             binding[side] = {"track_id": track_id, "segment_id": mappings[track_id][old_id]}
         source = next(cue for cue in main["segments"] if cue["id"] == binding["source"]["segment_id"])
-        target_track = next(track for track in extensions if track["id"] == target_id)
-        target = next(cue for cue in target_track["segments"] if cue["id"] == binding["target"]["segment_id"])
+        target = next(cue for cue in secondary["segments"] if cue["id"] == binding["target"]["segment_id"])
         for edge in ("start", "end"):
             if type(source.get(edge)) is int and type(target.get(edge)) is int:
                 if binding.get(f"{edge}_offset_ms") is None:

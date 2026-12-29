@@ -105,12 +105,17 @@ export function initMaweProjectLoad() {
 function applyCanonicalProject(data, filename, { repaired = false, loadGeneration = null, recovered = false,
   requiresMigrationSaveAs = AsrEditorUtils.requiresProjectMigrationSaveAs(data) } = {}) {
   const imported = AsrEditorUtils.importProject(data);
-  data = imported.project;
+  applyPreparedProject(imported.project, filename, {
+    repaired: repaired || imported.changes.length > 0, loadGeneration, recovered, requiresMigrationSaveAs,
+  });
+}
+
+// Both callers supply a validated, detached tree. Raw projects must pass through import first.
+function applyPreparedProject(data, filename, { repaired, loadGeneration, recovered = false, requiresMigrationSaveAs }) {
   if (Object.hasOwn(data, 'browser_media_reference') || data.media_metadata?.source_confirmation_required) {
     // Do not display another recording's analysis while waiting for an explicit relink.
     for (const key of ['waveform', 'spectral', 'waveform_reapeaks', 'loudness', 'media_time_reference']) delete data[key];
   }
-  repaired ||= imported.changes.length > 0;
   const timebase = MaweTimeline.normalizeTimelineTimebase(data.timebase);
   // DATA is replaced in place below. Retire old popup callbacks before any
   // media/DOM teardown can deliver blur, ResizeObserver or deferred rAF work.
@@ -453,6 +458,7 @@ function applyCanonicalProject(data, filename, { repaired = false, loadGeneratio
     buildBlankProject,
     suggestedProjectName,
     applyCanonicalProject,
+    applyPreparedProject,
     createProjectCheckpoint,
     detachServerProjectSaving,
     ensureProjectCheckpointForImport,

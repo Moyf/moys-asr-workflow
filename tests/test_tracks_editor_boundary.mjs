@@ -188,7 +188,7 @@ test('project and subtitle file imports repair numeric timing without accepting 
     MaweState: { projectLoadGeneration: 0, beginProjectLoad() { return ++this.projectLoadGeneration; },
       waitForProjectLoad: promise => promise, finishProjectLoad() {} },
     MaweJsonRepair: { noteImportReport(changes) { context.report = changes; } },
-    MaweProjectLoad: { applyCanonicalProject(data, _name, options) { context.loaded = { data, options }; context.MaweBoot.DATA = data; } },
+    MaweProjectLoad: { applyPreparedProject(data, _name, options) { context.loaded = { data, options }; context.MaweBoot.DATA = data; } },
     MaweServerSave: { configureServerSaveControls() {} },
     MaweExportTimeline: { updateStickerExportButtons() {} },
     MaweProjectMediaInputs: {}, MaweHint: { flashHint() {} }, console,

@@ -33,7 +33,7 @@ from pathlib import Path
 import requests
 from requests.exceptions import RequestException
 
-from maw.app_paths import default_env_path
+from maw.app_paths import default_env_path, read_env_file
 from maw.asr.segmentation import (
     WESTERN_MAX_WORDS,
     WESTERN_MIN_WORDS,
@@ -88,16 +88,7 @@ class SonioxContextError(ValueError):
 # ===== 配置（.env，与 Qwen 版同样的零依赖解析） =====
 
 def _load_env_file() -> dict[str, str]:
-    if not ENV_FILE.exists():
-        return {}
-    config: dict[str, str] = {}
-    for line in ENV_FILE.read_text(encoding="utf-8").splitlines():
-        line = line.strip()
-        if not line or line.startswith("#") or "=" not in line:
-            continue
-        k, v = line.split("=", 1)
-        config[k.strip()] = v.strip()
-    return config
+    return read_env_file(ENV_FILE)
 
 
 def load_config() -> dict:

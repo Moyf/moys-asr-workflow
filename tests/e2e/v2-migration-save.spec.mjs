@@ -4,6 +4,52 @@ import { dirname, join } from 'node:path';
 import { createUtilsModule } from '../../web/shared/utils/project-tracks.js';
 import { cleanupTempDir, disableOnboarding, findFreePort, generateWav, makeTempDir, startBlankServer, startServer } from './helpers.mjs';
 
+test('browser prepares a canonical file once and keeps its attachment snapshot detached', async ({ page }) => {
+  const directory = makeTempDir('v2-import-once');
+  let server;
+  try {
+    server = await startBlankServer(await findFreePort(), join(directory, 'settings'));
+    await disableOnboarding(page);
+    await page.goto(server.url);
+    await page.waitForFunction(() => Boolean(window.MaweMultiImport));
+    const attachments = [];
+    await page.route('**/api/project/attach', async route => {
+      attachments.push(route.request().postDataJSON().project);
+      await route.fulfill({ json: { ok: false } });
+    });
+    const result = await page.evaluate(async () => {
+      const raw = AsrEditorUtils.makeProject([{ start: 0, end: 100, text: 'original' }],
+        { projectFields: { media: 'original.wav' } });
+      const file = new File([JSON.stringify(raw)], 'current.mosp');
+      const originalData = MaweBoot.DATA;
+      const boundary = window.MaweProjectValidation;
+      let prepared, preparations = 0, reimports = 0;
+      window.MaweProjectValidation = { ...boundary, prepareProject(input) {
+        preparations++;
+        prepared = boundary.prepareProject(input);
+        return prepared;
+      } };
+      // Validation already holds the original import function from startup.
+      // Count only additional imports of its prepared result.
+      for (const key of ['importProject', 'migrateProjectTracks']) {
+        const original = AsrEditorUtils[key];
+        AsrEditorUtils[key] = input => { if (prepared) reimports++; return original(input); };
+      }
+      const opened = await MaweMultiImport.openProjectFile(file, { suppressMediaPrompt: true });
+      AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments[0].text = 'edited';
+      return { opened, preparations, reimports, identity: originalData === MaweBoot.DATA,
+        snapshot: prepared.project,
+        saveAs: MaweServerSave.requiresMigrationSaveAs };
+    });
+    expect(result).toMatchObject({ opened: true, preparations: 1, reimports: 0, identity: true, saveAs: false });
+    expect(result.snapshot.tracks[0].segments[0].text).toBe('original');
+    expect(attachments).toEqual([result.snapshot]);
+  } finally {
+    await server?.stop();
+    cleanupTempDir(directory);
+  }
+});
+
 test('browser imports repairable legacy timing through both project entry points', async ({ page }) => {
   const directory = makeTempDir('v2-import-repair');
   let server;

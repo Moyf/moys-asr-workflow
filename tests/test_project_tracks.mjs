@@ -154,6 +154,19 @@ test('legacy implicit binding identities resolve without overwriting reserved ex
   rejects(project, '$.bindings[0].source.segment_id');
 });
 
+test('implicit secondary alias resolves across bindings but never accepts another target', () => {
+  const cues = prefix => [1, 2].map(i => ({ id: prefix + i, start: i * 100, end: (i + 1) * 100, text: prefix }));
+  const raw = { segments: cues('m'), multi_subtitle: {
+    tracks: [{ segments: cues('t') }],
+    bindings: [1, 2].map(i => ({ track_id: 'extension-001', main_segment_ids: ['m' + i], extension_segment_ids: ['t' + i] })),
+  } };
+  const migrated = model.migrateProjectTracks(raw);
+  assert.deepEqual(migrated.bindings.map(b => b.target),
+    [1, 2].map(i => ({ track_id: 'extension-1', segment_id: 't' + i })));
+  raw.multi_subtitle.bindings[1].track_id = 'unknown';
+  rejects(raw, '$.multi_subtitle.bindings[1].track_id');
+});
+
 test('legacy ID generation remains bounded for a maximum-length track ID', () => {
   const project = model.migrateProjectTracks({ segments: [], multi_subtitle: { tracks: [{ id: 'x'.repeat(160), segments: [{ start: 0, end: 10, text: 'new', color: { name: 'red' } }] }] } });
   assert.ok(project.tracks[1].segments[0].id.length <= 160);
