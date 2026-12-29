@@ -102,6 +102,47 @@ function canonicalProject(page) {
   });
 }
 
+test('desktop sibling Save As keeps a live preview and can switch back to project audio', async ({ page }) => {
+  const original = join(dir, 'preview-before.mosp');
+  const before = readFileSync(project);
+  writeFileSync(original, before);
+  const local = await startServer(original, join(dir, 'dual-track.mp4'), await findFreePort(), { extractWaveform: true });
+  try {
+    await disableOnboarding(page);
+    await page.goto(new URL('?maw-webview=1', local.url).href);
+    const menu = page.locator('#media-preview-audio-track');
+    await expect(menu).toHaveValue('0');
+    const source = (await playback(page)).source;
+    await menu.selectOption('1');
+    await expect.poll(async () => (await playback(page)).source, {timeout: 25000}).toContain('previewAudio=');
+    const previous = (await playback(page)).source;
+    expect(await page.evaluate(() => MaweProjectSave.saveProjectAsToFile({
+      promptForFilename: () => 'preview-after.mosp',
+    }))).toBe(true);
+    await expect.poll(async () => (await playback(page)).source, {timeout: 12000}).not.toBe(previous);
+    await expect.poll(async () => (await playback(page)).source, {timeout: 25000}).toContain('previewAudio=');
+    await expect(menu).toHaveValue('1');
+    await expect.poll(async () => (await waveform(page))?.track).toBe(1);
+    await menu.selectOption('0');
+    const restored = await originalPreviewUrl(page, source);
+    await expect.poll(async () => (await playback(page)).source).toBe(restored);
+    await expect.poll(async () => (await waveform(page))?.track).toBe(0);
+    expect(await page.evaluate(() => MaweProjectSave.saveProjectAsToFile({
+      promptForFilename: () => 'preview-restored.mosp',
+    }))).toBe(true);
+    const refreshed = await originalPreviewUrl(page, source);
+    expect(refreshed).not.toBe(restored);
+    await expect.poll(async () => (await playback(page)).source).toBe(refreshed);
+    await expect(menu).toHaveValue('0');
+    const rangeStatus = url => page.evaluate(async src =>
+      (await fetch(src, { headers: { Range: 'bytes=0-15' }, cache: 'no-store' })).status, url);
+    expect(await rangeStatus(restored)).toBe(409);
+    expect(await rangeStatus(refreshed)).toBe(206);
+    expect(readFileSync(original)).toEqual(before);
+    expect(JSON.parse(readFileSync(join(dir, 'preview-after.mosp'), 'utf8')).media_metadata.selected_audio_track).toBe(0);
+  } finally { await local.stop(); }
+});
+
 async function monitorPlayback(page) {
   await disableOnboarding(page);
   // Suppress only the unrelated first-run tips dialog, not preview or media requests.
@@ -314,9 +355,9 @@ test('a stale tab cannot restore another project through the original preview UR
     const beforePeaks = await waveform(page);
     expect(before.source).toContain('previewAudio=');
     const status = await other.evaluate(async data => {
-      const { bindingGeneration, sourceMediaId } = MaweBoot.SERVER_CONFIG;
+      const { bindingGeneration, sourceMediaId, contentRevision } = MaweBoot.SERVER_CONFIG;
       const result = await fetch('/api/project', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ project: data, bindingGeneration, sourceMediaId, filename: 'other.mosp' }) });
+        body: JSON.stringify({ project: data, bindingGeneration, sourceMediaId, contentRevision, filename: 'other.mosp' }) });
       return result.status;
     }, JSON.parse(readFileSync(project, 'utf8')));
     expect(status).toBe(200);
@@ -368,7 +409,7 @@ test('the original audition remains selectable when the project waveform and con
   }
 });
 
-test('audition B does not move silence detection or the exported edit from A, even after undo', async ({ page }) => {
+test('audition B does not move silence detection or the exported edit from A, even after undo', async ({ page }, testInfo) => {
   await disableOnboarding(page);
   await page.route('**/api/new-features', route => route.fulfill({ json: { enabled: false, seen: [], recent: '' } }));
   await page.addInitScript(() => localStorage.setItem('moy.asr.editor.settings.v1', JSON.stringify({ autoSaveProject: false })));
@@ -390,6 +431,17 @@ test('audition B does not move silence detection or the exported edit from A, ev
   expect(original.gaps.some(gap => gap.start < 27000 && gap.end > 28000)).toBe(true);
   expect(original.gaps.some(gap => gap.start < 32000 && gap.end > 33000)).toBe(false);
   expect(original.edit.length).toBeGreaterThan(1);
+  const receipt = page.locator('.hint-card.hint-success').filter({ hasText: '段音量空隙' });
+  await expect(receipt).toBeVisible();
+  await expect(receipt).toHaveCSS('pointer-events', 'none');
+  const undo = page.locator('#undo-btn');
+  expect(await undo.evaluate(button => {
+    const rect = button.getBoundingClientRect();
+    return button.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2));
+  })).toBe(true);
+  const undoBox = await undo.boundingBox();
+  expect((await receipt.boundingBox()).y - undoBox.y - undoBox.height).toBeGreaterThanOrEqual(8);
+  await page.screenshot({ path: testInfo.outputPath('gap-scan-undo.png') });
   await page.locator('#undo-btn').click();
   await expect.poll(async () => (await canonicalProject(page)).undo).toBe(before.undo);
   const restored = await canonicalProject(page);
@@ -581,4 +633,28 @@ test('without WebCrypto the serialized replacement requests confirmation and can
   expect(outcome.metadata).toMatchObject({ source_confirmation_required: true, cache_policy: 'content-v1' });
   expect(outcome.metadata).not.toHaveProperty('source_fingerprint');
   expect(await canonicalProject(page)).toMatchObject({media: original.media, burn: false, gapExport: false});
+});
+
+test('undo immediately restores the previous gaps after an empty rescan', async ({ page }, testInfo) => {
+  await page.setViewportSize({ width: 1080, height: 820 });
+  await disableOnboarding(page);
+  await page.route('**/api/new-features', route => route.fulfill({ json: { enabled: false, seen: [], recent: '' } }));
+  await page.addInitScript(() => localStorage.setItem('moy.asr.editor.settings.v1', JSON.stringify({ autoSaveProject: false })));
+  await page.goto(server.url);
+  await expect.poll(async () => (await waveform(page))?.track).toBe(0);
+  await page.locator('#gap-remove-manage').click();
+  const scan = page.locator('#gap-remove-scan');
+  const gaps = () => page.evaluate(() => MaweBoot.DATA.gap_remove?.gaps ?? []);
+  await scan.click();
+  const previous = await gaps();
+  expect(previous.length).toBeGreaterThan(0);
+  await page.locator('#gap-remove-threshold').fill('60000');
+  await scan.click();
+  expect(await gaps()).toEqual([]);
+  const receipt = page.locator('.hint-card.hint-invalid').filter({ hasText: '没有达到门限的音量空隙' });
+  await expect(receipt).toBeVisible();
+  await expect(receipt).toHaveCSS('pointer-events', 'none');
+  await page.screenshot({ path: testInfo.outputPath('gap-rescan-empty.png') });
+  await page.locator('#undo-btn').click();
+  expect(await gaps()).toEqual(previous);
 });

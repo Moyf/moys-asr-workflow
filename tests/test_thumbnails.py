@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -111,6 +112,50 @@ class ThumbnailTests(unittest.TestCase):
                  mock.patch.object(t, "_run", side_effect=cancel_tail):
                 with self.assertRaises(t.ThumbnailCancelled):
                     t.probe_video(path, cancel=cancel)
+
+    def test_keyframe_reuse_requires_unambiguous_packet_and_decoded_times(self):
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / "video.mp4"
+            source.write_bytes(b"source")
+            video = t.VideoInfo(1, 5000, 0)
+            stream = {"index": 1, "time_base": "1/10000", "start_time": "0"}
+            stamps = [0, 2.0001, 4]
+            trace = b"frame:0 pts:0 pts_time:0\nmaw=1\nframe:1 pts:20001 pts_time:2.0001\nmaw=1\nframe:2 pts:40000 pts_time:4\nmaw=1\n"
+
+            def sample(*, times=stamps, decoded=trace, extra=(), clock=stream, drop=False, no_filter=False, **kwargs):
+                scans = 0
+
+                def run(command, **_):
+                    nonlocal scans
+                    if "-show_entries" in command:
+                        scans += 1
+                        pts = times[:-1] if drop and scans == 1 else times
+                        packets = [{"pts_time": str(p), "flags": "K__"} for p in pts]
+                        data = {"streams": [clock], "format": {"start_time": "0"}, "packets": [*packets, *extra]}
+                        return subprocess.CompletedProcess(command, 0, json.dumps(data).encode(), b"")
+                    if no_filter and "metadata=" in command[command.index("-vf") + 1]:
+                        return subprocess.CompletedProcess(command, 1, b"", b"No such filter: metadata")
+                    for i in range(1, 4):
+                        Path(command[-1]).with_name(f"{i:06d}.jpg").write_bytes(b"jpeg")
+                    return subprocess.CompletedProcess(command, 0, decoded, b"")
+
+                with mock.patch.object(t, "resolve_ffmpeg_tool", return_value=Path("tool")), \
+                     mock.patch.object(t, "_run", side_effect=run):
+                    frames = t.extract_keyframes(source, info=video, exact_grid=[0, 2000, 4000], **kwargs)
+                self.assertTrue(frames, "keep the preview tier even without a usable PTS trace")
+                return [f.requested_ms for f in frames if f.status == "target"]
+
+            self.assertEqual(sample(), [0, 4000])  # 2.0001 rounds to 2000 ms but follows the target.
+            self.assertEqual(sample(times=[-0.0001, 2.0001, 4], decoded=trace.replace(b"pts:0", b"pts:-1")), [4000])
+            self.assertEqual(sample(decoded=trace.replace(b"pts:40000", b"pts:40001")), [])
+            self.assertEqual(sample(decoded=trace[:-8]), [])
+            self.assertEqual(sample(clock=dict(stream, index=2)), [])
+            self.assertEqual(sample(clock=dict(stream, time_base="1/1000000")), [])
+            self.assertEqual(sample(extra=[{"pts_time": "4", "flags": "___"}]), [])
+            self.assertEqual(sample(extra=[{"dts_time": "4.1", "flags": "___"}]), [])
+            self.assertEqual(sample(drop=True), [])
+            self.assertEqual(sample(no_filter=True), [])
+            self.assertEqual(sample(duration_limit_sec=3), [])
 
     def test_keyframe_scan_does_not_start_another_chunk_after_deadline(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -384,6 +429,44 @@ class ThumbnailIntegrationTests(unittest.TestCase):
         jpeg = t.make_sprite([frame.jpeg for frame in frames])
         self.assertEqual(_jpeg_dimensions(jpeg), (1280, 90))
 
+    def test_exact_grid_reuses_decoded_keyframes_and_persists_identical_jpegs(self):
+        from maw import thumbnail_cache as cache
+        from maw.thumbnail_jobs import build_base
+
+        path = self.root / "grid.mp4"
+        subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-f", "lavfi",
+                        "-i", "testsrc2=size=320x180:rate=2:duration=6", "-c:v", "libx264",
+                        "-g", "2", "-threads", "2", "-y", str(path)], check=True, capture_output=True, timeout=15)
+        targets = [0, 2000, 4000]
+        oracle = t.extract_frames(path, targets)
+        with mock.patch.dict(os.environ, {"MAW_APP_DATA_ROOT": str(self.root / "app")}), \
+             mock.patch.object(t, "extract_frames", wraps=t.extract_frames) as decode:
+            manifest = build_base(path, background_batches=True)
+            self.assertTrue(manifest["base_complete"] and manifest["persisted"])
+            self.assertEqual([(s["requested_ms"], s["actual_pts_ms"]) for s in manifest["samples"]],
+                             [(f.requested_ms, f.actual_pts_ms) for f in oracle])
+            self.assertEqual(cache.lookup_frames(path, targets), oracle)
+            self.assertEqual(cache.lookup_frames(path, [1000])[0].status, "preview")
+            with mock.patch.object(cache, "_session", {}):
+                self.assertEqual(cache.lookup_frames(path, targets), oracle)
+            self.assertTrue(cache.load_or_build_base(path)["cache_hit"])
+            held = cache.sample_manifest(path, [250])
+            self.assertEqual(held["samples"][0]["status"], "preview")
+            decode.assert_not_called()
+
+    def test_mixed_grid_decodes_only_misses_and_matches_exact_frames(self):
+        from maw import thumbnail_cache as cache
+
+        path = self.video("mixed.mp4", rate="2", duration="6")
+        targets = [0, 2000, 4000]
+        oracle = t.extract_frames(path, targets)
+        with mock.patch.dict(os.environ, {"MAW_APP_DATA_ROOT": str(self.root / "app")}), \
+             mock.patch.object(cache, "extract_frames", wraps=t.extract_frames) as decode:
+            manifest = cache.load_or_build_base(path)
+            self.assertTrue(manifest["base_complete"])
+            self.assertEqual(cache.lookup_frames(path, targets), oracle)
+            self.assertEqual(decode.call_args.args[1], [2000, 4000])
+
     def test_keyframe_only_extraction_stamps_real_keyframe_pts(self):
         path = self.root / "keyframes.mp4"
         subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-f", "lavfi",
@@ -408,7 +491,8 @@ class ThumbnailIntegrationTests(unittest.TestCase):
         for _pass in range(2):
             scanned.update(t._packet_times(path, video, 0.0, video.duration_ms / 1000, timeout_s=30, cancel=None)[1])
         scanned = sorted(scanned)
-        frames = t.extract_keyframes(path, info=video, max_cells=10)
+        frames = t.extract_keyframes(path, info=video, max_cells=10, exact_grid=[0])
+        self.assertTrue(all(f.status == "preview" for f in frames))
         stride = -(-len(scanned) // 10)
         expected = [round(value * 1000) for value in scanned[::stride]]
         self.assertEqual([frame.requested_ms for frame in frames], expected,
@@ -417,7 +501,6 @@ class ThumbnailIntegrationTests(unittest.TestCase):
         self.assertEqual(frames[0].requested_ms, 0)
 
     def test_keyframe_stage_yields_to_visible_demand(self):
-        import os
         path = self.root / "yield.mp4"
         subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-f", "lavfi",
                         "-i", "testsrc2=size=320x180:rate=2:duration=4", "-c:v", "libx264",
@@ -440,7 +523,6 @@ class ThumbnailIntegrationTests(unittest.TestCase):
                 self.assertGreater(manifest["keyframe_count"], 0, "released demand lets the pass finish")
 
     def test_keyframe_base_registers_previews_and_upgrades_to_exact(self):
-        import os
         path = self.root / "tiered.mp4"
         subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-f", "lavfi",
                         "-i", "testsrc2=size=320x180:rate=2:duration=4", "-c:v", "libx264",

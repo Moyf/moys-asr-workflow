@@ -14,7 +14,7 @@ export function registerBuiltinCommands(palette, editor, doc, fileActions = {}) 
   const canSaveAs = () => !editor.MaweState.projectLoadPending && !editor.MaweServerSave.projectSaveInFlight
     && !editor.MaweServerSave.projectCheckpointInFlight;
   const canSave = () => canSaveAs() && (editor.MaweServerSave.requiresMigrationSaveAs
-    || editor.MaweServerSave.projectSaveTargetEnabled());
+    || editor.MaweServerSave.projectSaveTargetEnabled() || usable(byId('save-project')()));
   const settings = tab => () => editor.MaweSettingsPanels.openEditorSettingsAtTab(`editor-settings-tab-${tab}`);
   const hasCues = () => !!editor.MaweBoot?.DATA?.tracks?.some(track => track.segments?.length);
   const hasSelection = () => ['main', 'extension', 'overlay'].some(track =>
@@ -48,6 +48,7 @@ export function registerBuiltinCommands(palette, editor, doc, fileActions = {}) 
     run: () => changeSelection(byId('workspace-preset')(), preset),
   });
   const bindings = {
+    'settings.project': 'settings-project', 'settings.global': 'settings-global', 'settings.shortcuts': 'settings-shortcuts',
     'file.save': 'save', 'file.save-as': 'save-as', 'playback.toggle': 'play',
     'playback.start': 'home', 'playback.end': 'end', 'playback.cue-start': 'cue-start',
     'playback.cue-end': 'cue-end', 'view.select-tool': 'select-tool', 'view.razor-tool': 'razor-tool',
@@ -103,8 +104,8 @@ export function registerBuiltinCommands(palette, editor, doc, fileActions = {}) 
     ['panel.extend', '延长字幕', click('subtitle-extend-manage')],
     ['panel.text-timing', '文本打轴', click('text-timing-manage')],
     ['panel.volume', '工程音量', click('audio-processing-toggle')],
-    ['panel.plain-text', '纯文本编辑', click('timed-text-edit-btn')],
-    ['panel.text-process', '字幕处理', click('text-process-btn')],
+    ['panel.plain-text', '纯文本编辑', { ...click('timed-text-edit-btn'), unavailableReason: '请先导入字幕' }, null, ['文稿编辑', '全文编辑', '批量编辑', 'plain text', 'transcript']],
+    ['panel.text-process', '字幕处理', click('text-process-btn'), null, ['查找替换', '批量替换', '修剪空白', 'find replace']],
   ]);
   add('设置与帮助', [
     ['settings.project', '工程设置', click('project-settings-toggle')],
@@ -135,7 +136,7 @@ export function registerBuiltinCommands(palette, editor, doc, fileActions = {}) 
       run: () => { const input = byId('search')(); input.focus(); input.select(); },
     }, null, ['搜索字幕', '查找', 'find', 'search']],
     ['edit.overlong', '仅看超长', click('filter-over'), null, ['字数', '筛选', '过滤', 'length']],
-    ['edit.color-filter', '按颜色筛选', click('color-filter-btn'), null, ['过滤', 'filter']],
+    ['edit.color-filter', '按颜色筛选', click('color-filter-btn', () => !byId('color-filter-btn')().closest('[hidden]')), null, ['按说话人筛选', '过滤', 'filter', 'speaker filter']],
   ]);
   add('播放与导航', [
     ['playback.previous', '上一条字幕', click('cue-panel-prev', hasCues), null, ['前一条', 'previous']],
@@ -175,6 +176,7 @@ export function registerBuiltinCommands(palette, editor, doc, fileActions = {}) 
     ['settings.subtitle-style', '字幕样式', settings('subtitle-style'), null, ['字体', '字号', '描边', '背景色', 'font', 'outline']],
     ['settings.project-tracks', '字幕轨道', settings('project-tracks'), null, ['副轨', '叠加轨', '字词轨', 'tracks']],
     ['settings.multi-subtitle', '双语字幕设置', settings('multi-subtitle'), null, ['副字幕', '绑定', '主副轨', 'bilingual']],
+    ['settings.project-ai', 'AI 上下文', settings('project-ai'), null, ['术语表', '主题', 'glossary', 'AI context']],
     ['settings.project-sticker', '工程表情包', settings('project-sticker'), null, ['贴纸', 'sticker']],
   ]);
   add('全局设置', [

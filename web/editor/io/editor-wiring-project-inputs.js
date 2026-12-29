@@ -112,7 +112,9 @@ const pickProjectFile = bindFileInputAction(MaweProjectMediaInputs.openProjectFi
     MaweHint.flashHint('请选择一个 .mosp 或 .json 工程文件。', 'invalid');
     return false;
   }
-  return MaweMultiImport.openProjectFile(file);
+  // The toolbar and command palette share this picker. WebView2 accepts its
+  // native File objects through the same bridge as a drag-and-drop operation.
+  return MaweMultiImport.openProjectFile(file, { picked: true });
 });
 
 const openProject = waitForResult => pickProjectFile(waitForResult, () => !MaweServerSave.hasUnsavedProjectChanges()

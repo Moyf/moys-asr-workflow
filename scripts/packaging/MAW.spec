@@ -109,7 +109,9 @@ datas = [
     (str(ROOT / "LICENSE"), "."),
     (str(ROOT / "THIRD_PARTY_NOTICES.md"), "."),
     (str(ROOT / "docs" / "user" / "FAQ-常见问题.txt"), "."),
+    *((str(guide), "docs/user") for guide in (ROOT / "docs" / "user").glob("*.md") if not guide.is_symlink()),
     (str(ROOT / "assets" / "maw.ico"), "assets"),
+    (str(ROOT / "assets" / "mose.ico"), "assets"),
     (str(ROOT / "assets" / "show.webp"), "assets"),
     (str(ROOT / "assets" / "support-qr.png"), "assets"),
     (str(ROOT / "supporters" / "supporters.json"), "supporters"),
@@ -127,6 +129,7 @@ datas = [
     (str(ROOT / "maw" / "thumbnail_jobs.py"), "local-runtime/maw"),
     (str(ROOT / "maw" / "output_naming.py"), "local-runtime/maw"),
     (str(ROOT / "maw" / "gui_config.py"), "local-runtime/maw"),
+    (str(ROOT / "maw" / "ui_locale.py"), "local-runtime/maw"),
     (str(ROOT / "maw" / "asr_errors.py"), "local-runtime/maw"),
     (str(ROOT / "maw" / "audio_diagnostics.py"), "local-runtime/maw"),
     (str(ROOT / "maw" / "__init__.py"), "local-runtime/maw"),
@@ -163,6 +166,9 @@ datas = [
     (str(ROOT / "maw" / "track_output.py"), "local-runtime/maw"),
     (str(ROOT / "maw" / "track_policy.py"), "local-runtime/maw"),
     (str(ROOT / "maw" / "postprocess_annotations.py"), "local-runtime/maw"),
+    (str(ROOT / "maw" / "inline_bold.py"), "local-runtime/maw"),
+    (str(ROOT / "maw" / "inline_color.py"), "local-runtime/maw"),
+    (str(ROOT / "maw" / "postprocess_translation.py"), "local-runtime/maw"),
     (str(ROOT / "maw" / "postprocess_translation_review.py"), "local-runtime/maw"),
     (str(ROOT / "maw" / "postprocess_comparison.py"), "local-runtime/maw"),
     (str(ROOT / "maw" / "postprocess_ai_cleanup_items.py"), "local-runtime/maw"),
@@ -206,6 +212,8 @@ datas = [
     (str(ROOT / "maw" / "burn_diagnostics.py"), "ocr-runtime/maw"),
     (str(ROOT / "maw" / "media_export_audio.py"), "ocr-runtime/maw"),
     (str(ROOT / "maw" / "postprocess.py"), "ocr-runtime/maw"),
+    (str(ROOT / "maw" / "inline_bold.py"), "ocr-runtime/maw"),
+    (str(ROOT / "maw" / "inline_color.py"), "ocr-runtime/maw"),
     (str(ROOT / "maw" / "proofread_guard.py"), "ocr-runtime/maw"),
     (str(ROOT / "maw" / "postprocess_translation.py"), "ocr-runtime/maw"),
     (str(ROOT / "maw" / "postprocess_resegment.py"), "ocr-runtime/maw"),
@@ -243,6 +251,7 @@ datas = [
     (str(ROOT / "maw" / "project_preview.py"), "ocr-runtime/maw"),
     (str(ROOT / "maw" / "output_naming.py"), "ocr-runtime/maw"),
     (str(ROOT / "maw" / "gui_config.py"), "ocr-runtime/maw"),
+    (str(ROOT / "maw" / "ui_locale.py"), "ocr-runtime/maw"),
     (str(ROOT / "maw" / "asr_errors.py"), "ocr-runtime/maw"),
     (str(ROOT / "maw" / "audio_diagnostics.py"), "ocr-runtime/maw"),
     (str(ROOT / "maw" / "app_paths.py"), "ocr-runtime/maw"),
@@ -393,6 +402,19 @@ a = Analysis(
     noarchive=False,
     optimize=0,
 )
+# MAW uses jieba.cut and posseg.cut under CPython. Keyword extraction
+# (analyse) and Paddle (lac_small) are optional; the finalseg/posseg pickle
+# data are Jython-only duplicates of probability modules already in the PYZ.
+def include_data(destination):
+    path = Path(destination)
+    if "__pycache__" in path.parts:
+        return False
+    if path.parent.as_posix() in {"jieba/finalseg", "jieba/posseg"} and path.suffix == ".p":
+        return False
+    return path.as_posix() != "jieba/analyse/idf.txt" and not path.as_posix().startswith("jieba/lac_small/")
+
+
+a.datas = [entry for entry in a.datas if include_data(entry[0])]
 pyz = PYZ(a.pure)
 
 exe = EXE(
@@ -428,5 +450,11 @@ if sys.platform == 'darwin':
         coll,
         name='MAW.app',
         icon=str(ROOT / 'assets' / 'maw.icns'),
-        bundle_identifier='com.moy.mawsasrworkflow',
+        bundle_identifier='com.moy.mawsasrworkflow.starlight',
+        info_plist={
+            'CFBundleName': 'MAW Starlight',
+            'CFBundleDisplayName': 'MAW Starlight',
+            'MAWReleaseChannel': 'starlight-preview',
+            'MAWAutoInstallUpdates': False,
+        },
     )

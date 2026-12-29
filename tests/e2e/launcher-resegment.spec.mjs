@@ -11,7 +11,7 @@ test('resegment exposes optional limits, persists the plan and measures field sp
   await page.goto(launcherUrl);
   await completeStaticLauncherDiscovery(page);
   await page.waitForFunction(() => window.MAWLauncher?.config?.postprocessProviders?.length);
-  await page.locator('#navToolbox').click();
+  await page.locator('#navAI').click();
   await page.locator('#toolboxResegmentTab').click();
   const options = page.locator('#postprocessResegmentOptions');
   const maximum = page.locator('#postprocessResegmentMaxChars');
@@ -65,7 +65,7 @@ test('resegment exposes optional limits, persists the plan and measures field sp
     writeFileSync(path.join(directory, 'ui-spacing.json'), JSON.stringify(distances, null, 2));
     await page.screenshot({ path: path.join(directory, 'launcher-resegment.png') });
   }
-  await page.evaluate(() => document.getElementById('langEn').click());
+  await page.locator('#interfaceLanguage').selectOption('en', { force: true });
   await expect(page.locator('label[for="postprocessResegmentMaxChars"]')).toHaveText('Maximum characters');
   await expect(mode.locator('option:checked')).toHaveText('Custom character limit');
   if (directory) await page.screenshot({ path: path.join(directory, 'launcher-resegment-en.png') });
@@ -89,13 +89,13 @@ test('resegment summary compares the two actual files, follows settings and hand
   const image = async name => {
     if (directory) await page.screenshot({ path: path.join(directory, name + '.png') });
   };
-  await page.locator('#navToolbox').click();
+  await page.locator('#navAI').click();
   await page.locator('#toolboxResegmentTab').click();
   await page.locator('#openResegmentSettings').click();
   await expect(page.locator('#maxLen')).toBeVisible();
   await page.locator('#maxLen').fill('24');
   await page.locator('#maxWords').fill('10');
-  await page.locator('#navToolbox').click();
+  await page.locator('#navAI').click();
   await page.locator('#toolboxResegmentTab').click();
   await expect(page.locator('#openResegmentSettings')).toContainText('24 字 / 10 词');
   await page.locator('#toolboxInputPath').fill('input.mosp');
@@ -162,7 +162,7 @@ test('resegment summary compares the two actual files, follows settings and hand
   await summary.locator('summary').click();
   await expect(summary.locator('.notes')).toContainText('record.md');
   await image('summary-partial');
-  await page.evaluate(() => document.getElementById('langEn').click());
+  await page.locator('#interfaceLanguage').selectOption('en', { force: true });
   await expect(summary).toContainText('Resegmentation partially complete');
   await page.setViewportSize({ width: 720, height: 900 });
   await summary.scrollIntoViewIfNeeded();
@@ -197,8 +197,9 @@ test('automatic resegmentation keeps the correct comparison through later steps 
     };
     api.onBackendEvent({ type: 'dropMedia', path: 'D:\\Demo\\one.wav' });
   });
-  await page.locator('#recognitionExpand').click();
+  await page.locator('#asrConfigure').click();
   await page.locator('#apiKey').fill('test-key');
+  await page.locator('#asrModelDone').click();
   await page.locator('#settingsButton').click();
   await page.locator('#themeDark').click();
   await page.locator('#navTranscribe').click();
@@ -266,12 +267,16 @@ test('batch summaries stay with the matching file and its own comparison', async
   await page.goto(launcherUrl);
   await completeStaticLauncherDiscovery(page);
   await page.waitForFunction(() => window.MAWLauncher?.addBatchPaths);
+  await page.locator('#asrConfigure').click();
+  await page.locator('#apiKey').fill('test-key');
+  await page.locator('#asrModelDone').click();
   await page.locator('#navBatch').click();
   await page.evaluate(() => {
     const api = window.MAWLauncher;
-    api.validateApiKey = () => true;
+    const call = api.callBackend;
     api.callBackend = async (method, payload) => {
       if (method === 'open_file') window.__batchCompared = payload.path;
+      else if (method !== 'start_batch_transcription') return call(method, payload);
       return { ok: true };
     };
     api.addBatchPaths(['D:\\Demo\\first.mp3', 'D:\\Demo\\second.mp3']);
@@ -289,6 +294,9 @@ test('batch summaries stay with the matching file and its own comparison', async
   const rows = page.locator('#batchQueue .batch-row');
   const summary = rows.first().locator('.resegment-summary');
   await expect(summary).toContainText('重新断句部分完成');
+  await expect(rows.first().locator('.batch-status')).toHaveClass(/partial/);
+  await expect(rows.first().locator('.batch-status .i')).toHaveCount(0);
+  await expect(rows.last().locator('.batch-status.done .i')).toHaveCount(1);
   await expect(rows.last().locator('.resegment-summary')).toHaveCount(0);
   await summary.getByRole('button').click();
   expect(await page.evaluate(() => window.__batchCompared)).toBe('first.html');

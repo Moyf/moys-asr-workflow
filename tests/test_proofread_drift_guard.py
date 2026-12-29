@@ -152,6 +152,9 @@ class ProofreadDriftGuardTests(CompactContainerAssertions, unittest.TestCase):
                 self.assertEqual(len(calls), 1)
                 self.assertEqual([c["id"] for c in calls[0]], ["c0001", "c0003"])
                 self.assertTrue(calls[0][1]["no_merge_before"])
+                self.assertEqual(artifact.ai_receipt["results"][1],
+                                 {"id": "c0002", "status": "skipped", "reason": "not_processed"})
+                self.assertEqual(artifact.ai_receipt["total"], 3)
                 result = read_project(artifact.project_path)
                 self.assertEqual([row["text"] for row in main_segments(result)],
                                  ["第一句", "  ", "第三句"] if merge else ["第一句。", "  ", "第三句。"])

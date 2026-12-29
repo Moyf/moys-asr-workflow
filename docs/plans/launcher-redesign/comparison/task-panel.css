@@ -1,0 +1,179 @@
+/* Extend the native bottom bar across the full content area. The outer
+   .task-stages supplies its divider, padding and theme background. */
+.revised #taskProgress {max-height:55dvh;overflow:auto;overscroll-behavior:contain}
+.review-task-surface {
+  position:relative;display:grid;align-items:center;gap:10px 16px;
+  grid-template-columns:100px minmax(0,1fr) auto;
+  grid-template-areas:"art heading actions" "art files actions" "chain chain chain"
+}
+#taskProgress :is(#taskProgressLive,#transcriptionResult):not(.hidden){display:contents}
+#taskProgress :is(#transcriptionArtworkLabel,#transcriptionResultTitle .i,[hidden]),
+#pageTranscribe .actions.review-task-merged,
+#taskProgress:not([data-status=running]) .review-run-actions {display:none}
+#taskProgress #transcriptionArtwork {
+  grid-area:art;align-self:center;justify-self:center;aspect-ratio:1;width:100%;min-height:0;
+  padding:0;margin:0;border-radius:0;background:none;overflow:hidden;pointer-events:none
+}
+#taskProgress .transcription-mascot {width:100%;height:100%}
+#taskProgress .result-heading {
+  grid-area:heading;display:flex;flex-direction:column;flex-wrap:nowrap;align-items:flex-start;
+  gap:4px;line-height:1.45;min-width:0;overflow-wrap:anywhere
+}
+#taskProgress #transcriptionResultTitle {font-size:15px;line-height:1.5}
+#taskProgress #transcriptionResultMeta {width:100%;container-type:inline-size;font-variant-numeric:tabular-nums}
+#taskProgress .review-asr-cost {white-space:nowrap}
+@container (max-width:300px) {
+  #taskProgress .review-asr-cost {display:block}
+  #taskProgress .review-asr-cost > span {display:none}
+}
+#taskProgress #closeTranscriptionResult {position:absolute;inset:0 0 auto auto;grid-area:auto;width:24px;height:24px}
+#taskProgress #transcriptionResultFiles {gap:8px;margin:0;grid-template-columns:minmax(0,1fr)}
+#taskProgress .result-file {
+  display:flex;align-items:center;gap:0;min-height:20px;margin:0;padding:0;
+  color:var(--text-primary);font:13px/1.5 Consolas,monospace
+}
+#taskProgress .result-file:hover {color:var(--accent-strong)}
+#taskProgress .result-file .i,#taskProgress .result-chain .i {width:15px;height:15px;flex:none;color:var(--text-muted)}
+#taskProgress :is(.result-chain,.result-file) small {
+  flex:none;font:13px/1.5 "Segoe UI","Microsoft YaHei",sans-serif;color:var(--text-secondary)
+}
+#taskProgress .result-file small {margin-inline:10px 14px}
+#taskProgress .result-chain {gap:4px 8px;font-size:13px;line-height:1.55;margin:0;min-width:0;min-height:24px}
+#taskProgress .result-chain :is(span,button){white-space:nowrap}
+#taskProgress .result-chain span+span::before {content:"→";margin-inline-end:8px}
+#taskProgress .result-chain button {margin-inline-start:4px;font-size:13px}
+#taskProgress .result-actions {
+  grid-area:actions;display:flex;flex-direction:column;align-items:stretch;gap:10px;flex-wrap:nowrap;
+  margin:32px 0 0;min-width:0
+}
+#taskProgress .result-actions button,#taskProgress :is(#toggleTaskLog,#stop) {
+  flex:none;display:inline-flex;align-items:center;justify-content:center;gap:8px;
+  height:36px;min-height:36px;min-width:0;padding:0 14px;font-size:14px;white-space:nowrap;border-radius:9px
+}
+#taskProgress .result-actions .i {width:16px;height:16px;fill:none}
+#taskProgress #reviewTranscription {order:-1}
+#reviewExpandTask {font-size:13px;display:inline-flex;align-items:center;gap:8px;white-space:nowrap}
+#taskProgress #reviewExpandTask {
+  grid-area:expand;justify-self:end;color:var(--text-muted);padding:0;min-height:24px
+}
+#taskProgress #reviewExpandTask:hover {color:var(--accent-strong);text-decoration:none}
+#reviewExpandTask::after {
+  content:"";display:block;width:7px;height:7px;margin:-3px 3px 0 0;
+  border-inline-end:1.5px solid;border-bottom:1.5px solid;transform:rotate(45deg)
+}
+#reviewExpandTask[aria-expanded=false]::after {transform:rotate(225deg);margin-top:4px}
+#pageTranscribe .actions:is(.review-task-finished,.review-task-inline) {flex-wrap:nowrap;gap:12px;padding:10px max(16px,calc((100% - 800px)/2));box-shadow:none}
+#pageTranscribe :is(.review-task-finished,.review-task-inline) .workflow-footer-status {display:none}
+#pageTranscribe .actions.review-task-inline {display:grid;grid-template-columns:auto minmax(0,1fr) auto}
+#pageTranscribe .review-task-inline #taskProgress {order:1;padding:0;border:0}
+#pageTranscribe .review-task-inline #stop {order:2;grid-column:3;min-width:72px;height:36px;font-size:14px}
+#pageTranscribe .review-task-finished .workflow-feedback {flex:1 1 auto}
+#pageTranscribe .review-task-finished :is(#start,#nextTranscription) {flex:none;height:36px;font-size:14px}
+#pageTranscribe .review-task-finished #nextTranscription {order:1;margin-inline-start:0}
+#pageTranscribe .review-task-finished #start {order:2}
+#reviewOutputNotice:not(:empty) {
+  position:fixed;inset:auto auto 74px 50%;transform:translateX(-50%);padding:10px 16px;z-index:30;pointer-events:none;
+  background:var(--text-primary);color:var(--bg-panel);border-radius:10px;box-shadow:var(--shadow-2);
+  max-width:calc(100% - 32px);overflow-wrap:anywhere;font-size:13px
+}
+
+/* Move the original two-frame artwork with its viewport and keep the stage strip intact. */
+#taskProgress[data-status=running] .review-task-surface {
+  grid-template-columns:78px minmax(0,1fr) auto;
+  grid-template-areas:"art heading expand" "art stages controls";gap:10px 16px
+}
+#taskProgress .task-stages-heading {grid-area:heading;align-items:center;min-width:0;gap:4px 12px;min-height:24px}
+#taskProgress .task-stages-heading h2 {font-size:15px}
+#reviewFramesStatus {color:var(--text-muted);font-size:12px;white-space:nowrap;margin-inline-start:auto}
+#reviewFramesStatus:empty {display:none}
+#reviewFramesStatus:not(:empty)+#taskProgressElapsed {margin-inline-start:0}
+#taskProgress #taskProgressDetail {order:0;flex-basis:auto}
+#taskProgress #taskProgressSteps {grid-area:stages;align-self:center;display:flex;margin:0;min-width:0;gap:8px}
+#taskProgress .task-step {flex-direction:column;text-align:center}
+#taskProgress .task-step span:last-child {display:none}
+#taskProgress .task-step:not(:last-child)::after {display:block}
+#taskProgress .review-run-actions {grid-area:controls;display:flex;align-items:center;gap:8px}
+#taskProgress #toggleTaskLog {padding-inline:10px;font-size:13px}
+#taskProgress #toggleTaskLog .log-chevron {display:none}
+#taskProgress #stop {padding-inline:16px}
+#taskProgress[data-layout=compact] {padding-block:10px}
+#taskProgress[data-layout=compact] .review-task-surface {
+  grid-template-columns:48px minmax(0,1fr) auto auto;
+  grid-template-areas:"art heading actions expand";gap:8px 14px
+}
+#taskProgress[data-layout=compact] :is(#taskProgressSteps,#transcriptionResultFiles,#transcriptionResultChain,
+ #closeTranscriptionResult,#openResultFolder,.review-run-actions){display:none}
+#taskProgress[data-layout=compact][data-status=running] .review-task-surface {
+  grid-template-columns:48px minmax(0,1fr) auto;grid-template-areas:"art heading expand"
+}
+#taskProgress[data-layout=compact] .result-actions {margin:0}
+#taskProgress[data-layout=compact] .task-stages-heading {display:grid;grid-template-columns:1fr auto}
+#taskProgress[data-layout=compact] :is(#taskProgressDetail,#reviewStepJump) {grid-area:2 / 1 / 3 / -1;justify-self:start;padding:0}
+#taskProgress[data-layout=compact] #taskProgressElapsed {grid-area:1 / 2}
+#taskProgress[data-layout=compact] #reviewFramesStatus {grid-area:2 / 2}
+@container (min-width:531px) {
+  #taskProgress[data-layout=bottom]:not([data-status=running]) #reviewExpandTask {
+    position:absolute;inset:0 36px auto auto;grid-area:auto
+  }
+  #taskProgress[data-layout=bottom]:not([data-status=running]) .review-task-surface:has(.result-chain.hidden) {
+    grid-template-areas:"art heading actions" "art files actions"
+  }
+}
+@container (max-width:675px){
+  .review-task-surface {grid-template-columns:78px minmax(0,1fr) auto;gap:10px 12px}
+  #taskProgress[data-status=running]:not([data-layout=compact]) .review-task-surface {
+    grid-template-columns:50px minmax(0,1fr) auto auto;
+    grid-template-areas:"art heading controls expand" "stages stages stages stages";gap:10px 12px
+  }
+  #taskProgress[data-status=running] .task-stages-heading {display:grid;grid-template-columns:1fr auto}
+  #taskProgress[data-status=running] :is(#taskProgressDetail,#reviewStepJump) {grid-area:2 / 1 / 3 / -1;justify-self:start;padding:0}
+  #taskProgress[data-status=running] #taskProgressElapsed {grid-area:1 / 2}
+  #taskProgress[data-status=running] #reviewFramesStatus {grid-area:2 / 2}
+  #taskProgress .result-actions button {padding-inline:10px;font-size:13px}
+  #taskProgress .result-file small {margin-inline:8px}
+}
+@container (max-width:530px){
+  #taskProgress:not([data-layout=compact]) .review-task-surface {
+    grid-template-columns:58px minmax(0,1fr) auto;gap:10px;
+    grid-template-areas:"art heading heading" "files files files" "chain chain chain" "actions actions expand"
+  }
+  #taskProgress:not([data-layout=compact]) .result-heading {margin-inline-end:20px}
+  #taskProgress:not([data-layout=compact]) .result-actions {flex-direction:row;margin:0;justify-content:flex-start;gap:8px}
+  #taskProgress:not([data-layout=compact]) .result-actions button {flex:1 1 45%}
+  #taskProgress[data-status=running]:not([data-layout=compact]) .review-task-surface {
+    grid-template-columns:44px minmax(0,1fr) auto;
+    grid-template-areas:"art heading expand" "stages stages stages" "controls controls controls";gap:10px
+  }
+  #taskProgress .task-step {font-size:12px;gap:6px}
+  #taskProgress .task-step span:first-child {display:none}
+  #taskProgress .task-step span:last-child {display:inline}
+  #taskProgress[data-status=running] #reviewFramesStatus {grid-area:3 / 1 / 4 / -1;margin-inline-start:0}
+  #taskProgress #transcriptionResultTitle span span:first-child {display:none}
+  #taskProgress #transcriptionResultTitle span span:last-child {display:block}
+  #taskProgress #taskProgressSteps {gap:4px}
+  #taskProgress .task-step:not(:last-child)::after {inset-inline-start:calc(50% + 14px);width:calc(100% - 24px)}
+  #taskProgress .review-run-actions {justify-content:flex-end}
+  #taskProgress .result-actions button .i {display:none}
+  #taskProgress[data-layout=compact] .review-task-surface {
+    grid-template-columns:42px minmax(0,1fr) auto;gap:8px 10px;
+    grid-template-areas:"art heading expand" "actions actions actions"
+  }
+  #taskProgress[data-layout=compact] .result-actions {flex-direction:row}
+  #taskProgress[data-layout=compact] #reviewTranscription {flex:auto}
+}
+@container (max-width:360px){
+  #taskProgress:not([data-layout=compact]) .review-task-surface {grid-template-columns:42px minmax(0,1fr) auto;gap:8px}
+  #taskProgress #transcriptionResultTitle,#taskProgress .task-stages-heading h2 {font-size:14px}
+  #taskProgress .result-actions button {padding-inline:8px}
+  #taskProgress #reviewExpandTask {font-size:12px;gap:6px}
+  #taskProgress #taskProgressElapsed {font-size:11px}
+  #taskProgress .task-step {font-size:11px}
+  #taskProgress .task-stages-heading {column-gap:6px}
+  #taskProgress .result-chain {font-size:12px}
+}
+@media(max-width:600px){
+  #pageTranscribe :is(.review-task-finished,.review-task-inline) #toggleTaskLog .log-chevron {display:none}
+  #pageTranscribe .actions:is(.review-task-finished,.review-task-inline) {gap:8px;padding:8px 12px}
+  #pageTranscribe .review-task-inline #taskProgress {order:-1;grid-column:1/-1}
+  #pageTranscribe .review-task-finished :is(#start,#nextTranscription) {padding-inline:8px;font-size:13px}
+}

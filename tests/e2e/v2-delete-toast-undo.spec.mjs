@@ -57,8 +57,18 @@ async function bulkDelete(page) {
     MaweSelection.selectOnly(0);
     MaweSelection.addManyToSelection([1]);
   });
+  const selection = () => page.evaluate(() => MaweState.selection.getSelectedCueRefs()
+    .map(({ segment_id }) => segment_id).sort());
+  const expected = ['main-a', 'main-b', 'secondary-a'];
+  expect(await selection()).toEqual(expected);
   await page.locator('.cue[data-idx="0"] .text').first().click({ button: 'right' });
-  await page.locator('#ctxmenu').getByText('删除 2 条字幕', { exact: true }).click();
+  expect(await selection()).toEqual(expected);
+  const action = page.locator('#ctxmenu').getByText('删除 3 条字幕', { exact: true }).locator('..');
+  await expect(action).toHaveCount(1);
+  await expect(action).toBeVisible();
+  await expect(action).toHaveClass(/\bdanger\b/);
+  await expect(action).not.toHaveClass(/\bdisabled\b/);
+  await action.click();
 }
 
 test('batch delete restores the v2 project, groups, linked subtitle and word items in one Undo', async ({ page }, testInfo) => {

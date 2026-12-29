@@ -31,9 +31,7 @@ async function openCache(page) {
     }})};
   }, config);
   await page.reload();
-  await page.locator('#recognitionExpand').click();
-  await page.locator('#provider').selectOption('local');
-  await page.locator('#openLocalModelSettings').click();
+  await page.evaluate(() => window.MAWLauncher.openSettings('localAsrModelSettingsSection'));
   await page.locator('#cacheInventory summary').click();
 }
 

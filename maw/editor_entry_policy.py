@@ -10,7 +10,7 @@ from maw.diagnostics import app_version
 
 RETIREMENT_MESSAGE = (
     "MAW 2.0 起不再生成或维护 .edit.html、blank-editor.html 和在线编辑器。"
-    "请使用本地应用，或 MAW.exe --server / python server-editor/serve.py 打开工程。"
+    "请使用本地应用，或 MAW-Starlight.exe --server / python server-editor/serve.py 打开工程。"
     "历史 HTML 副本可继续使用，但不承诺兼容 2.0 及后续工程。"
 )
 

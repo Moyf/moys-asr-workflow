@@ -2,9 +2,7 @@ import { launcherFixtureUrl } from '../helpers/launcher-browser-fixture.mjs';
 import { test, expect } from '@playwright/test';
 import { disableLauncherStartupCard } from './launcher-ready.mjs';
 
-test.beforeEach(async ({ page }) => {
-  await disableLauncherStartupCard(page);
-});
+test.beforeEach(async ({ page }) => disableLauncherStartupCard(page));
 
 async function openScriptMode(page) {
   await page.goto(launcherFixtureUrl());
@@ -31,7 +29,8 @@ test('standalone script tool is before take review and leaves existing subtitle 
   await expect(page.locator('#toolboxScriptAlignmentModel')).toHaveValue('qwen3-forced-aligner-0.6b');
   await expect(page.locator('#runScriptAlignment')).toBeDisabled();
   await expect(page.locator('#checkScriptAlignment')).toBeEnabled();
-  await expect(page.locator('#toolboxScriptAlignmentPanel > .toolbox-panel-hint')).toContainText('不识别实际说了什么');
+  await expect(page.locator('#toolHeading + .toolbox-panel-hint')).toHaveText('按稿定位，不做语音识别');
+  await expect(page.locator('#toolHeading + .toolbox-panel-hint')).toHaveAttribute('data-title', /不识别实际说了什么/);
   await page.locator('#toolboxTimestampsTab').click();
   await expect(page.locator('#toolboxInputDropZone')).toBeVisible();
   await expect(page.locator('#toolboxTimestampScriptInputs')).toBeHidden();
@@ -145,8 +144,10 @@ test('both alignment tools accept pasted manuscripts and keep their file inputs'
     await expect(page.locator(`#${prefix}ModeText`)).toHaveAttribute('aria-pressed', 'true');
     await expect(page.locator(`#${prefix}Path`)).toBeHidden();
     await page.locator(`#${prefix}Text`).fill(draft);
-    const spacing = await page.locator(`#${prefix}Text`).evaluate(node =>
-      node.getBoundingClientRect().top - node.parentElement.previousElementSibling.getBoundingClientRect().bottom);
+    const spacing = await page.locator(`#${prefix}Text`).evaluate(node => {
+      const choices = node.closest('.manuscript-source').querySelector('.choices');
+      return node.getBoundingClientRect().top - choices.getBoundingClientRect().bottom;
+    });
     expect(spacing).toBeGreaterThanOrEqual(8);
     console.log(`${prefix} switch → textarea: ${spacing}px`);
     await page.locator(`#${prefix}Text`).locator('xpath=ancestor::div[contains(@class, "manuscript-source")]').screenshot({
@@ -172,7 +173,7 @@ test('both alignment tools accept pasted manuscripts and keep their file inputs'
   // 默认关闭也必须显式发给后端，避免后端的兼容默认值误标静音。
   await expect(page.locator('#toolboxAlignmentAutoSilence')).not.toBeChecked();
   await expect(page.locator('#toolboxAlignmentGapParameters')).toBeHidden();
-  await page.locator('#toolboxRecordingInputMode').selectOption('recording');
+  await page.locator('[data-recording-mode="recording"]').click();
   await page.locator('#runToolboxAlignment').click();
   await expect(page.locator('#toolboxResultText')).toContainText('口播对齐 Server 已启动');
   const calls = await page.evaluate(() => window.inlineCalls);
@@ -197,6 +198,10 @@ test('input check needs no model, keeps current project and invalidates on input
     document.getElementById('jsonPath').value = '/tmp/existing.mosp';
     const original = window.MAWLauncher.callBackend;
     window.MAWLauncher.callBackend = async (method, payload) => {
+      if (['run_timestamp_alignment', 'start_alignment_server'].includes(method)) {
+        window.unexpectedAlignmentRequest = method;
+        return { ok: false };
+      }
       if (method !== 'check_script_alignment') return original(method, payload);
       window.scriptCheckPayload = payload;
       return { ok: true, report: { strategy: 'single', scriptLines: 2, chunks: 1, durationMs: 10000, audioTrack: 0 } };
@@ -206,6 +211,7 @@ test('input check needs no model, keeps current project and invalidates on input
   await page.locator('#toolboxTimestampScriptPath').fill('/tmp/script.txt');
   await page.locator('#checkScriptAlignment').click();
   await expect(page.locator('#toolboxTimestampCheckResult')).toContainText('输入与分块检查通过，请继续生成并听审。');
+  expect(await page.evaluate(() => window.unexpectedAlignmentRequest)).toBeUndefined();
   await expect(page.locator('#toolboxTimestampCheckResult')).toContainText('整段对齐 · 2 行 · 1 个块');
   await expect(page.locator('#jsonPath')).toHaveValue('/tmp/existing.mosp');
   expect(await page.evaluate(() => window.scriptCheckPayload.projectPath)).toBeUndefined();
@@ -237,7 +243,7 @@ test('script controls have measured spacing and bilingual labels', async ({ page
   });
   for (const gap of Object.values(spacing)) expect(gap).toBeGreaterThanOrEqual(8);
   await page.locator('#toolboxTimestampScriptInputs').screenshot({ path: test.info().outputPath('script-controls.png') });
-  await page.evaluate(() => document.getElementById('langEn').click());
+  await page.locator('#interfaceLanguage').selectOption('en', { force: true });
   await expect(page.locator('#toolboxScriptAlignmentTab')).toHaveText('Script matching');
   await expect(page.locator('#toolboxMatchTab')).toHaveText('Script correction');
   await expect(page.locator('#runScriptMatch')).toHaveText('Correct subtitles from script');
@@ -255,14 +261,25 @@ test('script matching guidance is bilingual, spaced and opens the standalone too
   const guidance = page.locator('#toolboxScriptAlignmentGuidance');
   await expect(guidance).toContainText('只有录音和文稿？试试');
   await expect(guidance).toHaveRole('note');
-  const above = await guidance.evaluate((element) => element.getBoundingClientRect().top - element.previousElementSibling.getBoundingClientRect().bottom);
-  expect(above).toBeGreaterThanOrEqual(8);
-  await expect(guidance.locator('xpath=preceding-sibling::*[1]')).toHaveText('文稿文字会替换字幕文字；原字幕时间保持不变。');
+  const spaceAbove = await guidance.evaluate((note) =>
+    note.getBoundingClientRect().top - document.getElementById('toolboxInputDropZone').getBoundingClientRect().bottom);
+  expect(spaceAbove).toBeGreaterThanOrEqual(8);
+  const linkGap = await guidance.evaluate((note) => {
+    const label = note.querySelector('span').getBoundingClientRect();
+    const link = note.querySelector('button').getBoundingClientRect();
+    return Math.max(link.left - label.right, link.top - label.bottom);
+  });
+  expect(linkGap).toBeGreaterThanOrEqual(8);
+  const hint = page.locator('#toolHeading + .toolbox-panel-hint');
+  await expect(hint).toHaveText('按稿修正，保留时间码');
+  await expect(hint).toHaveAttribute('data-title', '文稿文字会替换字幕文字；原字幕时间保持不变。');
   const gap = await guidance.evaluate((element) => element.nextElementSibling.getBoundingClientRect().top - element.getBoundingClientRect().bottom);
   expect(gap).toBeGreaterThanOrEqual(8);
   console.log(`Script guidance bottom spacing: ${gap}px`);
   await page.locator('#toolboxMatchPanel').screenshot({ path: test.info().outputPath('script-matching-guidance.png') });
-  await page.evaluate(() => document.getElementById('langEn').click());
+  await page.locator('#interfaceLanguage').selectOption('en', { force: true });
+  await expect(guidance).toContainText('Have only audio and a manuscript? Try');
+  await expect(hint).toHaveText('Correct text while keeping timing');
   await expect(page.locator('#openScriptAlignmentTool')).toHaveText('Media tools / Script matching');
   await page.locator('#openScriptAlignmentTool').click();
   await expect(page.locator('#toolboxScriptAlignmentTab')).toBeFocused();
@@ -271,7 +288,7 @@ test('script matching guidance is bilingual, spaced and opens the standalone too
   await page.locator('#toolboxPanel .toolbox-content').evaluate((element) => element.scrollTo({ top: 0, behavior: 'instant' }));
   await page.screenshot({ path: test.info().outputPath('standalone-script-alignment.png') });
   await page.locator('#openScriptAlignmentModelSettings').click();
-  await expect(page.locator('#settingsLlmTab')).toHaveAttribute('aria-selected', 'true');
+  await expect(page.locator('#settingsModelsTab')).toHaveAttribute('aria-selected', 'true');
   await expect(page.locator('#localAlignmentModelList [data-model-id="qwen3-forced-aligner-0.6b"]')).toHaveAttribute('aria-pressed', 'true');
   await page.locator('#navToolbox').click();
   await page.locator('#toolboxMatchTab').click();
@@ -301,7 +318,7 @@ test('review only treats media as chosen after a pick or direct input, not after
   await page.locator('#runExtractAudio').click();
   await expect(page.locator('#toolboxUtilityMediaPath')).toHaveValue('/tmp/extracted.wav');
   await page.locator('#toolboxAlignmentTab').click();
-  await page.locator('#toolboxRecordingInputMode').selectOption('project');
+  await page.locator('[data-recording-mode="project"]').click();
   const originalField = page.locator('#toolboxAlignmentInputs #toolboxUtilityMediaDropZone');
   await expect(originalField.locator('label')).toContainText('媒体覆盖');
   const gaps = await originalField.evaluate(el => [
@@ -318,7 +335,7 @@ test('review only treats media as chosen after a pick or direct input, not after
   await page.locator('#toolboxUtilityMediaPath').fill('/tmp/original.wav');
   await page.locator('#runToolboxAlignment').click();
   await expect.poll(() => page.evaluate(() => window.mediaChoices.at(-1))).toEqual(['/tmp/original.wav', false]);
-  await page.locator('#toolboxRecordingInputMode').selectOption('recording');
+  await page.locator('[data-recording-mode="recording"]').click();
   await expect(originalField.locator('label')).toHaveText('媒体文件');
   await page.locator('#toolboxExtractAudioTab').click();
   await expect(page.locator('#toolboxUtilitiesView > #toolboxUtilityMediaDropZone')).toBeVisible();

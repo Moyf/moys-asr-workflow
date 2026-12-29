@@ -1,0 +1,158 @@
+// A single-media transcription owns the parallel runs. The batch and recording forms stay independent.
+const multiRecognition = (() => {
+  const copy = {
+    title: ["多 ASR 转写", "Multi-ASR", "多 ASR 轉寫", "複数 ASR"],
+    off: ["比较不同模型的结果", "Compare recognition results", "比較不同模型的結果", "認識結果を比較"],
+    legend: ["识别与分歧处理", "Recognition and differences", "辨識與差異處理", "認識結果と差分"],
+    base: ["基准", "Base", "基準", "基準"],
+    add: ["＋ 添加模型", "＋ Add model", "＋ 新增模型", "＋ モデルを追加"],
+    remove: ["移除", "Remove", "移除", "削除"],
+    judge: ["分歧判断", "Referee", "差異判斷", "差分の判定"],
+    local: ["仅本地比对，不调用 LLM", "Compare locally without an LLM", "只在本機比較，不呼叫 LLM", "ローカル比較のみ（LLM なし）"],
+    words: ["参考热词", "Hotwords", "參考熱詞", "キーワード"],
+    note: ["分别保存原稿和分歧报告。额外模型使用已保存的配置。支持的模型共用参考热词，基准模型使用热词文件时以文件为准。判断模型只收到参考热词和分歧片段。云端服务分别计费。",
+      "Keep each transcript and a difference report. Additional models use saved settings. Supported models share these hotwords. A hotword file takes priority on the base model. The referee receives only shared hotwords and disputed passages. Cloud services may charge separately.",
+      "分別保留原稿和差異報告。額外模型使用已儲存的設定，支援的模型共用參考熱詞。基準模型以熱詞檔案優先。判斷模型只收到參考熱詞和差異片段。雲端服務分別計費。",
+      "各原稿と差分レポートを保存します。追加モデルには保存済みの設定を使い、対応モデルでキーワードを共有します。基準モデルはキーワードファイルを優先します。判定モデルには差分と共有キーワードだけを送ります。クラウドの料金は個別に発生します。"],
+    consent: ["将同一媒体交给以下模型并行转写。请核对云端上传范围及费用。继续吗？", "Transcribe the same media with these models in parallel? Check cloud uploads and charges.",
+      "將同一媒體交給以下模型平行轉寫。請確認雲端上傳範圍及費用。繼續嗎？", "次のモデルで同じメディアを並列に認識します。アップロード先と料金を確認して続行しますか？"],
+    changed: ["媒体或转写选项已变化，请重新核对后开始。", "Media or transcription settings changed. Review them before starting.",
+      "媒體或轉寫選項已變更，請重新確認後再開始。", "メディアか認識設定が変わりました。再確認してから開始してください。"],
+    choose: ["请选择不同的转写模型。", "Choose distinct ASR models.", "請選擇不同的轉寫模型。", "異なる認識モデルを選択してください。"],
+    saved: ["各路原稿已分别保存。请在分歧报告中对照候选，在筛选版中复听未决标记。", "Originals saved separately. Compare candidates in the report and review pending markers in the selected version.",
+      "各路原稿已分別儲存。請在差異報告中對照候選，在篩選版中複聽待確認標記。", "原稿は個別に保存しました。差分レポートで候補を比較し、選択版で要確認マーカーを再生できます。"],
+    partial: ["部分任务未完成。已保留成功结果，请查看分歧报告。", "Some steps failed. See the report and saved transcripts.",
+      "部分工作未完成。已保留成功結果，請檢視差異報告。", "一部未完了です。保存済みの結果と差分レポートを確認してください。"],
+    report: ["分歧报告", "Differences", "差異報告", "差分レポート"],
+    smart: ["智能筛选版", "Selected version", "智慧篩選版", "選択版"],
+  };
+  const tr = key => copy[key][({ en: 1, "zh-TW": 2, ja: 3 })[state.lang] || 0];
+  const enabled = $("multiAsrEnabled"), options = $("multiAsrOptions"), judge = $("multiAsrJudge");
+  let choices = [], previous = "", primary = "", selected = [], judgePicked = false;
+  const token = (p, m) => JSON.stringify([p.id, m.id]);
+  const label = value => choices.find(item => item.value === value)?.text || "";
+  function error(message) {
+    $("multiAsrWarning").textContent = message || "";
+    $("multiAsrWarning").scrollIntoView({ block: "nearest" });
+  }
+  function draw(focus = -1) {
+    const sources = $("multiAsrSources");
+    sources.replaceChildren();
+    const keys = [primary, ...selected];
+    keys.forEach((value, i) => {
+      const row = document.createElement("div"), name = document.createElement("label");
+      row.className = "multi-asr-field";
+      name.textContent = i ? "ASR " + (i + 1) : tr("base");
+      row.append(name);
+      if (i === 0) {
+        const base = document.createElement("strong");
+        base.textContent = label(primary);
+        row.append(base);
+      } else {
+        const select = document.createElement("select");
+        name.htmlFor = select.id = "multiAsrSource" + i;
+        for (const item of choices) {
+          if (!keys.includes(item.value) || value === item.value) select.add(new Option(item.text, item.value));
+        }
+        select.value = value;
+        select.onchange = () => { selected[i - 1] = select.value; draw(i); };
+        row.append(select);
+        if (i > 1) {
+          const remove = document.createElement("button");
+          remove.type = "button"; remove.className = "inline-link"; remove.textContent = tr("remove");
+          remove.setAttribute("aria-label", tr("remove") + " ASR " + (i + 1));
+          remove.onclick = () => { selected.splice(i - 1, 1); draw(i - 1); };
+          row.append(remove);
+        }
+      }
+      sources.append(row);
+    });
+    $("multiAsrAdd").hidden = keys.length >= Math.min(6, choices.length);
+    $("multiAsrWarning").textContent = "";
+    $("multiAsrSummary").textContent = enabled.checked ? keys.length + " × ASR" : tr("off");
+    if (focus > 0) $("multiAsrSource" + focus)?.focus();
+  }
+  function refresh() {
+    if (!state.config?.providers || !provider() || !selectedModel()) return;
+    const next = token(provider(), selectedModel());
+    const judges = state.config.postprocessProviders || [];
+    const signature = JSON.stringify([next, state.lang, enabled.checked,
+      state.config.providers.map(p => [p.id, Boolean(p.maskedApiKey), p.models?.map(m => [m.id, m.localStatus?.installed])]),
+      judges.map(p => [p.id, p.label, p.model, Boolean(p.baseUrl), p.hasApiKey, p.apiKeyRequired, p.selected])]);
+    options.disabled = enabled.disabled = Boolean(state.running);
+    if (signature === previous) return;
+    previous = signature;
+    primary = next;
+    document.querySelectorAll("[data-multi-copy]").forEach(node => { node.textContent = tr(node.dataset.multiCopy); });
+    choices = state.config.providers.filter(p => p.id !== "deepseek").flatMap(p => (p.models || []).map(m => ({
+      value: token(p, m), text: p.label + " · " + m.label,
+      configured: p.kind === "local" ? m.localStatus?.installed === true
+        : (p.id === provider().id || Boolean(p.maskedApiKey)) && (m.id !== "custom-asr" || state.config.openaiModel),
+    })));
+    selected = selected.filter(x => x !== primary && label(x));
+    const available = choices.filter(x => x.value !== primary);
+    if (!selected.length && available.length) selected = [(available.find(x => x.configured) || available[0]).value];
+    const current = judgePicked ? judge.value : "";
+    judge.replaceChildren(new Option(tr("local"), "off"));
+    for (const p of judges) judge.add(new Option(p.label + (p.model ? " · " + p.model : ""), p.id));
+    const ready = judges.filter(p => p.model && p.baseUrl && (p.hasApiKey || p.apiKeyRequired === false));
+    judge.value = current || ready.find(p => p.selected)?.id || ready[0]?.id || "off";
+    if (!judge.value) judge.value = "off";
+    options.hidden = !enabled.checked;
+    enabled.setAttribute("aria-expanded", String(enabled.checked));
+    draw();
+  }
+  enabled.onchange = refresh;
+  judge.onchange = () => { judgePicked = true; };
+  $("multiAsrAdd").onclick = () => {
+    const remaining = choices.filter(item => item.value !== primary && !selected.includes(item.value));
+    const next = remaining.find(item => item.configured) || remaining[0];
+    if (next && selected.length < 5) { selected.push(next.value); draw(selected.length); }
+  };
+  async function confirmPlan(payload) {
+    if (!enabled.checked) return null;
+    if (state.running || launcherRuntime.confirmResolve) return false;
+    if (judge.value && judge.value !== "off") {
+      const check = await launcherRuntime.checkAiModels([judge.value]);
+      if (check.error) { refresh(); error(check.error); return false; }
+    }
+    refresh();
+    const models = [primary, ...selected];
+    if (models.length < 2 || !models.every(label) || new Set(models).size !== models.length) {
+      error(tr("choose")); return false;
+    }
+    const fileName = payload.mediaPath.split(/[\\/]/).pop();
+    const message = [tr("consent"), "", fileName, ...models.map((m, i) => (i + 1) + ". " + label(m)),
+      "", tr("judge") + " · " + judge.selectedOptions[0].text, "", tr("note")].join("\n");
+    const plan = { models: selected.map(value => {
+      const [providerId, modelId] = JSON.parse(value);
+      return { providerId, modelId };
+    }), hotwords: $("multiAsrWords").value.trim(), referee: judge.value, confirmed: true };
+    const referee = state.config.postprocessProviders.find(item => item.id === plan.referee);
+    if (referee) plan.expectedModel = referee.model;
+    const modal = $("batchConfirmModal");
+    modal.classList.add("multi-asr-confirm");
+    try {
+      if (!await confirmAction(message)) return false;
+    } finally {
+      modal.classList.remove("multi-asr-confirm");
+    }
+    // Media drops and asynchronous model/track discovery can finish under the modal.
+    if (state.running || !enabled.checked || JSON.stringify(payload) !== JSON.stringify(formPayload())
+        || primary !== models[0] || JSON.stringify(selected) !== JSON.stringify(models.slice(1))
+        || plan.hotwords !== $("multiAsrWords").value.trim() || plan.referee !== judge.value
+        || plan.expectedModel !== referee?.model) {
+      error(tr("changed"));
+      return false;
+    }
+    return plan;
+  }
+  function delivery(result, phase) {
+    const note = $("multiAsrDelivery");
+    note.hidden = !result?.asrReportPath;
+    if (note.hidden) return {};
+    note.textContent = tr(phase === "partial" ? "partial" : "saved");
+    return { asrReportPath: tr("report"), [result.asrSmartPath ? "asrSmartPath" : "jsonPath"]: tr("smart") };
+  }
+  return { refresh, confirmPlan, error, delivery };
+})();

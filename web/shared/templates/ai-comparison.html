@@ -68,6 +68,10 @@ h1{margin:4px 0 0;font-size:30px;line-height:1.3;font-weight:700;overflow-wrap:a
 del{color:var(--del-text);background:var(--del-bg);text-decoration:line-through;text-decoration-thickness:2px;border-radius:3px;-webkit-box-decoration-break:clone;box-decoration-break:clone}
 ins{color:var(--ins-text);background:var(--ins-bg);text-decoration:none;border-radius:3px;-webkit-box-decoration-break:clone;box-decoration-break:clone}
 .legend del,.legend ins{padding:0 6px}
+.text [data-ink="dark"]{background:#fff}
+.text [data-ink="light"]{background:#000}
+.text ins [data-ink]{text-decoration:underline var(--ins-text)}
+.text+.translation-input{margin-top:8px}
 
 /* 面板：译文核对 / 连续文稿 */
 .panel{margin-top:24px;padding:20px 24px;border:1px solid var(--border-subtle);border-radius:var(--radius-lg);background:var(--bg-panel);box-shadow:var(--shadow-1)}
@@ -180,7 +184,7 @@ window.addEventListener('beforeprint',()=>{document.documentElement.dataset.them
 window.addEventListener('afterprint',applyTheme);
 applyTheme();
 
-const operations={ai_cleanup:'口播整理','ai-cleanup':'口播整理',proofread:'校对文本',resegment:'重新断句',custom:'自定义处理'};
+const operations={ai_cleanup:'口播整理','ai-cleanup':'口播整理',proofread:'校对文本',resegment:'重新断句',custom:'自定义处理',combo:'AI 组合处理'};
 const languages={en:'英文',zh:'中文'},markers={bilingual:'双语合一',combined:'整合',backfill:'回填'};
 function operationLabel(operation){
  const match=/^translate[-_]([a-z]+)(?:[-_](bilingual|combined|backfill))?$/.exec(operation||'');
@@ -188,6 +192,13 @@ function operationLabel(operation){
  return operations[operation]||operation||'AI 处理';
 }
 const isTranslation=Boolean(data.translationReview)||/^translate[-_]/.test(data.operation||'');
+const styled=Array.isArray(data.beforeRuns)&&Array.isArray(data.afterRuns);
+if(styled&&data.boldChanged===true){
+ const boldLegend=document.createElement('strong');boldLegend.textContent='关键词加粗';byId('legend').append(boldLegend);
+}
+if(styled&&data.colorChanged===true){
+ const colorLegend=document.createElement('span');colorLegend.textContent='局部上色';byId('legend').append(colorLegend);
+}
 // 重新断句会把相邻字幕并入同一条结果，逐字标「新增」会误导，只保留删除标记。
 const markInserted=!isTranslation&&!/resegment/.test(data.operation||'');
 const title=operationLabel(data.operation);
@@ -201,19 +212,20 @@ if(isTranslation){
  byId('legend').querySelector('ins').hidden=true;
 }
 
-const filterStats=[['all','条原始字幕',data.rows.length],['changed','条有修改',data.rows.filter(r=>r.before!==r.after).length],['review','条待核查',data.rows.filter(r=>r.review).length]];
+let packet=null,entries=new Map(),edits=new Map();
+const rowChanged=r=>r.before!==rowAfter(r)||(styled&&r.styleChanged===true&&rowAfter(r)===r.after);
+const filterStats=[['all','条原始字幕',data.rows.length],['changed','条有修改',data.rows.filter(rowChanged).length],['review','条待核查',data.rows.filter(r=>r.review).length]];
 for(const [filter,label,count] of filterStats){
- if(filter==='changed'&&isTranslation)continue;
+ if(filter==='changed'&&isTranslation&&!data.rows.some(r=>r.styleChanged===true))continue;
  const button=document.createElement('button');button.type='button';button.className='stat';button.dataset.filter=filter;
  const strong=document.createElement('strong');strong.textContent=String(count);button.append(strong,label);
  button.addEventListener('click',()=>{byId('filter').value=filter;render();});
  byId('summary').append(button);
 }
-byId('before').textContent=data.before;
-byId('after').textContent=data.after;
+appendParts(byId('before'),[{text:data.before}],data.beforeRuns);
+appendParts(byId('after'),[{text:data.after}],data.afterRuns);
 const labels={discard:'整段删除',edit:'局部删除',review:'待核查',keep:'保留',changed:'已修改'};
 const tones={discard:'red',edit:'red',review:'amber',changed:'info'};
-let packet=null,entries=new Map(),edits=new Map();
 function rowAfter(row){return entries.has(row.id)?(edits.get(row.id)??entries.get(row.id).translation):row.after;}
 function editList(){return [...edits].map(([id,text])=>({id,text}));}
 function clock(ms){
@@ -236,18 +248,53 @@ function insertedParts(before,after){
  }
  return parts;
 }
-function appendParts(container,parts,tag,flag){for(const part of parts){const span=document.createElement(part[flag]?tag:'span');span.textContent=part.text;container.append(span);}}
+function appendParts(container,parts,runs,tag='span',flag=''){
+ // Intersect text diff and style boundaries only when they describe the same literal text.
+ const valid=Array.isArray(runs)&&runs.every(run=>typeof run?.text==='string'&&run.text.length&&!/[\ud800-\udfff]/u.test(run.text))
+  &&runs.map(run=>run.text).join('')===parts.map(part=>part.text).join('');
+ let index=0,offset=0;
+ for(const part of parts){
+  const outer=document.createElement(part[flag]?tag:'span');
+  if(!valid){outer.textContent=part.text;container.append(outer);continue;}
+  let cursor=0;
+  while(cursor<part.text.length){
+   const run=runs[index],size=Math.min(run.text.length-offset,part.text.length-cursor);
+   const inner=document.createElement(run.bold===true?'strong':'span');
+   inner.textContent=part.text.slice(cursor,cursor+size);
+   if(typeof run.color==='string'&&/^#[0-9a-f]{6}$/i.test(run.color)){
+    inner.style.color=run.color;
+    inner.title=run.color.toUpperCase();
+    // Keep the actual foreground legible against either page theme.
+    const [r,g,b]=run.color.slice(1).match(/../g).map(hex=>parseInt(hex,16)/255)
+     .map(c=>c<=0.04045?c/12.92:((c+0.055)/1.055)**2.4);
+    inner.dataset.ink=0.2126*r+0.7152*g+0.0722*b<0.179?'dark':'light';
+   }
+   outer.append(inner);
+   cursor+=size;offset+=size;
+   if(offset===run.text.length){index++;offset=0;}
+  }
+  container.append(outer);
+ }
+}
 function updateDraft(){
  const changed=[...edits].filter(([id,text])=>text!==entries.get(id).translation);
  const problems=changed.filter(([,text])=>!text.trim()||text.length>20000||/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/.test(text)).map(([id])=>`${id}：译文为空、超长或含无效字符`);
  byId('edit-status').textContent=`手动修改 ${changed.length} 条${problems.length?'；请修正后导出：\n'+problems.join('\n'):'；可下载核对后的工程。'}`;
  byId('download-project').disabled=!packet||problems.length>0;
- byId('after').textContent=data.rows.map(rowAfter).join('\n');
+ const after=byId('after');
+ const count=byId('summary').querySelector('[data-filter="changed"] strong');
+ if(count)count.textContent=String(data.rows.filter(rowChanged).length);
+ if(!styled){after.textContent=data.rows.map(rowAfter).join('\n');return;}
+ after.replaceChildren();
+ data.rows.forEach((row,index)=>{
+  if(index)after.append('\n');
+  appendParts(after,[{text:rowAfter(row)}],row.afterRuns);
+ });
 }
 function render(){
  const filter=byId('filter').value,query=byId('search').value.toLowerCase();
  for(const button of byId('summary').children)button.setAttribute('aria-pressed',String(button.dataset.filter===filter));
- const visible=data.rows.filter(r=>(filter!=='changed'||r.before!==rowAfter(r))&&(filter!=='review'||r.review)&&`${r.before}\n${rowAfter(r)}\n${r.reason}\n${(r.notes||[]).join('\n')}`.toLowerCase().includes(query));
+ const visible=data.rows.filter(r=>(filter!=='changed'||rowChanged(r))&&(filter!=='review'||r.review)&&`${r.before}\n${rowAfter(r)}\n${r.reason}\n${(r.notes||[]).join('\n')}`.toLowerCase().includes(query));
  byId('rows').replaceChildren();byId('empty').hidden=visible.length>0;
  byId('visible-count').textContent=`显示 ${visible.length} / ${data.rows.length} 条`;
  for(const row of visible){
@@ -256,7 +303,7 @@ function render(){
   const id=document.createElement('span');id.className='row-id';id.textContent=row.id;
   const time=document.createElement('span');time.className='row-time';time.textContent=`${clock(row.start)} – ${clock(row.end)}`;
   const badge=document.createElement('span');badge.className='badge';
-  if(isTranslation&&row.decision==='changed')badge.textContent='已翻译';
+  if(isTranslation&&row.decision==='changed'&&!row.styleChanged)badge.textContent='已翻译';
   else{badge.textContent=labels[row.decision]||labels.keep;if(tones[row.decision])badge.dataset.tone=tones[row.decision];}
   const editedTag=document.createElement('span');editedTag.className='badge edited-tag';editedTag.textContent='已手动修改';editedTag.hidden=true;
   head.append(id,time,badge,editedTag);card.append(head);
@@ -266,18 +313,28 @@ function render(){
   const right=document.createElement('h3');right.className='side-label';right.textContent=isTranslation?'译文':'处理后';after.append(right);
   const annotated=document.createElement('div');annotated.className='text';
   const plainSource=packet||(isTranslation&&rowAfter(row));
-  appendParts(annotated,plainSource?[{text:entries.get(row.id)?.source??row.before}]:row.parts,'del','deleted');before.append(annotated);
+  const sourceParts=plainSource?[{text:entries.get(row.id)?.source??row.before}]:row.parts;
+  appendParts(annotated,sourceParts,row.beforeRuns,'del','deleted');before.append(annotated);
   const arrow=document.createElement('div');arrow.className='diff-arrow';arrow.setAttribute('aria-hidden','true');arrow.textContent='→';
   const entry=entries.get(row.id);
-  const markEdited=value=>{const edited=value!==entry.translation;card.classList.toggle('edited',edited);editedTag.hidden=!edited;};
   if(entry?.editable){
+   let preview;
+   const markEdited=value=>{
+    const edited=value!==entry.translation;card.classList.toggle('edited',edited);editedTag.hidden=!edited;
+    if(preview)preview.hidden=value!==row.after;
+   };
    const input=document.createElement('textarea');input.value=rowAfter(row);input.setAttribute('aria-label',`译文 ${row.id}`);input.dataset.cueId=row.id;
+   if(Array.isArray(row.afterRuns)&&row.afterRuns.some(run=>run?.bold===true||run?.color)){
+    preview=document.createElement('div');preview.className='text';
+    appendParts(preview,[{text:row.after}],row.afterRuns);
+    after.append(preview);input.className='translation-input';
+   }
    input.addEventListener('input',()=>{edits.set(row.id,input.value);input.setAttribute('aria-invalid',String(!input.value.trim()||input.value.length>20000));markEdited(input.value);updateDraft();});
    markEdited(input.value);after.append(input);
   }else{
    const cleaned=document.createElement('div');cleaned.className='text';const text=rowAfter(row);
    if(!text){cleaned.textContent='（整段删除）';cleaned.classList.add('removed');}
-   else appendParts(cleaned,markInserted&&text!==row.before?insertedParts(row.before,text):[{text,inserted:false}],'ins','inserted');
+   else {const parts=markInserted&&text!==row.before?insertedParts(row.before,text):[{text,inserted:false}];appendParts(cleaned,parts,row.afterRuns,'ins','inserted');}
    after.append(cleaned);
   }
   cols.append(before,arrow,after);card.append(cols);

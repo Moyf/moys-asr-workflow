@@ -74,6 +74,69 @@ async function openWithPausedClock(page) {
   await page.clock.pauseAt(clockStart + 60_000);
 }
 
+test('a split keeps typing visible when the new row no longer matches the active filter', async ({ page }) => {
+  await openWithPausedClock(page);
+  await page.locator('#timed-text-edit-btn').click();
+  await page.locator('#timed-text-edit-report-mapping .timed-text-edit-stat-row')
+    .filter({ hasText: '未修改' }).getByRole('button').click();
+  await expect(page.locator('#timed-text-edit-show-all')).toBeVisible();
+  const rows = page.locator('#timed-text-edit-rows textarea');
+  await rows.first().focus();
+  await rows.first().evaluate(el => el.setSelectionRange(2, 2));
+  await page.keyboard.press('Enter');
+  await page.keyboard.insertText('A');
+  await page.clock.runFor(200);
+  expect(await page.evaluate(() => MaweDom.timedTextEditDraft.texts)).toEqual(['就是', 'A这颗', 'abc']);
+  await expect(rows.nth(1)).toBeFocused();
+  await expect(page.locator('#timed-text-edit-show-all')).toBeHidden();
+});
+
+test('a split replaces the old input even when a cleared last row offsets the extra row', async ({ page }) => {
+  await openWithPausedClock(page);
+  await page.locator('#timed-text-edit-btn').click();
+  const rows = page.locator('#timed-text-edit-rows textarea');
+  await rows.nth(1).fill('');
+  await rows.first().focus();
+  await rows.first().evaluate(el => el.setSelectionRange(2, 2));
+  await page.keyboard.press('Enter');
+  await page.keyboard.insertText('A');
+  await page.clock.runFor(200);
+  expect(await page.evaluate(() => MaweDom.timedTextEditDraft.texts)).toEqual(['就是', 'A这颗']);
+  await expect(rows.nth(1)).toBeFocused();
+});
+
+test('pasting a final newline keeps typing at the end of the last retained row', async ({ page }) => {
+  await openWithPausedClock(page);
+  await page.locator('#timed-text-edit-btn').click();
+  const rows = page.locator('#timed-text-edit-rows textarea');
+  await rows.nth(1).press('End');
+  await page.keyboard.insertText('X\nY\n');
+  await page.clock.runFor(200);
+  await page.keyboard.insertText('Z');
+  expect(await page.evaluate(() => MaweDom.timedTextEditDraft.texts)).toEqual(['就是这颗', 'abcX', 'YZ']);
+  await expect(rows.nth(2)).toBeFocused();
+});
+
+test('splitting a row preserves its suffix exactly once and typing survives the next preview', async ({ page }) => {
+  await openWithPausedClock(page);
+  await page.locator('#timed-text-edit-btn').click();
+  const rows = page.locator('#timed-text-edit-rows textarea');
+  await rows.first().focus();
+  await rows.first().evaluate(el => el.setSelectionRange(2, 2));
+  await page.keyboard.press('Enter');
+  await page.keyboard.insertText('A');
+  await page.keyboard.insertText('B');
+  const texts = () => page.evaluate(() => MaweDom.timedTextEditDraft.texts);
+  expect(await texts()).toEqual(['就是', 'AB这颗', 'abc']);
+  await page.clock.runFor(200);
+  await expect(rows.nth(1)).toBeFocused();
+  await page.keyboard.insertText('C');
+  await page.clock.runFor(200);
+  await expect(rows).toHaveCount(3);
+  await expect(rows.nth(1)).toHaveValue('ABC这颗');
+  expect(await texts()).toEqual(['就是', 'ABC这颗', 'abc']);
+});
+
 test('opening focus preserves an early search and ignores a closed dialog', async ({ page }) => {
   await openWithPausedClock(page);
   await page.locator('#timed-text-edit-btn').click();
@@ -383,7 +446,7 @@ test('search navigation focuses the hit textarea with a visible caret, F3/Enter 
   expect(disarmed).toEqual(['alpha bet', 'a']);
   await expect(page.locator('#timed-text-edit-search-count')).toHaveText('3/6');
 
-  // Greptile P2 场景：拆行触发防抖重渲染，等第三行出现后再继续。
+  // 拆行后原来的第二条应保留在第三行。
   await expect(page.locator('#timed-text-edit-rows .timed-text-edit-row[data-index="2"]')).toHaveCount(1);
   // 打字编辑（替换命中的 a）后即使退格删掉、光标回到原位置，武装也已
   // 解除——Enter 插入换行，而不是复活成跳转。
@@ -723,26 +786,20 @@ test('legacy view preference requires migration save-as without overwriting its 
   const legacyServer = await startServer(legacyProjectPath, join(tempDir, 'synthetic.wav'), await findFreePort());
   try {
     await page.addInitScript(() => localStorage.setItem('moy.asr.editor.onboarding.v1', 'completed'));
-    await page.goto(legacyServer.url);
+    await page.goto(new URL('?maw-webview=1', legacyServer.url).href);
     expect(await page.evaluate(() => MaweServerSave.requiresMigrationSaveAs)).toBe(true);
     await page.locator('#timed-text-edit-btn').click();
     await page.locator('#timed-text-edit-view [data-view="single"]').click();
-    await page.evaluate(() => {
-      window.__migrationWrites = [];
-      window.__migrationNames = [];
-      window.showSaveFilePicker = async options => {
-        window.__migrationNames.push(options.suggestedName);
-        return { name: 'timed-text-legacy_v2.mosp', getFile: async () => ({ size: 0 }),
-          createWritable: async () => ({ write: async blob => window.__migrationWrites.push(JSON.parse(await blob.text())), close: async () => {} }) };
-      };
-    });
-    expect(await page.evaluate(() => MaweProjectSave.saveProjectToServer())).toBe(true);
-    const saved = await page.evaluate(() => ({ names: window.__migrationNames, writes: window.__migrationWrites,
-      pending: MaweServerSave.requiresMigrationSaveAs, dirty: MaweServerSave.hasUnsavedProjectChanges() }));
-    expect(saved.names).toEqual(['timed-text-legacy_v2.mosp']);
-    expect(saved.writes).toHaveLength(1);
-    expect(saved.writes[0].schema).toBe('moy.asr.project.v2');
-    expect(saved.writes[0].timed_text_edit_view).toBe('single');
+    const saving = page.evaluate(() => MaweProjectSave.saveProjectToServer());
+    const name = await page.locator('#project-filename').inputValue();
+    await page.locator('#project-filename').press('Enter');
+    expect(await saving).toBe(true);
+    const saved = await page.evaluate(name => ({ name,
+      pending: MaweServerSave.requiresMigrationSaveAs, dirty: MaweServerSave.hasUnsavedProjectChanges() }), name);
+    expect(saved.name).toBe('timed-text-legacy_v2.mosp');
+    const file = JSON.parse(readFileSync(join(tempDir, saved.name), 'utf8'));
+    expect(file.schema).toBe('moy.asr.project.v2');
+    expect(file.timed_text_edit_view).toBe('single');
     expect(saved.pending).toBe(false);
     expect(saved.dirty).toBe(false);
     expect(readFileSync(legacyProjectPath)).toEqual(source);

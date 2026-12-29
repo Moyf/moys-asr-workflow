@@ -19,7 +19,9 @@ class SampleMediaPersistenceTests(unittest.TestCase):
         handler = server_editor.EditorRequestHandler.__new__(server_editor.EditorRequestHandler)
         server = handler.server = SimpleNamespace(
             server_address=("127.0.0.1", 80), request_token="test-only",
-            project=SimpleNamespace(json_path=project), sample_path=project,
+            project=SimpleNamespace(json_path=project, require_current_media=mock.Mock(),
+                                    data={"media_metadata": {"source_fingerprint": "sample-id"}}),
+            sample_path=project,
             sample_export_media="sample.mp4", settings_lock=threading.Lock(),
             binding_generation=1, source_media_id="sample",
         )
@@ -46,6 +48,28 @@ class SampleMediaPersistenceTests(unittest.TestCase):
                     handler.prepare_sample_media()
                 self.assertEqual(handler.send_json.call_args.args[1]["ok"], expected)
                 self.assertEqual(persist.call_count, int(expected))
+
+        handler.read_json_request = mock.Mock(return_value=request)
+        handler.headers = HTTPMessage()
+        for name, value in (("Host", "localhost"), ("Origin", "http://localhost"), ("X-MAW-Request-Token", "test-only")):
+            handler.headers[name] = value
+        server.project.require_current_media.side_effect = server_editor.ProjectBindingChangedError("replaced")
+        with mock.patch.object(server_editor, "persist_sample_media", return_value="wrong.mp4") as publish:
+            handler.prepare_sample_media()
+        self.assertFalse(handler.send_json.call_args.args[1]["ok"])
+        publish.assert_not_called()
+
+    def test_staged_sample_must_still_match_the_original_media(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / "sample.mp4"
+            source.write_bytes(b"original")
+            expected = server_editor.source_fingerprint(source)
+            source.write_bytes(b"replaced")
+            with mock.patch.object(server_editor, "default_app_data_root", return_value=root / "data"):
+                with self.assertRaises(ValueError):
+                    server_editor.persist_sample_media(source, expected_source=expected)
+            self.assertEqual(list((root / "data" / "sample-media").iterdir()), [])
 
     def test_no_hardlinks_collision_is_not_overwritten(self):
         with tempfile.TemporaryDirectory() as root:

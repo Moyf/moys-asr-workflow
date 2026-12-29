@@ -8,7 +8,16 @@ let dir, server, media, project;
 const style = page => page.locator('#cue-ass-style');
 const field = (page, name) => page.locator('#ass-cue-' + name);
 const undo = (page, text) => page.locator('.hint-card').filter({ hasText: text }).locator('.hint-undo');
-const main = page => page.evaluate(() => AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments.map(s => [s.assStyle?.id ?? null, s.assOverride ?? null]));
+const cueStyles = (page, role) => page.evaluate(role => {
+  const data = MaweBoot.DATA;
+  const track = role === 'main' ? AsrEditorUtils.getMainTrack(data)
+    : role === 'secondary' ? MaweMultiSubtitleCore.getActiveExtensionTrack() : AsrEditorUtils.getOverlayTrack(data);
+  return track.segments.map(cue => {
+    const entry = data.cue_styles?.find(item => item.id === cue.cue_style_id);
+    return { styleId: entry?.style.id ?? null, assOverride: cue.assOverride ?? null };
+  });
+}, role);
+const main = async page => (await cueStyles(page, 'main')).map(s => [s.styleId, s.assOverride]);
 async function enter(page, name, value) {
   await field(page, name).fill(String(value));
   await field(page, name).press('Tab');
@@ -58,7 +67,10 @@ test.beforeEach(async ({ page }, info) => {
 test('mixed styles change as one reversible command, without geometry or linked-track changes', async ({ page }) => {
   await page.evaluate(() => {
     const [first, second] = AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments;
-    first.assStyle = { ...MaweAssStorageWiring.styles().find(s => s.id === 'ass'), fontSize: 73 };
+    first.cue_style_id = 'pinned-first';
+    MaweBoot.DATA.cue_styles = [{ id: first.cue_style_id, style: {
+      ...MaweAssStorageWiring.styles().find(s => s.id === 'ass'), fontSize: 73,
+    } }];
     first.assOverride = { pos: { x: 100, y: 200 }, scale: 1.1 };
     second.assOverride = { pos: { x: 150, y: 200 }, scale: 1.2 };
     MaweCuePanel.renderCurrentCuePanel();
@@ -73,12 +85,17 @@ test('mixed styles change as one reversible command, without geometry or linked-
   expect(await main(page)).toEqual(applied);
   expect(await page.evaluate(() => {
     const [first, second] = AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments;
-    return first.assStyle !== second.assStyle && first.assStyle.fontSize === second.assStyle.fontSize &&
-      !MaweMultiSubtitleCore.getActiveExtensionTrack().segments[0].assStyle && !AsrEditorUtils.getOverlayTrack(MaweBoot.DATA).segments[0].assStyle;
+    const entry = MaweBoot.DATA.cue_styles.find(item => item.id === first.cue_style_id);
+    return first.cue_style_id === second.cue_style_id && entry?.library_id === 'ass' &&
+      !first.assStyle && !second.assStyle && !MaweMultiSubtitleCore.getActiveExtensionTrack().segments[0].cue_style_id &&
+      !AsrEditorUtils.getOverlayTrack(MaweBoot.DATA).segments[0].cue_style_id;
   })).toBe(true);
   await undo(page, '已修改 2 条字幕的 ASS 样式').click();
   expect(await main(page)).toEqual(original);
-  expect(await page.evaluate(() => AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments[0].assStyle.fontSize)).toBe(73);
+  expect(await page.evaluate(() => {
+    const id = AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments[0].cue_style_id;
+    return MaweBoot.DATA.cue_styles.find(item => item.id === id).style.fontSize;
+  })).toBe(73);
   await page.keyboard.press('Control+Shift+z');
   expect(await main(page)).toEqual(applied);
   await style(page).selectOption('');
@@ -88,12 +105,30 @@ test('mixed styles change as one reversible command, without geometry or linked-
   expect(await main(page)).toEqual(applied);
 });
 
+test('pinning one cue after a batch selection leaves the other following the library', async ({ page }) => {
+  await style(page).selectOption('ass');
+  await expect(style(page).locator('option[value=":pin"]')).toHaveCount(0);
+  await page.evaluate(() => MaweSelection.selectOnly(0));
+  await style(page).selectOption(':pin');
+  const [pinned, following] = await page.evaluate(() => {
+    const data = MaweBoot.DATA;
+    return AsrEditorUtils.getMainTrack(data).segments.slice(0, 2)
+      .map(cue => data.cue_styles.find(item => item.id === cue.cue_style_id));
+  });
+  expect(pinned.library_id).toBeFalsy();
+  expect(following.library_id).toBe('ass');
+  expect(pinned.style).toEqual(following.style);
+  expect(pinned.id).not.toBe(following.id);
+});
+
 test('numeric edits keep other axes and distinct styles; preview, export and re-open agree', async ({ page }) => {
   await page.evaluate(() => {
     const [first, second] = AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments;
     first.assOverride = { pos: { x: 111, y: 155 } };
     second.assOverride = { pos: { x: 222, y: 165 } };
-    second.assStyle = structuredClone(MaweAssStorageWiring.styles().find(s => s.id === 'ass-extension'));
+    second.cue_style_id = 'pinned-second';
+    MaweBoot.DATA.cue_styles = [{ id: second.cue_style_id,
+      style: structuredClone(MaweAssStorageWiring.styles().find(s => s.id === 'ass-extension')) }];
     MaweCuePanel.renderCurrentCuePanel();
   });
   await enter(page, 'x', 320);
@@ -165,17 +200,17 @@ test('secondary and overlay both support independent position and scale in v2', 
   await style(page).selectOption('ass');
   await enter(page, 'y', 125);
   await enter(page, 'scale', 1.35);
-  const secondary = await page.evaluate(() => MaweMultiSubtitleCore.getActiveExtensionTrack().segments);
+  const secondary = await cueStyles(page, 'secondary');
   expect(secondary.map(s => s.assOverride?.scale ?? null)).toEqual([1.35, 1.35, null]);
-  expect(secondary.map(s => s.assStyle?.id ?? null)).toEqual(['ass', 'ass', null]);
+  expect(secondary.map(s => s.styleId)).toEqual(['ass', 'ass', null]);
   expect(secondary.map(s => s.assOverride?.pos.y ?? null)).toEqual([125, 125, null]);
   await page.locator('.overlay-track-cue[data-overlay-idx="0"] .text').click();
   await page.locator('.overlay-track-cue[data-overlay-idx="1"] .text').click({ modifiers: ['Shift'] });
   await style(page).selectOption('ass-extension');
   await enter(page, 'scale', 1.5);
   await enter(page, 'x', 200);
-  const overlays = await page.evaluate(() => AsrEditorUtils.getOverlayTrack(MaweBoot.DATA).segments);
-  expect(overlays.map(s => s.assStyle?.id ?? null)).toEqual(['ass-extension', 'ass-extension', null]);
+  const overlays = await cueStyles(page, 'overlay');
+  expect(overlays.map(s => s.styleId)).toEqual(['ass-extension', 'ass-extension', null]);
   expect(overlays.map(s => s.assOverride ?? null)).toMatchObject([{ scale: 1.5, pos: { x: 200 } }, { scale: 1.5, pos: { x: 200 } }, null]);
   expect(await main(page)).toEqual([[null, null], [null, null], [null, null]]);
   expect(await page.evaluate(() => MaweProjectSave.saveProjectToServer({ silent: true }))).toBe(true);
@@ -183,9 +218,8 @@ test('secondary and overlay both support independent position and scale in v2', 
   server = await startServer(project, media, await findFreePort());
   await page.goto(server.url);
   await page.waitForFunction(() => window.MaweBoot?.DATA && AsrEditorUtils.getOverlayTrack(MaweBoot.DATA)?.segments.length === 3);
-  const reopened = await page.evaluate(() => [MaweMultiSubtitleCore.getActiveExtensionTrack(), AsrEditorUtils.getOverlayTrack(MaweBoot.DATA)]
-    .map(track => track.segments.map(s => [s.assStyle?.id, s.assOverride])));
-  expect(reopened).toEqual([secondary, overlays].map(cues => cues.map(s => [s.assStyle?.id, s.assOverride])));
+  expect(await cueStyles(page, 'secondary')).toEqual(secondary);
+  expect(await cueStyles(page, 'overlay')).toEqual(overlays);
 });
 
 test('nudging one axis preserves distinct fractional coordinates on the other', async ({ page }) => {
@@ -212,7 +246,7 @@ test('batch ASS labels and placeholders follow the editor language toggle', asyn
   await expect(style(page)).toHaveAccessibleName('ASS 样式 · 2 条');
   await placeholder('x', '自动');
   await page.locator('#editor-settings-toggle').click();
-  await toggle.click();
+  await toggle.selectOption('en');
   await expect(panel).toHaveAttribute('aria-label', 'Main ASS cue positioning');
   await expect(style(page)).toHaveAccessibleName('ASS style · 2 cues');
   await placeholder('x', 'Auto');
@@ -223,11 +257,11 @@ test('batch ASS labels and placeholders follow the editor language toggle', asyn
   await expect(panel).toHaveAttribute('aria-label', 'Secondary ASS cue positioning');
   await expect(field(page, 'scale')).toBeEnabled();
   await expect(field(page, 'scale')).toHaveValue('1.00');
-  await toggle.click();
+  await toggle.selectOption('zh');
   await expect(panel).toHaveAttribute('aria-label', '副字幕 ASS 定位');
   await expect(field(page, 'scale')).toHaveValue('1.00');
   await placeholder('x', '自动');
-  await toggle.click();
+  await toggle.selectOption('en');
   await page.locator('#editor-settings-close').click();
   await page.locator('.overlay-track-cue[data-overlay-idx="0"] .text').click();
   await page.locator('.overlay-track-cue[data-overlay-idx="1"] .text').click({ modifiers: ['Shift'] });

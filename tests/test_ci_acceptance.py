@@ -339,8 +339,11 @@ class WorkflowPolicyTests(CompactContainerAssertions, unittest.TestCase):
         # Pin the independently reviewed release boundary, not a Git object that
         # would be absent from a shallow CI checkout. Intentional release changes
         # must review/update this boundary explicitly.
-        # a81a2b19 plus #617: refresh the website after published beta tags too.
-        # #551 shares pinned macOS tools between tests and packaging, then decodes a burned SRT.
-        # Publication and release permissions are unchanged.
-        self.assertEqual(hashlib.sha256((ROOT / '.github/workflows/release.yml').read_bytes()).hexdigest(),
-                         '5df296d06b214198b3fe5ff9dd50f160e5003afdb8ebd716515ee91f139b1858')
+        expected = {
+            '.github/workflows/release.yml': '96c1856d7577bffaa58288000693a9ebacaf544bdab7c5c7c1739523890bec27',
+            'scripts/prepare_macos_ffmpeg.sh': '8645f9e069ea8c36d05821553d84487f65238d560de58f607a8330255a2535f1',
+            'scripts/packaging/compress-windows-archive.ps1': '9c88458cd07a7babd629c6e64ed627a36035e6fae6a1ef56e18ed2be55a2628f',
+        }
+        for path, digest in expected.items():
+            with self.subTest(path=path):
+                self.assertEqual(hashlib.sha256((ROOT / path).read_bytes()).hexdigest(), digest)

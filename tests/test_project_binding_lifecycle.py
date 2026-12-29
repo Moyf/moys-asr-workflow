@@ -68,6 +68,41 @@ class ProjectBindingLifecycleTests(unittest.TestCase):
     def load(self, name):
         return server_editor.load_project(self.paths[name], None, str(self.root), no_waveform=True, peaks_per_second=100)
 
+    def test_native_open_consumes_a_host_ticket_without_a_browser_copy(self):
+        self.start_http()
+        path = self.paths["b"]
+        original = path.read_bytes()
+        ticket = self.server.stage_project_drop(path, None)
+        payload = {**self.server.project_binding_payload(), "fileName": path.name, "dropTicket": ticket}
+        endpoint = "/api/project/attach"
+        self.assertEqual(self.post(endpoint, {**payload, "dropTicket": str(path)})[0], 400)
+        self.assertEqual(self.post(endpoint, {**payload, "switchGeneration": -1})[0], 409)
+        self.assertEqual(self.post(endpoint, {**payload, "bindingGeneration": -1})[0], 409)
+        self.assertEqual(self.server.project.json_path, self.paths["a"])
+        self.assertFalse(self.server.settings.recent_projects)
+        with mock.patch.object(server_editor, "_attach_segments_match", side_effect=AssertionError):
+            status, result = self.post(endpoint, payload)
+        self.assertEqual(status, 200)
+        self.assertEqual(result["bindingGeneration"], self.server.binding_generation)
+        self.assertEqual(self.server.project.json_path, path)
+        self.assertEqual(self.server.settings.recent_projects[0].path, path)
+        self.assertEqual(path.read_bytes(), original)
+        self.assertEqual(self.post(endpoint, {**payload, **self.server.project_binding_payload()})[0], 400)
+
+    def test_native_open_failure_keeps_current_file_and_history(self):
+        self.start_http()
+        path = self.root / "broken.mosp"
+        path.write_text("{}", encoding="utf-8")
+        binding = self.server.project_binding_payload()
+        for name in ("wrong.mosp", path.name):
+            ticket = self.server.stage_project_drop(path, None)
+            status, result = self.post("/api/project/attach", {**binding, "fileName": name, "dropTicket": ticket})
+            self.assertEqual(status, 400)
+            self.assertTrue(result["error"])
+        self.assertEqual(self.server.project.json_path, self.paths["a"])
+        self.assertEqual(self.server.project_binding_payload(), binding)
+        self.assertFalse(self.server.settings.recent_projects)
+
     def test_stale_or_missing_http_binding_cannot_save_or_create_backup(self):
         binding = self.server.project_binding_payload()
         with self.server.settings_lock:
@@ -123,6 +158,42 @@ class ProjectBindingLifecycleTests(unittest.TestCase):
         self.assertEqual(len(errors), 1)
         self.assertIsInstance(errors[0], server_editor.ProjectBindingChangedError)
         self.assertEqual(self.server.project.json_path, self.paths["b"])
+
+    def test_reopening_same_path_cannot_publish_a_snapshot_read_before_save(self):
+        loaded, release = threading.Event(), threading.Event()
+        binding = self.server.project_binding_payload()
+        real_load = server_editor.load_project
+        errors = []
+        changed = self.load("a").data
+        changed["speakers"] = []
+        get_main_track(changed)["segments"][0]["text"] = "saved while reopening"
+
+        def delayed_load(*args, **kwargs):
+            project = real_load(*args, **kwargs)
+            loaded.set()
+            if not release.wait(5):
+                raise TimeoutError("test did not release the open")
+            return project
+
+        def reopen():
+            try:
+                self.server._switch_to_project(self.paths["a"], binding, {}, None)
+            except Exception as error:
+                errors.append(error)
+
+        with mock.patch.object(server_editor, "load_project", side_effect=delayed_load):
+            thread = threading.Thread(target=reopen)
+            thread.start()
+            try:
+                self.assertTrue(loaded.wait(5))
+                self.server.save_project(changed, binding=binding)
+            finally:
+                release.set()
+                thread.join(5)
+        self.assertFalse(thread.is_alive())
+        self.assertEqual(len(errors), 1)
+        self.assertIsInstance(errors[0], server_editor.ProjectBindingChangedError)
+        self.assertEqual(get_main_track(self.server.project.data)["segments"][0]["text"], "saved while reopening")
 
     def load_data(self, name):
         return json.loads(self.paths[name].read_text(encoding="utf8"))
@@ -201,6 +272,23 @@ class ProjectBindingLifecycleTests(unittest.TestCase):
         self.assertEqual(self.post("/api/project/attach", {
             **payload, **intent, "switchGeneration": 3})[0], 200)
 
+    def test_rejected_attach_proves_only_the_original_valid_binding(self):
+        self.start_http()
+        binding = self.server.project_binding_payload()
+        payload = {**binding, "fileName": "local.mosp", "project": {"media": "relative.wav"}}
+        status, result = self.post('/api/project/attach', {**payload, "requestToken": "wrong"})
+        self.assertEqual(status, 400)
+        self.assertNotIn('notApplied', result)
+        status, result = self.post('/api/project/attach', {**payload, "requestToken": self.server.request_token})
+        self.assertEqual(status, 400)
+        self.assertIs(result['notApplied'], True)
+        self.assertEqual(result['bindingGeneration'], binding['bindingGeneration'])
+        self.assertEqual(result['sourceMediaId'], binding['sourceMediaId'])
+        stale = {**payload, 'bindingGeneration': binding['bindingGeneration'] - 1,
+                 'requestToken': self.server.request_token}
+        self.assertEqual(self.post('/api/project/attach', stale)[0], 409)
+        self.assertEqual(self.server.project_binding_payload(), binding)
+
     def test_other_pages_intents_do_not_cancel_this_page_but_binding_cas_still_applies(self):
         self.start_http()
         binding = self.server.project_binding_payload()
@@ -217,7 +305,7 @@ class ProjectBindingLifecycleTests(unittest.TestCase):
 
     def test_save_and_binding_publication_cannot_cross_destinations(self):
         started, release = threading.Event(), threading.Event()
-        real_write = server_editor.write_project_json
+        real_write = server_editor.publish_project
         errors = []
         data = self.load("a").data
         get_main_track(data)["segments"][0]["text"] = "saved a"
@@ -242,7 +330,7 @@ class ProjectBindingLifecycleTests(unittest.TestCase):
             except Exception as error:
                 errors.append(error)
 
-        with mock.patch.object(server_editor, "write_project_json", side_effect=delayed_write):
+        with mock.patch.object(server_editor, "publish_project", side_effect=delayed_write):
             saving = threading.Thread(target=save)
             switching = threading.Thread(target=attach)
             saving.start()
@@ -323,14 +411,15 @@ class ProjectBindingLifecycleTests(unittest.TestCase):
 
     def test_http_committed_replacement_survives_backup_and_recent_write_failures(self):
         self.start_http()
+        self.server.settings_path = self.root / "settings.json"
         old = self.server.project_binding_payload()
         data = self.load_data("a")
         data["media_metadata"] = {"source_confirmation_required": True, "cache_policy": "content-v1"}
-        with (mock.patch.object(server_editor, "write_backup", side_effect=OSError()),
+        with (mock.patch.object(server_editor, "write_backup_content", side_effect=OSError()),
               mock.patch.object(self.server, "persist_settings", side_effect=OSError())):
             status, saved = self.post("/api/project", {**old, "project": data, "backupLimit": 2})
         self.assertEqual(status, 200)
-        self.assertEqual(saved["saveWarnings"], ["备份写入失败", "最近工程设置写入失败"])
+        self.assertEqual(saved["warnings"], ["backup_failed", "recent_projects_failed"])
         self.assertGreater(saved["bindingGeneration"], old["bindingGeneration"])
         self.assertIsNone(self.server.project.source_media_path)
         self.assertEqual(self.load_data("a")["media_metadata"], data["media_metadata"])
@@ -339,12 +428,13 @@ class ProjectBindingLifecycleTests(unittest.TestCase):
 
     def test_http_save_as_survives_recent_write_failure(self):
         self.start_http()
+        self.server.settings_path = self.root / "settings.json"
         old = self.server.project_binding_payload()
         data = self.load("a").data
         with mock.patch.object(self.server, "persist_settings", side_effect=OSError()):
             status, saved = self.post("/api/project", {**old, "project": data, "filename": "copy.mosp"})
         self.assertEqual(status, 200)
-        self.assertEqual(saved["saveWarnings"], ["最近工程设置写入失败"])
+        self.assertEqual(saved["warnings"], ["recent_projects_failed"])
         self.assertGreater(saved["bindingGeneration"], old["bindingGeneration"])
         self.assertEqual(self.server.project.source_media_path, self.root / "a.wav")
         self.assertEqual(self.post("/api/project", {**saved, "project": data})[0], 200)

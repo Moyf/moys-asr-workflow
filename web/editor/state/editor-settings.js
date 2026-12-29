@@ -406,7 +406,9 @@ export function initMaweSettings() {
 
 
   function updateEditorSettings(patch) {
+    const aiEnabled = EDITOR_SETTINGS.aiEnabled;
     Object.assign(EDITOR_SETTINGS, patch);
+    if (aiEnabled !== EDITOR_SETTINGS.aiEnabled) document.dispatchEvent(new Event('mawe:ai-enabled-changed'));
     if ('assMode' in patch || 'exportSpeakerLabels' in patch) MaweState.changes.previewGeometryDirty = true;
     saveEditorSettings(EDITOR_SETTINGS);
   }

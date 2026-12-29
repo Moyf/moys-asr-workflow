@@ -504,6 +504,36 @@ class BoundaryEditsTests(unittest.TestCase):
         self.assertEqual([s["text"] for s in main_segments(project)], ["デザインです", "".join(words)])
         self.assertEqual((art.stats["localChanges"], art.stats["aiChanges"]), (1, 0))
 
+    def test_adjustments_count_only_groups_retained_after_manual_review(self):
+        cues = [timed("デザ", ["デ", "ザ"]), timed("インです", ["イン", "です"], 450),
+                timed("次の", ["次の"], 900), timed("予定", ["予定"], 1200)]
+
+        for accepted, expected in [(0, (0, 0)), (1, (1, 0)), (2, (0, 1)), ("markers", (0, 0))]:
+            def review(view):
+                if accepted == "markers":
+                    return {"action": "markers"}
+                return {"action": "apply", "decisions": [
+                    {"id": group["id"], "choice": "accept" if index == accepted else "keep"}
+                    for index, group in enumerate(view["groups"], 1)]}
+            art, project = self.process(cues, lambda *_: reply({"cuts": [4]}), review=review)
+            self.assertEqual((art.stats["localChanges"], art.stats["aiChanges"]), expected)
+            self.assertEqual(len(main_segments(project)), 4 - sum(expected))
+
+    def test_restoring_original_boundaries_with_a_color_edit_is_not_a_split(self):
+        cue = timed("字词时间完全保留", list("字词时间完全保留"))
+
+        def review(view):
+            group, = view["groups"]
+            join = next(a for a in group["alternatives"] if a["type"] == "join")
+            return {"action": "apply", "decisions": [{
+                "id": group["id"], "choice": "edit", "alternativeId": join["id"],
+                "rows": [{"text": cue["text"], "colors": [[0, 2, "#168A69"]], "bold": []}],
+            }]}
+
+        art, project = self.process([cue], lambda *_: reply({"cuts": [4]}), review=review)
+        self.assertEqual(len(main_segments(project)), 1)
+        self.assertEqual((art.stats["localChanges"], art.stats["aiChanges"]), (0, 0))
+
     def test_local_and_ai_changes_are_counted_only_where_the_final_boundaries_changed(self):
         cues = [timed("デザ", ["デ", "ザ"]), timed("インです", ["イン", "です"], 450),
                 timed("次の", ["次の"], 900), timed("予定", ["予定"], 1200)]

@@ -94,7 +94,7 @@ test('offline first launch explains that names come from the bundled snapshot', 
   await expect(page.locator('.supporter-item')).toHaveCount(3);
   await expect(page.locator('#supportersStatus')).toHaveText('暂时无法更新，正在显示随软件附带的名单。');
   await page.locator('#settingsGeneralTab').click();
-  await page.locator('#langEn').click();
+  await page.locator('#interfaceLanguage').selectOption('en', { force: true });
   await page.locator('#settingsAboutTab').click();
   await expect(page.locator('#supportersStatus')).toHaveText('Unable to update. Showing the list included with MAW.');
 });
@@ -102,7 +102,7 @@ test('offline first launch explains that names come from the bundled snapshot', 
 test('keyboard navigation enters the About settings and localizes status and contact actions', async ({ page }) => {
   await openLauncher(page);
   await installDirectory(page);
-  await page.locator('#langEn').click();
+  await page.locator('#interfaceLanguage').selectOption('en', { force: true });
   await page.locator('#settingsGeneralTab').press('End');
   await expect(page.locator('#settingsAboutTab')).toBeFocused();
   await expect(page.locator('#settingsAboutPanel')).toBeVisible();

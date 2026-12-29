@@ -95,6 +95,7 @@ test('OCR threshold, model status, report and settings remain usable at narrow w
   await page.screenshot({ path: info.outputPath('stacked.png') });
   await page.locator('#openOcrSettings').click();
   await expect(page.locator('#ocrSettingsSection')).toBeVisible();
+  await expect(page.locator('#ocrRuntimePath')).toBeVisible();
 });
 
 test('OCR passes only valid edits to the task and localizes the preview', async ({ page }, info) => {
@@ -123,7 +124,7 @@ test('OCR passes only valid edits to the task and localizes the preview', async 
   expect(await page.evaluate(() => window.ocrCalls)).toEqual([]);
   await page.locator('#ocrRegionX1').fill('15');
   await page.locator('#settingsButton').click();
-  await page.locator('#langEn').click();
+  await page.locator('#interfaceLanguage').selectOption('en');
   await page.locator('#navToolbox').click();
   await page.locator('#toolboxOcrTab').click();
   await expect(page.locator('#ocrDecision')).toHaveText('Keep subtitle');

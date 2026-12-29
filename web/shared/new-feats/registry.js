@@ -43,7 +43,7 @@ export const features = [
   { id: 'test-and-save-key', surface: 'launcher', sinceVersion: '1.14.0', promoted: false,
     copy: 'testAndSaveKey', action: 'keyEntry' },
   { id: 'local-prepare-plan', surface: 'launcher', sinceVersion: '1.14.0', promoted: false,
-    copy: 'localPreparePlan', demo: 'prepare', action: 'localPlanEntry' },
+    copy: 'localPreparePlan', demo: 'prepare', action: 'localPlanSettings' },
   { id: 'launcher-updates', surface: 'launcher', sinceVersion: '1.14.0', promoted: false,
     copy: 'launcherUpdates', action: 'updateSettings' },
 ];

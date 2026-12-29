@@ -26,7 +26,7 @@ function fixture() {
   const timers = {pending: null};
   const context = vm.createContext({
     document: {getElementById: control},
-    window: {},
+    window: {addEventListener() {}},
     localStorage: {getItem: () => null, setItem: () => {}},
     setTimeout: (fn) => { timers.pending = fn; return 1; },
     clearTimeout: () => { timers.pending = null; },

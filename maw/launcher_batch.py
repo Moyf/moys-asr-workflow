@@ -28,7 +28,10 @@ from maw.local_runtime import LocalRuntimeCancelled
 from maw.output_naming import format_elapsed
 from maw.postprocess_io import ARTIFACT_PAIR_PARTIAL_PUBLISH
 from maw.timestamp_alignment import TimestampAlignmentCancelled
-from maw.postprocess_pipeline import PipelineResult, PostprocessCancelled, PostprocessPipelineError, enabled_steps
+from maw.postprocess_pipeline import (
+    _REVIEW_STEPS, PipelineResult, PostprocessCancelled, PostprocessPipelineError, enabled_steps, review_requires_project,
+)
+from maw.task_publication import PublicationCancelled
 
 
 @dataclass(frozen=True, slots=True)
@@ -68,24 +71,52 @@ def run_batch(
     manifest_path: Path,
     cancel_event: Event,
     on_event: BatchEvent | None = None,
+    stage_for_line: Callable[[str, str], str] | None = None,
     transcribe: TranscribeRunner = run_transcription,
     align: Callable[[TranscriptionRequest, TranscriptionResult, Event], TranscriptionResult] | None = None,
     postprocess: PostprocessRunner | None = None,
     env_path: Path | None = None,
     ffmpeg_path: Path | None = None,
     ocr_runtime_root: Path | None = None,
+    task=None,
 ) -> dict[str, object]:
     """Run items FIFO, never overlapping workers, and isolate item failures."""
-    manifest = manifest_payload(items, settings)
+    # Managed tasks use the private ledger during the run. Publish the batch
+    # completion manifest once; never replace a user's selected existing file.
+    manifest = manifest_payload(items, settings if task is None else {})
+    manifest_target = manifest_path if task is None else None
     if postprocess is None:
         from maw.postprocess_pipeline import run_postprocess_pipeline
 
         postprocess = run_postprocess_pipeline
-    _write_manifest(manifest_path, manifest)
-    _emit(on_event, {"type": "batch_started", "total": len(items), "manifestPath": str(manifest_path)})
+    if task is None:
+        _write_manifest(manifest_path, manifest)
+    else:
+        if os.path.lexists(manifest_path):
+            raise FileExistsError("The batch completion manifest already exists.")
+        task.update("items", details={"total": len(items)})
+        manifest["taskId"] = task.id
+    _emit(on_event, {"type": "batch_started", "total": len(items), **({"manifestPath": str(manifest_path)} if task is None else {})})
     outcomes: list[dict[str, object]] = []
+    counts = dict.fromkeys(("done", "partial", "failed", "cancelled"), 0)
     reserved: set[Path] = set()
+
+    def record(index, outcome):
+        outcomes.append(outcome)
+        counts[outcome["status"]] += 1
+        # Provider diagnostics belong only to the live UI, including when
+        # outcome fields are projected into the per-item manifest rows.
+        stored = outcome if task is None else {key: value for key, value in outcome.items() if key != "error"}
+        _update_manifest(manifest, index, stored, manifest_target)
+        if task is not None:
+            task.update("items", details=counts)
+        # Terminal events carry a child task ID. Also identify the run that owns the queue row.
+        _emit(on_event, {"type": "batch_item", **outcome, **({"batchTaskId": task.id} if task is not None else {})})
+
     for index, item in enumerate(items):
+        child = task.child() if task is not None else None
+        if child is not None:
+            child.update("items", details={"index": index, "mediaPath": str(item.request.media_path) if item.request else ""})
         if item.preflight_error or item.request is None:
             outcome = {
                 "id": item.item_id,
@@ -94,39 +125,66 @@ def run_batch(
                 "code": item.preflight_code or "batch_item_invalid",
                 "error": item.preflight_error or "Batch item is invalid.",
             }
-            outcomes.append(outcome)
-            _update_manifest(manifest, index, outcome, manifest_path)
-            _emit(on_event, {"type": "batch_item", **outcome})
+            if child is not None:
+                child.finish_if_active("failed")
+                outcome["taskId"] = child.id
+            record(index, outcome)
             continue
         if cancel_event.is_set():
             outcome = {"id": item.item_id, "status": "cancelled", "index": index}
-            outcomes.append(outcome)
-            _update_manifest(manifest, index, outcome, manifest_path)
-            _emit(on_event, {"type": "batch_item", **outcome})
+            if child is not None:
+                child.finish_if_active("cancelled")
+                outcome["taskId"] = child.id
+            record(index, outcome)
             continue
         _emit(on_event, {"type": "batch_item", "id": item.item_id, "index": index, "status": "running"})
+        reviewing = False
+        pipeline_result = None
         aligning = False
         try:
             request = replace(item.request, srt_path=_batch_unique_output_path(item.request.srt_path, reserved, item.request.media_path))
             reserved.update(_artifact_paths(request.srt_path, item.request.media_path))
             item_t0 = time.perf_counter()
-            result = transcribe(request, cancel_event=cancel_event)
             sanitized_plan = _batch_postprocess_plan(request.postprocess_plan or {})
-            has_postprocess = bool(enabled_steps(sanitized_plan))
-            # Word timings only live in the project. Plain SRT keeps the same cue times.
-            if (not request.srt_only or has_postprocess) and request.alignment_model and request.engine.strip().casefold() == "moss":
-                # MOSS writes segment-level output. Other engines already align in the child.
+            active = enabled_steps(sanitized_plan)
+            moss = request.engine.strip().casefold() == "moss"
+            # Plain SRT only contains cue times. Keep progress and the saved plan
+            # consistent with the steps that will actually run.
+            request = replace(request, postprocess_plan=sanitized_plan if active else None,
+                              alignment_model="" if moss and request.srt_only and not active else request.alignment_model)
+            managed = None
+            progress = {}
+            if stage_for_line is not None and on_event is not None:
+                progress["on_event"] = _item_progress(on_event, item.item_id, index, request, stage_for_line)
+            if child is not None:
+                from maw.launcher_task_workflow import ManagedOutput
+
+                managed = ManagedOutput.create(child, request)
+                managed, result = managed.recognize(request, transcribe, **progress)
+            else:
+                result = transcribe(request, cancel_event=cancel_event, **progress)
+            if moss and request.alignment_model:
                 aligning = True
                 if align is None:
                     raise ValueError("批量 MOSS 缺少字词对齐入口。")
                 if cancel_event.is_set():
                     raise TranscriptionCancelledError()
-                result = align(request, result, cancel_event)
-                if cancel_event.is_set():
-                    raise TranscriptionCancelledError()
+                if progress:
+                    _emit(on_event, {"type": "batch_item_stage", "id": item.item_id, "index": index, "stage": "align"})
+                if managed is not None:
+                    result = managed.align_saved(request, result, align)
+                else:
+                    result = align(request, result, cancel_event)
+                    if cancel_event.is_set():
+                        raise TranscriptionCancelledError()
                 aligning = False
             transcription_elapsed = time.perf_counter() - item_t0
-            if has_postprocess:
+            if active:
+                if progress:
+                    _emit(on_event, {"type": "batch_item_stage", "id": item.item_id, "index": index, "stage": "post"})
+                reviewing = sanitized_plan.get("manualReview") is True and any(
+                    step["id"] in _REVIEW_STEPS for step in active
+                )
                 pipeline_result = postprocess(
                     sanitized_plan,
                     media_path=request.media_path,
@@ -138,9 +196,8 @@ def run_batch(
                     cancel_event=cancel_event,
                     llm_settings=request.postprocess_llm_settings,
                     on_event=lambda event: _emit_item_log(on_event, item, index, event),
+                    **({"managed": managed} if managed is not None else {}),
                 )
-            else:
-                pipeline_result = None
             final_srt = getattr(pipeline_result, "srt_path", result.srt_path)
             final_json: Path | None = getattr(pipeline_result, "project_path", result.json_path)
             final_html: Path | None = getattr(pipeline_result, "html_path", result.html_path)
@@ -153,22 +210,32 @@ def run_batch(
                 postprocess_elapsed=(item_total_elapsed - transcription_elapsed) if pipeline_result is not None else None,
                 media_duration=media_duration_seconds(request.media_path, ffprobe_path=ffmpeg_path),
             )
-            if request.srt_only:
-                if final_json is not None:
+            if managed is not None:
+                if pipeline_result is None:
+                    managed.commit(result.json_path, result.srt_path)
+                delivery = child.ledger.snapshot(child.id)
+                outcome = {
+                    "id": item.item_id, "taskId": child.id, "index": index,
+                    "status": "partial" if delivery["state"] == "partial" else "done",
+                    **delivery["result"],
+                }
+            elif request.srt_only:
+                if final_json is not None and not (reviewing and review_requires_project(result.json_path, final_json)):
                     final_json.unlink(missing_ok=True)
+                    final_json = None
                 if final_html:
                     Path(final_html).unlink(missing_ok=True)
-                final_json = None
                 final_html = None
-            outcome = {
-                "id": item.item_id,
-                "status": "done",
-                "index": index,
-                "srtPath": str(final_srt),
-                "jsonPath": str(final_json or ""),
-                "htmlPath": str(final_html or ""),
-                "videoPath": str(final_video or ""),
-            }
+            if managed is None:
+                outcome = {
+                    "id": item.item_id,
+                    "status": "done",
+                    "index": index,
+                    "srtPath": str(final_srt),
+                    "jsonPath": str(final_json or ""),
+                    "htmlPath": str(final_html or ""),
+                    "videoPath": str(final_video or ""),
+                }
             skipped = list(pipeline_result.skipped_steps) if isinstance(pipeline_result, PipelineResult) else []
             fallback = pipeline_result.fallback_batches if isinstance(pipeline_result, PipelineResult) else 0
             if isinstance(pipeline_result, PipelineResult) and pipeline_result.resegment_summary:
@@ -181,10 +248,15 @@ def run_batch(
                     detail += f" 断句 {fallback} 批改用本地规则"
                 if review:
                     directory = pipeline_result.run_directory
-                    outcome.update(reviewRequired=True, postprocessRunDirectory=str(directory))
-                    detail += f" 校对需人工核查，带标记的工程已保留在 {directory.parent.name}/{directory.name}"
+                    outcome["reviewRequired"] = True
+                    if child is None:
+                        outcome["postprocessRunDirectory"] = str(directory)
+                        location = f"{directory.parent.name}/{directory.name}"
+                    else:
+                        location = f"launcher-tasks-v1/work/{child.id}/postprocess"
+                    detail += f" 校对需人工核查，带标记的工程已保留在 {location}"
                 _emit_item_log(on_event, item, index, {"message": f"[后处理] 部分完成，{detail.strip()}，请复核。"})
-        except (TranscriptionCancelledError, LocalRuntimeCancelled, TimestampAlignmentCancelled, PostprocessCancelled):
+        except (TranscriptionCancelledError, LocalRuntimeCancelled, TimestampAlignmentCancelled, PostprocessCancelled, PublicationCancelled):
             outcome = {"id": item.item_id, "status": "cancelled", "index": index}
             cancel_event.set()
         except (
@@ -195,8 +267,17 @@ def run_batch(
             TranscriptionProcessError,
             ValueError,
         ) as error:
+            if reviewing and pipeline_result is None and (
+                isinstance(error, ValueError)
+                or isinstance(error, PostprocessPipelineError) and error.failed_step in _REVIEW_STEPS
+            ):
+                # Do not start a new recognition after an unapproved review.
+                cancel_event.set()
             if aligning:
-                code = "alignment_output_incomplete" if ARTIFACT_PAIR_PARTIAL_PUBLISH in str(error) else file_error_code(error) or "alignment_failed"
+                if ARTIFACT_PAIR_PARTIAL_PUBLISH in str(error):
+                    code = "alignment_workspace_incomplete" if child is not None else "alignment_output_incomplete"
+                else:
+                    code = file_error_code(error) or "alignment_failed"
             elif isinstance(error, PostprocessPipelineError):
                 code = file_error_code(error) or "postprocess_failed"
             else:
@@ -206,25 +287,54 @@ def run_batch(
                 "status": "failed",
                 "index": index,
                 "code": code,
-                "error": redact_asr_text(error, item.request.api_key),
+                "error": "" if code == "alignment_workspace_incomplete" else redact_asr_text(error, item.request.api_key),
             }
-        outcomes.append(outcome)
-        _update_manifest(manifest, index, outcome, manifest_path)
-        _emit(on_event, {"type": "batch_item", **outcome})
+        if child is not None:
+            if outcome["status"] not in {"done", "partial"}:
+                child.finish_if_active(str(outcome["status"]))
+            outcome["taskId"] = child.id
+        record(index, outcome)
         if outcome["status"] == "cancelled":
             for remaining_index in range(index + 1, len(items)):
                 remaining = items[remaining_index]
                 remaining_outcome = {"id": remaining.item_id, "status": "cancelled", "index": remaining_index}
-                outcomes.append(remaining_outcome)
-                _update_manifest(manifest, remaining_index, remaining_outcome, manifest_path)
-                _emit(on_event, {"type": "batch_item", **remaining_outcome})
+                if task is not None:
+                    pending = task.child()
+                    pending.update("items", state="cancelled", details={"index": remaining_index,
+                                   "mediaPath": str(remaining.request.media_path) if remaining.request else ""})
+                    remaining_outcome["taskId"] = pending.id
+                record(remaining_index, remaining_outcome)
             break
     status = "cancelled" if cancel_event.is_set() else "done"
     if any(outcome.get("postprocessStatus") == "partial" for outcome in outcomes):
         manifest["postprocessStatus"] = "partial"
+    if task is not None:
+        status = ("cancelled" if counts["cancelled"]
+                  else "partial" if counts["partial"] or (counts["failed"] and counts["done"])
+                  else "failed" if counts["failed"] else "done")
     manifest["status"] = status
-    manifest["outcomes"] = outcomes
-    _write_manifest(manifest_path, manifest)
+    manifest["outcomes"] = (
+        [{key: value for key, value in outcome.items() if key != "error"} for outcome in outcomes]
+        if task is not None else outcomes
+    )
+    if task is None:
+        _write_manifest(manifest_path, manifest)
+    else:
+        from maw.task_batch_receipt import publish_batch_intent, save_batch_intent
+
+        prepared = False
+        try:
+            intent = save_batch_intent(task, manifest_path, manifest, counts)
+            prepared = True
+            publish_batch_intent(task, intent)
+        except (OSError, ValueError):
+            status = "partial" if counts["done"] or counts["partial"] else ("cancelled" if status == "cancelled" else "failed")
+            task.update("batch-publish" if prepared else "items", state=status, resumable=prepared, details=counts)
+            _emit(on_event, {"type": "batch_done", "status": status, "outcomes": outcomes,
+                             "code": "background_batch_manifest_failed", "manifestPath": ""})
+            return {"status": status, "manifestPath": "", "outcomes": outcomes}
+        task.update("complete", state="succeeded" if status == "done" else status,
+                    details={"manifestPath": str(manifest_path), **counts}, resumable=False)
     summary = {"status": status, "manifestPath": str(manifest_path), "outcomes": outcomes}
     if "postprocessStatus" in manifest:
         summary["postprocessStatus"] = manifest["postprocessStatus"]
@@ -260,11 +370,12 @@ def _batch_unique_output_path(path: Path, reserved: set[Path], media_path: Path 
     return candidate
 
 
-def _update_manifest(manifest: dict[str, object], index: int, outcome: Mapping[str, object], path: Path) -> None:
+def _update_manifest(manifest: dict[str, object], index: int, outcome: Mapping[str, object], path: Path | None) -> None:
     raw_items = manifest["items"]
     assert isinstance(raw_items, list)
     raw_items[index] = {**raw_items[index], **dict(outcome)}
-    _write_manifest(path, manifest)
+    if path is not None:
+        _write_manifest(path, manifest)
 
 
 def _write_manifest(path: Path, manifest: Mapping[str, object]) -> None:
@@ -284,6 +395,32 @@ def _write_manifest(path: Path, manifest: Mapping[str, object]) -> None:
 def _emit(on_event: BatchEvent | None, event: Mapping[str, object]) -> None:
     if on_event is not None:
         on_event(event)
+
+
+def _item_progress(
+    emit: BatchEvent,
+    item_id: str,
+    index: int,
+    request: TranscriptionRequest,
+    stage_for_line: Callable[[str, str], str],
+) -> Callable[[str], None]:
+    """Forward the same named milestones as single transcription, never raw process output."""
+    event = {"type": "batch_item_stage", "id": item_id, "index": index}
+    align = ""
+    if request.alignment_model:
+        align = "after_write" if str(request.engine or "").strip().casefold() == "moss" else "before_cache"
+    emit({**event, "stage": "prepare", "local": request.provider == "local", "align": align,
+          "srtOnly": request.srt_only, "postprocess": bool(request.postprocess_plan)})
+    previous = "prepare"
+
+    def report(line: str) -> None:
+        nonlocal previous
+        stage = stage_for_line(line, request.provider)
+        if stage and stage != previous:
+            previous = stage
+            emit({**event, "stage": stage})
+
+    return report
 
 
 def _emit_item_log(on_event: BatchEvent | None, item: BatchItem, index: int, event: Mapping[str, object]) -> None:

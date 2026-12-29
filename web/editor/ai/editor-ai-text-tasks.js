@@ -22,6 +22,14 @@ import { AsrEditorUtils } from '../../shared/editor-utils.js';
 import { MaweAiPreview } from './editor-ai-preview.js';
 import { MaweAiSettings } from './editor-ai-settings.js';
 import { MaweAiTasks } from './editor-ai-tasks.js';
+import { createCueReader, inspectOperation } from './editor-ai-operations.js';
+import { beginAiPipeline } from './editor-ai-pipeline.js';
+import { submitAiBatch, recordLocalAiChange } from './editor-ai-batch.js';
+import { aiReviewEnabled } from './editor-ai-preferences.js';
+import { hasAiReview } from './editor-ai-review.js';
+
+import { originalDigests } from './editor-ai-drafts.js';
+import { offerTerms } from './editor-ai-review-tools.js';
 
 export let MaweAiTextTasks;
 
@@ -32,6 +40,9 @@ export function initMaweAiTextTasks() {
   const PROMPTS_STORAGE_KEY = 'moy.asr.editor.ai.prompts.v1';
   const TEXT_TASK_KINDS = Object.freeze(['ai-bold', 'ai-translate', 'ai-emoji']);
   const TEXT_TASK_LABELS = Object.freeze({
+    'ai-proofread': 'AI 校对',
+    'ai-terms': '专名统一',
+    'ai-instruct': '选区指令',
     'ai-bold': 'AI 加粗关键词',
     'ai-translate': 'AI 翻译为副字幕',
     'ai-emoji': 'AI Emoji 点缀',
@@ -78,38 +89,38 @@ export function initMaweAiTextTasks() {
 
   // === 提示词设置模态 ===
 
+  const promptFields = {
+    'ai-bold': 'ai-prompt-bold',
+    'ai-translate': 'ai-prompt-translate',
+    'ai-emoji': 'ai-prompt-emoji',
+  };
   function fillPromptsModal() {
-    const map = {
-      'ai-bold': 'ai-prompt-bold',
-      'ai-translate': 'ai-prompt-translate',
-      'ai-emoji': 'ai-prompt-emoji',
-    };
-    for (const [kind, inputId] of Object.entries(map)) {
+    for (const [kind, inputId] of Object.entries(promptFields)) {
       const input = promptInput(inputId);
       if (input) input.value = customPrompts[kind] || '';
     }
   }
 
-
-  function openPromptsModal() {
-    fillPromptsModal();
-    element('ai-prompts-modal')?.classList.add('show');
-    setTimeout(() => element('ai-prompt-bold')?.focus(), 50);
+  function canDiscardPrompts() {
+    const dirty = Object.entries(promptFields).some(([kind, id]) =>
+      (promptInput(id)?.value || '') !== (customPrompts[kind] || ''));
+    return !dirty || window.confirm(MAWE_I18N.translateText('放弃未保存的提示词修改？'));
   }
 
+  const promptsDialog = /** @type {HTMLDialogElement | null} */ (element('ai-prompts-modal'));
+  function openPromptsModal() {
+    if (!promptsDialog || promptsDialog.open) return;
+    fillPromptsModal();
+    promptsDialog.showModal();
+    promptInput('ai-prompt-bold')?.focus();
+  }
 
   function closePromptsModal() {
-    element('ai-prompts-modal')?.classList.remove('show');
+    promptsDialog?.close();
   }
 
-
   function savePromptsFromModal() {
-    const map = {
-      'ai-bold': 'ai-prompt-bold',
-      'ai-translate': 'ai-prompt-translate',
-      'ai-emoji': 'ai-prompt-emoji',
-    };
-    for (const [kind, inputId] of Object.entries(map)) {
+    for (const [kind, inputId] of Object.entries(promptFields)) {
       customPrompts[kind] = String(promptInput(inputId)?.value || '').trim();
     }
     saveCustomPrompts();
@@ -127,7 +138,12 @@ export function initMaweAiTextTasks() {
 
 
   function wirePromptsModal() {
-    element('ai-prompts-cancel')?.addEventListener('click', closePromptsModal);
+    promptsDialog?.addEventListener('cancel', event => {
+      if (!canDiscardPrompts()) event.preventDefault();
+    });
+    element('ai-prompts-cancel')?.addEventListener('click', () => {
+      if (canDiscardPrompts()) closePromptsModal();
+    });
     element('ai-prompts-save')?.addEventListener('click', savePromptsFromModal);
     element('ai-prompts-reset')?.addEventListener('click', resetPromptsFromModal);
   }
@@ -233,58 +249,40 @@ export function initMaweAiTextTasks() {
 
   // === 主字幕文本回写（加粗 / Emoji）===
 
-  function applyMainTextResults(kind, cues, texts, validatePreset = false) {
+  function localTaskId() {
+    const bytes = globalThis.crypto.getRandomValues(new Uint8Array(16));
+    return Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('');
+  }
+
+  function applyMainTextResults(kind, cues, texts, context, scope, validatePreset = false) {
     const label = TEXT_TASK_LABELS[kind] || 'AI 文本任务';
-    const rows = [];
-    let stale = 0;
-    let missing = 0;
-    let unchanged = 0;
-    let invalid = 0;
-    for (const cue of cues) {
-      const newText = typeof texts[cue.id] === 'string' ? texts[cue.id] : '';
-      if (!newText.trim()) { missing += 1; continue; }
-      const segment = locateTaskSegment(cue);
-      if (!segment) { stale += 1; continue; }
-      if (validatePreset && ((kind === 'ai-bold' && !preservesDefaultBold(cue.text, newText))
-        || (kind === 'ai-emoji' && !preservesDefaultEmoji(cue.text, newText)))) { invalid += 1; continue; }
-      if (segment.text === newText) { unchanged += 1; continue; }
-      rows.push({ id: cue.id, segment, text: newText });
-    }
-    if (!rows.length) {
-      const parts = [];
-      if (unchanged) parts.push(`${unchanged} 条已符合目标`);
-      if (stale) parts.push(`${stale} 条在任务期间被修改，已跳过`);
-      if (missing) parts.push(`${missing} 条模型未返回结果`);
-      if (invalid) parts.push(`${invalid} 条结果修改了原文或格式不符，已跳过`);
-      MaweHint.flashHint(parts.length ? `${label}：${parts.join('；')}` : `${label}：没有需要更新的字幕`, 'invalid');
-      return [];
-    }
-    MaweCommands.run(label, (command) => {
-      let staleWordTimings = 0;
-      rows.forEach(({ segment, text }) => {
-        const previousText = segment.text;
-        segment.text = text;
-        segment._dirty = true;
-        const timing = AsrEditorUtils.planWordTimingTextSync(segment, previousText);
-        if (timing?.items) segment.items = timing.items;
-        if (timing?.warn) staleWordTimings += 1;
-      });
-      command.commit({ cueList: true, waveform: 'overlay', preview: 'update' });
-      MaweHistory.updateUndoRedoButtons();
-      const notes = [];
-      if (stale) notes.push(`${stale} 条期间被修改已跳过`);
-      if (missing) notes.push(`${missing} 条模型未返回`);
-      if (unchanged) notes.push(`${unchanged} 条已符合目标`);
-      if (invalid) notes.push(`${invalid} 条结果修改了原文或格式不符，已跳过`);
-      MaweHint.flashHint(
-        `${label}已更新 ${rows.length} 条字幕${notes.length ? `（${notes.join('；')}）` : ''}`,
-        'success',
-      );
-      if (staleWordTimings) {
-        MaweHint.flashHint(`${staleWordTimings} 条字幕的字词时间码文字未随文本更新，请按需检查`, 'warning');
-      }
+    const entries = cues.filter(cue => cue.aiRef && cue.aiCapture && typeof texts[cue.id] === 'string')
+      .map((cue, index) => ({ cue, operation: { id: `i${index}`, action: 'replace_text',
+        target: cue.aiRef, text: texts[cue.id] } }));
+    if (!entries.length) return [];
+    const byId = new Map(entries.map(entry => [entry.operation.id, entry]));
+    const byTarget = new Map(entries.map(entry => [JSON.stringify(entry.operation.target), entry.cue.aiCapture]));
+    const warnings = new Set(entries.filter(entry => inspectOperation(entry.operation, entry.cue.aiCapture)?.reason === 'word_timing_not_synced')
+      .map(entry => entry.operation.id));
+    const batchId = localTaskId();
+    const receipt = submitAiBatch({ batchId, source: 'internal', scope, label, review: false,
+      operations: entries.map(entry => entry.operation),
+      capture: ref => byTarget.get(JSON.stringify(ref)) || null,
+      current: () => taskContextCurrent(context),
+      allowed: op => {
+        const entry = byId.get(op.id);
+        if (!entry || !taskContextCurrent(context) || !locateTaskSegment(entry.cue)) return false;
+        if (!validatePreset) return true;
+        return kind === 'ai-bold' ? preservesDefaultBold(entry.cue.text, op.text)
+          : preservesDefaultEmoji(entry.cue.text, op.text);
+      },
+      done() {},
     });
-    return rows.map(({ id }) => id);
+    if (receipt.status === 'busy') return false;
+    if (receipt.status === 'rejected' || receipt.status === 'cancelled') MaweHint.flashHint('AI 建议未应用，请检查后重试', 'warning');
+    const warningCount = receipt.results.filter(result => result.status === 'applied' && warnings.has(result.id)).length;
+    if (warningCount) MaweHint.flashHint(`${warningCount} 条字幕的字词时间码文字未随文本更新，请按需检查`, 'warning');
+    return receipt.results.filter(result => result.status === 'applied').map(result => byId.get(result.id)?.cue.id).filter(Boolean);
   }
 
 
@@ -349,6 +347,8 @@ export function initMaweAiTextTasks() {
       localMedia: MaweProjectMediaInputs?.currentMediaBlobUrl ?? null,
       projectBindingEpoch: MaweProjectLoad?.projectBindingEpoch,
       projectLoadGeneration: MaweState?.projectLoadGeneration,
+      projectEpoch: MaweState?.projectEpoch,
+      project: MaweBoot.DATA,
     };
   }
 
@@ -377,6 +377,16 @@ export function initMaweAiTextTasks() {
     if (!isCurrent() || !taskContextCurrent(context)) return false;
     if (MaweCuePanelState?.cuePanelUndoPushed) commitCuePanelEdit();
     return taskContextCurrent(context);
+  }
+
+  async function waitForOtherReview(context, isCurrent = () => true, onWait = () => {}) {
+    let notified = false;
+    while (hasAiReview()) {
+      if (!isCurrent() || !taskContextCurrent(context)) return false;
+      if (!notified) { onWait(); notified = true; }
+      await new Promise(resolve => setTimeout(resolve, 150));
+    }
+    return isCurrent() && taskContextCurrent(context);
   }
 
 
@@ -471,9 +481,10 @@ export function initMaweAiTextTasks() {
       else if (!wasEnabled) targetTrack.enabled = true;
       let updated = 0;
       let created = 0;
-      const createdMains = [];
+      const createdMains = [], changes = [];
       for (const row of rows) {
         if (row.kind === 'update') {
+          changes.push({ segment: row.extension, before: row.extension.text, action: 'translate' });
           row.extension.text = row.text;
           if (row.extension.items?.length) delete row.extension.items;
           row.extension._dirty = true;
@@ -497,6 +508,7 @@ export function initMaweAiTextTasks() {
           text: row.text,
           _dirty: true,
         };
+        changes.push({ segment: extension, before: row.main.text, action: 'translate' });
         insertExtensionSegment(targetTrack, extension);
         MaweMultiSubtitleCore.addSubtitleBinding(row.main, extension, targetTrack);
         createdMains.push(row.main);
@@ -506,6 +518,7 @@ export function initMaweAiTextTasks() {
       MaweMultiSubtitleCore.markMultiSubtitleDirty();
       // 未开启双语时本次同时开启了副轨：波形需要整轨重建。
       command.commit({ cueList: true, waveform: wasEnabled ? 'overlay' : 'full' });
+      if (command.record) recordLocalAiChange(command.record, label, targetTrack.id, changes);
       MaweHistory.updateUndoRedoButtons();
       const parts = [];
       if (updated) parts.push(`更新 ${updated} 条`);
@@ -529,8 +542,19 @@ export function initMaweAiTextTasks() {
 
   // === 任务入口 ===
 
-  function runTextTask(kind, targets = [], { targetLanguage = null } = {}) {
-    if (!MaweAiSettings.serverAvailable()) {
+  function resumeDraft(saved) {
+    const track = AsrEditorUtils.getMainTrack(MaweBoot.DATA);
+    const ids = new Map(track.segments.map((segment, index) => [segment.id, index]));
+    const targets = saved.rows.map(row => ids.get(row.id));
+    if (track.id !== saved.track || !targets.every(Number.isInteger)) {
+      throw new Error('原字幕已修改或删除，无法恢复这份草稿。');
+    }
+    return runTextTask(saved.kind, targets, { targetLanguage: saved.language, saved });
+  }
+
+  function runTextTask(kind, targets = [], { targetLanguage = null, instruction = '', saved = null, checkedTexts = null } = {}) {
+    const local = kind === 'ai-terms';
+    if (!local && !MaweAiSettings.serverAvailable()) {
       MaweHint.flashHint('AI 功能仅在本地服务器版编辑器可用（当前通过 file:// 打开）', 'invalid');
       return;
     }
@@ -541,69 +565,162 @@ export function initMaweAiTextTasks() {
       MaweHint.flashHint('选中字幕没有可处理的文本', 'invalid');
       return;
     }
+    let scope;
+    if (kind !== 'ai-translate') {
+      const track = AsrEditorUtils.getMainTrack(MaweBoot.DATA);
+      const readCue = createCueReader();
+      for (const cue of cues) {
+        cue.aiRef = typeof track?.id === 'string' && typeof cue.segmentId === 'string'
+          ? { track_id: track.id, segment_id: cue.segmentId } : null;
+        cue.aiCapture = cue.aiRef ? readCue(cue.aiRef) : null;
+      }
+      scope = { taskId: localTaskId(), snapshotId: localTaskId(), trigger: 'direct',
+        targets: cues.filter(cue => cue.aiCapture).map(cue => cue.aiRef) };
+    }
     const payload = {
       cues: cues.map(({ id, text }) => ({ id, text })),
       lang: kind === 'ai-translate'
         ? (targetLanguage === 'zh' || targetLanguage === 'en' ? targetLanguage : translationTargetLang(cues, extensionTrack))
         : detectTaskLang(cues),
       customPrompt: customPrompts[kind] || null,
+      ...(kind === 'ai-instruct' ? { instruction } : {}),
     };
-    const validatePreset = !payload.customPrompt;
-    const label = TEXT_TASK_LABELS[kind] || 'AI 文本任务';
+    const validatePreset = (saved ? saved.validatePreset : !payload.customPrompt) && ['ai-bold', 'ai-emoji'].includes(kind);
+    // Only the two existing formatting presets can bypass preview. Free-form
+    // changes and proofreading must reach the risk screen even when it is off.
+    const reviewAtStart = saved || !['ai-bold', 'ai-emoji'].includes(kind) || aiReviewEnabled('internal');
+    const label = checkedTexts ? '全盘检查' : TEXT_TASK_LABELS[kind] || 'AI 文本任务';
     const previewLabel = kind !== 'ai-translate' ? label : payload.customPrompt ? 'AI 按提示词翻译为副字幕'
       : payload.lang === 'en' ? 'AI 翻译为英文副字幕' : 'AI 翻译为中文副字幕';
     // 提交时记录工程/媒体绑定：完成时不一致说明上下文已切换，结果整体丢弃（#4）。
     const taskContext = captureTaskContext();
+    const trackId = AsrEditorUtils.getMainTrack(MaweBoot.DATA)?.id;
+    const canRecover = MaweBoot.SERVER_CONFIG?.canSave && trackId && !taskContext.localMedia
+      && cues.length <= 2000 && cues.every(cue => cue.segmentId) && globalThis.crypto?.subtle;
+    const digestTask = canRecover ? originalDigests(cues).catch(() => null) : null;
     let presented = false;
     let expectedTrackId = extensionTrack?.id ?? null;
-    const presentResult = (result) => {
+    const presentResult = async (result, isCurrent = () => true, onWait = () => {}) => {
       if (!taskContextCurrent(taskContext)) return false;
+      if (!await waitForOtherReview(taskContext, isCurrent, onWait)) return false;
+      const originals = await digestTask;
+      if (!taskContextCurrent(taskContext) || !isCurrent()) return false;
+      if (saved && (!originals || saved.extension !== expectedTrackId || saved.rows.length !== cues.length
+        || saved.rows.some(row => originals.get(row.id) !== row.original))) {
+        throw new Error('原字幕、时间或副轨绑定已变化，无法恢复这份草稿。');
+      }
+      const selected = new Map(saved?.rows.map(row => [row.id, row.checked]) || []);
       const texts = result && typeof result.texts === 'object' && result.texts ? result.texts : {};
       const byId = new Map(cues.map((cue) => [cue.id, cue]));
       const translation = kind === 'ai-translate';
-      const rows = cues.map((cue) => ({
+      const rows = cues.filter(cue => !local || typeof texts[cue.id] === 'string').map((cue) => ({
         id: cue.id, index: cue.index, start: cue.segment?.start, end: cue.segment?.end,
         source: cue.text, before: translation ? cue.extension?.text || '' : cue.text,
         after: typeof texts[cue.id] === 'string' ? texts[cue.id] : '',
-        checked: !(translation && cue.extension), translation,
+        checked: selected.get(cue.id) ?? !(translation && cue.extension), translation, restored: Boolean(saved),
+        editable: !translation, screenRisk: kind === 'ai-proofread' || kind === 'ai-instruct',
+        formatPreset: validatePreset && !translation ? kind : null,
       }));
-      const refresh = (currentRows) => currentRows.map((row) => {
+      const refresh = (currentRows, direct = false) => currentRows.map((row) => {
         const cue = byId.get(row.id);
         const track = translation ? MaweMultiSubtitleCore.getActiveExtensionTrack() : null;
         const segment = taskContextCurrent(taskContext) ? locateTaskSegment(cue) : null;
         let reason = '';
         if (!taskContextCurrent(taskContext)) reason = '工程或媒体已切换';
-        else if (!segment) reason = '原字幕已修改或删除';
+        else if (!segment || (checkedTexts && segment.disabled)) reason = '原字幕已修改或删除';
+        else if (!translation && !cue.aiCapture) reason = '字幕缺少稳定标识，无法应用';
         else if (translation && (track?.id ?? null) !== expectedTrackId) reason = '副字幕轨已切换';
         else if (translation && resolveBoundExtension(cue, segment, track).state === 'grouped') reason = '副字幕绑定不适合自动替换';
         else if (translation && resolveBoundExtension(cue, segment, track).state === 'changed') reason = '副字幕或绑定已修改';
         else if (translation && resolveBoundExtension(cue, segment, track).state === 'unbound'
           && overlapsExtension(segment, track?.segments || [])) reason = '副字幕时间范围已占用';
-        else if (!row.after.trim()) reason = '模型未返回有效结果';
-        else if (validatePreset && !translation && ((kind === 'ai-bold' && !preservesDefaultBold(cue.text, row.after))
-          || (kind === 'ai-emoji' && !preservesDefaultEmoji(cue.text, row.after)))) reason = '结果修改了原文或格式不符';
-        else if (row.before === row.after) reason = '没有变化';
-        return { ...row, reason, conflict: Boolean(reason) };
+        const en = MAWE_I18N?.language === 'en';
+        // Direct submissions keep the controller's per-operation skip receipts.
+        // The review dialog also needs these checks before enabling a row.
+        if (!direct && !reason && !translation && row.after.length <= 4000 && row.after.trim()) {
+          const check = inspectOperation({ action: 'replace_text', target: cue.aiRef, text: row.after }, cue.aiCapture);
+          if (check.status === 'conflict' || (check.status === 'invalid' && check.reason !== 'unchanged')) {
+            if (check.reason === 'cleanup_scope_exists') reason = en
+              ? 'This cue has an AI cleanup range.' : '此字幕已有 AI 清理范围，不能改字';
+            else if (check.reason === 'draft_active') reason = en
+              ? 'Finish editing the current draft first.' : '请先完成当前草稿编辑';
+            else reason = en ? 'The cue changed or is unavailable.' : '字幕已变化或不可用';
+          }
+        }
+        const targetConflict = Boolean(reason);
+        if (!targetConflict) {
+          if (!translation && row.after.length > 4000) reason = en
+            ? 'Shorten the suggestion to 4000 characters or fewer.' : '建议超过 4000 字符，请缩短后再应用';
+          else if (!row.after.trim()) reason = '模型未返回有效结果';
+          else if (validatePreset && !translation && ((kind === 'ai-bold' && !preservesDefaultBold(cue.text, row.after))
+            || (kind === 'ai-emoji' && !preservesDefaultEmoji(cue.text, row.after)))) reason = '结果修改了原文或格式不符';
+          else if (row.before === row.after) reason = '没有变化';
+        }
+        return { ...row, reason, conflict: Boolean(reason), draftInvalid: !targetConflict && Boolean(reason) };
       });
-      const apply = async (selectedRows) => {
-        if (!await waitForTaskApply(taskContext)) return [];
-        const valid = refresh(selectedRows).filter((row) => !row.conflict);
+      const apply = async (selectedRows, live = () => true, direct = false) => {
+        if (!await waitForTaskApply(taskContext, live, onWait)) return [];
+        if (!await waitForOtherReview(taskContext, live, onWait)) return [];
+        if (direct && aiReviewEnabled('internal')) return false;
+        const valid = refresh(selectedRows, direct).filter((row) => !row.conflict);
         const selectedCues = valid.map((row) => byId.get(row.id));
         const selectedTexts = Object.fromEntries(valid.map((row) => [row.id, row.after]));
         const done = translation ? applyTranslationResults(selectedCues, selectedTexts)
-          : applyMainTextResults(kind, selectedCues, selectedTexts, validatePreset);
+          : applyMainTextResults(kind, selectedCues, selectedTexts, taskContext, scope, validatePreset);
+        if (done === false) return false;
         if (translation && done.length && expectedTrackId == null) expectedTrackId = MaweMultiSubtitleCore.getActiveExtensionTrack()?.id ?? null;
         return done;
       };
-      if (!MaweAiPreview?.present({ label: previewLabel, rows, refresh, apply })) throw new Error('无法保存 AI 建议，请先处理已有结果');
+      if (!translation && !reviewAtStart && !aiReviewEnabled('internal')) {
+        const applied = await apply(rows, isCurrent, true);
+        if (applied !== false) {
+          if (!applied.length && isCurrent() && taskContextCurrent(taskContext)) {
+            MaweHint.flashHint(`${label}：没有可应用的建议`, 'invalid');
+          }
+          presented = true;
+          return taskContextCurrent(taskContext);
+        }
+      }
+      const draft = originals && {
+        resumed: Boolean(saved),
+        capture(remaining) {
+          return { kind, track: trackId, extension: expectedTrackId, validatePreset, language: payload.lang,
+            rows: remaining.map(row => ({ id: row.id, after: row.after, checked: Boolean(row.checked), original: originals.get(row.id) })) };
+        },
+      };
+      if (!MaweAiPreview?.present({ label: previewLabel, rows, refresh, apply, draft })) throw new Error('无法保存 AI 建议，请先处理已有结果');
       presented = true;
       return true;
     };
+    // Review a finished full check without a second model call.
+    if (checkedTexts) {
+      return presentResult({ texts: checkedTexts }).then(accepted => {
+        if (accepted) MaweAiPreview.open();
+        return accepted;
+      });
+    }
+    if (saved) {
+      const texts = Object.fromEntries(saved.rows.map(row => [row.id, row.after]));
+      return presentResult({ texts }).then(accepted => {
+        if (!accepted) throw new Error('工程或媒体已切换');
+        MaweAiPreview.open();
+      });
+    }
+    if (local) {
+      offerTerms(cues.map(cue => ({ id: cue.id, before: cue.text, after: cue.text, editable: true })), async edits => {
+        try {
+          const texts = Object.fromEntries(edits.map(({ row, value }) => [row.id, value]));
+          if (await presentResult({ texts })) MaweAiPreview.open();
+          else MaweHint.flashHint('工程或媒体已切换，已丢弃本次 AI 结果', 'warning');
+        } catch (error) { MaweHint.flashHint(error.message, 'warning'); }
+      });
+      return;
+    }
     MaweAiTasks.begin(kind, payload, label, {
-      beforeComplete: (_isCurrent, result) => presentResult(result),
+      beforeComplete: (isCurrent, result, onWait) => presentResult(result, isCurrent, onWait),
     }).then(
-      (result) => {
-        if (!presented && !presentResult(result)) MaweHint.flashHint('工程或媒体已切换，已丢弃本次 AI 结果', 'warning');
+      async (result) => {
+        if (!presented && !await presentResult(result)) MaweHint.flashHint('工程或媒体已切换，已丢弃本次 AI 结果', 'warning');
       },
       (error) => MaweHint.flashHint(error.message || 'AI 任务失败', 'invalid'),
     );
@@ -612,7 +729,8 @@ export function initMaweAiTextTasks() {
 
 
   MaweAiTextTasks = Object.freeze({
-    runTextTask,
+    runTextTask, resumeDraft,
+    beginPipeline(options) { return beginAiPipeline(options); },
     openPromptsModal,
     collectTaskCues,
     detectTaskLang,

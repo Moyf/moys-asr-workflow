@@ -3392,7 +3392,8 @@ class MediaToolTests(CompactContainerAssertions, unittest.TestCase):
         self.assertIn("-select_streams", command)
         self.assertIn("a", command)
         self.assertIn(
-            "stream=index,codec_name,channels,sample_rate:stream_tags=language,title,name,handler_name:stream_disposition=default",
+            "stream=index,codec_name,channels,sample_rate,codec_type,width,height,duration"
+            ":stream_tags=language,title,name,handler_name:stream_disposition=default,attached_pic:format=duration",
             command,
         )
         self.assertIn(str(self.media.resolve()), command)

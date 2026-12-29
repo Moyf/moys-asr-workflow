@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { cleanupTempDir, disableOnboarding, findFreePort, generateWav, makeTempDir, startServer } from './helpers.mjs';
 
@@ -139,4 +139,57 @@ test('cancelling or dropping damaged media keeps the current source and its feed
   await expect(page.locator('#media-name')).toHaveText('startup.mp4');
   expect(await page.evaluate(() => MaweBoot.DATA.browser_media_reference)).toEqual({ needs_relink: true });
   expect(await page.evaluate(() => window.mediaSuccessHistory)).toEqual([startupMessage]);
+});
+
+test('WebView media path follows same-name drops and picks through save and reopen', async ({ page }) => {
+  const first = join(dir, 'replacement.wav');
+  const folder = join(dir, '素材 2');
+  mkdirSync(folder);
+  const second = join(folder, 'replacement.wav');
+  writeFileSync(second, Buffer.from(replacement, 'base64'));
+  const url = new URL(server.url);
+  url.searchParams.set('maw-webview', '1');
+  await page.goto(url.href);
+  await expect(mediaSuccesses(page)).toHaveText([startupMessage]);
+  await page.evaluate(paths => {
+    window.copies = [];
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText: async text => { window.copies.push(text); } },
+    });
+    const host = new EventTarget();
+    host.postMessageWithAdditionalObjects = (message, [file]) => {
+      if (message !== 'FilesDropped' || !(file instanceof File)) return;
+      const path = paths.shift();
+      setTimeout(() => host.dispatchEvent(new MessageEvent('message', { data: {
+        type: 'mawe-media-file', name: file.name, path, size: file.size, lastModified: file.lastModified,
+      } })), 25);
+    };
+    window.chrome ??= {};
+    window.chrome.webview = host;
+  }, [first, second]);
+  const title = page.locator('#media-name');
+  await dropWav(page);
+  await expect(title).toHaveText('replacement.wav');
+  await expect(title).toHaveAttribute('data-title', '点击复制媒体完整路径');
+  await title.click();
+  await page.locator('#load-media-file').setInputFiles(second);
+  await expect.poll(() => page.evaluate(() => MaweBoot.DATA.media)).toBe(second);
+  await expect(title).toHaveAttribute('data-title', '点击复制媒体完整路径');
+  await title.click();
+  expect(await page.evaluate(() => window.copies)).toEqual([first, second]);
+
+  await page.keyboard.press('Control+s');
+  await expect(page.locator('#project-filename')).toHaveValue('replacement_v2.mosp');
+  await page.locator('#project-filename').press('Enter');
+  await expect.poll(() => page.evaluate(() => MaweServerSave.requiresMigrationSaveAs)).toBe(false);
+  const saved = join(dir, 'replacement_v2.mosp');
+  expect(JSON.parse(readFileSync(saved, 'utf8')).media).toBe(second);
+  await server.stop();
+  server = await startServer(saved, null, await findFreePort());
+  await page.goto(server.url);
+  await expect(title).toHaveText('replacement.wav');
+  await expect.poll(() => page.evaluate(() => MaweBoot.SERVER_CONFIG.autoLoadedMediaPath)).toBe(second);
+  expect(await page.evaluate(() => MaweBoot.DATA.media)).toBe(second);
+  expect(await page.evaluate(() => MaweProjectSave.saveCurrentProject())).toBe(true);
+  expect(JSON.parse(readFileSync(saved, 'utf8')).media).toBe(second);
 });

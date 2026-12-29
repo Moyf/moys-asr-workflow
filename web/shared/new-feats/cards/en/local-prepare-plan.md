@@ -1,10 +1,10 @@
 ---
-action: Show entry
+action: Open settings
 ---
 
 # Check what a local model needs
 
-In **Transcribe**, open **All settings** and choose **Local models (Beta)** as the recognition source, then select a model. In **Settings → AI models → Local recognition models**, expand **Preparation checklist**.
+In **Settings → Local ASR models**, choose the model to check and expand **Preparation checklist**. Your current transcription source stays the same.
 
 Review what’s missing and where it will go. Choose **Prepare and verify** when ready. You can cancel and check again later.
 

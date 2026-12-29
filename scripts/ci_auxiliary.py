@@ -43,10 +43,12 @@ def write_plan(plan: dict, output: Path) -> None:
     # A job already uses two Playwright workers. Keep a pair in one job.
     groups = [specs] if specs else []
     if len(specs) > 2:
-        # Two jobs timed out at 79 and 62 files (#507, #596). Four cut
-        # their largest groups from 645/669 to 443/379 cases respectively.
-        # At 158 files (#577), six cut the largest group from 553 to 363.
-        count = 6 if len(specs) >= 150 else 4 if len(specs) >= 60 else 2
+        # Two jobs timed out at 47, 62 and 79 files (#699, #596, #507).
+        # Four still timed out at 421/451 on the 54-file follow-up (#699).
+        # Five reduce that maximum to 327 without dropping any cases.
+        # With six jobs for 176 files (#693), the largest group timed out
+        # at 480/486. Ten jobs bring the largest group down to 359 cases.
+        count = 10 if len(specs) >= 150 else 5 if len(specs) >= 47 else 2
         groups = [specs[index::count] for index in range(count)]
     plan = {**plan, 'browser_file_groups': groups}
     output.parent.mkdir(parents=True, exist_ok=True)

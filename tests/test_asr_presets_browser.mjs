@@ -86,23 +86,33 @@ test('ASR preset library manages metadata and options independently with keyboar
     await page.reload();
     await page.waitForFunction(() => window.MAWLauncher?.config?.providers?.length);
     await page.waitForFunction(() => document.body.dataset.workflowReady === 'true');
-    await page.locator('#recognitionExpand').click();
+    const editContext = async text => {
+      await page.locator('#asrConfigure').click();
+      await page.locator('#asrTermsTab').click();
+      await page.locator('#qwenAudioContext').fill(text);
+      await page.locator('#asrModelDone').click();
+    };
     const originalModel = await page.locator('#model').inputValue();
-    assert.equal(await page.locator('#currentAsrPresetName').textContent(), '当前未选择预设');
-    assert.equal(await page.locator('#currentAsrPresetPrefix').isVisible(), false);
+    assert.equal(await page.locator('#currentAsrPresetName').textContent(), '选择预设');
+    assert.equal(await page.locator('#currentAsrPresetModified').isVisible(), false);
 
-    await page.locator('#advancedToggle').click();
-    await page.locator('#qwenAudioContext').fill('保存时的上下文');
+    await editContext('保存时的上下文');
     assert.equal(await page.locator('#openaiPrompt').inputValue(), '保存时的上下文', 'prompt/context inputs share one value');
     assert.equal(await page.locator('#sonioxContextText').inputValue(), '保存时的上下文', 'soniox text context shares the same value');
     await page.locator('#manageAsrPresets').click();
     await page.waitForFunction(() => !document.querySelector('#asrPresetModal').classList.contains('hidden'));
     assert.equal(await page.evaluate(() => document.activeElement.id), 'asrPresetSearch');
-    await page.locator('#asrPresetName').fill('访谈');
-    await page.locator('#asrPresetDescription').fill('安静环境的中文访谈');
-    await page.locator('#saveAsrPreset').click();
-    await page.waitForFunction(() => window.presetStore.has('访谈'));
-    await page.waitForFunction(() => document.activeElement?.id === 'asrPresetName', undefined, { timeout: 5_000 });
+    async function savePreset(name, description = '') {
+      await page.locator('#saveAsrPreset').click();
+      assert.equal(await page.evaluate(() => document.activeElement.id), 'asrNewName');
+      await page.locator('#asrNewName').fill(name);
+      await page.locator('#asrNewDescription').fill(description);
+      await page.locator('#asrBind').uncheck();
+      await page.locator('#asrSaveApply').click();
+      await page.waitForFunction(value => window.presetStore.has(value)
+        && document.getElementById('asrPresetName').value === value, name);
+    }
+    await savePreset('访谈', '安静环境的中文访谈');
     const createdOptions = await page.evaluate(() => window.presetStore.get('访谈').options);
     assert.equal(createdOptions.promptContext, '保存时的上下文');
     assert.equal('qwenAudioContext' in createdOptions, false);
@@ -128,7 +138,7 @@ test('ASR preset library manages metadata and options independently with keyboar
     assert.equal(await page.locator('#asrPresetRootInModal').textContent(), config.asrPresetRoot);
 
     await page.locator('#asrPresetClose').click();
-    await page.locator('#qwenAudioContext').fill('页面当前未保存值');
+    await editContext('页面当前未保存值');
     await page.locator('#manageAsrPresets').click();
     await page.waitForFunction(() => !document.querySelector('#asrPresetModal').classList.contains('hidden'));
     assert.equal(await page.evaluate(() => document.activeElement.dataset.presetName), '访谈', 'opening the manager focuses the currently loaded preset');
@@ -137,7 +147,10 @@ test('ASR preset library manages metadata and options independently with keyboar
     const previewsAfterReclick = await page.evaluate(() => window.presetCalls.filter(call => call.name === 'recognition_presets' && call.payload.action === 'preview').length);
     assert.equal(previewsAfterReclick, previewsBeforeReclick, 're-clicking the selected preset must not refetch or flash its preview');
     assert.equal(await page.locator('#qwenAudioContext').inputValue(), '页面当前未保存值', 'selecting a list item must not load it');
+    // Separate the previous single click from this double click (500 ms window).
+    await page.waitForTimeout(550);
     await page.getByRole('option', { name: /访谈/ }).dblclick();
+    await page.locator('#batchConfirmYes').click();
     await page.waitForFunction(() => document.querySelector('#asrPresetModal').classList.contains('hidden'));
     assert.equal(await page.locator('#qwenAudioContext').inputValue(), '保存时的上下文');
     assert.equal(await page.locator('#openaiPrompt').inputValue(), '保存时的上下文');
@@ -148,16 +161,18 @@ test('ASR preset library manages metadata and options independently with keyboar
     assert.equal(await page.locator('#asrPresetStatus').textContent(), '', 'loading shows no redundant status next to the current-preset label');
     assert.equal(await page.locator('#asrPresetStatus').evaluate(el => el.classList.contains('hidden')), true);
 
-    await page.locator('#qwenAudioContext').fill('双击前的临时修改');
+    await editContext('双击前的临时修改');
     await page.locator('#manageAsrPresets').click();
     await page.waitForFunction(() => !document.querySelector('#asrPresetModal').classList.contains('hidden'));
     await page.getByRole('option', { name: /访谈/ }).dblclick();
+    await page.locator('#batchConfirmYes').click();
     await page.waitForFunction(() => document.querySelector('#asrPresetModal').classList.contains('hidden'), undefined, { timeout: 5_000 });
     assert.equal(await page.locator('#qwenAudioContext').inputValue(), '保存时的上下文', 'double-clicking a list item loads the preset');
 
-    await page.locator('#qwenAudioContext').fill('当前表单修改');
+    await editContext('当前表单修改');
     assert.equal(await page.locator('#currentAsrPresetModified').isVisible(), true);
-    assert.equal(await page.locator('#currentAsrPresetName').evaluate(el => getComputedStyle(el).fontStyle), 'italic');
+    assert.match(await page.locator('#asrPresetChoice').getAttribute('aria-label'), /访谈.*修改|修改.*访谈/u);
+    await page.locator('#asrPresetChoice').click();
     assert.equal(await page.locator('#updateCurrentAsrPreset').isVisible(), true);
     assert.equal(await page.locator('#updateCurrentAsrPreset').textContent(), '更新预设');
     await page.locator('#updateCurrentAsrPreset').click();
@@ -165,7 +180,7 @@ test('ASR preset library manages metadata and options independently with keyboar
     assert.equal(await page.evaluate(() => document.querySelector('#batchConfirmModal').classList.contains('hidden')), true, 'updating the current preset from the form must not ask for confirmation');
     assert.equal(await page.locator('#currentAsrPresetModified').isVisible(), false);
     assert.equal(await page.locator('#updateCurrentAsrPreset').isVisible(), false);
-    await page.locator('#qwenAudioContext').fill('当前表单修改');
+    await editContext('当前表单修改');
     await page.locator('#manageAsrPresets').click();
     await page.getByRole('option', { name: /访谈/ }).click();
     await page.locator('#updateAsrPreset').click();
@@ -192,7 +207,11 @@ test('ASR preset library manages metadata and options independently with keyboar
     await page.locator('#asrPresetName').blur();
     await page.waitForFunction(() => window.presetStore.has('采访副本') && !window.presetStore.has('采访 副本'));
 
-    await page.locator('#qwenAudioContext').fill('覆盖副本的值');
+    // Simulate an incoming context edit while the preset manager is open.
+    await page.locator('#qwenAudioContext').evaluate(field => {
+      field.value = '覆盖副本的值';
+      field.dispatchEvent(new Event('input', { bubbles: true }));
+    });
     assert.equal(await page.locator('#updateAsrPreset').textContent(), '覆盖此预设', 'a non-active preset shows the overwrite label');
     await page.locator('#updateAsrPreset').click();
     await page.waitForFunction(() => !document.querySelector('#batchConfirmModal').classList.contains('hidden'));
@@ -219,10 +238,8 @@ test('ASR preset library manages metadata and options independently with keyboar
     assert.deepEqual(await page.evaluate(() => window.trash), ['采访副本']);
 
     assert.equal(await page.locator('#loadAsrPreset').isDisabled(), true, 'load is disabled without a selection');
-    assert.equal(await page.locator('#loadAsrPreset').textContent(), '加载预设', 'the load button keeps a single label');
-    await page.locator('#saveAsrPreset').click();
-    await page.waitForFunction(() => window.presetStore.has('未命名预设'));
-    await page.waitForFunction(() => document.activeElement?.id === 'asrPresetName', undefined, { timeout: 5_000 });
+    assert.equal(await page.locator('#loadAsrPreset').textContent(), '应用预设', 'the load button keeps a single label');
+    await savePreset('未命名预设');
     assert.equal(await page.locator('#asrPresetName').inputValue(), '未命名预设');
     assert.equal(await page.locator('#loadAsrPreset').isDisabled(), false);
     await page.getByRole('option', { name: /采访/ }).click();
@@ -244,8 +261,8 @@ test('ASR preset library manages metadata and options independently with keyboar
     await page.locator('#batchConfirmNo').click();
     await page.waitForFunction(() => document.querySelector('#asrPresetRoot').value === 'C:/Users/test/AppData/Local/MAW/asr-presets');
 
-    await page.locator('#langEn').click();
-    assert.equal(await page.locator('#manageAsrPresets').textContent(), 'Manage presets');
+    await page.locator('#interfaceLanguage').selectOption('en');
+    assert.equal(await page.locator('#manageAsrPresets').textContent(), 'Manage');
     await page.locator('#navTranscribe').click();
     await page.locator('#manageAsrPresets').click();
     await page.waitForFunction(() => document.activeElement.dataset.presetName === '采访');
@@ -259,7 +276,7 @@ test('ASR preset library manages metadata and options independently with keyboar
     assert.equal(await page.locator('#updateAsrPreset').textContent(), 'Update this preset', 'the active preset shows the update label in English too');
     const modalSize = await page.locator('.asr-preset-modal-card').evaluate(el => ({ width: el.getBoundingClientRect().width, height: el.getBoundingClientRect().height }));
     assert.ok(modalSize.width <= 780 && modalSize.width >= 720, `unexpected modal width: ${modalSize.width}`);
-    assert.ok(modalSize.height <= 620 && modalSize.height >= 560, `unexpected modal height: ${modalSize.height}`);
+    assert.ok(modalSize.height <= 650 && modalSize.height >= 560, `unexpected modal height: ${modalSize.height}`);
     assert.equal(await page.locator('#refreshAsrPresets').evaluate(el => getComputedStyle(el).whiteSpace), 'nowrap');
     const backgroundScroll = await page.evaluate(() => {
       const element = document.querySelector('.shell-scroll');

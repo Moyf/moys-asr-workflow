@@ -1,3 +1,4 @@
+import { migrateCueStyles, compactCueStyles } from './cue-styles.js';
 import { selectTracks } from './track-policy.js';
 // The only project-level subtitle model. Legacy containers are accepted solely
 // by importProject; consumers receive track entities from one canonical tree.
@@ -171,8 +172,12 @@ export function createUtilsModule() {
           if (!Array.isArray(value.text) || value.text.length > 110) invalid();
           else for (const step of value.text) {
             if (!object(step) || typeof step.type !== 'string' || step.type.length > 32 || (own(step, 'enabled') && !bool(step.enabled))) { invalid(); continue; }
-            if (['trim', 'capitalize', 'convertChineseNumbers', 'stripMarkdown'].includes(step.type)) continue;
-            if (step.type === 'replace') {
+            if (['trim', 'capitalize', 'convertChineseNumbers', 'stripMarkdown', 'collapseSpaces'].includes(step.type)) continue;
+            if (step.type === 'spaceChineseEnglish') {
+              if (!bool(step.letters) || !bool(step.numbers)) invalid();
+            } else if (step.type === 'punctuationWidth') {
+              if (!['full', 'half'].includes(step.direction)) invalid();
+            } else if (step.type === 'replace') {
               if (!text(step.find) || !text(step.replacement) || !bool(step.regex) || !bool(step.caseSensitive)) invalid();
             } else if (step.type === 'wrap') {
               if (!Array.isArray(step.wraps) || step.wraps.length > 100) invalid();
@@ -278,6 +283,32 @@ export function createUtilsModule() {
       if (value !== id(value)) return error(path, 'must not have surrounding whitespace');
       return null;
     };
+    const cueIds = new Set();
+    if (own(project, 'cue_styles')) {
+      if (!Array.isArray(project.cue_styles)) return error('$.cue_styles', 'must be an array');
+      for (const [i, entry] of project.cue_styles.entries()) {
+        const path = `$.cue_styles[${i}]`;
+        if (!object(entry)) return error(path, 'must be an object');
+        const invalid = identifierError(entry.id, path + '.id');
+        if (invalid) return invalid;
+        if (cueIds.has(entry.id)) return error(path + '.id', 'must be a unique style ID');
+        cueIds.add(entry.id);
+        if (!object(entry.style)) return error(path + '.style', 'must be an object');
+        if (own(entry, 'library_id')) {
+          const invalidLibrary = identifierError(entry.library_id, path + '.library_id');
+          if (invalidLibrary) return invalidLibrary;
+        }
+      }
+    }
+    for (const [i, track] of tracks.entries()) {
+      if (!Array.isArray(track?.segments)) continue;
+      for (const [j, cue] of track.segments.entries()) {
+        if (!object(cue) || !own(cue, 'cue_style_id')) continue;
+        const path = `$.tracks[${i}].segments[${j}]`;
+        if (own(cue, 'assStyle')) return error(path + '.assStyle', 'cannot coexist with cue_style_id');
+        if (!cueIds.has(cue.cue_style_id)) return error(path + '.cue_style_id', 'must reference an existing cue style');
+      }
+    }
     if (own(project, 'styles')) {
       if (!Array.isArray(project.styles)) return error('$.styles', 'must be an array');
       for (const [index, style] of project.styles.entries()) {
@@ -348,6 +379,14 @@ export function createUtilsModule() {
       if (getTracksByRole(project, 'secondary').length && !own(bilingual, 'active_track_id')) add('$.bilingual.active_track_id', 'must reference a secondary track');
     }
     const bindings = project.bindings;
+    // Track and cue IDs have passed structural validation. Index only tracks
+    // referenced by a binding, and keep the index local to this validation.
+    const cuesByTrack = new Map();
+    function bindingEndpoint(track, segmentId) {
+      if (!track) return null;
+      if (!cuesByTrack.has(track)) cuesByTrack.set(track, new Map(track.segments.map(cue => [cue.id, cue])));
+      return cuesByTrack.get(track).get(segmentId);
+    }
     const bindingIds = new Set();
     const sources = new Set();
     const targets = new Set();
@@ -368,7 +407,7 @@ export function createUtilsModule() {
       for (const [side, track] of [['source', source], ['target', target]]) {
         const ref = binding[side];
         if (!object(ref)) { add(`${path}.${side}`, 'must be a cue reference'); endpoints.push(null); continue; }
-        const segment = Array.isArray(track?.segments) ? track.segments.find(cue => cue?.id === ref.segment_id) : null;
+        const segment = bindingEndpoint(track, ref.segment_id);
         if (!segment) add(`${path}.${side}.segment_id`, 'must reference an existing cue in the endpoint track');
         endpoints.push(segment);
       }
@@ -388,6 +427,7 @@ export function createUtilsModule() {
   }
 
   function changesBetween(before, after, path = '$') {
+    if (before === after) return [];
     if (object(before) && object(after)) {
       return [...new Set([...Object.keys(before), ...Object.keys(after)])].sort().flatMap(key => {
         const child = `${path}.${key}`;
@@ -649,17 +689,28 @@ export function createUtilsModule() {
     return project;
   }
 
+  function requiresProjectMigrationSaveAs(raw) {
+    return raw?.schema !== PROJECT_TRACKS_SCHEMA || !Array.isArray(raw.speakers)
+      || (Array.isArray(raw.tracks) && raw.tracks.some(track => Array.isArray(track?.segments)
+        && track.segments.some(cue => object(cue) && own(cue, 'assStyle'))));
+  }
+
   function importProject(raw) {
     if (!object(raw)) fail('$', 'must be an object');
     if (own(raw, 'schema') && raw.schema !== PROJECT_TRACKS_SCHEMA && !LEGACY_SCHEMAS.has(raw.schema)) fail('$.schema', 'unsupported project schema');
     const candidate = raw.schema === PROJECT_TRACKS_SCHEMA ? clone(raw) : migrateLegacy(raw);
     const structural = validateTracksProject(candidate, { skipSpeakers: !own(candidate, 'speakers') });
     if (!structural.ok) throw new ProjectTracksError(structural.errors);
-    let project;
-    try { project = upgradeProjectSpeakers(candidate); }
-    catch (error) { throw new ProjectTracksError([{ path: error.path || '$.speakers', message: error.message }]); }
-    const result = validateTracksProject(project);
-    if (!result.ok) throw new ProjectTracksError(result.errors);
+    // A speaker-aware input is already a detached and fully validated tree.
+    // Only legacy speaker migration produces another project to validate.
+    let project = candidate;
+    if (!own(candidate, 'speakers')) {
+      try { project = upgradeProjectSpeakers(candidate); }
+      catch (error) { throw new ProjectTracksError([{ path: error.path || '$.speakers', message: error.message }]); }
+      const result = validateTracksProject(project);
+      if (!result.ok) throw new ProjectTracksError(result.errors);
+    }
+    migrateCueStyles(project);
     let changes = changesBetween(raw, project);
     const afterBindings = new Set(project.bindings.map(binding => binding.id));
     if (raw.schema !== PROJECT_TRACKS_SCHEMA && candidate.bindings.some(binding => !afterBindings.has(binding.id))) {
@@ -697,21 +748,35 @@ export function createUtilsModule() {
     for (const [field, value] of Object.entries({ bindings: [], bilingual: { display_mode: 'both' }, subtitle_groups: { next_id: 1, color: [], sticker: [] } })) if (!own(project, field)) project[field] = value;
     return importProject(project).project;
   }
+  // The read-only projection can be serialized immediately. Callers retaining
+  // a snapshot receive a detached JSON tree through snapshotProjectContent.
+  function projectContentFields(project) {
+    const fields = { ...project };
+    for (const field of CACHE_FIELDS) delete fields[field];
+    delete fields._dirty;
+    if (Array.isArray(fields.tracks)) fields.tracks = fields.tracks.map(track => {
+      const clean = { ...track };
+      delete clean._dirty;
+      clean.segments = track.segments.map(segment => {
+        // Compaction may rewrite a reference. Never change a live cue during checkpointing.
+        if (!own(segment, '_dirty') && segment.items !== null && !segment.cue_style_id) return segment;
+        const cue = { ...segment };
+        delete cue._dirty;
+        if (cue.items === null) delete cue.items;
+        return cue;
+      });
+      return clean;
+    });
+    compactCueStyles(fields);
+    return fields;
+  }
   function snapshotProjectContent(project) {
-    const snapshot = clone(project);
-    for (const field of CACHE_FIELDS) delete snapshot[field];
-    delete snapshot._dirty;
-    for (const track of projectTracks(snapshot)) delete track._dirty;
-    for (const segment of iterSegments(snapshot)) {
-      delete segment._dirty;
-      if (segment.items === null) delete segment.items;
-    }
-    return snapshot;
+    return clone(projectContentFields(project));
   }
   function selectSubtitleTracks(project, { subtitleTracks = 'main', includeOverlay = true, surface = 'export' } = {}) {
     return selectTracks(project, subtitleTracks, surface, { includeOverlay });
   }
   return Object.freeze({ PROJECT_TRACKS_SCHEMA, ProjectTracksError, importProject, migrateProjectTracks, makeProject,
-    validateTracksProject, getTrack, getTracksByRole, getMainTrack, getExtensionTrack, getOverlayTrack,
-    projectTracks, iterSegments, snapshotProjectContent, selectSubtitleTracks });
+    requiresProjectMigrationSaveAs, validateTracksProject, getTrack, getTracksByRole, getMainTrack, getExtensionTrack, getOverlayTrack,
+    projectTracks, iterSegments, projectContentFields, snapshotProjectContent, selectSubtitleTracks });
 }

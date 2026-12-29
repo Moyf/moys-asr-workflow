@@ -7,8 +7,14 @@ import signal
 import subprocess
 import sys
 import time
+from contextvars import ContextVar
 from pathlib import Path
-from typing import Any
+from typing import Any, BinaryIO
+
+
+# Bound only by the Launcher worker. Standalone runtime copies must not import
+# the Launcher journal, its publication logic or the batch report verifier.
+SUBPROCESS_LEASE: ContextVar[BinaryIO | None] = ContextVar("maw_subprocess_lease", default=None)
 
 
 def asset_path(relative: str) -> Path:
@@ -70,6 +76,10 @@ def process_group_kwargs() -> dict[str, object]:
 
 def popen_process_tree(*args: Any, **kwargs: Any) -> subprocess.Popen[Any]:
     """Start a child and remember only process groups created by this call."""
+    if os.name == "posix" and (lease := SUBPROCESS_LEASE.get()) is not None:
+        # A managed child keeps admission leased if its Launcher dies.
+        # Windows uses the existing process Job below.
+        kwargs["pass_fds"] = tuple(kwargs.get("pass_fds", ())) + (lease.fileno(),)
     process = subprocess.Popen(*args, **kwargs)
     if sys.platform != "win32" and (
         kwargs.get("start_new_session") is True or kwargs.get("process_group") == 0
@@ -329,35 +339,3 @@ def _terminate_posix_group(process: subprocess.Popen[Any], group: int, timeout: 
     else:
         process.wait(timeout=timeout)
     setattr(process, "_maw_process_group_id", None)
-
-
-DWMWA_USE_IMMERSIVE_DARK_MODE = 20  # Windows 10 20H1+ / Windows 11
-DWMWA_USE_IMMERSIVE_DARK_MODE_LEGACY = 19  # Windows 10 1809-1909
-
-
-def apply_dark_title_bar(window_title: str) -> bool:
-    """Best effort: switch a top-level window's native title bar to dark mode (Windows only)."""
-    if sys.platform != "win32":
-        return False
-    import ctypes
-    from ctypes import wintypes
-
-    try:
-        find_window = ctypes.windll.user32.FindWindowW
-        find_window.restype = wintypes.HWND
-        hwnd = find_window(None, window_title)
-        if not hwnd:
-            return False
-        enabled = wintypes.BOOL(True)
-        for attribute in (DWMWA_USE_IMMERSIVE_DARK_MODE, DWMWA_USE_IMMERSIVE_DARK_MODE_LEGACY):
-            result = ctypes.windll.dwmapi.DwmSetWindowAttribute(
-                wintypes.HWND(hwnd),
-                wintypes.DWORD(attribute),
-                ctypes.byref(enabled),
-                wintypes.DWORD(ctypes.sizeof(enabled)),
-            )
-            if result == 0:  # S_OK
-                return True
-        return False
-    except (AttributeError, OSError):
-        return False

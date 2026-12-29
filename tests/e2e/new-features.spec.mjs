@@ -396,8 +396,8 @@ test('Launcher cards reveal the right source and update controls without trigger
   await expect(dialog(page)).toBeVisible();
   await page.keyboard.press('Escape');
   for (const [card, id] of [
-    ['sample-project', 'navProjects'], ['test-and-save-key', 'recognitionExpand'],
-    ['local-prepare-plan', 'recognitionExpand'], ['launcher-updates', 'launcherCheckUpdates'],
+    ['sample-project', 'navProjects'], ['test-and-save-key', 'asrConfigure'],
+    ['local-prepare-plan', 'localPlanSummary'], ['launcher-updates', 'launcherCheckUpdates'],
   ]) {
     const target = page.locator('#' + id);
     await target.evaluate(el => el.addEventListener('click', () => el.dataset.testActivated = 'yes'));
@@ -405,7 +405,11 @@ test('Launcher cards reveal the right source and update controls without trigger
     await dialog(page).getByRole('button', { name: '全部新功能', exact: true }).click();
     await dialog(page).locator(`[data-feature-row="${card}"]`).click();
     await dialog(page).locator('.maw-feature-primary').click();
-    if (card === 'launcher-updates') {
+    if (card === 'local-prepare-plan' || card === 'launcher-updates') {
+      if (card === 'local-prepare-plan') {
+        await expect(page.locator('#localPreparePlan')).not.toHaveAttribute('open');
+        await expect(page.locator('#asrModelSheet')).toBeHidden();
+      }
       await expect(page.locator('#pageSettings')).toBeVisible();
       await expect(target).toBeFocused();
     } else {
@@ -415,13 +419,15 @@ test('Launcher cards reveal the right source and update controls without trigger
   }
 });
 
-test('Launcher locates a visible sample and key test without opening a project or sending a probe', async ({ page }) => {
+test('Launcher locates a sample and the key configuration entry without opening a project or sending a probe', async ({ page }) => {
   await page.goto(new URL('../../web/launcher/index.html', import.meta.url).href);
   await completeStaticLauncherDiscovery(page);
   await expect(dialog(page)).toBeVisible();
   await page.keyboard.press('Escape');
-  for (const [card, id] of [['test-and-save-key', 'testSaveSettings'], ['sample-project', 'openSampleProject']]) {
-    await page.locator(card === 'sample-project' ? '#navProjects' : '#recognitionExpand').click();
+  await page.locator('#navProjects').click();
+  const probe = page.locator('#testSaveSettings');
+  await probe.evaluate(el => el.addEventListener('click', () => el.dataset.activated = 'yes'));
+  for (const [card, id] of [['test-and-save-key', 'navTranscribe'], ['sample-project', 'openSampleProject']]) {
     const target = page.locator('#' + id);
     await expect(target).toBeVisible();
     await target.evaluate(el => el.addEventListener('click', () => el.dataset.activated = 'yes'));
@@ -431,6 +437,8 @@ test('Launcher locates a visible sample and key test without opening a project o
     await dialog(page).locator('.maw-feature-primary').click();
     await expectEntryCoach(page, id);
     await expect(target).not.toHaveAttribute('data-activated');
+    await expect(probe).not.toHaveAttribute('data-activated');
+    await expect(page.locator('#asrModelSheet')).toBeHidden();
   }
 });
 
@@ -1035,6 +1043,8 @@ test('Editor card actions locate Help, locate the gap tool without modifying the
     await expect(editorEntry(page)).not.toHaveAttribute('data-unread');
     await expect(page.locator('#help-onboarding')).toHaveAttribute('data-unread', '');
     await expect(toolbarEntry).toBeHidden(); // Enabled, all cards deliberately read.
+    // The launch URL is a one-time override. Keep the English UI after reload.
+    await page.evaluate(() => MAWE_I18N.applyLanguage('en'));
     await page.reload();
     await expect.poll(() => page.evaluate(() => performance.now())).toBeGreaterThan(2100);
     await expect(dialog(page)).toBeHidden();
@@ -1405,6 +1415,10 @@ test('Editor preserves an unspent startup opportunity across the project-ready r
   let documents = 0;
   try {
     server = await startBlankServer(await findFreePort(), join(root, '.settings'));
+    // Keep the startup opportunity unspent while Playwright relays two HTML documents.
+    const now = Date.now();
+    await page.clock.install({ time: now });
+    await page.clock.pauseAt(now + 1000);
     await disableEditorTour(page);
     await page.route(`${server.url}*`, async route => {
       if (route.request().resourceType() !== 'document') return route.fallback();
@@ -1417,13 +1431,25 @@ test('Editor preserves an unspent startup opportunity across the project-ready r
       }
       await route.fulfill({ response, body: html });
     });
-    await page.goto(`${server.url}?lang=zh`, { waitUntil: 'commit' });
+    await page.addInitScript(() => localStorage.setItem('mawe.language', 'zh'));
+    await page.goto(`${server.url}?lang=ja&theme=dark`, { waitUntil: 'commit' });
     await expect.poll(() => documents).toBe(2);
+    await page.waitForURL(server.url + '?theme=dark');
+    await page.clock.resume();
     await expect(dialog(page)).toBeVisible();
+    await expect(page.locator('html')).toHaveAttribute('lang', 'ja', { timeout: 2000 });
+    await expect(page).toHaveURL(`${server.url}?theme=dark`);
+    expect(await page.evaluate(() => localStorage.getItem('mawe.language'))).toBe('zh');
     await page.reload();
+    await expect(page.locator('html')).toHaveAttribute('lang', 'zh-CN');
     await expect(page.locator('.maw-feature-dialog')).toBeAttached();
     await page.waitForTimeout(1800);
     await expect(dialog(page)).toBeHidden();
+
+    // In the desktop editor, the saved editor preference takes precedence.
+    await page.goto(server.url + '?lang=ja&maw-webview=1');
+    await expect(page).toHaveURL(server.url + '?maw-webview=1');
+    await expect(page.locator('html')).toHaveAttribute('lang', 'zh-CN');
   } finally {
     await server?.stop();
     cleanupTempDir(root);
@@ -2340,7 +2366,7 @@ test('Launcher browses only its own cards and retains its automatic preference',
     .toEqual({ enabled: true, seen: [], recent: '' });
   await page.keyboard.press('Escape');
   await page.locator('#settingsButton').click();
-  await page.locator('#langEn').click();
+  await page.locator('#interfaceLanguage').selectOption('en');
   await page.keyboard.press('Escape');
   await entry.click();
   await dialog(page).getByRole('button', { name: 'All new features' }).click();
@@ -2424,12 +2450,34 @@ async function holdLauncherFeatureRead(page) {
   });
 }
 
+test('Launcher keeps the current feature card as the system language changes', async ({ page }, info) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, 'languages', {get: () => window.testLanguages || ['ja-JP']});
+  });
+  await page.goto(new URL('../../web/launcher/index.html', import.meta.url).href);
+  await completeStaticLauncherDiscovery(page);
+  await expect(title(page)).toHaveText('新機能を探す');
+  await expect(dialog(page)).toContainText('ランチャー上部');
+  await dialog(page).screenshot({ path: info.outputPath('lab-ja-card.png') });
+  await page.evaluate(() => {
+    window.testLanguages = ['zh-Hant'];
+    window.dispatchEvent(new Event('languagechange'));
+  });
+  await expect(title(page)).toHaveText('新功能，從這裡找');
+  await expect(dialog(page)).toContainText('啟動器');
+  await dialog(page).screenshot({ path: info.outputPath('lab-tw-card.png') });
+  await expect(dialog(page).locator('.maw-feature-primary')).toBeVisible();
+});
+
 test('Launcher closes the startup card from the backdrop without touching host controls', async ({ page }) => {
   const url = new URL('../../web/launcher/index.html', import.meta.url).href;
   await page.goto(url);
   await completeStaticLauncherDiscovery(page);
   await expect(dialog(page)).toBeVisible(); // The startup tip owns the moment.
   await expect(title(page)).toHaveText('新功能，从这里找');
+  await expect(title(page)).toBeFocused();
+  await expect(title(page)).toHaveCSS('box-shadow', 'none');
+  await expect(title(page)).toHaveCSS('outline-style', 'none');
   // Click the blank backdrop right over the settings button: it closes the
   // card and must not activate the host control underneath.
   const settings = page.locator('#settingsButton');
@@ -2534,7 +2582,7 @@ test('Playback retains a 24-card catalogue snapshot with a bounded adaptive page
       contentType: 'text/css',
       body: readFileSync(new URL('../../web/editor.css', import.meta.url), 'utf8'),
     });
-    if (/^cards\/(?:zh-CN|en)\/[a-z0-9-]+\.md$/.test(name)) {
+    if (/^cards\/(?:zh-CN|zh-TW|ja|en)\/[a-z0-9-]+\.md$/.test(name)) {
       const source = readFileSync(new URL(`../../web/shared/new-feats/${name}`, import.meta.url), 'utf8');
       return route.fulfill({
         contentType: 'text/javascript',

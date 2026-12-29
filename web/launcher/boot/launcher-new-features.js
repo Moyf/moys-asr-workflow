@@ -11,14 +11,16 @@ window.addEventListener('mawlauncherready', () => {
     ? { read: () => preferenceRequest(), write: preferenceRequest }
     : gallery.browserStorage('launcher');
   function showComparisonEntry() {
-    const en = state.lang === 'en';
     const compare = $('openTranscriptCompare');
     const inToolbox = launcherRuntime.getActivePage() === 'toolbox';
-    const target = inToolbox ? compare : $('navToolbox');
-    const message = en
-      ? 'Find Transcript compare and Timestamp compare under Comparison tools in Toolbox.'
-      : '在工具箱左侧的「对比工具」里，可以打开「转写对比」和「时间码对比」。';
-    focusEntry(target, en ? 'Comparison tools' : '对比工具', message);
+    const target = inToolbox && gallery.visible(compare) ? compare : $('navToolbox');
+    const [title, message] = {
+      en: ['Comparison tools', 'Find Transcript compare and Timestamp compare under Comparison tools in Toolbox.'],
+      zh: ['对比工具', '在工具箱左侧的「对比工具」里，可以打开「转写对比」和「时间码对比」。'],
+      'zh-TW': ['比較工具', '在工具箱左側的「比較工具」裡，可以開啟「轉寫比較」和「時間碼比較」。'],
+      ja: ['比較ツール', 'ツールボックス左側の「比較ツール」から文字起こしとタイムコードを比較できます。'],
+    }[state.lang];
+    focusEntry(target, title, message);
   }
   function focusEntry(target, title, message) {
     if (!gallery.visible(target)) return;
@@ -29,38 +31,27 @@ window.addEventListener('mawlauncherready', () => {
       { outline: '2px solid var(--accent)', outlineOffset: '3px' },
       { outline: '2px solid transparent', outlineOffset: '3px' },
     ], { duration: delayMs, easing: 'ease-out' });
-    gallery.showCoachMark({ target, message, delayMs, title,
-      dismissLabel: state.lang === 'en' ? 'Got it' : '知道了' });
+    const dismissLabel = { ja: '了解', en: 'Got it' }[state.lang] || '知道了';
+    gallery.showCoachMark({ target, message, delayMs, title, dismissLabel });
   }
   function showSampleEntry() {
-    const en = state.lang === 'en';
     const sample = $('openSampleProject');
-    focusEntry(gallery.visible(sample) ? sample : $('navProjects'), en ? 'Open sample project' : '打开示例工程',
-      en ? 'In Projects, click Open sample project to try the editor on a fresh copy.'
-        : '在「工程」页点「打开示例工程」，用一份新副本体验编辑器。');
+    focusEntry(gallery.visible(sample) ? sample : $('navProjects'), t('open_sample_project'), {
+      zh: '在「工程」页打开示例工程，使用新副本试试编辑器。',
+      'zh-TW': '在「專案」頁開啟示例專案，使用新副本試試編輯器。',
+      en: 'In Projects, click Open sample project to try the editor on a fresh copy.',
+      ja: '「プロジェクト」からサンプルを開き、新しいコピーで編集を試せます。',
+    }[state.lang]);
   }
-  function showRecognitionEntry(local) {
-    const en = state.lang === 'en';
-    const target = $(local ? 'openLocalModelSettings' : 'testSaveSettings');
-    if (gallery.visible(target)) {
-      if (local) {
-        focusEntry(target, en ? 'AI models' : 'AI 模型',
-          en ? 'Open Local recognition models and expand Preparation checklist.'
-            : '点这里打开设置，在「本地识别模型」下展开「准备清单」。');
-      } else {
-        focusEntry(target, en ? 'Test and save' : '测试并保存',
-          en ? 'Enter your key. Only a successful test replaces the saved key.'
-            : '先填入密钥。测试成功才会替换已保存的密钥。');
-      }
-      return;
-    }
-    const entry = [$('provider'), $('recognitionExpand'), $('navTranscribe')].find(gallery.visible);
-    const message = local
-      ? (en ? 'Under Transcribe, open All settings and choose Local models (Beta), then AI models.'
-        : '到「转写」页展开全部设置，选择「本地模型（Beta）」，再点「AI 模型」。')
-      : (en ? 'Under Transcribe, open All settings and choose a source that requires an API key.'
-        : '到「转写」页展开全部设置，选择需要 API Key 的识别方式。');
-    focusEntry(entry, en ? 'Recognition source' : '识别方式', message);
+  function showRecognitionEntry() {
+    const entry = [$('asrConfigure'), $('navTranscribe')].find(gallery.visible);
+    const message = {
+      zh: '在「转写」页点「配置」，选择需要 API Key 的识别方式，再点「测试并保存」。',
+      'zh-TW': '在「轉寫」頁點「配置」，選擇需要 API Key 的辨識方式，再點「測試並儲存」。',
+      en: 'In Transcribe, select Configure, choose a source that needs an API key, then select Test and save.',
+      ja: '「文字起こし」の「設定」で API キーが必要な音声認識方式を選び、「テストして保存」を押します。',
+    };
+    focusEntry(entry, t('asr_configure'), message[state.lang]);
   }
   const runtimeVersion = $('appVersion')?.textContent;
   gallery.mount({
@@ -74,10 +65,10 @@ window.addEventListener('mawlauncherready', () => {
       browse: { available: () => gallery.visible(entry) },
       comparisonEntry: { available: () => !!$('navToolbox'), run: showComparisonEntry },
       sampleEntry: { available: () => !!$('openSampleProject'), run: showSampleEntry },
-      keyEntry: { available: () => !!$('testSaveSettings'), run: () => showRecognitionEntry(false) },
-      localPlanEntry: {
-        available: () => Boolean($('provider')?.querySelector('option[value="local"]') && $('localPreparePlan')),
-        run: () => showRecognitionEntry(true),
+      keyEntry: { available: () => !!$('testSaveSettings'), run: showRecognitionEntry },
+      localPlanSettings: {
+        available: () => Boolean(managedLocalModel() && $('localPlanSummary')),
+        run: () => openSettings('localPreparePlan', 'localPlanSummary'),
       },
       updateSettings: {
         available: () => Boolean(state.config && $('launcherUpdateSettings')?.contains($('launcherCheckUpdates'))),

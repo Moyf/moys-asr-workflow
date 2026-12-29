@@ -27,6 +27,7 @@ test('opens a temporary sample without replacing the chosen project', async ({ p
     window.pywebview = { api: new Proxy({}, { get: (_, method) => method === 'then' ? undefined : async payload => {
       if (method === 'get_config') return config;
       if (method === 'get_server_status') return { ok: true, running: false };
+      if (method === 'get_recent_projects') return { ok: true, enabled: true, entries: [] };
       if (method === 'start_sample_project') {
         window.sampleCalls.push([method, payload]);
         return window.sampleFailure ? { ok: false, code: 'sample_project_editor_active' } : {
@@ -62,7 +63,7 @@ test('opens a temporary sample without replacing the chosen project', async ({ p
   await button.click();
   await expect(field).toHaveValue('D:/Demo/my-existing-project.mosp');
   await expect.poll(() => page.evaluate(() => window.sampleCalls.at(-1))).toEqual([
-    'open_url', { url: 'http://127.0.0.1:8250/?lang=zh', editor: true },
+    'open_url', { url: 'http://127.0.0.1:8250/?lang=system', editor: true },
   ]);
   const gap = await page.locator('#pageProjects').evaluate(card => {
     const header = card.querySelector('.project-toolbar');
@@ -70,7 +71,7 @@ test('opens a temporary sample without replacing the chosen project', async ({ p
   });
   expect(gap).toBeGreaterThanOrEqual(8);
   await page.locator('#pageProjects').screenshot({ path: testInfo.outputPath('sample-project-launcher.png') });
-  await page.evaluate(() => document.getElementById('langEn').click());
+  await page.locator('#interfaceLanguage').selectOption('en', { force: true });
   await expect(page.getByRole('button', { name: 'Open sample project' })).toBeVisible();
   await page.locator('#navTranscribe').click();
   await expect(page.locator('#stopServer')).toBeVisible();
@@ -327,10 +328,11 @@ test('sample export falls back only on picker failure, never on cancel or uncert
       window.showSaveFilePicker = async () => {
         if (window.pickerMode === 'cancel') throw new DOMException('cancel', 'AbortError');
         if (window.pickerMode === 'failure') throw new DOMException('picker unavailable', 'SecurityError');
-        return { name: 'export.mosp', createWritable: async () => ({
+        return { name: 'export.mosp', getFile: async () => new Blob(window.pickerMode === 'exists' ? ['existing'] : []),
+          createWritable: async () => ({
           write: async () => { window.written = true; },
           close: async () => { throw new Error('close failed'); },
-          abort: async () => {},
+          abort: async () => { window.aborted = true; },
         }) };
       };
     });
@@ -352,6 +354,10 @@ test('sample export falls back only on picker failure, never on cancel or uncert
     expect(await page.evaluate(() => MaweServerSave.projectFileHandle)).toBeNull();
     await page.evaluate(() => { window.pickerMode = 'cancel'; });
     expect(await page.evaluate(() => MaweProjectSave.exportProjectToFile())).toBe(false);
+    expect(downloads).toBe(1);
+    await page.evaluate(() => { window.pickerMode = 'exists'; });
+    expect(await page.evaluate(() => MaweProjectSave.exportProjectToFile())).toBe(false);
+    expect(await page.evaluate(() => [!!window.written, !!window.aborted])).toEqual([false, true]);
     expect(downloads).toBe(1);
     await page.evaluate(() => { window.pickerMode = 'write'; });
     expect(await page.evaluate(() => MaweProjectSave.exportProjectToFile())).toBe(false);

@@ -16,7 +16,7 @@ import { restoreCueListVisualAnchor, scrollCueToCenter } from './editor-cue-list
 import { setCurrentCuePanelIndex } from './editor-cue-panel.js';
 import { startEdit } from './editor-inline-edit.js';
 import { hideCueSplitPreview, scheduleCueSplitPreview } from './editor-nav-preview.js';
-import { captureBoundSelectionHint, selectOnly, selectRange, toggleSel } from './editor-selection.js';
+import { captureBoundSelectionHint, extendCueSelection, selectOnly, toggleSel } from './editor-selection.js';
 import { toggleDisabled } from './editor-sticker-picker.js';
 import { seekFromWaveform } from './editor-text-cleanup.js';
 import { AsrEditorUtils } from '../../shared/editor-utils.js';
@@ -42,10 +42,7 @@ export function bindCueEvents(el, idx) {
     // Shift / Ctrl 多选
     if (event.shiftKey) {
       event.preventDefault();
-      if (MaweSelection.lastClickedIdx >= 0) {
-        selectRange(MaweSelection.lastClickedIdx, idx, { onlyVisibleListRows: true });
-      } else selectOnly(idx);
-      MaweSelection.lastClickedIdx = idx;
+      extendCueSelection('main', idx, { onlyVisibleListRows: true });
       return 'shift';
     }
     if (event.ctrlKey || event.metaKey) {
@@ -76,9 +73,11 @@ export function bindCueEvents(el, idx) {
 
     const now = performance.now();
     const listScrollBeforeClick = MaweCoreState.container.scrollTop;
+    const batch = el.offsetParent;
+    const listRowTop = el.offsetTop + (batch?.classList.contains('cue-list-batch') ? batch.offsetTop : 0);
     const listCenterScroll = Math.max(
       0,
-      el.offsetTop - MaweCoreState.container.clientHeight / 2 + el.offsetHeight / 2,
+      listRowTop - MaweCoreState.container.clientHeight / 2 + el.offsetHeight / 2,
     );
     // 修饰键明确表示切换/扩展选区，不应被同一行的快速连击误判为进入编辑。
     const modified = e.ctrlKey || e.metaKey || e.shiftKey || e.altKey;
@@ -101,7 +100,7 @@ export function bindCueEvents(el, idx) {
       handled: true,
       suppressClick: action !== 'select',
       time: now,
-      preserveListScroll: listScrollBeforeClick > 0 && el.offsetTop < listScrollBeforeClick,
+      preserveListScroll: listScrollBeforeClick > 0 && listRowTop < listScrollBeforeClick,
       listScrollBeforeClick,
     };
   });

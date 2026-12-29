@@ -1,0 +1,162 @@
+<!doctype html>
+<html lang="zh-CN" data-tool-page="jev-eval">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<base href="../">
+<title>Jev 字幕评测 · MAW</title>
+<script src="shared/tool-page.js"></script>
+<link rel="stylesheet" href="shared/tool-page.css">
+<link rel="stylesheet" href="shared/markdown.css">
+<link rel="stylesheet" href="shared/doc-viewer.css">
+<link rel="stylesheet" href="jev-eval/style.css">
+</head>
+<body>
+<header><div class="wrap bar">
+  <div class="brand"><svg width="33" height="33" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="3" aria-hidden="true"><path d="M3 13v6m6-12v18M15 3v26m6-20v14m6-11v8"/></svg>
+  <h1>Jev 字幕评测</h1><span>MAW</span></div>
+  <nav><a id="reportLink" href="#report">结果汇总</a>
+  <button id="jsonCase">＋ 自定义 JSON</button>
+  <button data-tool-doc="jev-eval/README.md" data-doc-title="Jev 字幕评测 · 使用说明">使用说明</button>
+  <span class="report-actions"><button id="copyResults" title="复制本组成绩与逐题判断，含已测片段" disabled>复制结果</button>
+  <button id="export" disabled>导出报告 ↓</button></span><button data-tool-theme class="tool-theme" aria-label="切换主题">◐</button></nav>
+</div></header>
+<main class="wrap bailian-mode" id="benchPage">
+<div id="local" hidden>当前为离线预览，可查看题库、出题或导出 Signal。实测请双击同目录的 <b>start.cmd</b>。各文本服务分别使用自己的密钥。</div>
+<div class="layout">
+<aside>
+ <div class="head"><h2>测试场景</h2><span id="total"></span></div>
+ <select id="bank" aria-label="选择题库">
+   <option value="base">基础题库</option>
+   <option value="edit">剪辑判断</option>
+   <option value="hotwords">OCR 热词合成题</option>
+   <option value="custom" disabled>自定义 JSON</option>
+ </select>
+ <div id="groups"></div>
+ <div class="tools">
+   <button id="add">＋ 自定义样例</button><button id="retry" disabled>重试失败项</button>
+ </div>
+</aside>
+<section>
+ <div class="workspace">
+  <div id="engine" role="group" aria-label="评测模型">
+   <button value="bailian" aria-pressed="true">阿里云百炼</button>
+   <button value="" aria-pressed="false">Jev · 文本</button>
+   <button value="luna" aria-pressed="false">OpenAI · Luna</button>
+   <button value="deepseek" aria-pressed="false">DeepSeek</button>
+   <button value="Qwen-Audio-3.1-Jev-Tiny" aria-pressed="false">Audio‑Jev Tiny</button>
+   <button value="Qwen-Audio-3.1-Jev" aria-pressed="false">Audio‑Jev 完整版</button>
+  </div>
+  <div class="head"><h2 id="title"></h2><span id="progress"></span></div>
+  <p id="intro"></p>
+  <div class="setup" id="setup">
+    <label class="typesafe">模型<input id="model" maxlength="84" spellcheck="false" value="jev-latest" autocomplete="off"></label>
+    <label class="typesafe">TypeSafe API Key<input id="key" type="password" autocomplete="off" placeholder="输入 TypeSafe 密钥" maxlength="1024"></label>
+    <label class="bailian">百炼 API Key<input id="bailianKey" type="password" autocomplete="off" placeholder="可用千问转写密钥" maxlength="1024"></label>
+    <label class="luna">思考级别<select id="effort">
+      <option value="none">无 · none</option><option value="low">低 · low</option>
+      <option value="medium" selected>中 · medium</option><option value="high">高 · high</option>
+      <option value="xhigh">极高 · xhigh</option><option value="max">最高 · max</option>
+    </select></label>
+    <label class="luna">OpenAI API Key<input id="openaiKey" type="password" autocomplete="off" placeholder="输入 OpenAI 密钥" maxlength="1024"></label>
+    <label class="deepseek">模型<select id="dsModel">
+      <option value="deepseek-flash">V4.1 Flash</option><option value="deepseek-v4-pro">V4 Pro</option>
+    </select></label>
+    <label class="deepseek">思考级别<select id="dsEffort">
+      <option value="none">无 · none</option><option value="low">低 · low</option>
+      <option value="high">高 · high</option><option value="max">最高 · max</option>
+    </select></label>
+    <label class="deepseek">DeepSeek API Key<input id="dsKey" type="password" autocomplete="off" placeholder="输入 DeepSeek 密钥" maxlength="1024"></label>
+    <div id="audioInfo" hidden></div>
+    <button id="run" class="primary">运行本组</button>
+  </div>
+  <div id="keyTools" hidden>
+    <label><input id="rememberKey" type="checkbox" checked>请求成功后在本机记住密钥</label>
+    <span id="keyStatus" role="status"></span>
+    <button id="forgetKey" hidden>忘记密钥</button>
+  </div>
+  <div class="notice"><span id="message" role="status">逐题请求百炼，可能计费。使用独立密钥，不读取 MAW 配置。</span>
+  <button id="pairedRun" hidden></button><button id="stop" hidden>停止后续请求</button><button id="quick">先试 6 题 →</button></div>
+  <label id="lunaPair" hidden>对照成绩<select id="opponent">
+    <option value="decision-model">阿里云百炼</option><option value="typesafe">Jev · 文本</option>
+  </select></label>
+  <div id="comparison" hidden></div>
+  <div id="seamTest" hidden>
+    <label>发送参数<select id="seamMode">
+      <option value="text">仅左右文字</option>
+      <option value="timed">左右文字 + 间隔</option>
+      <option value="context">左右文字 + 前后字幕</option>
+      <option value="timedContext">左右文字 + 间隔 + 前后字幕</option>
+    </select></label>
+    <span id="seamScore"></span>
+  </div>
+  <div id="experiment" hidden>
+    <label>空格判断指令<select id="variant"><option value="base">原版 · 与 Editor 一致</option><option value="review">新版 · 优先复核</option></select></label>
+    <span id="recall"></span>
+    <button id="replay">本地规则回放</button>
+  </div>
+  <div id="storage" role="alert" hidden></div>
+  <div id="metrics"></div>
+  <div id="costs" hidden>
+    <span>本组预估 <strong id="costTotal"></strong></span>
+    <span>平均每题 <strong id="costMean"></strong></span>
+    <small id="costCoverage"></small>
+    <a id="tariff" target="_blank" rel="noreferrer">官方价格 ↗</a>
+  </div>
+  <div class="threshold"><label for="cut">按置信度模拟自动采纳</label><input id="cut" type="range" min="0" max="100" value="80" step="1"><output id="level" for="cut">80%</output><span id="quality"></span></div>
+ </div>
+ <div class="listhead"><div id="filters"></div><button id="reset">清空本组结果</button></div>
+ <div id="table">
+   <div class="cols th"><span>输入片段</span><span>参考答案</span><span id="judge">Jev 判断</span><span id="measure">置信度</span><span>操作</span></div>
+   <div id="rows"></div>
+ </div>
+ <p class="foot">点样例可查看理由、请求和耗时，也可带到原有的 Jev Playground 复测。只向服务发送确认范围内的题目。</p>
+</section>
+</div>
+</main>
+<main class="wrap" id="reportPage" hidden>
+ <div class="review-title">
+  <div><h2 id="reportTitle" tabindex="-1">模型表现</h2><p id="reportMeta"></p></div>
+  <div class="report-actions"><button id="reportCopy">复制汇总</button><button id="reportPrint">打印 / PDF</button></div>
+ </div>
+ <div class="review-controls">
+  <label>题库<select id="reportBank"></select></label>
+  <label>场景与输入<select id="reportGroup"></select></label>
+  <label>统计范围<select id="reportScope"><option value="common">共同作答</option><option value="own">各自有效作答</option></select></label>
+  <div id="reportModels" role="group" aria-label="选择对比模型"></div>
+ </div>
+ <div id="reportStatus" role="status"></div>
+ <div id="reportEmpty" class="review-panel" hidden></div>
+ <div id="reportData" hidden>
+  <section class="review-panel">
+   <div class="review-head"><h3>模型对比</h3><span id="reportBasis"></span></div>
+   <div class="review-scroll" tabindex="0" aria-label="模型成绩"><table id="modelResults"></table></div>
+   <p class="review-note" id="costNote" hidden>费用按计分范围内有用量的最新回答估算。均价按计费题数计算，缺失用量不作零元处理。$ 为美元，¥ 为人民币。</p>
+   <p class="review-note">准确率按当前参考答案严格计分。耗时取有效回答的中位数。有效数和失败数覆盖所选题目，失败不计入准确率。</p>
+  </section>
+  <section class="review-panel" id="scenePanel">
+   <div class="review-head"><h3>分场景准确率</h3><span>点击场景查看逐题表现</span></div>
+   <div class="review-scroll" tabindex="0" aria-label="分场景准确率"><table id="sceneResults"></table></div>
+  </section>
+  <section class="review-panel" id="casePanel">
+   <div class="review-head"><h3>逐题对照</h3><select id="reportCaseFilter" aria-label="筛选题目">
+    <option value="different">模型分歧</option><option value="wrong">存在误判</option><option value="failed">请求失败</option><option value="all">全部已测</option>
+   </select></div>
+   <div id="caseResults"></div>
+  </section>
+ </div>
+</main>
+<dialog id="modal" aria-labelledby="heading">
+ <div class="head"><h2 id="heading"></h2><button id="close" aria-label="关闭">×</button></div>
+ <div id="content"></div><div id="actions"></div>
+</dialog>
+<script src="shared/vendor/marked-18.1.3/marked.umd.js"></script>
+<script src="shared/vendor/dompurify-3.4.17/purify.min.js"></script>
+<script src="tool-docs-data.js"></script>
+<script type="application/json" id="projectBank">null</script>
+<script src="jev-eval/cases.js"></script>
+<script src="jev-eval/presets.js"></script>
+<script src="jev-eval/audio.js"></script>
+<script src="jev-eval/report.js"></script>
+<script src="jev-eval/app.js"></script>
+</body></html>

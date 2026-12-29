@@ -12,6 +12,7 @@
 | --- | --- |
 | 改软件版本、准备候选版本 | [2.0dev 版本准备](docs/releases/preparation/README.md) |
 | 写发布正文、上线或恢复 | [预发布正文](docs/releases/README.md#预发布正文)、[正式版归档](docs/releases/README.md#正式版归档)及[发布验收与恢复](docs/releases/README.md#发布顺序与恢复)，按本次操作选读。 |
+| 自动化调用 MAW 命令行 | [入口和 Agent 快速选择](docs/user/CLI.md#agent-快速选择)，先核对目标版本的 `--help`。 |
 | 找功能源码与首批测试 | [代码入口](docs/engineering/DEVELOPMENT.md#代码入口)中与操作对应的行。 |
 | 修改指南或官网文档 | [文档约定与提交验证](docs/README.md#提交与验证) |
 | 预览 PR 跟踪和归档 | [只读 PR 跟踪工具](.agents/skills/pr-tracker/SKILL.md)；编辑看板和合并 PR 分别授权。 |

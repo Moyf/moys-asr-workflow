@@ -39,6 +39,15 @@ class EditorAiSettingsTests(unittest.TestCase):
             if key.startswith("MAW_POSTPROCESS_") or key == "DASHSCOPE_API_KEY":
                 os.environ.pop(key, None)
 
+    def test_task_rechecks_preview_before_provider_call(self) -> None:
+        editor_ai.write_settings(self.env_path, {"providerId": "custom", "model": "current",
+                                                "baseUrl": "http://127.0.0.1:9001/v1"})
+        payload = {"providerId": "custom", "expectedModel": "current", "expectedBaseUrl": "http://127.0.0.1:9001/v1"}
+        self.assertEqual(editor_ai.task_llm_settings(self.env_path, payload).model, "current")
+        for change in ({"expectedModel": "old"}, {"expectedBaseUrl": "http://127.0.0.1:9002/v1"}):
+            with self.assertRaisesRegex(ValueError, "AI 配置已更新"):
+                editor_ai.task_llm_settings(self.env_path, {**payload, **change})
+
     def test_read_settings_defaults_to_deepseek_and_lists_all_presets(self) -> None:
         payload = editor_ai.read_settings(self.env_path)
         self.assertEqual(payload["providerId"], "deepseek")
@@ -121,6 +130,53 @@ class _EditorAiTaskTestBase(unittest.TestCase):
 
 
 class EditorAiTaskManagerTests(_EditorAiTaskTestBase):
+    def test_usage_counts_completion_responses_across_tasks_without_project_data(self) -> None:
+        from maw import editor_ai_usage, postprocess_llm as llm
+
+        path = self.env_path.parent / "calls.sqlite3"
+        settings = llm.LlmSettings("deepseek", "", "https://api.deepseek.com", "deepseek-flash")
+        response = mock.Mock()
+        usage = {"prompt_tokens": 2800, "completion_tokens": 900, "prompt_cache_hit_tokens": 500}
+        response.response.json.return_value = {"usage": usage, "secret": "private text"}
+        response.response.iter_lines.return_value = [
+            b'data: {"choices":[{"delta":{"content":"test"}}]}',
+            b'data: {"choices":[],"usage":{"prompt_tokens":2,"completion_tokens":3}}', b'data: [DONE]']
+
+        def run(_path, _payload, _report, cancel):
+            with mock.patch.object(llm, "_post_completion_request", return_value=response):
+                for callback in (None, mock.Mock()):
+                    llm._request_completion_once(settings, "private text", [], on_delta=callback, is_cancelled=cancel)
+            return {}
+
+        manager = editor_ai.AiTaskManager(self.env_path, runners={"ai-chat": run}, usage_path=path)
+        task = manager.submit("ai-chat", {})
+        self.assertTrue(manager.wait_until_idle())
+        self.assertEqual(manager.snapshot(task["id"])["status"], "done")
+        editor_ai_usage.record_usage(settings, usage)  # no active editor task
+        calls = editor_ai_usage.read_usage(path)
+        self.assertEqual([item["total"] for item in calls], [5, 3700])
+        self.assertAlmostEqual(calls[1]["low"], 0.00591)
+        self.assertAlmostEqual(calls[1]["high"], 0.01182)
+        self.assertNotIn("private text", json.dumps(calls))
+        self.assertNotIn("https:", json.dumps(calls))
+
+    def test_usage_missing_totals_and_non_official_hosts_are_not_free(self) -> None:
+        from maw import editor_ai_usage, postprocess_llm as llm
+
+        path = self.env_path.parent / "calls.sqlite3"
+        with editor_ai_usage.TrackUsage(path, "ai-proofread"), mock.patch.object(editor_ai_usage, "_LIMIT", 3):
+            qwen = llm.LlmSettings("qwen", "", "https://dashscope.aliyuncs.com/compatible-mode/v1", "qwen-plus")
+            editor_ai_usage.record_usage(qwen, None)
+            editor_ai_usage.record_usage(qwen, {"prompt_tokens": 1000, "completion_tokens": 100})
+            editor_ai_usage.record_usage(qwen, {"prompt_tokens": -1, "completion_tokens": False})
+            editor_ai_usage.record_usage(llm.LlmSettings("custom", "", "https://example.invalid", "deepseek-flash"),
+                                         {"input_tokens": 5, "output_tokens": 7})
+        custom, missing, official = editor_ai_usage.read_usage(path)
+        self.assertIsNone(missing["total"])
+        self.assertEqual(custom["total"], 12)
+        self.assertIsNone(custom["low"])
+        self.assertAlmostEqual(official["low"], 0.001)
+
     def test_submit_unknown_kind_is_rejected(self) -> None:
         manager = editor_ai.AiTaskManager(self.env_path)
         with self.assertRaises(editor_ai.AiTaskError):
@@ -219,6 +275,14 @@ class EditorAiHandlerTests(_EditorAiTaskTestBase):
         handler.read_json_request = mock.Mock(return_value=request)
         return handler
 
+    def test_usage_get_reads_local_calls_without_creating_a_database(self) -> None:
+        handler = self._handler({})
+        handler.path = "/api/ai/usage"
+        with mock.patch.object(server_editor, "default_app_data_root", return_value=self.env_path.parent):
+            handler.handle_request(include_body=True)
+        handler.send_json.assert_called_once_with(200, {"ok": True, "calls": []})
+        self.assertFalse((self.env_path.parent / "editor-ai-usage.sqlite3").exists())
+
     def test_task_poll_sends_only_one_response(self) -> None:
         handler = self._handler({})
         handler.path = "/api/ai/tasks"
@@ -293,7 +357,7 @@ class EditorAiHandlerTests(_EditorAiTaskTestBase):
             manager.assert_not_called()
             self.assertIs(server.ai_tasks, manager.return_value)
             self.assertIs(server.ai_tasks, manager.return_value)
-            manager.assert_called_once_with(self.env_path)
+            manager.assert_called_once_with(self.env_path, usage_path=server_editor.default_app_data_root() / "editor-ai-usage.sqlite3")
 
     def test_start_ai_task_requires_token_and_kind(self) -> None:
         handler = self._handler({"requestToken": "wrong", "kind": "test-connection"})
@@ -495,7 +559,7 @@ class EditorAiStructureTaskTests(_EditorAiTaskTestBase):
             self.assertTrue(manager.wait_until_idle())
             final = manager.snapshot(snapshot["id"])
         self.assertEqual(final["status"], "error")
-        self.assertIn("已保留普通合并结果", final["error"])
+        self.assertIn("已保留原字幕", final["error"])
 
     def test_smart_merge_only_polishes_proven_seams(self) -> None:
         cases = [
@@ -528,7 +592,7 @@ class EditorAiStructureTaskTests(_EditorAiTaskTestBase):
                 "maw.postprocess_llm.complete_subtitle_groups",
                 return_value={"groups": [{"source_ids": ["m1"], "text": polished}]},
             ):
-                with self.assertRaisesRegex(LlmClientError, "已保留普通合并结果"):
+                with self.assertRaisesRegex(LlmClientError, "已保留原字幕"):
                     editor_ai.run_ai_smart_merge(
                         self.env_path,
                         {"mergedId": "m1", "mergedText": original, "parts": parts, "lang": "en"},
@@ -599,7 +663,7 @@ class EditorAiStructureTaskTests(_EditorAiTaskTestBase):
             result = editor_ai.run_timecode_alignment(
                 self.env_path,
                 {"cues": [{"id": "c1", "text": "你好世界", "start": 1000, "end": 3000}],
-                 "lang": "zh", "mediaPath": str(media_path)},
+                 "lang": "zh", "mediaPath": str(media_path), "audioTrack": 1, "ffmpegPath": "fixture-ffmpeg"},
                 lambda stage, percent: reports.append((stage, percent)),
                 lambda: False,
             )
@@ -613,6 +677,8 @@ class EditorAiStructureTaskTests(_EditorAiTaskTestBase):
         self.assertEqual(captured["media_path"], media_path)
         self.assertEqual(captured["output_mode"], "json")
         self.assertEqual(captured["alignment_mode"], "fill")
+        self.assertEqual(captured["ffmpeg_path"], "fixture-ffmpeg")
+        self.assertEqual(captured["input_main"]["media_metadata"]["selected_audio_track"], 1)
         self.assertEqual(captured["model_id"], "qwen3-forced-aligner-0.6b")
         self.assertTrue(hasattr(captured["cancel_event"], "is_set"))
         self.assertFalse(captured["cancel_event"].is_set())
@@ -625,6 +691,34 @@ class EditorAiStructureTaskTests(_EditorAiTaskTestBase):
         self.assertEqual(stages[0], "loading_model")
         self.assertTrue(any(stage.startswith("对齐中") for stage in stages))
         self.assertEqual(stages[-1], "done")
+
+    def test_fill_missing_uses_only_cached_aligners_for_the_selected_language(self) -> None:
+        from maw.alignment_models import FIRERED_ASR2_CTC_MODEL_ID, QWEN_FORCED_ALIGNER_MODEL_ID
+        from maw.local_runtime import LocalRuntimeCancelled
+
+        media = Path(self._tmp.name) / "original.wav"
+        media.touch()
+        payload = {"cues": [{"id": "c1", "text": "你好", "start": 123, "end": 789}],
+                   "mediaPath": str(media), "missingOnly": True, "lang": "zh-CN"}
+        folder = Path(self._tmp.name) / "cached"
+        with mock.patch("maw.alignment_models.find_alignment_model_path") as find, mock.patch(
+            "maw.local_runtime.run_timestamp_alignment_in_runtime", side_effect=LocalRuntimeCancelled("cancel")
+        ) as runtime:
+            find.return_value = None
+            with self.assertRaisesRegex(editor_ai.AiTaskError, "未找到适用的本机对齐模型"):
+                editor_ai.run_timecode_alignment(self.env_path, payload, lambda *a: None, lambda: False)
+            runtime.assert_not_called()
+            find.side_effect = lambda model, **kw: folder if model == FIRERED_ASR2_CTC_MODEL_ID else None
+            with self.assertRaisesRegex(editor_ai.AiTaskError, "未找到适用的本机对齐模型"):
+                editor_ai.run_timecode_alignment(self.env_path, dict(payload, lang="ja"), lambda *a: None, lambda: False)
+            runtime.assert_not_called()
+            for expected in (FIRERED_ASR2_CTC_MODEL_ID, QWEN_FORCED_ALIGNER_MODEL_ID):
+                with self.assertRaisesRegex(editor_ai.AiTaskError, "已取消"):
+                    editor_ai.run_timecode_alignment(self.env_path, payload, lambda *a: None, lambda: False)
+                self.assertEqual(runtime.call_args.kwargs["model_id"], expected)
+                self.assertEqual(runtime.call_args.kwargs["model_path"], folder)
+                find.side_effect = None
+                find.return_value = folder
 
     def test_timecode_alignment_surfaces_runtime_errors_and_cancel(self) -> None:
         """运行环境错误/取消映射为面向编辑器的 AiTaskError 提示。"""

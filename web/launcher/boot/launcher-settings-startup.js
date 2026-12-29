@@ -6,7 +6,11 @@ function selectSettingsTab(tabName) {
   if (!tab) return;
   activeSettingsTab = tabName;
   if (tabName === "about") showSupporters();
-  if (tabName === "llm" && state.config && !state.alignmentPreparing) void refreshAlignmentModels();
+  if (tabName === "models" && state.config && !state.localPreparing) {
+    alignmentRuntimeTarget = false;
+    void refreshLocalModels();
+  }
+  if ((tabName === "models" || tabName === "runtime") && state.config && !state.alignmentPreparing) void refreshAlignmentModels();
   tabs.forEach((item) => {
     const active = item === tab;
     item.classList.toggle("active", active);
@@ -41,7 +45,10 @@ function moveSettingsFocus(event) {
 }
 function openSettings(sectionId = "", focusId = "") {
   selectSettingsTab(settingsTabForSection(sectionId) || activeSettingsTab);
-  if (activePage !== "settings") settingsReturnPage = activePage;
+  // Jump straight to the controls when a tool asks for one runtime.
+  const component = $(sectionId)?.closest("details.runtime-component");
+  if (component) component.open = true;
+  if (activePage !== "settings") settingsReturnPage = currentNavPage();
   showPage("settings");
   const settings = $("pageSettings");
   const notice = $("errorNotice");
@@ -82,25 +89,38 @@ function openSettings(sectionId = "", focusId = "") {
       // 把分区导航顶出视野，区块位于容器顶部时表现为下坠一小段。
       const section = $(sectionId);
       const scroll = section?.closest(".settings-scroll");
-      if (section && scroll) scroll.scrollTo({ top: Math.max(0, section.offsetTop - scroll.offsetTop), behavior: "smooth" });
+      if (section && scroll) {
+        // 组件可嵌套在有独立定位上下文的卡片里，两个 offsetTop 不一定共用原点。
+        const distance = section.getBoundingClientRect().top - scroll.getBoundingClientRect().top;
+        const top = scroll.scrollTop + viewportPixelsToPage(distance);
+        scroll.scrollTo({ top: Math.max(0, top), behavior: "smooth" });
+      }
       if (focusId) requestAnimationFrame(() => {
         if (activePage === "settings" && !settings.contains(notice)) $(focusId)?.focus();
       });
     });
   }
 }
+
 function closeSettings() {
   if (activePage !== "settings") return;
   navigateTo(settingsReturnPage);
 }
-async function openServerEditor({ allowBlank = false } = {}) {
+async function openServerEditor({ allowBlank = false, agentPairing = false, resumeLast = false } = {}) {
+  if (state.serverStarting || (agentPairing && state.serverStopping)) return;
   clearErrors();
   $("htmlMenu").classList.add("hidden");
-  if (state.serverStarting) return;
   const projectInput = $("jsonPath");
-  const requestedPayload = serverPayload();
-  const projectPath = requestedPayload.jsonPath;
-  if (!projectPath && !allowBlank) {
+  const selection = serverPayload();
+  const resume = resumeLast && !selection.jsonPath && !agentPairing;
+  if (resume && state.serverStopping) return;
+  if (resume && (state.serverRunning || state.detectedServerUrl)) {
+    await openEditorInBrowser(state.detectedServerUrl || 'http://127.0.0.1:' + currentServerPort() + '/?lang=' + state.langPreference);
+    return;
+  }
+  let requestedPayload = selection;
+  let projectPath = selection.jsonPath;
+  if (!projectPath && !allowBlank && !resume) {
     expandServer();
     setError("jsonPath", errText("server_project_required", ""));
     const scroll = document.querySelector(".shell-scroll");
@@ -115,21 +135,48 @@ async function openServerEditor({ allowBlank = false } = {}) {
     }
     return;
   }
-  const currentUrl = state.detectedServerUrl || `http://127.0.0.1:${$("port").value || "8250"}/?lang=${state.lang}`;
-  if (!$("serverMediaPath").value.trim() && ((state.serverRunning && projectPath === state.serverProjectPath) || (state.detectedServerUrl && !projectPath))) { await openEditorInBrowser(currentUrl); return; }
-  // All entry points share this guard, including result cards and batch outputs.
-  if (state.detectedServerUrl && projectPath) {
-    $("recentProjectStatus").textContent = t("redesign_external_server_warning");
+  if (agentPairing && (state.serverRunning || state.detectedServerUrl)) {
     showPage("projects");
+    showErrorNotice(t("agent_pairing_running"));
     return;
   }
-  if (state.serverRunning && state.serverProjectPath !== projectPath && !(await confirmAction(t("redesign_switch_project_warning")))) return;
+  const webviewEditor = !agentPairing && state.config?.webviewEditor === true;
+  if (webviewEditor && state.webviewEditorRequestId) return;
+  let confirmedSwitch = false;
+  if (!webviewEditor) {
+    const currentUrl = state.detectedServerUrl || `http://127.0.0.1:${$("port").value || "8350"}/?lang=${state.langPreference}`;
+    if (!requestedPayload.mediaPath && state.serverRunning && projectPath === state.serverProjectPath) {
+      await openEditorInBrowser(currentUrl);
+      return;
+    }
+    // All browser entry points share this guard, including result cards and batch outputs.
+    if (state.detectedServerUrl) {
+      $("recentProjectStatus").textContent = t("redesign_external_server_warning");
+      showPage("projects");
+      return;
+    }
+    if (state.serverRunning && state.serverProjectPath !== projectPath) {
+      confirmedSwitch = await confirmAction(t("redesign_switch_project_warning"));
+      if (!confirmedSwitch) return;
+    }
+  }
   if (state.serverStarting || JSON.stringify(serverPayload()) !== JSON.stringify(requestedPayload)) return;
   const restartProjectPath = serverRestartProjectPath;
   state.serverStarting = true;
   renderServerButton();
   try {
-    if (projectPath) {
+    if (resume) {
+      // Consult the editor history without turning an implicit resume into a form selection.
+      const recent = await loadRecentProjects();
+      const path = recent?.ok && recent.enabled && recent.reopenLast !== false && recent.lastEditedPath;
+      if (path) {
+        const probe = await bridge("check_server_media", { jsonPath: path });
+        if (probe.mediaExists || probe.canEditWithoutMedia || probe.status === "verification_needed") projectPath = path;
+      }
+      if (state.serverRunning || state.detectedServerUrl || state.serverStopping ||
+          JSON.stringify(serverPayload()) !== JSON.stringify(selection)) return;
+      requestedPayload = { ...selection, jsonPath: projectPath, mediaPath: "", rememberMedia: false };
+    } else if (projectPath) {
       const mediaState = await refreshServerMedia();
       // The form stays editable during media probing; never start an unconfirmed target.
       if (JSON.stringify(serverPayload()) !== JSON.stringify(requestedPayload)) return;
@@ -137,15 +184,45 @@ async function openServerEditor({ allowBlank = false } = {}) {
         expandServer();
         return fail("jsonPath", errText(mediaState.code, mediaState.detail));
       }
-      if (mediaState.status !== "verification_needed" && (!mediaState.hasMedia || !mediaState.mediaExists) && !$("serverMediaPath").value.trim()) {
+      if (!mediaState.canEditWithoutMedia && mediaState.status !== "verification_needed" && (!mediaState.hasMedia || !mediaState.mediaExists) && !requestedPayload.mediaPath) {
         expandServer("serverMediaPath");
         return fail("serverMediaPath", errText("server_media_missing", ""));
       }
     }
+    if (webviewEditor) {
+      // The bridge returns on process creation. Keep the single-editor lock until exit.
+      const requestId = crypto.randomUUID();
+      state.webviewEditorRequestId = requestId;
+      setStatus(t("webview_editor_requested"));
+      $("projectWebviewStatus").classList.remove("hidden");
+      const result = await bridge("open_webview_editor", { ...requestedPayload, blank: !projectPath, requestId });
+      // An early exit may have already restored the controls and reported the error.
+      if (state.webviewEditorRequestId === requestId && !result?.ok) {
+        state.webviewEditorRequestId = "";
+        $("projectWebviewStatus").classList.add("hidden");
+        applyErrorResult(result || { code: "server_start_failed" });
+      }
+      return;
+    }
     serverStatusRequest += 1;
-    const result = await bridge("start_server", allowBlank ? { ...requestedPayload, allowBlank: true } : requestedPayload);
+    const payload = !projectPath ? { ...requestedPayload, allowBlank: true, blank: true, replaceOpenProject: confirmedSwitch } : requestedPayload;
+    const result = agentPairing ? await bridge("start_server_with_agent", payload) : await bridge("start_server", payload);
+    if (agentPairing && (result.agentPairingError || result.serverAlreadyRunning)) {
+      if (result.agentPairingError === "cancelled") return;
+      showPage("projects");
+      if (result.serverAlreadyRunning || result.agentPairingError === "running") {
+        showErrorNotice(t("agent_pairing_running"));
+        return;
+      }
+      showErrorNotice(t(result.agentPairingError === "display_failed" ? "agent_pairing_display_failed" : "agent_pairing_unavailable"));
+      if (!result.ok) return;
+    }
+    if (agentPairing && result.ok && !result.url) {
+      showErrorNotice(t("server_start_failed_hint"));
+      return;
+    }
     if (result.ok) {
-      $("serverMediaPath").value = "";
+      resetServerMediaSelection();
       serverRestartProjectPath = null;
       if (projectPath && !result.serverAlreadyRunning) launcherProjects?.remember(projectPath);
       state.serverRunning = !result.serverAlreadyRunning;
@@ -155,7 +232,7 @@ async function openServerEditor({ allowBlank = false } = {}) {
       renderServerButton();
       // HTTP 可用时工程仍可能在后台加载；由状态监控在 ready 后刷新最近工程。
       if (result.url) {
-        if (restartProjectPath !== null && projectPath === restartProjectPath) {
+        if (!agentPairing && restartProjectPath !== null && projectPath === restartProjectPath) {
           // 断线重启：编辑器页面通常还开着且 URL 不变，不重复打开新页面，
           // 只更新提示；用户刷新原页面即可继续编辑（未保存内容仍在页面里）。
           startServerStatusMonitor();
@@ -181,7 +258,7 @@ async function openSampleProject() {
   state.serverStarting = true;
   renderServerButton();
   try {
-    const result = await bridge("start_sample_project", { port: currentServerPort(), guiLang: state.lang });
+    const result = await bridge("start_sample_project", { port: currentServerPort(), ...languagePayload() });
     if (!result.ok) return applyErrorResult(result);
     serverStatusRequest += 1;
     serverRestartProjectPath = null;
@@ -199,8 +276,18 @@ async function openSampleProject() {
 }
 
 async function openEditorInBrowser(url) {
+  // Detected servers can return a bare URL or the locale from their first launch.
+  // Carry the current choice on every local editor handoff without losing other state.
+  try {
+    const target = new URL(url);
+    if (["http:", "https:"].includes(target.protocol) && ["localhost", "127.0.0.1", "[::1]"].includes(target.hostname)) {
+      target.searchParams.set("lang", state.langPreference);
+      url = target.href;
+    }
+  } catch { /* Let the normal bridge reject an invalid URL. */ }
   const result = await bridge("open_url", { url, editor: true });
-  if (!result.ok) applyErrorResult(result);
+  if (result.code === "editor_browser_failed") showErrorNotice(t("editor_browser_failed"));
+  else if (!result.ok) applyErrorResult(result);
 }
 
 function refreshStartupState() {
@@ -245,13 +332,30 @@ async function init() {
   else if (savedTheme !== "system") { state.config.theme = savedTheme; void bridge("save_prefs", { theme: savedTheme }); }
   applyTheme();
   state.config.zoomPercent = applyZoomPercent(state.config.zoomPercent);
+  if (realApi && typeof realApi.window_frame === "function" && ["win32", "darwin"].includes(state.config.platform)) {
+    if (state.config.platform === "win32") mountWindowFrame(document.querySelector(".topbar"), realApi);
+    const style = $("windowStyle");
+    style.value = state.config.windowStyle || "integrated";
+    $("windowStyleField").hidden = false;
+    style.addEventListener("change", async () => {
+      style.disabled = true;
+      const result = await bridge("save_prefs", { windowStyle: style.value });
+      style.disabled = false;
+      if (result.ok) state.config.windowStyle = style.value;
+      else {
+        style.value = state.config.windowStyle || "integrated";
+        applyErrorResult(result);
+      }
+    });
+  }
   launcherRuntime.config = state.config;
+  launcherRuntime.refreshMultiRecognition = multiRecognition.refresh;
   syncHtmlMenu();
-  state.lang = state.config.guiLang || systemLanguage();
-  if (!state.config.guiLang) {
-    const result = await bridge("save_prefs", { guiLang: state.lang });
-    if (result.ok) state.config.guiLang = state.lang;
-    else appendLog(`[init: language] ${result.error || result.detail || "failed to save system language"}`);
+  refreshLanguagePreference(state.config.guiLang);
+  if (state.config.firstLauncherRun && !localePolicy.normalizePreference(state.config.guiLang)) {
+    // A skipped setup is still a completed first launch. Keep following OS changes.
+    const saved = await bridge("save_prefs", { guiLang: "system" });
+    if (saved?.ok) state.config.guiLang = "system";
   }
   fillSelect("provider", state.config.providers, state.config.providerId || "qwen");
   applyProvider(false);
@@ -261,13 +365,16 @@ async function init() {
   $("maxLen").value = state.config.maxLen || "";
   $("minWords").value = state.config.minWords || "";
   $("maxWords").value = state.config.maxWords || "";
-  syncTestRun(); syncThumbnailFields(); renderChevron("advancedCard"); renderLanguage();
+  syncTestRun(); syncThumbnailFields(); renderLanguage({ syncPaths: true });
   appendLog(launcherRuntime.backend === "real" ? "MAW launcher ready." : "[mock] Static browser demo mode enabled.");
   setStatus(t("ready"));
+  // 在首帧可见前应用普通启动偏好。首次引导和显式的文件打开仍可接管导航。
+  if (state.config.startupPage === "workbench" && activePage === "transcribe") showPage("workbench");
   revealLauncher();
   initializeLauncherOnboarding();
   window.dispatchEvent(new CustomEvent("mawlauncherready"));
   initializeLauncherWorkflow();
   initializeLauncherProjects();
+  initializeLauncherWorkbench();
   refreshStartupState();
 }

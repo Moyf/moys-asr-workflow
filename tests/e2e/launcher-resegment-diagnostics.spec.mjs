@@ -9,7 +9,7 @@ test('boundary retry shows logical batch with retry number and keeps actionable 
   await page.goto(launcherUrl);
   await completeStaticLauncherDiscovery(page);
   await page.waitForFunction(() => window.MAWLauncher?.config?.postprocessProviders?.length);
-  await page.locator('#navToolbox').click();
+  await page.locator('#navAI').click();
   await page.locator('#toolboxResegmentTab').click();
   await page.locator('#toolboxInputPath').fill('source.mosp');
   await page.evaluate(() => {

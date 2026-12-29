@@ -4,10 +4,12 @@
 
 from __future__ import annotations
 
+import os
 import ipaddress
 import json
 import re
 from collections.abc import Callable, Iterable, Mapping
+from contextvars import ContextVar
 from dataclasses import dataclass
 from threading import Event, Lock, Thread
 from typing import Final
@@ -16,11 +18,25 @@ from urllib.parse import urlparse
 import requests
 from requests.exceptions import HTTPError, JSONDecodeError, RequestException
 
+from maw import editor_ai_usage
 from maw.asr_errors import api_key_error_code
 from maw.project_preview import JsonValue
 
 
 DEFAULT_REASONING_MODE: Final[str] = "off"
+_completion_dispatch: ContextVar[Event | None] = ContextVar("completion_dispatch", default=None)
+
+
+class CompletionDispatch:
+    """Observe transport attempts in just this pipeline step, including retries."""
+
+    def __enter__(self) -> Event:
+        dispatched = Event()
+        self._token = _completion_dispatch.set(dispatched)
+        return dispatched
+
+    def __exit__(self, *_exc) -> None:
+        _completion_dispatch.reset(self._token)
 
 
 @dataclass(frozen=True, slots=True)
@@ -39,6 +55,11 @@ class LlmSettings:
     base_url: str
     model: str
     reasoning_mode: str = DEFAULT_REASONING_MODE
+
+    def matches_preview(self, payload: Mapping[str, object]) -> bool:
+        """A preview can reject stale settings, never override the saved endpoint."""
+        return (payload.get("expectedModel", self.model) == self.model
+                and payload.get("expectedBaseUrl", self.base_url) == self.base_url)
 
 
 @dataclass(frozen=True, slots=True)
@@ -247,6 +268,22 @@ def preset_by_id(provider_id: str) -> LlmProviderPreset:
     return next((preset for preset in PRESETS if preset.id == provider_id), PRESETS[0])
 
 
+def provider_values(values: Mapping[str, str], provider_id: str) -> dict[str, str]:
+    # 与 Launcher 的 _postprocess_values / postprocess_pipeline._llm_values
+    # 保持同一优先级：进程环境变量优先，其次 .env 文件，最后预设默认值。
+    preset = preset_by_id(provider_id)
+    prefix = preset.env_prefix
+    api_key = os.environ.get(f"{prefix}_API_KEY") or values.get(f"{prefix}_API_KEY", "")
+    if provider_id == "qwen" and not api_key:
+        api_key = os.environ.get("DASHSCOPE_API_KEY") or values.get("DASHSCOPE_API_KEY", "")
+    return {
+        "apiKey": api_key,
+        "baseUrl": os.environ.get(f"{prefix}_BASE_URL") or values.get(f"{prefix}_BASE_URL", "") or preset.base_url,
+        "model": os.environ.get(f"{prefix}_MODEL") or values.get(f"{prefix}_MODEL", "") or preset.model,
+        "reasoningMode": os.environ.get(f"{prefix}_REASONING_MODE") or values.get(f"{prefix}_REASONING_MODE", "") or DEFAULT_REASONING_MODE,
+    }
+
+
 def complete_subtitle_groups(
     settings: LlmSettings,
     system_prompt: str,
@@ -377,6 +414,7 @@ def _request_completion(
     return _unconstrained_completion(
         settings, system_prompt, cues, on_delta=on_delta,
         is_cancelled=is_cancelled, on_response=on_response,
+        record_capability=use_json_format is not False,
     )
 
 
@@ -400,8 +438,10 @@ def _unconstrained_completion(
     on_delta: LlmDelta | None,
     is_cancelled: Callable[[], bool] | None = None,
     on_response: LlmResponseObserver | None = None,
+    record_capability: bool = True,
 ) -> dict[str, JsonValue]:
-    _record_json_constraint_mode(settings, JSON_CONSTRAINT_NONE)
+    if record_capability:
+        _record_json_constraint_mode(settings, JSON_CONSTRAINT_NONE)
     if on_delta is not None:
         on_delta("reset", "")
     body = _request_completion_once(
@@ -450,6 +490,8 @@ def _request_completion_once(
     streaming = on_delta is not None
     if streaming:
         payload["stream"] = True
+        if editor_ai_usage.tracking() and connection_service(endpoint) in {"deepseek", "openai", "qwen"}:
+            payload["stream_options"] = {"include_usage": True}
         if _provider_family(settings) == "qwen":
             # DashScope can otherwise repeat the full accumulated content in
             # every chunk, which is not useful for a live text area.
@@ -545,6 +587,7 @@ def _request_completion_once(
         ) from error
     if not isinstance(body, dict):
         raise LlmClientError("LLM response must be a JSON object", category="protocol")
+    editor_ai_usage.record_usage(settings, body.get("usage"))
     return body
 
 
@@ -710,10 +753,15 @@ def _post_completion_request(
     streaming: bool,
     is_cancelled: Callable[[], bool] | None,
 ) -> _CompletionResponseLease:
+    # Capture on the calling thread; cancellable sends run on a worker.
+    dispatched = _completion_dispatch.get()
+
     def post() -> _CompletionResponseLease:
         _raise_if_cancelled(is_cancelled)
         session = requests.Session()
         try:
+            if dispatched is not None:
+                dispatched.set()
             response = session.post(
                 endpoint,
                 headers=dict(headers),
@@ -1131,6 +1179,7 @@ def _read_stream_response(
         raise AssertionError("stream callback is required for an SSE response")
     content_parts: list[str] = []
     reasoning_parts: list[str] = []
+    usage = None
     # Read raw bytes and let _iter_sse_data decode as UTF-8 explicitly.
     # With decode_unicode=True, requests falls back to ISO-8859-1 for
     # text/event-stream responses without an explicit charset, which mangles
@@ -1148,6 +1197,8 @@ def _read_stream_response(
             ) from error
         if not isinstance(chunk, dict):
             continue
+        if isinstance(chunk.get("usage"), dict):
+            usage = chunk["usage"]
         error = chunk.get("error")
         if isinstance(error, dict):
             diagnostic = _bound_diagnostic(
@@ -1178,6 +1229,7 @@ def _read_stream_response(
             content_parts.append(content)
             on_delta("content", content)
     return {
+        **({"usage": usage} if usage is not None else {}),
         "choices": [
             {
                 "message": {

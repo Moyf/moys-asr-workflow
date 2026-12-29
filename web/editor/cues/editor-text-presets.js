@@ -19,7 +19,7 @@ export function initMaweTextPresets() {
   let readRequest = null;
   let pendingWrite = false;
 
-  const simpleSteps = ['stripMarkdown', 'trim', 'capitalize', 'convertChineseNumbers'];
+  const simpleSteps = ['stripMarkdown', 'trim', 'capitalize', 'convertChineseNumbers', 'collapseSpaces'];
   const text = (value, max = 512 * 1024) => typeof value === 'string' && value.length <= max;
   const flag = (value) => typeof value === 'boolean';
   const wrapIds = new Set(['custom', ...AsrEditorUtils.WRAP_CHAR_PRESETS.map(({ id }) => id)]);
@@ -30,6 +30,8 @@ export function initMaweTextPresets() {
       if (!step || !flag(step.enabled ?? true)) throw new Error('预设操作格式无效');
       const base = { type: step.type, enabled: step.enabled ?? true };
       if (simpleSteps.includes(step.type)) return base;
+      if (step.type === 'spaceChineseEnglish' && flag(step.letters) && flag(step.numbers)) return { ...base, letters: step.letters, numbers: step.numbers };
+      if (step.type === 'punctuationWidth' && ['full', 'half'].includes(step.direction)) return { ...base, direction: step.direction };
       if (step.type === 'replace' && text(step.find) && text(step.replacement)
           && flag(step.regex) && flag(step.caseSensitive)) {
         return { ...base, find: step.find, replacement: step.replacement, regex: step.regex, caseSensitive: step.caseSensitive };

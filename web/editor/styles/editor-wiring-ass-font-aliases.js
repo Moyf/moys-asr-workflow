@@ -81,13 +81,13 @@ export function initMaweAssFontAliases() {
     if (!coverage) return runs;
     const result = [];
     for (const inputRun of runs) {
-      const resolutionStyle = JSON.stringify([style.fontName, Boolean(style.bold), Boolean(style.italic || inputRun.italic)]);
+      const resolutionStyle = JSON.stringify([style.fontName, Boolean(style.bold || inputRun.inlineBold), Boolean(style.italic || inputRun.italic)]);
       if (inputRun.fontResolutionStyle === resolutionStyle) { result.push(inputRun); continue; }
       const { fontName: oldFont, fontEmRatio: oldRatio, fontFallbackStatus: oldStatus,
         fontResolutionStyle: oldStyle, ...sourceRun } = inputRun;
       const run = { ...sourceRun, fontResolutionStyle: resolutionStyle };
       const primary = style.fontName;
-      const bold = Boolean(style.bold);
+      const bold = Boolean(style.bold || run.inlineBold);
       const italic = Boolean(style.italic || run.italic);
       const face = faceFor(primary, bold, italic);
       if (!face) {

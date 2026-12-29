@@ -43,11 +43,13 @@ PYTHON = {
     'ci': ['tests/test_ci_impact.py', 'tests/test_ci_acceptance.py', 'tests/test_run_check.py'],
 }
 NODE = {
-    'build': ['tests/test_editor_entry.mjs'],
+    'build': ['tests/test_editor_entry.mjs', 'tests/test_maw_ui_locale.mjs'],
     'website': ['tests/test_readme_content_sync.mjs'],
     'editor': ['tests/test_editor_recovery_save.mjs', 'tests/test_project_save_state.mjs',
-               'tests/test_v2_migration_save.mjs', 'tests/test_editor_state.mjs', 'tests/test_editor_commands.mjs'],
-    'launcher': ['tests/test_launcher_local_model_paths.mjs', 'tests/test_launcher_recent_projects.mjs'],
+               'tests/test_v2_migration_save.mjs', 'tests/test_editor_state.mjs', 'tests/test_editor_commands.mjs',
+               'tests/test_editor_locale_catalogs.mjs'],
+    'launcher': ['tests/test_launcher_local_model_paths.mjs', 'tests/test_launcher_recent_projects.mjs',
+                 'tests/test_launcher_locale_catalog.mjs'],
     'tools': ['tests/test_tool_markdown.mjs'],
     'ci': ['tests/test_pr_preview_comment.mjs', 'tests/test_browser_evidence_workflow.mjs'],
 }

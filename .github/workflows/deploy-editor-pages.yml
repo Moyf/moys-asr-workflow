@@ -116,8 +116,17 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          # 1.x only. At 2.0+ this fails on stale /editor/ output and emits no editor.
-          uv run --no-sync python scripts/prepare_editor_pages.py --output website/dist
+          # A tagged workflow checks out main, which may still predate the policy script.
+          if [[ -f scripts/prepare_editor_pages.py ]]; then
+            uv run --no-sync python scripts/prepare_editor_pages.py --output website/dist
+          elif python -c 'import sys, tomllib; sys.exit(not tomllib.load(open("pyproject.toml", "rb"))["project"]["version"].startswith("1."))'; then
+            mkdir -p website/dist/editor
+            uv run --no-sync python edit.py --blank -o website/dist/editor/index.html
+            touch website/dist/.nojekyll
+          else
+            echo "Missing editor retirement policy on a non-1.x checkout" >&2
+            exit 1
+          fi
 
       - name: Setup Pages
         uses: actions/configure-pages@v6

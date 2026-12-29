@@ -24,6 +24,11 @@ class ConsumerSelectionTests(unittest.TestCase):
         self.assertTrue(mixed['fallback_checks'])
         self.assertFalse(mixed['preparation']['real_media'])
 
+    def test_packaging_spec_execution_prepares_both_web_bundles(self):
+        prep = impact.select_packs(['tests/test_editor_entry_retirement.py'])['preparation']
+        self.assertTrue(prep['editor_bundle'])
+        self.assertTrue(prep['launcher_bundle'])
+
     def test_marker_migration_rejects_changed_optional_call_semantics(self):
         path = 'web/editor/markers/editor-markers-panel.js'
         before = "(function initMaweMarkersPanel(global) {\n})(typeof window !== 'undefined' ? window : globalThis);\n"
@@ -99,6 +104,18 @@ class ConsumerSelectionTests(unittest.TestCase):
         self.assertFalse(tool['preparation']['application'])
         self.assertFalse(tool['preparation']['real_media'])
 
+    def test_browser_server_waveform_requires_media_tools(self):
+        path = 'tests/e2e/filmstrip.spec.mjs'
+        plan = impact.select_packs([path])
+        self.assertEqual(plan['e2e_specs'], [path])
+        self.assertTrue(plan['preparation']['real_media'])
+        self.assertTrue(impact.browser_ffmpeg_consumed(
+            "startServer(project, media, port, { extractWaveform: mode === 'cold' })"))
+        self.assertFalse(impact.browser_ffmpeg_consumed(
+            "startServer(project, media, port, { extractWaveform: false })"))
+        self.assertFalse(impact.browser_ffmpeg_consumed(
+            "startServer(project, media, port) // { extractWaveform: true }"))
+
     def test_color_filter_selects_observed_behavior_not_unrelated_helpers(self):
         plan = impact.select_packs(['web/editor/cues/editor-color-filter.js'])
         self.assertEqual(plan['mode'], 'targeted')
@@ -136,13 +153,18 @@ class ConsumerSelectionTests(unittest.TestCase):
         plan = impact.select_packs(['web/editor/io/editor-project-save.js'])
         self.assertIn('tests/test_project_save_state.mjs', plan['node_tests'])
         self.assertIn('tests/test_editor_recovery_save.mjs', plan['node_tests'])
-        self.assertIn('tests/e2e/editor-transactions.spec.mjs', plan['e2e_specs'])
-        self.assertIn('tests/e2e/project-async-lifecycle.spec.mjs', plan['e2e_specs'])
-        # Sample sessions exercise Save As, export and subsequent saves. Require
-        # that suite while keeping the previous cap of 15 for all other specs.
-        self.assertIn('tests/e2e/launcher-sample-project.spec.mjs', plan['e2e_specs'])
+        self.assertEqual(plan['mode'], 'targeted')
         self.assertNotIn('tests/e2e/filmstrip-real.spec.mjs', plan['e2e_specs'])
-        self.assertLessEqual(len(plan['e2e_specs']), 16)
+        # Check identities so unrelated coverage cannot replace a real save path.
+        consumers = (
+            'ass-cue-position', 'audio-processing', 'editor-i18n-save', 'editor-save-integrity', 'editor-session-state',
+            'editor-suggestion-drafts', 'editor-transactions', 'launcher-sample-project',
+            'modal-save-investigation', 'open-project-attach',
+            'pr239-view-save-integration', 'project-async-lifecycle', 'project-boundary',
+            'project-font-check', 'timed-text-save-shortcuts', 'v2-color-merge-save',
+            'v2-migration-save', 'waveform-drag-save', 'word-timing',
+        )
+        self.assertCountEqual(plan['e2e_specs'], [f'tests/e2e/{name}.spec.mjs' for name in consumers])
 
     def test_thumbnail_endpoint_and_function_local_test_import(self):
         plan = impact.select_packs(['maw/thumbnail_jobs.py'])
@@ -184,6 +206,9 @@ class ConsumerSelectionTests(unittest.TestCase):
             self.assertTrue(impact.select_packs([path])['preparation']['application'], path)
         for path in ('tests/test_web_build.py', 'tests/test_web_build_artifact.mjs'):
             self.assertFalse(impact.select_packs([path])['preparation']['application'], path)
+        render_prep = impact.select_packs(['tests/test_gui_workflow.py'])['preparation']
+        self.assertTrue(render_prep['editor_bundle'])
+        self.assertFalse(render_prep['launcher_bundle'])
         self.assertFalse(impact.select_packs(['tests/test_editor_bundle.mjs'])['preparation']['python_dependencies'])
         self.assertTrue(impact.select_packs(['tests/e2e/filmstrip-real.spec.mjs'])['preparation']['python_dependencies'])
         self.assertFalse(impact.select_packs(['tests/test_docs_check.py'])['preparation']['python_dependencies'])

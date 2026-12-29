@@ -15,6 +15,15 @@ from maw import app_paths, gui_config  # noqa: E402
 
 
 class GuiConfigTests(unittest.TestCase):
+    def test_window_style_platform_defaults_and_native_fallback(self) -> None:
+        for platform in ("win32", "darwin", "linux"):
+            with self.subTest(platform=platform), mock.patch.object(sys, "platform", platform):
+                style = gui_config.window_style
+                self.assertEqual(style(None), "integrated" if platform == "win32" else "native")
+                self.assertEqual(style("native"), "native")
+                self.assertEqual(style("invalid"), "native")
+                self.assertEqual(style("integrated"), "native" if platform == "linux" else "integrated")
+
     def test_zoom_percent_defaults_and_clamps_to_five_point_bounds(self) -> None:
         self.assertEqual(gui_config.normalize_zoom_percent(None), 100)
         self.assertEqual(gui_config.normalize_zoom_percent("NaN"), 100)
@@ -66,6 +75,16 @@ class GuiConfigTests(unittest.TestCase):
         self.assertEqual(automatic.gui_lang, "")
         self.assertEqual(saved.gui_lang, "en")
 
+    def test_ui_preferences_do_not_change_the_asr_input_language(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir, mock.patch.dict(os.environ, {}, clear=True):
+            env_path = Path(temp_dir) / ".env"
+            for tag, expected in (("system", "system"), ("zh-Hans", "zh"), ("zh-Hant-HK", "zh-TW"),
+                                  ("ja-JP", "ja"), ("en-GB", "en"), ("fr-FR", "")):
+                with self.subTest(tag=tag):
+                    env_path.write_text(f"MAW_GUI_LANG={tag}\nDASHSCOPE_DEFAULT_LANGUAGE=de\n", encoding="utf-8")
+                    self.assertEqual(gui_config.effective_config(env_path).gui_lang, expected)
+                    self.assertEqual(gui_config.effective_config(env_path).language, "de")
+
     def test_default_env_path_keeps_repo_root_for_source_on_macos(self) -> None:
         with mock.patch.object(app_paths.sys, "platform", "darwin"):
             self.assertEqual(gui_config.default_env_path(), ROOT / ".env")
@@ -107,7 +126,7 @@ class GuiConfigTests(unittest.TestCase):
                 ):
                     self.assertEqual(
                         gui_config.default_env_path(),
-                        (local_app_data / "MAW" / ".env").resolve(),
+                        (local_app_data / "MAW-Starlight" / ".env").resolve(),
                     )
 
     def test_default_env_path_keeps_windows_at_repo_root(self) -> None:

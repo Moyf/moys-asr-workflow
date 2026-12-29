@@ -19,6 +19,7 @@ export const docsNavigation: DocNavigationGroup[] = [
     label: '日常编辑',
     docs: [
       ['editor-guide', '编辑器指南', '播放、文字与时间调整、保存、备份和导出。'],
+      ['external-ai', '外部 AI 协作', '配对本机客户端、发送任务和核对建议。'],
       ['keyboard-adjustment', '按键调整', '精确调整字幕位置与边界。'],
     ],
   },
@@ -37,6 +38,7 @@ export const docsNavigation: DocNavigationGroup[] = [
     label: '自动化与开发参考',
     docs: [
       ['cli', '命令行 CLI', '公开参数、底层脚本与自动化。'],
+      ['editor-agent-protocol', '编辑器外部 AI 协议', '窗口授权、命令、操作字段和批次回执。'],
       ['json-schema', '工程格式', 'MOSP / JSON 字段与时间码契约。'],
       ['llm-postprocess', 'LLM 协议', 'ID 校验与本地时间映射。'],
       ['mose', 'MAW / MAWE / MOSE', '当前产品与实验桌面目录的关系。'],

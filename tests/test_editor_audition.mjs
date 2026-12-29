@@ -27,7 +27,7 @@ function playbackHarness() {
     clearTimeout(id) { timers.delete(id); }, cancelAnimationFrame() {},
     // ASS geometry observation belongs to the preview refresh module; this
     // isolated playback fixture exercises audition timing, not that scheduler.
-    MaweCoreState: { player }, MaweDom: {},
+    MaweBoot: { SERVER_CONFIG: null }, MaweCoreState: { player }, MaweDom: {},
     MaweTimeline: { timelineMediaSeekStepValue: () => 100, timelineIsFrameMode: () => false },
     MaweJklPlayback: { stopJklReversePlayback() {}, isJklDirectionMode: () => false },
     MaweCueListAnchor: { resumeCueListFollowing() {}, cueListScroll: {} },

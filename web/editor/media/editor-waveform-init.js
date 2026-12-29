@@ -122,11 +122,13 @@ const CUE_DRAG_OVERLAP_HINT_SEEN = 'maw.editor.cue-drag-overlap-hint-seen.v1';
     activateCue: (idx) => {
       MaweState.selection.add('main', idx);
       setCurrentCuePanelIndex(idx);
+      MaweSelection.lastClickedIdx = idx;
       MaweCoreState.waveformEditor?.updateSelection();
     },
     activateExtensionCue: (idx) => {
       MaweState.selection.add('extension', idx);
       setCurrentCuePanelExtensionIndex(idx, MaweMultiSubtitleCore.getActiveExtensionTrack());
+      MaweSelection.lastClickedExtensionIdx = idx;
       MaweCoreState.waveformEditor?.updateSelection();
     },
     selectOverlayCue: (idx) => {
@@ -314,16 +316,8 @@ const CUE_DRAG_OVERLAP_HINT_SEEN = 'maw.editor.cue-drag-overlap-hint-seen.v1';
       MaweSelection.toggleExtensionSelection(idx, MaweMultiSubtitleCore.getActiveExtensionTrack());
       MaweSelection.lastClickedExtensionIdx = idx;
     },
-    selectExtensionRange: (idx) => {
-      if (MaweSelection.lastClickedExtensionIdx >= 0) MaweSelection.selectExtensionRange(MaweSelection.lastClickedExtensionIdx, idx);
-      else MaweSelection.selectOnlyExtension(idx);
-      MaweSelection.lastClickedExtensionIdx = idx;
-    },
-    selectCueRange: (idx) => {
-      if (MaweSelection.lastClickedIdx >= 0) MaweSelection.selectRange(MaweSelection.lastClickedIdx, idx);
-      else MaweSelection.selectOnly(idx);
-      MaweSelection.lastClickedIdx = idx;
-    },
+    selectExtensionRange: (idx) => MaweSelection.extendCueSelection('extension', idx),
+    selectCueRange: (idx) => MaweSelection.extendCueSelection('main', idx),
     // 波形 Shift+框选：把命中的一批下标追加进当前多选（追加语义，不改 Shift 锚点）。
     // 批量入口只做一次列表类刷新/计数/面板切换，避免几千条框选逐条全表扫描。
     addCueSelection: (idxs) => {
@@ -358,6 +352,7 @@ const CUE_DRAG_OVERLAP_HINT_SEEN = 'maw.editor.cue-drag-overlap-hint-seen.v1';
     // 通用 Marker / Region：数据读取与全部变更都收敛在 MaweMarkerEditing，
     // 波形模块只负责手势与预览。
     getMarkers: () => markerEditing.getMarkers(),
+    getProjectEpoch: () => MaweState.projectEpoch,
     onMarkerAdd: (startMs) => markerEditing.addMarkerAt(startMs),
     onMarkerCreateRegion: (startMs, endMs) => markerEditing.createMarkerRegion(startMs, endMs),
     onMarkerMove: (markerId, deltaMs) => markerEditing.moveMarker(markerId, deltaMs),

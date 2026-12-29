@@ -18,7 +18,7 @@
 ## CLI
 
 ```powershell
-.\MAW.exe --align-script "script.txt" -i "recording.mp4" --language zh
+.\MAW-Starlight-Portable.exe --align-script "script.txt" -i "recording.mp4" --language zh
 ```
 
 源码方式（已安装本地模型依赖）或已安装 Launcher 管理的本地运行环境：
@@ -48,7 +48,7 @@ CLI 优先使用已就绪的 MAW 本地模型运行环境，否则使用当前 P
 例如在准备模型前检查长录音；返回的 `anchors` 可作为人工锚点文件的参考，须试听确认，不能据此断言文稿与声音吻合：
 
 ```powershell
-.\MAW.exe --align-script "script.txt" -i "recording.wav" --alignment-check
+.\MAW-Starlight-Portable.exe --align-script "script.txt" -i "recording.wav" --alignment-check
 ```
 
 ## 短录音与长录音
@@ -73,7 +73,7 @@ CLI 优先使用已就绪的 MAW 本地模型运行环境，否则使用当前 P
 ```
 
 ```powershell
-.\MAW.exe --align-script "script.txt" -i "recording.wav" --alignment-anchors "anchors.json"
+.\MAW-Starlight-Portable.exe --align-script "script.txt" -i "recording.wav" --alignment-anchors "anchors.json"
 ```
 
 Launcher 同一面板可以选择此 JSON。人工锚点优先于自动策略，短录音也可使用；不需要一行一个停顿，但提供者必须确认每组录音与其文稿对应。
@@ -82,4 +82,4 @@ Launcher 同一面板可以选择此 JSON。人工锚点优先于自动策略，
 
 字幕文字始终来自文稿。口误、语气词、跳行、重复或额外语句可能被 ForcedAligner 忽略；模型返回文字是输入文稿，不能用 difflib 对它做匹配来证明录音确实念对。静音区间数量检查和时间合理性检查能识别部分异常，不能识别所有脏录音。每次输出均提醒听审。
 
-需要选择 take 或确认真实说话内容时，先用 ASR，再用现有「口播对齐」/「文稿修正」，或者先整理录音并人工指定锚点。SRT 仅包含句级范围，字词时间码保存在 MOSP，继续使用现有 `moy.asr.project.v1` 契约。
+需要选择 take 或确认真实说话内容时，先用 ASR，再用现有「口播对齐」/「文稿修正」，或者先整理录音并人工指定锚点。SRT 仅包含句级范围，字词时间码保存在 MOSP；2.0 使用[统一字幕轨道工程格式](../engineering/JSON_SCHEMA.md)，不会把文稿直接回写到已有工程。

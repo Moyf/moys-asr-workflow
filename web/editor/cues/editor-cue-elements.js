@@ -25,8 +25,6 @@ import { AsrEditorUtils } from '../../shared/editor-utils.js';
 export function initMaweCueElements() {
   function updateCueColorPresentation(el, colorBar, seg) {
   if (!el || !colorBar || !seg) return;
-  const originalSegment = seg;
-  seg = MaweMultiSubtitleCore.segmentPresentation(seg);
 
   // 颜色组可能在不重建字幕行的情况下从 head 变成 ref（或反过来）。
   // 绑定一次委托式处理器，之后只更新 class / style / data，不替换节点。
@@ -49,46 +47,33 @@ export function initMaweCueElements() {
     colorBar.dataset.colorRefHandlerBound = 'true';
   }
 
-  colorBar.classList.remove('has-color', 'is-ref');
-  colorBar.style.removeProperty('--color-bar');
-  colorBar.style.removeProperty('cursor');
-  colorBar.title = '';
-  delete colorBar.dataset.colorRefHeadIdx;
-  el.classList.remove('has-color');
-  el.style.removeProperty('--color-bar');
+  const speakerMode = MaweBoot.DATA.annotation_mode === 'speaker';
+  const speaker = speakerMode ? AsrEditorUtils.resolveProjectSpeaker(MaweBoot.DATA, seg) : null;
+  const view = speakerMode ? null : MaweMultiSubtitleCore.segmentPresentation(seg);
+  const ref = !view?.color && view?.color_ref;
+  const color = view?.color || ref;
+  const value = speaker?.color || (color ? MaweColors.colorCssValue(color.name) : '');
+  const title = speakerMode ? speakerDescription(speaker)
+    : ref ? `↑ 属于第 ${Number(ref.headIdx) + 1} 条的颜色（${ref.name}）`
+      : color ? `颜色：${color.name}` : '';
 
-  if (MaweBoot.DATA.annotation_mode === 'speaker') {
-    const speaker = AsrEditorUtils.resolveProjectSpeaker(MaweBoot.DATA, originalSegment);
-    colorBar.dataset.speakerProjectContent = '';
-    if (speaker) {
-      colorBar.classList.add('has-color');
-      el.classList.add('has-color');
-      colorBar.style.setProperty('--color-bar', speaker.color);
-      el.style.setProperty('--color-bar', speaker.color);
-      colorBar.title = speakerDescription(speaker);
-    } else colorBar.title = speakerDescription(null);
-    return;
+  // Do not clear and reapply the same styles and tooltip on every other cue.
+  colorBar.toggleAttribute('data-speaker-project-content', speakerMode);
+  colorBar.classList.toggle('has-color', Boolean(value && !ref));
+  colorBar.classList.toggle('is-ref', Boolean(ref));
+  el.classList.toggle('has-color', Boolean(value));
+  if (colorBar.style.getPropertyValue('--color-bar') !== value) {
+    colorBar.style.setProperty('--color-bar', value);
+    el.style.setProperty('--color-bar', value);
   }
-  delete colorBar.dataset.speakerProjectContent;
-
-  if (seg.color) {
-    const value = MaweColors.colorCssValue(seg.color.name);
-    colorBar.classList.add('has-color');
-    colorBar.style.setProperty('--color-bar', value);
-    el.classList.add('has-color');
-    el.style.setProperty('--color-bar', value);
-    colorBar.title = `颜色：${seg.color.name}`;
-  } else if (seg.color_ref) {
-    const value = MaweColors.colorCssValue(seg.color_ref.name);
-    const headIndex = Number(seg.color_ref.headIdx);
-    colorBar.classList.add('is-ref');
-    colorBar.style.setProperty('--color-bar', value);
-    colorBar.dataset.colorRefHeadIdx = String(headIndex);
-    el.classList.add('has-color');
-    el.style.setProperty('--color-bar', value);
-    colorBar.title = `↑ 属于第 ${headIndex + 1} 条的颜色（${seg.color_ref.name}）`;
+  if (ref) {
+    colorBar.dataset.colorRefHeadIdx = String(ref.headIdx);
     colorBar.style.cursor = 'pointer';
+  } else if (colorBar.dataset.colorRefHeadIdx != null) {
+    delete colorBar.dataset.colorRefHeadIdx;
+    colorBar.style.removeProperty('cursor');
   }
+  if ((colorBar.getAttribute('title') ?? colorBar.getAttribute('data-title') ?? '') !== title) colorBar.title = title;
 }
 
 
@@ -141,7 +126,7 @@ export function initMaweCueElements() {
 
 
 
-  function speakerUi(zh, en) { return MAWE_I18N?.language === 'en' ? en : zh; }
+  function speakerUi(zh, en) { return MAWE_I18N?.language === 'en' ? en : (MAWE_I18N?.translateText?.(zh) ?? zh); }
 
   function speakerName(speaker) {
     return speaker ? (speaker.name || speakerUi('未命名说话人', 'Unnamed speaker'))
@@ -156,32 +141,62 @@ export function initMaweCueElements() {
 
   function refreshSpeakerBadge(badge, speaker) {
     badge.hidden = !speaker;
-    badge.textContent = speakerName(speaker);
-    badge.title = speakerDescription(speaker);
+    const name = speakerName(speaker);
+    const title = speakerDescription(speaker);
+    if (badge.textContent !== name) badge.textContent = name;
+    if ((badge.getAttribute('title') ?? badge.getAttribute('data-title')) !== title) badge.title = title;
     badge.classList.toggle('unassigned', !speaker);
-    if (speaker) badge.style.setProperty('--speaker-color', speaker.color);
-    else badge.style.removeProperty('--speaker-color');
+    if (speaker) {
+      badge.dataset.speakerId = speaker.id;
+      badge.style.setProperty('--speaker-color', speaker.color);
+    } else {
+      delete badge.dataset.speakerId;
+      badge.style.removeProperty('--speaker-color');
+    }
   }
 
-  function buildSpeakerBadge(segment) {
+  function appendSpeakerBadge(parent, segment, before = null) {
+    // Plain color projects have no speaker UI to display or translate.
+    if (!MaweBoot.DATA.speakers?.length && MaweBoot.DATA.annotation_mode !== 'speaker') return;
     const speaker = AsrEditorUtils.resolveProjectSpeaker(MaweBoot.DATA, segment);
     const badge = document.createElement('span');
     badge.className = 'cue-speaker-badge';
     badge.dataset.speakerProjectContent = '';
-    if (speaker) badge.dataset.speakerId = speaker.id;
     refreshSpeakerBadge(badge, speaker);
-    return badge;
+    parent.insertBefore(badge, before);
+  }
+
+  function refreshCueSpeakerPresentation(el, segment, { identity, modeChanged }) {
+    if (!segment) return;
+    const badge = el.querySelector('.cue-speaker-badge');
+    const speakerMode = MaweBoot.DATA.annotation_mode === 'speaker';
+    const changed = badge?.dataset.speakerId !== (segment.speaker ?? undefined)
+      || (identity && identity === segment.speaker);
+    if (!changed && !modeChanged) return;
+    if (!speakerMode && !MaweBoot.DATA.speakers?.length) badge?.remove();
+    else if (!badge && changed) {
+      const parent = el.querySelector('.multi-cue-column-header') || el;
+      appendSpeakerBadge(parent, segment, parent.querySelector('.sticker-slot'));
+    } else if (changed) refreshSpeakerBadge(badge, AsrEditorUtils.resolveProjectSpeaker(MaweBoot.DATA, segment));
+    if (modeChanged || speakerMode) updateCueColorPresentation(el, el.querySelector('.color-bar'), segment);
   }
 
   document.addEventListener('mawe:languagechange', () => {
     document.querySelectorAll('.cue-speaker-badge').forEach(badge => {
       const speaker = (MaweBoot.DATA.speakers || []).find(entry => entry.id === /** @type {HTMLElement} */ (badge).dataset.speakerId) || null;
       refreshSpeakerBadge(badge, speaker);
-      if (MaweBoot.DATA.annotation_mode === 'speaker') {
+      if (speaker && MaweBoot.DATA.annotation_mode === 'speaker') {
         const bar = badge.parentElement?.querySelector(':scope > .color-bar');
         if (bar) /** @type {HTMLElement} */ (bar).title = speakerDescription(speaker);
       }
     });
+    // Unassigned rows may have no badge when speaker mode is first enabled.
+    if (MaweBoot.DATA.annotation_mode === 'speaker') {
+      const unassigned = speakerDescription(null);
+      document.querySelectorAll('.cue .color-bar:not(.has-color)').forEach(bar => {
+        /** @type {HTMLElement} */ (bar).title = unassigned;
+      });
+    }
   });
 
   function buildCueEl(seg, idx, { extensionTrack = null, overlayTrack = false } = {}) {
@@ -244,7 +259,7 @@ export function initMaweCueElements() {
   el.appendChild(colorBar);
   el.appendChild(indexEl);
   el.appendChild(timeEl);
-  el.appendChild(buildSpeakerBadge(seg));
+  appendSpeakerBadge(el, seg);
   el.appendChild(slotEl);
   el.appendChild(textEl);
   el.appendChild(cntEl);
@@ -291,7 +306,8 @@ export function initMaweCueElements() {
     const indexEl = document.createElement('span');
     indexEl.className = 'index';
     indexEl.textContent = `${kind === 'main' ? '主字幕' : '副字幕'} ${index + 1}`;
-    header.append(indexEl, buildMultiTimeEl(segment), buildSpeakerBadge(segment));
+    header.append(indexEl, buildMultiTimeEl(segment));
+    appendSpeakerBadge(header, segment);
     const text = document.createElement('span');
     text.className = 'text';
     setTextHtml(text, segment.text || '', MaweDom.searchEl.value);
@@ -319,7 +335,30 @@ export function initMaweCueElements() {
 
 
 
-  function buildDualCueEl(mainIndex, extensionIndex, track, boundExtensionIds = null) {
+  function bindDualRowEvents(row, track) {
+    if (row.dataset.mainIdx != null) bindCueEvents(row, Number(row.dataset.mainIdx));
+    if (row.dataset.extIdx != null) {
+      const column = row.querySelector('.multi-cue-column.extension');
+      bindExtensionCueEvents(column, Number(row.dataset.extIdx), track, row);
+    }
+  }
+
+  // Attach the existing row handlers in the capture phase, before the first event
+  // reaches that row. Untouched bilingual rows need no per-cue event closures.
+  function bindBatchedDualCueEvents(batch, track) {
+    const active = new WeakSet();
+    function prepare(event) {
+      const row = event.target instanceof Element && event.target.closest('.multi-dual-cue');
+      if (!row || active.has(row)) return;
+      active.add(row);
+      bindDualRowEvents(row, track);
+    }
+    for (const type of ['pointerdown', 'pointermove', 'pointerleave', 'click', 'dblclick', 'contextmenu']) {
+      batch.addEventListener(type, prepare, { capture: true });
+    }
+  }
+
+  function buildDualCueEl(mainIndex, extensionIndex, track, boundExtensionIds = null, deferEvents = false) {
     const main = mainIndex == null ? null : AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments[mainIndex];
     const extension = extensionIndex == null ? null : track.segments[extensionIndex];
     const el = document.createElement('div');
@@ -335,11 +374,7 @@ export function initMaweCueElements() {
       buildMultiCueColumn(main, mainIndex ?? -1, track, 'main'),
       buildMultiCueColumn(extension, extensionIndex ?? -1, track, 'extension', boundExtensionIds),
     );
-    if (main) bindCueEvents(el, mainIndex);
-    if (extension) {
-      const extensionColumn = el.querySelector('.multi-cue-column.extension');
-      bindExtensionCueEvents(extensionColumn, extensionIndex, track, el);
-    }
+    if (!deferEvents) bindDualRowEvents(el, track);
     return el;
   }
 
@@ -380,6 +415,10 @@ export function initMaweCueElements() {
   function setTextHtml(el, text, query) {
     const source = String(text ?? '');
     if (!query) {
+      if (source && !source.includes('\n')) {
+        el.textContent = source;
+        return;
+      }
       el.innerHTML = '';
       source.split('\n').forEach((line, i) => {
         if (i > 0) el.appendChild(document.createElement('br'));
@@ -545,7 +584,7 @@ export function initMaweCueElements() {
 
   function refreshAllCharCounts() {
     const extensionTrack = MaweMultiSubtitleCore.getActiveExtensionTrack();
-    MaweCoreState.container.querySelectorAll(':scope > .cue').forEach(el => {
+    MaweCoreState.container.querySelectorAll('.cue').forEach(el => {
       const idx = Number.parseInt(el.dataset.idx, 10);
       const extensionIdx = Number.parseInt(el.dataset.extIdx, 10);
       const cntEl = el.querySelector('.charcount');
@@ -560,6 +599,7 @@ export function initMaweCueElements() {
   }
 
   MaweCueElements = Object.freeze({
+    refreshCueSpeakerPresentation,
     updateCueColorPresentation,
     updateCueStickerPresentation,
     speakerUi,
@@ -571,6 +611,7 @@ export function initMaweCueElements() {
     buildMultiCueColumn,
     buildExtensionCueEl,
     buildDualCueEl,
+    bindBatchedDualCueEvents,
     fmtShort,
     fmtSrtTime,
     escapeHtml,
@@ -594,12 +635,14 @@ export function initMaweCueElements() {
 
 export function updateCueColorPresentation(...args) { return MaweCueElements.updateCueColorPresentation(...args); }
 export function speakerName(...args) { return MaweCueElements.speakerName(...args); }
+export function refreshCueSpeakerPresentation(...args) { return MaweCueElements.refreshCueSpeakerPresentation(...args); }
 export function updateCueStickerPresentation(...args) { return MaweCueElements.updateCueStickerPresentation(...args); }
 export function buildCueEl(...args) { return MaweCueElements.buildCueEl(...args); }
 export function buildMultiTimeEl(...args) { return MaweCueElements.buildMultiTimeEl(...args); }
 export function buildMultiCueColumn(...args) { return MaweCueElements.buildMultiCueColumn(...args); }
 export function buildExtensionCueEl(...args) { return MaweCueElements.buildExtensionCueEl(...args); }
 export function buildBoundExtensionIds(...args) { return MaweCueElements.buildBoundExtensionIds(...args); }
+export function bindBatchedDualCueEvents(...args) { return MaweCueElements.bindBatchedDualCueEvents(...args); }
 export function buildDualCueEl(...args) { return MaweCueElements.buildDualCueEl(...args); }
 export function fmtShort(...args) { return MaweCueElements.fmtShort(...args); }
 export function fmtSrtTime(...args) { return MaweCueElements.fmtSrtTime(...args); }

@@ -4,7 +4,8 @@ window.addEventListener('mawlauncherready', () => {
   const native = app.backend === 'real';
   const config = app.config;
   const currentVersion = String(config.appVersion || $('appVersion').textContent).replace(/^v/, '');
-  const badge = $('launcherUpdateBadge'), manual = $('launcherCheckUpdates'), dialog = $('launcherUpdateDialog');
+  const badge = $('launcherUpdateBadge'), dialog = $('launcherUpdateDialog');
+  const checkButtons = [$('launcherCheckUpdates'), $('aboutCheckUpdates')];
   const auto = $('launcherAutoUpdateCheck'), beta = $('launcherIncludeBeta'), notes = $('launcherUpdateNotes');
   const day = 24 * 60 * 60 * 1000;
   const startupDelay = 60000;
@@ -36,11 +37,13 @@ window.addEventListener('mawlauncherready', () => {
   function render() {
     auto.checked = preferences.autoCheckUpdates;
     beta.checked = preferences.includeBetaUpdates;
-    manual.disabled = Boolean(checking) || saving;
+    for (const button of checkButtons) button.disabled = Boolean(checking) || saving;
     auto.disabled = beta.disabled = saving;
     badge.hidden = !release;
     badge.textContent = release ? t('release_badge') + ' v' + release.version : '';
-    $('launcherUpdateStatus').textContent = status ? t(status) : '';
+    const message = status ? t(status) : '';
+    $('launcherUpdateStatus').textContent = message;
+    $('aboutUpdateStatus').textContent = status === 'release_pref_failed' ? '' : message;
     if (dialog.open && release) {
       $('launcherUpdateCurrent').textContent = 'v' + currentVersion;
       $('launcherUpdateNew').textContent = 'v' + release.version;
@@ -54,7 +57,7 @@ window.addEventListener('mawlauncherready', () => {
   function schedule() {
     clearTimeout(timer);
     if (native && preferences.autoCheckUpdates) {
-      timer = setTimeout(() => void check(false), Math.max(startupDelay, lastCheck + day - Date.now()));
+      timer = setTimeout(() => void check(), Math.max(startupDelay, lastCheck + day - Date.now()));
     }
   }
   function openDialog(trigger) {
@@ -75,12 +78,12 @@ window.addEventListener('mawlauncherready', () => {
       }
     });
   }
-  async function check(userRequested) {
-    if (checking || (!userRequested && !preferences.autoCheckUpdates)) return;
+  async function check(trigger = null) {
+    if (checking || (!trigger && !preferences.autoCheckUpdates)) return;
     clearTimeout(timer);
     const controller = new AbortController(); checking = controller;
     lastCheck = Date.now();
-    status = userRequested ? 'release_checking' : ''; render();
+    status = trigger ? 'release_checking' : ''; render();
     try {
       const candidate = await window.MAWReleaseData.check({ ...(config.releaseTarget || {}), currentVersion,
         includeBeta: preferences.includeBetaUpdates, signal: controller.signal, ...transport });
@@ -88,11 +91,10 @@ window.addEventListener('mawlauncherready', () => {
       // Don't replace an open dialog's candidate if a background refresh happens.
       if (dialog.open) return;
       release = candidate;
-      status = userRequested && !candidate ? 'release_current_ok' : '';
-      if (candidate && userRequested && !$('pageSettings').classList.contains('hidden')
-          && !$('settingsGeneralPanel').classList.contains('hidden') && !document.querySelector('dialog[open]')) openDialog(manual);
+      status = trigger && !candidate ? 'release_current_ok' : '';
+      if (candidate && trigger && !trigger.closest('.hidden') && !document.querySelector('dialog[open]')) openDialog(trigger);
     } catch (error) {
-      if (!controller.signal.aborted && userRequested) status = error?.code === 'github_rate_limit'
+      if (!controller.signal.aborted && trigger) status = error?.code === 'github_rate_limit'
         ? 'release_github_rate_limit' : error?.code === 'github_unavailable'
           ? 'release_github_failed' : error?.code === 'pages_unavailable' ? 'release_pages_failed' : 'release_failed';
     } finally {
@@ -118,7 +120,8 @@ window.addEventListener('mawlauncherready', () => {
     finally { saving = false; render(); schedule(); }
   }
   auto.addEventListener('change', changePreference); beta.addEventListener('change', changePreference);
-  manual.addEventListener('click', () => void check(true)); badge.addEventListener('click', () => openDialog(badge));
+  for (const button of checkButtons) button.addEventListener('click', () => void check(button));
+  badge.addEventListener('click', () => openDialog(badge));
   $('launcherUpdateLater').addEventListener('click', () => dialog.close());
   $('launcherUpdateGithub').addEventListener('click', () => openLink(release?.githubUrl));
   $('launcherUpdateDownload').addEventListener('click', () => openLink(release?.downloadUrl || release?.pageUrl));

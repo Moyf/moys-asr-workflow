@@ -102,8 +102,8 @@ export function initMaweProjectLoad() {
 
 
 
-function applyCanonicalProject(data, filename, { repaired = false, loadGeneration = null,
-  requiresMigrationSaveAs = data?.schema !== AsrEditorUtils.PROJECT_TRACKS_SCHEMA || !Array.isArray(data?.speakers) } = {}) {
+function applyCanonicalProject(data, filename, { repaired = false, loadGeneration = null, recovered = false,
+  requiresMigrationSaveAs = AsrEditorUtils.requiresProjectMigrationSaveAs(data) } = {}) {
   const imported = AsrEditorUtils.importProject(data);
   data = imported.project;
   if (Object.hasOwn(data, 'browser_media_reference') || data.media_metadata?.source_confirmation_required) {
@@ -116,6 +116,7 @@ function applyCanonicalProject(data, filename, { repaired = false, loadGeneratio
   // media/DOM teardown can deliver blur, ResizeObserver or deferred rAF work.
   MaweTextTiming?.reset();
   MaweCoreState.waveformEditor?.discardCueQuickEdit?.();
+  MaweCoreState.waveformEditor?.discardMarkerQuickEdit?.();
   if (loadGeneration === null) {
     const generation = MaweState.beginProjectLoad();
     MaweState.finishProjectLoad(generation);
@@ -191,7 +192,7 @@ function applyCanonicalProject(data, filename, { repaired = false, loadGeneratio
   renderAll({ waveform: 'full', preserveCueListScroll: false });
   syncControls();
   MaweAssManagerWiring?.updateAssStyleLibraryStatus();
-  MaweStickerRoot.activateProjectRoot();
+  MaweStickerRoot.activateProjectRoot({ useProjectRoot: !recovered });
   MaweState.establishProjectCheckpoint({ repaired });
   MawePlaybackLoop.updateWithoutCueListAutoScroll();
   updateUnloadedMediaLabel(MaweBoot.DATA.media);
@@ -207,6 +208,7 @@ function applyCanonicalProject(data, filename, { repaired = false, loadGeneratio
   MaweProjectSave.updateProjectDirtyIndicator();
   MaweServerSave.projectCheckpointed = true;
   MaweServerSave.configureServerSaveControls();
+  MaweProjectSave.warnWebviewMigration();
   MaweServerSave.scheduleAutoSave();
   if (!MaweState.projectLoadPending) MaweProjectFontCheck?.schedule();
 }
@@ -224,7 +226,7 @@ function applyCanonicalProject(data, filename, { repaired = false, loadGeneratio
     const current = () => generation === MaweState.projectLoadGeneration;
     MaweServerSave.projectCheckpointInFlight = true;
     try {
-      if (!MaweHost.files.hasSavePicker() || !MaweHost.runtime.hasUserActivation()) {
+      if ((window.location?.search && new URLSearchParams(window.location.search).get('maw-webview') === '1') || !MaweHost.files.hasSavePicker() || !MaweHost.runtime.hasUserActivation()) {
         // 检查点只用于确认后续导入可以继续；无用户手势时不能弹出保存对话框，
         // 直接建立内存工程检查点，后续仍通过显式导出保存。
         applyCanonicalProject(project, suggestedName, { loadGeneration: generation });
@@ -239,7 +241,7 @@ function applyCanonicalProject(data, filename, { repaired = false, loadGeneratio
       await MaweHost.files.writeBlob(handle, () => {
         if (!current()) throw new DOMException('工程已切换', 'AbortError');
         return new Blob([JSON.stringify(project, null, 2)], { type: 'application/json;charset=utf-8' });
-      });
+      }, { projectMode: 'new' });
       if (!current()) return false;
       applyCanonicalProject(project, handle.name, { loadGeneration: generation });
       MaweServerSave.projectFileHandle = handle;
@@ -303,6 +305,7 @@ function applyCanonicalProject(data, filename, { repaired = false, loadGeneratio
       MaweBoot.SERVER_CONFIG.canGapRemovedVideoExport = false;
       MaweBoot.SERVER_CONFIG.gapRemovedVideoSourceName = null;
       MaweBoot.SERVER_CONFIG.sourceMediaId = null;
+      MaweBoot.SERVER_CONFIG.contentRevision = null;
     }
     MaweProjectSave.updateProjectDirtyIndicator();
     MaweBurnVideoExport?.invalidateBinding();
@@ -366,11 +369,11 @@ function applyCanonicalProject(data, filename, { repaired = false, loadGeneratio
     if (start === null || end === null || end <= start || !cueText) throw new Error('包含无效字幕段');
     if (start < previousStart) throw new Error('字幕时间码未按时间顺序排列');
     previousStart = start;
-    const fitsTrack = (list) => list.every((segment) => end <= segment.start || start >= segment.end);
+    // Ordered starts and non-overlapping tracks leave only the last cue to check.
     const cue = { start, end, text: cueText };
-    if (fitsTrack(segments)) {
+    if (start >= (segments.at(-1)?.end ?? 0)) {
       segments.push(cue);
-    } else if (fitsTrack(overlaySegments)) {
+    } else if (start >= (overlaySegments.at(-1)?.end ?? 0)) {
       overlaySegments.push(cue);
     } else {
       throw new Error('同一时间已存在主轨与叠加轨字幕，第三层重叠无法导入');

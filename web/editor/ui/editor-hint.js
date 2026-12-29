@@ -246,11 +246,21 @@ export function initMaweHint() {
     if (options.passive) card.classList.add('hint-passive');
     const undoAction = typeof options.contentBuilder !== 'function' ? options.undoAction : null;
     if (typeof options.contentBuilder === 'function') options.contentBuilder(card);
-    else if (undoAction) {
-      card.classList.add('hint-with-undo');
+    else if (undoAction || options.detail) {
+      if (undoAction) card.classList.add('hint-with-undo');
       const message = document.createElement('span');
       message.className = 'hint-message';
       message.textContent = msg;
+      if (options.detail) {
+        const detail = document.createElement('span');
+        detail.className = 'hint-detail';
+        detail.setAttribute('data-ai-preview-content', '');
+        detail.textContent = options.detail;
+        message.append(detail);
+      }
+      card.append(message);
+    } else card.textContent = msg;
+    if (undoAction) {
       const undo = document.createElement('button');
       undo.type = 'button';
       undo.className = 'hint-undo';
@@ -261,8 +271,9 @@ export function initMaweHint() {
         if (!card.isConnected || card.dataset.dismissed || card.inert || undo.disabled) return;
         if (undoAction.execute()) dismissHintCard(card);
       });
-      card.append(message, undo);
-    } else card.textContent = msg;
+      if (options.undoLabel) undo.title = options.undoLabel;
+      card.append(undo);
+    }
     const durationMs = Number.isFinite(options.durationMs) ? options.durationMs : HINT_DURATION_MS;
     if (durationMs <= 0) card.dataset.persistent = '1';
     if (options.dismissible || undoAction) {

@@ -39,6 +39,33 @@ def _fake_extract(_zip_path: Path, target_dir: Path) -> None:
 
 
 class RuntimeRegistryTests(unittest.TestCase):
+    def test_default_runtime_reuses_maw_except_existing_preview_or_overrides(self) -> None:
+        with (
+            tempfile.TemporaryDirectory() as directory,
+            mock.patch("maw.app_paths.user_data_parent", return_value=Path(directory).resolve()),
+            mock.patch.dict(os.environ, {"MAW_APP_DATA_ROOT": "", "MAW_LOCAL_RUNTIME_ROOT": ""}),
+        ):
+            parent = Path(directory).resolve()
+            shared = parent / "MAW" / "local-runtime"
+            preview = parent / "MAW-Starlight" / "local-runtime"
+            self.assertEqual(LOCAL.resolve_root(), shared)
+            shared.mkdir(parents=True)
+            write_runtime_manifest(shared, status=STATUS_READY, runtime_version=LOCAL_SPEC.runtime_version,
+                                   python_version=LOCAL_SPEC.python_version)
+            for package in LOCAL_SPEC.package_dirs:
+                (LOCAL.site_packages(shared) / package).mkdir(parents=True)
+            preview.mkdir(parents=True)
+            self.assertEqual(LOCAL.resolve_root(), shared)
+            self.assertTrue(LOCAL.status().ready)
+            write_runtime_manifest(preview, status=STATUS_INSTALLING, runtime_version=LOCAL_SPEC.runtime_version,
+                                   python_version=LOCAL_SPEC.python_version)
+            self.assertEqual(LOCAL.resolve_root(), preview)
+            os.environ["MAW_APP_DATA_ROOT"] = str(parent / "portable")
+            self.assertEqual(LOCAL.resolve_root(), parent.resolve() / "portable" / "local-runtime")
+            os.environ["MAW_LOCAL_RUNTIME_ROOT"] = str(parent / "custom")
+            self.assertEqual(LOCAL.resolve_root(), parent.resolve() / "custom")
+            self.assertEqual(LOCAL.resolve_root(shared), shared.resolve())
+
     def test_builtin_instances_expose_spec_key_and_get_runtime_resolves(self) -> None:
         self.assertEqual(LOCAL.spec.key, "local")
         self.assertEqual(OCR.spec.key, "ocr")

@@ -24,48 +24,51 @@ $("saveSettings").addEventListener("click", async () => {
     setStatus(t("saved"));
   });
 });
+// The visible SRT is also an input to the toolbox. On a repeat submission
+// use the original destination, never nest a fresh group inside the last one.
+let lastDelivery = null;
+$("srtPath").addEventListener("input", () => { lastDelivery = null; });
 $("start").addEventListener("click", async () => {
   if (!validateLocal()) return;
+  const payload = formPayload();
+  const multiAsr = $("multiAsrEnabled").checked ? await multiRecognition.confirmPlan(payload) : null;
+  if (multiAsr === false) return;
   hideErrorNotice();
   $("retryPostprocess").classList.add("hidden");
   $("log").textContent = "";
-  const payload = formPayload();
-  setRunning(true, payload.mediaPath);
-  const result = await bridge("start_transcription", payload);
-  if (!result.ok) {
-    setRunning(false);
-    applyErrorResult(result, false);
-    launcherWorkflow?.onEvent({ type: "error" });
-  } else if (result.outputPath && $("mediaPath").value.trim() === payload.mediaPath) {
+  if (multiAsr) payload.multiAsr = multiAsr;
+  if (lastDelivery?.media === payload.mediaPath && payload.srtPath === lastDelivery.output) {
+    payload.srtPath = lastDelivery.requested;
+  }
+  const result = await submitLauncherTask(payload.mediaPath, () => startBackgroundTask("start_transcription", payload), payload);
+  if (!result.ok && result.code === "multi_asr_invalid") multiRecognition.error(result.detail || result.error);
+  if (result.ok && result.taskId && result.outputPath) {
+    lastDelivery = { media: payload.mediaPath, requested: payload.srtPath, output: result.outputPath };
+  }
+  if (result.ok && state.running && result.outputPath && $("mediaPath").value.trim() === payload.mediaPath) {
     $("srtPath").value = result.outputPath;
     if (result.outputRenamed) setOutputNotice(t("output_collision"));
   }
 });
-$("stop").addEventListener("click", async () => { if (!state.running) return; $("stop").disabled = true; setStatus(t("batch_stopping")); const result = await bridge("cancel_transcription"); if (!result.ok) { $("stop").disabled = false; setStatus(result.detail || result.error || t("failed")); } });
+$("stop").addEventListener("click", async () => { if (!state.running) return; $("stop").disabled = true; setStatus(t("batch_stopping")); const result = await bridge("cancel_transcription", taskPayload("transcription")); if (!result.ok) { $("stop").disabled = !state.running; setStatus(result.detail || result.error || errText(result.code)); } });
 $("retryPostprocess").addEventListener("click", async () => {
-  const button = $("retryPostprocess");
-  const savedReport = state.errorReport;
-  button.classList.add("hidden");
-  setRunning(true);
-  const result = await bridge("retry_postprocess");
-  // A fast worker can already have delivered a new failure or completion.
-  if (!state.running) return;
-  if (result.ok) {
-    if (state.errorReport === savedReport) hideErrorNotice();
-    return;
-  }
-  setRunning(false);
-  if (result.canRetry !== false) button.classList.remove("hidden");
-  applyErrorResult(result, false, { recoveryProject: result.canRetry === false ? "" : savedReport?.recoveryProject });
-  launcherWorkflow?.onEvent({ type: "error" });
+  if (state.running) return;
+  if (launcherResumeTask) return resumeLauncherTask(launcherResumeTask);
+  // Only older backends without ledger ids own an in-memory retry context.
+  if (launcherTaskIds.has("transcription")) return;
+  const recoveryProject = state.errorReport?.recoveryProject;
+  hideErrorNotice();
+  $("retryPostprocess").classList.add("hidden");
+  await submitLauncherTask(undefined, () => bridge("retry_postprocess"), undefined, { recoveryProject });
 });
-$("openMawe").addEventListener("click", openServerEditor);
+$("openMawe").addEventListener("click", () => { void openServerEditor({ resumeLast: true }); });
 $("openSampleProject")?.addEventListener("click", openSampleProject); $("stopServer").addEventListener("click", stopEditorServer); $("openFolder").addEventListener("click", () => bridge("open_output_folder")); $("openLogFolder").addEventListener("click", () => bridge("open_log_folder"));
 $("openMenu").addEventListener("click", () => $("htmlMenu").classList.toggle("hidden")); $("openHtml").addEventListener("click", () => { $("htmlMenu").classList.add("hidden"); bridge("open_html"); }); $("openBlankHtml").addEventListener("click", () => { $("htmlMenu").classList.add("hidden"); bridge("open_blank_html"); }); document.addEventListener("click", (event) => { if (!event.target.closest(".split-wrap")) $("htmlMenu").classList.add("hidden"); });
 $("mediaCard").addEventListener("dragenter", onDragEnter); $("mediaCard").addEventListener("dragleave", onDragLeave);
 bindDropField("mediaPath", "media");
 bindDropField("qwenAudioHotwordsTextField", "text", "qwenAudioHotwords");
 bindDropField("qwenAudioHotwordsFileField", "file", "qwenAudioHotwordsFile");
+bindDropField("projectDrop", "json", "jsonPath");
 bindDropField("projectDropZone", "json", "jsonPath");
 bindDropField("serverMediaPath", "serverMedia");
 bindDropField("localModelCachePath", "localModelCache");
@@ -126,5 +129,8 @@ document.addEventListener("DOMContentLoaded", () => {
 document.addEventListener("keydown", handleZoomKeydown);
 document.addEventListener("wheel", handleZoomWheel, { passive: false });
 
-initLauncherBatch(launcherRuntime);
+initLauncherBatch(launcherRuntime, {
+  mediaExtensions: MEDIA_EXTS, videoExtensions: VIDEO_EXTS,
+  batchSettings: createBatchSettings(), transcriptionStages, detailStage,
+});
 initLauncherPostprocess(launcherRuntime);

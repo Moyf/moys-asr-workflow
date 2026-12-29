@@ -14,6 +14,7 @@ import { MaweBurnVideoExport } from '../io/editor-wiring-burn-video.js';
 import { MaweGapRemovedMediaExport } from '../io/editor-wiring-export-actions.js';
 import { MaweCoreState } from '../state/editor-core-state.js';
 import { MaweState } from '../state/editor-state.js';
+import { htmlSubtitleEnabled, refreshHtmlSubtitlePreview } from '../styles/editor-html-subtitles.js';
 import { MaweGapRemoveUi } from '../ui/editor-gap-remove-ui.js';
 import { MaweHint } from '../ui/editor-hint.js';
 import { MaweJklPlayback } from './editor-jkl.js';
@@ -138,7 +139,10 @@ async function loadMediaFile(file) {
   }
 
   if (!isCurrent()) return false;
-  const fingerprint = await whileCurrent(sourceFingerprint(file, request.signal), request.signal).catch(() => null);
+  const [fingerprint, nativePath] = await Promise.all([
+    whileCurrent(sourceFingerprint(file, request.signal), request.signal).catch(() => null),
+    whileCurrent(MaweProjectMediaInputs.requestNativeMediaPath(file, request.signal), request.signal).catch(() => ''),
+  ]);
   if (!isCurrent()) return false;
   // Fingerprinting can outlast a save or a file picker opened during the MP3 conversion.
   if (checkTarget) {
@@ -227,7 +231,7 @@ async function loadMediaFile(file) {
 
   // 释放旧 blob URL（不会影响 file:// 加载的原始媒体——那不是 blob URL）
   if (MaweProjectMediaInputs.currentMediaBlobUrl) URL.revokeObjectURL(MaweProjectMediaInputs.currentMediaBlobUrl);
-  MaweProjectMediaInputs.currentMediaBlobUrl = url;
+  MaweProjectMediaInputs.commitMedia(url, nativePath);
   committed = true;
   if (importedPath) {
     MaweBoot.SERVER_CONFIG.importedMediaUrl = url;
@@ -237,7 +241,7 @@ async function loadMediaFile(file) {
   // 更新标题区媒体名 + FILENAME_BASE（用文件名去扩展名作为导出基名）
   const stem = file.name.replace(/\.[^.]+$/, '');
   MaweBoot.FILENAME_BASE = stem;
-  MaweBoot.DATA.media = file.name;
+  MaweBoot.DATA.media = nativePath || file.name;
   MaweBurnVideoExport?.invalidateBinding();
   MaweGapRemovedMediaExport?.updateButton();
   MaweBoot.DATA.media_time_reference = mediaTimeReference;
@@ -255,6 +259,11 @@ async function loadMediaFile(file) {
 
   MawePlaybackLoop.lastActive = -1;
   if (subtitleCursorMs !== null) MawePlaybackLoop.updateWithoutCueListAutoScroll();
+  else if (htmlSubtitleEnabled()) {
+    // Metadata was loaded before binding player events, and a paused new
+    // source may not emit a playback update after it is committed.
+    refreshHtmlSubtitlePreview(MaweMediaPlayback.timelineTimeMs());
+  }
   MaweHint.flashMediaSuccessHint(mp3 ? MaweProjectSave.translatedEditorText('MP3 已转为 M4A 并保存。')
     : MaweProjectSave.translatedEditorText(`已导入媒体：${file.name}`));
   const editor = MaweCoreState.waveformEditor;

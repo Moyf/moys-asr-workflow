@@ -14,6 +14,7 @@ import sys
 import tempfile
 import tomllib
 import unittest
+import zipfile
 from unittest import mock
 from pathlib import Path
 
@@ -361,6 +362,7 @@ class PackagingContractTests(CompactContainerAssertions, unittest.TestCase):
         self.assertIn("maw.bcut", spec)
         self.assertIn("assets", spec)
         self.assertIn("maw.ico", spec)
+        self.assertIn('(str(ROOT / "assets" / "mose.ico"), "assets")', spec)
         self.assertIn("show.webp", spec)
         self.assertIn("support-qr.png", spec)
         self.assertIn("icon=str(ROOT / 'assets' / 'maw.ico')", spec)
@@ -539,7 +541,8 @@ class PackagingContractTests(CompactContainerAssertions, unittest.TestCase):
         local_dependencies = set(project["dependency-groups"]["local"])
         self.assertIn("jieba>=0.42", local_dependencies)
         self.assertIn("requests>=2.28", local_dependencies)
-        self.assertIn("quapeaks>=2026.0.0", local_dependencies)
+        self.assertIn("quapeaks>=2026.0.1", dependencies)
+        self.assertIn("quapeaks>=2026.0.1", local_dependencies)
         self.assertIn("sherpa-onnx==1.13.8", local_dependencies)
         self.assertIn("sherpa-onnx-core==1.13.8", local_dependencies)
         self.assertIn("soundfile>=0.12", local_dependencies)
@@ -575,6 +578,13 @@ class PackagingContractTests(CompactContainerAssertions, unittest.TestCase):
 
     def test_spec_local_runtime_can_import_the_transcription_entrypoint(self) -> None:
         """Run the real entrypoint using only source files copied by the spec."""
+        self._assert_copied_runtime_entrypoint_help("local-runtime", "maw/asr/local.py")
+
+    def test_spec_ocr_runtime_can_import_the_worker_entrypoint(self) -> None:
+        """The separate OCR payload can start without the review workbench."""
+        self._assert_copied_runtime_entrypoint_help("ocr-runtime", "maw/ocr_runtime_worker.py")
+
+    def _assert_copied_runtime_entrypoint_help(self, runtime: str, entrypoint: str) -> None:
         tree = ast.parse(read_text("scripts/packaging/MAW.spec"))
         assignment = next(
             node for node in tree.body
@@ -591,14 +601,14 @@ class PackagingContractTests(CompactContainerAssertions, unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp_dir:
             root = Path(temp_dir)
             for source, destination in data_files:
-                if destination == "local-runtime" or destination.startswith("local-runtime/"):
+                if destination == runtime or destination.startswith(runtime + "/"):
                     target = root / destination / Path(source).name
                     target.parent.mkdir(parents=True, exist_ok=True)
                     shutil.copyfile(source, target)
             environment = dict(os.environ)
             environment.pop("PYTHONPATH", None)
             result = subprocess.run(
-                [sys.executable, "-I", str(root / "local-runtime" / "maw" / "asr" / "local.py"), "--help"],
+                [sys.executable, "-I", str(root / runtime / entrypoint), "--help"],
                 cwd=root,
                 env=environment,
                 capture_output=True,
@@ -661,6 +671,15 @@ class PackagingContractTests(CompactContainerAssertions, unittest.TestCase):
             parts = Path(relative_path).parts
             expression = " / ".join(["ROOT", *(f'"{part}"' for part in parts)])
             self.assertIn(f'(str({expression}), "ocr-runtime/maw")', spec)
+
+    def test_ocr_runtime_stays_out_of_the_ai_workbench(self) -> None:
+        """Selecting an output format must not import launcher-only review code."""
+        graph = _ocr_runtime_import_graph()
+        self.assertIn("maw.postprocess_io", graph)
+        self.assertNotIn("maw.postprocess", graph)
+        self.assertNotIn("maw.launcher_ai_task", graph)
+        self.assertNotIn("maw.postprocess_combo", graph)
+        self.assertNotIn("maw.review_workbench", graph)
 
     def test_media_job_runtime_copies_include_local_import_dependencies(self) -> None:
         """Given copied media jobs, When either runtime imports them, Then local dependencies are present."""
@@ -745,7 +764,7 @@ class PackagingContractTests(CompactContainerAssertions, unittest.TestCase):
         # macOS-specific assertions
         macos_workflow = read_text(".github/workflows/release.yml")
         self.assertNotIn("tauri.macos.conf.json", macos_workflow)
-        self.assertIn("MAW.app/Contents/MacOS/ffmpeg/bin", macos_workflow)
+        self.assertIn("MAW.app/Contents/MacOS/ffmpeg/bin", read_text("scripts/packaging/starlight_macos.sh"))
         self.assertIn("codesign --force --deep --sign - dist/MAW.app", macos_workflow)
         self.assertIn("MAW-macOS-arm64-${Version}.zip", macos_workflow)
         self.assertIn("MAW-lite-macOS-arm64-${Version}.zip", macos_workflow)
@@ -753,8 +772,8 @@ class PackagingContractTests(CompactContainerAssertions, unittest.TestCase):
         self.assertIn("scripts/sync_launcher_version.py --check", macos_workflow)
         self.assertIn('StandardStage="build/release/standard"', macos_workflow)
         self.assertIn('LiteStage="build/release/lite"', macos_workflow)
-        self.assertIn('zip -qry "$GITHUB_WORKSPACE/$StandardArchive" MAW.app', macos_workflow)
-        self.assertIn('zip -qry "$GITHUB_WORKSPACE/$LiteArchive" MAW-lite.app', macos_workflow)
+        self.assertIn('zip -qry "$GITHUB_WORKSPACE/$StandardArchive" MAW-Starlight.app', macos_workflow)
+        self.assertIn('zip -qry "$GITHUB_WORKSPACE/$LiteArchive" MAW-Starlight-Lite.app', macos_workflow)
         self.assertIn('FAQ-常见问题.txt', macos_workflow)
         self.assertNotIn("MOSE.app", macos_workflow)
         self.assertIn("MAW-lite-macOS-arm64-*.zip", macos_workflow)
@@ -798,15 +817,21 @@ class PackagingContractTests(CompactContainerAssertions, unittest.TestCase):
         workflow = read_text(".github/workflows/release.yml")
         start = workflow.index("- name: Create MAW-lite app bundle")
         finish = workflow.index("- name: Create release archives", start)
-        bundle = workflow[start:finish]
+        self.assertIn("bash scripts/packaging/starlight_macos.sh", workflow[start:finish])
+        bundle = read_text("scripts/packaging/starlight_macos.sh")
         self.assertLess(
             bundle.index("cp -R dist/MAW.app dist/MAW-lite.app"),
-            bundle.index("cp -R build/macos-ffmpeg-tools dist/MAW.app/Contents/MacOS/ffmpeg"),
+            bundle.index('cp "build/macos-ffmpeg-tools/bin/$tool" dist/MAW.app/Contents/MacOS/ffmpeg/bin/'),
         )
+        self.assertIn('cp "build/macos-ffmpeg-tools/$notice" dist/MAW.app/Contents/Resources/ffmpeg/', bundle)
+        self.assertNotIn("cp -R build/macos-ffmpeg-tools dist/MAW.app/Contents/MacOS", bundle)
+        hosted = read_text(".github/workflows/starlight-preview.yml")
+        self.assertIn('cmp "$GITHUB_WORKSPACE/build/macos-ffmpeg-tools/$notice" "$app/Contents/Resources/ffmpeg/$notice"', hosted)
+        self.assertLess(hosted.index("ditto -x -k full.zip out"), hosted.index('codesign --verify --deep --strict "$app"'))
         self.assertNotIn("curl ", bundle)
         self.assertIn("codesign --verify --deep --strict", bundle)
         self.assertIn("dist/MAW.app/Contents/MacOS/MAW --smoke-import", bundle)
-        smoke = bundle[bundle.index("- name: Smoke SRT burn with bundled macOS FFmpeg"):]
+        smoke = bundle[bundle.index("# Smoke SRT burn with bundled macOS FFmpeg"):]
         self.assertIn('Tools="$PWD/dist/MAW.app/Contents/MacOS/ffmpeg/bin"', smoke)
         self.assertIn("-vf 'subtitles=smoke.srt'", smoke)
         self.assertIn('"$Tools/ffprobe"', smoke)
@@ -918,6 +943,24 @@ class PackagingContractTests(CompactContainerAssertions, unittest.TestCase):
             "bootstrap 下载步骤必须在调用 build-windows.ps1 之前",
         )
 
+    @unittest.skipUnless(sys.platform == "win32", "Windows archive build")
+    def test_windows_zip_preserves_non_ascii_filenames_for_standard_extractors(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            source = root / "MAW"
+            source.mkdir()
+            name = "常见问题 FAQ.txt"
+            (source / name).write_bytes(b"FAQ")
+            archive = root / "release.zip"
+            subprocess.run([
+                "pwsh", "-NoProfile", "-File", str(ROOT / "scripts/packaging/compress-windows-archive.ps1"),
+                "-Source", str(source), "-Destination", str(archive),
+            ], check=True, capture_output=True, timeout=30)
+            with zipfile.ZipFile(archive) as package:
+                member = package.getinfo(f"MAW/{name}")
+                self.assertTrue(member.flag_bits & 0x800, "ZIP must declare UTF-8 member names")
+                self.assertEqual(package.read(member), b"FAQ")
+
     def test_release_workflow_is_tag_triggered_and_publishes_both_windows_packages(self) -> None:
         """Given a v* tag push, When workflow is read, Then it releases MAW and MAW-lite builds."""
         workflow = read_text(".github/workflows/release.yml")
@@ -934,7 +977,7 @@ class PackagingContractTests(CompactContainerAssertions, unittest.TestCase):
         self.assertIn("PYTHONUTF8: '1'", workflow)
         self.assertIn("dist\\MAW\\MAW.exe", workflow)
         self.assertNotIn("MOSE", workflow)
-        self.assertIn("Compress-Archive", workflow)
+        self.assertIn("scripts/packaging/compress-windows-archive.ps1", workflow)
         self.assertIn("Get-FileHash", workflow)
         self.assertIn("$FfmpegVersion = '8.1.2'", workflow)
         self.assertIn("ffmpeg-$FfmpegVersion-essentials_build.zip", workflow)
@@ -990,7 +1033,7 @@ class PackagingContractTests(CompactContainerAssertions, unittest.TestCase):
         self.assertIn("dist\\MAW\\MAW.exe", workflow)
         self.assertNotIn("MOSE", workflow)
         self.assertIn("Verify no FFmpeg is bundled", workflow)
-        self.assertIn("Compress-Archive", workflow)
+        self.assertIn("scripts/packaging/compress-windows-archive.ps1", workflow)
         self.assertIn("actions/upload-artifact@v6", workflow)
         self.assertIn("retention-days: 14", workflow)
         self.assertIn("MAW-lite-Windows-x64-pr-", workflow)
