@@ -285,7 +285,7 @@
 .maw-feature-row-badge:empty { display: none; }
 .maw-feature-status:empty, .maw-feature-announcement:empty {
   position: absolute;
-  inset: auto;
+  inset: 0 auto auto 0;
   width: 1px;
   height: 1px;
   padding: 0;

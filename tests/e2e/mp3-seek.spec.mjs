@@ -18,15 +18,20 @@ test('VBR import writes one M4A and saves its reference, CBR and failed imports 
     const cbr = encode('constant.mp3', ['-b:a', '192k']);
     const vbr = encode('variable.mp3', ['-q:a', '2']);
     const original = readFileSync(vbr);
-    await disableOnboarding(page);
+    await disableOnboarding(page, { skipNewFeatures: true });
     await page.goto(server.url);
     // Real browser filesystem, with the OS folder chooser replaced by the isolated test origin.
     await page.evaluate(async () => {
       const dir = await navigator.storage.getDirectory();
       window.showDirectoryPicker = async () => dir;
-      MaweServerSave.projectFileHandle = await dir.getFileHandle('sample.mosp', { create: true });
-      MaweServerSave.projectCheckpointed = true;
+      window.savePickerCalls = 0;
+      window.showSaveFilePicker = async () => {
+        window.savePickerCalls++;
+        return dir.getFileHandle('sample.mosp', { create: true });
+      };
     });
+    await page.keyboard.press('ControlOrMeta+Shift+s');
+    await expect(page.locator('#json-name')).toHaveText('sample.mosp');
     const select = async file => {
       const picker = page.waitForEvent('filechooser');
       await page.locator('#load-media').evaluate(button => button.click());
@@ -40,6 +45,7 @@ test('VBR import writes one M4A and saves its reference, CBR and failed imports 
     page.on('request', r => { if (r.url().endsWith('/api/media/mp3-m4a')) encodes++; });
     await select(cbr);
     await expect.poll(saved).toBe('constant.mp3');
+    expect(await page.evaluate(() => window.savePickerCalls)).toBe(1);
     expect(encodes).toBe(0);
     const dialog = page.locator('#mp3-m4a-dialog');
     await select(vbr);

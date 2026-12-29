@@ -12,6 +12,8 @@ const launcherUrl = pathToFileURL(path.join(repoRoot, 'web', 'launcher', 'index.
 
 
 async function openLauncher(page) {
+  await page.addInitScript(() => localStorage.setItem(
+    'maw.new-features.launcher.v1', JSON.stringify({ enabled: false, seen: [], recent: '' })));
   await page.goto(launcherUrl);
   await page.waitForFunction(() => window.MAWLauncher?.config?.postprocessProviders?.length > 0);
 }
