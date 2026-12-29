@@ -427,6 +427,8 @@ test('English dynamic stored tooltips translate updates and restore Chinese with
   await page.goto(`${server.url}?lang=en`);
   const button = page.locator('#import-btn');
   await expect(button).toHaveAttribute('data-title', 'Import media / subtitles / lyrics');
+  const model = page.locator('#moy-model');
+  await expect(model).toHaveAttribute('data-title', 'AI settings');
   // Change an existing tooltip store, without adding a node or a title mutation.
   await button.evaluate(element => element.dataset.title = '打开工程设置的时间与语言页');
   await expect(button).toHaveAttribute('data-title', 'Open Time & language in project settings');
@@ -436,11 +438,16 @@ test('English dynamic stored tooltips translate updates and restore Chinese with
   await expect(page.locator('.mawe-tooltip')).toHaveAttribute('aria-hidden', 'true');
   await page.evaluate(() => window.MAWE_I18N.applyLanguage('zh'));
   await expect(button).toHaveAttribute('data-title', '打开工程设置的时间与语言页');
+  await expect(model).toHaveAttribute('data-title', 'AI 设置');
+  // The provider's model name is literal even if it matches a translatable label.
+  await model.locator('span').evaluate(node => { node.textContent = 'AI 设置'; });
   await button.hover();
   await expect(page.locator('.mawe-tooltip[aria-hidden="false"]')).toHaveText('打开工程设置的时间与语言页');
   await page.mouse.move(0, 0);
   await expect(page.locator('.mawe-tooltip')).toHaveAttribute('aria-hidden', 'true');
   await page.evaluate(() => window.MAWE_I18N.applyLanguage('en'));
+  await expect(model).toHaveAttribute('data-title', 'AI settings');
+  await expect(model).toHaveText('AI 设置');
   await button.evaluate(element => element.title = '导入媒体 / 字幕 / 歌词');
   await expect(button).not.toHaveAttribute('title');
   await expect(button).toHaveAttribute('data-title', 'Import media / subtitles / lyrics');

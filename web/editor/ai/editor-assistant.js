@@ -304,7 +304,7 @@ export function wireMoyAssistant(openSettings) {
     return JSON.stringify([item?.id, item?.model, item?.baseUrl]);
   }
   function showModel() {
-    el('model').textContent = MaweAiSettings.modelLabel() || tr('请检查 AI 设置');
+    el('model-name').textContent = MaweAiSettings.modelLabel() || tr('请检查 AI 设置');
   }
   document.addEventListener('mawe:ai-settings-updated', () => {
     if (dialog.hidden) return;
