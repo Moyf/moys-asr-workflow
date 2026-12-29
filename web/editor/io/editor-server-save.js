@@ -500,6 +500,14 @@ export function initMaweServerSave() {
   }
   if (typeof MaweState !== 'undefined') MaweState.observeProjectLoad?.(notifyProjectSwitch);
 
+  async function localProtocolScope() {
+    const intent = serverSwitchIntent;
+    const generation = MaweState.projectLoadGeneration;
+    if (serverBindingUnknown || !intent || !await intent.ready || serverBindingUnknown
+        || intent !== serverSwitchIntent || generation !== MaweState.projectLoadGeneration) return null;
+    return { ...serverBinding, ...intent.payload };
+  }
+
   // WebView2 transfers real file objects to the window. Only the single-use
   // ticket crosses back to the editor. The switch queue serializes the replies.
   function requestDropTicket(files) {
@@ -563,6 +571,10 @@ export function initMaweServerSave() {
       const result = await response.json().catch(() => ({}));
       if (response.ok && result.ok) {
         adoptServerProjectBinding(result);
+      } else if (url === MaweBoot.SERVER_CONFIG.attachUrl && response.status === 400
+          && result.notApplied === true && result.bindingGeneration === serverBinding.bindingGeneration
+          && result.sourceMediaId === serverBinding.sourceMediaId && isCurrent()) {
+        serverBindingUnknown = false;
       }
       return { response, result };
     });
@@ -659,7 +671,8 @@ export function initMaweServerSave() {
     const generation = MaweState.projectLoadGeneration;
     const current = isCurrent || (() => epoch === MaweProjectLoad.projectBindingEpoch && generation === MaweState.projectLoadGeneration);
     try {
-      const payload = droppedFiles ? { fileName } : { fileName, project: projectData };
+      const payload = { fileName, requestToken: MaweBoot.SERVER_CONFIG.requestToken,
+        ...(droppedFiles ? {} : { project: projectData }) };
       const outcome = await MaweState.waitForProjectLoad(
         queueServerProjectSwitch(MaweBoot.SERVER_CONFIG.attachUrl, payload, current, droppedFiles), generation);
       if (!current()) return false;
@@ -829,6 +842,7 @@ export function initMaweServerSave() {
     openRecentProject,
     acceptSavedMediaDetach,
     openProtocolProject,
+    localProtocolScope,
     attachProjectToServer,
     renderMissingRecentProjectItem,
     markRecentProjectMissing,

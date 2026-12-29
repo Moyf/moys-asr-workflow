@@ -5516,13 +5516,13 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
             self._check_request_token(request)
             action = request.get("action")
             allowed = {"action", "requestToken"}
-            if action in ("dismiss", "seek", "open", "result"):
+            if action in ("dismiss", "seek", "open", "result", "local-seek", "local-dismiss"):
                 allowed.add("requestId")
-            if action in ("open", "seek"):
+            if action in ("open", "seek", "local-seek", "local-dismiss"):
                 allowed.update(("bindingGeneration", "sourceMediaId"))
-            if action in ("open", "result"):
+            if action in ("open", "result", "local-seek", "local-dismiss"):
                 allowed.update(("switchPageId", "switchGeneration"))
-            if request.keys() != allowed or action not in ("peek", "dismiss", "seek", "open", "result"):
+            if request.keys() != allowed or action not in ("peek", "dismiss", "seek", "open", "result", "local-seek", "local-dismiss"):
                 raise ProtocolUriError("MAW 链接请求格式不正确。")
             if action == "peek":
                 pending = inbox.peek()
@@ -5541,6 +5541,20 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
             request_id = request["requestId"]
             if not isinstance(request_id, str) or not re.fullmatch(r"[a-f0-9]{32}", request_id):
                 raise ProtocolUriError("MAW 链接请求标识无效。")
+            if action in ("local-seek", "local-dismiss"):
+                with server.settings_lock:
+                    server._check_project_binding_locked(request)
+                    server._check_project_switch_locked(request)
+                    pending = inbox.peek()
+                    if pending is None or pending[0] != request_id:
+                        raise ProjectBindingChangedError("MAW 链接已处理或过期，请重新点击链接。")
+                    _, parameters = parse_protocol_uri(pending[1])
+                    if "file" in parameters or "time" not in parameters:
+                        raise ProtocolUriError("MAW 链接操作与请求不匹配。")
+                    if inbox.consume(request_id) is None:
+                        raise ProjectBindingChangedError("MAW 链接已处理或过期，请重新点击链接。")
+                self.send_json(HTTPStatus.OK, {"ok": True, "timeMs": int(parameters["time"])})
+                return
             if action == "result":
                 with server.settings_lock:
                     server._check_project_switch_locked(request)
@@ -5591,6 +5605,7 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
             self.send_json(HTTPStatus.OK, {"ok": True, "timeMs": time_ms, **binding_result})
 
     def attach_project(self) -> None:
+        request = None
         try:
             request = self.read_json_request()
             file_name = request.get("fileName")
@@ -5604,6 +5619,18 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
             project = self.editor_server.attach_project(file_name, project_data, binding=request, binding_result=binding_result, switch_intent=request)
         except ProjectBindingChangedError as error:
             self.send_json(HTTPStatus.CONFLICT, {"ok": False, "error": str(error)})
+            return
+        except AttachProjectError as error:
+            proof = {}
+            try:
+                self._check_request_token(request or {})
+                with self.editor_server.settings_lock:
+                    self.editor_server._check_project_switch_locked(request)
+                    self.editor_server._check_project_binding_locked(request)
+                    proof = {"notApplied": True, **self.editor_server._project_binding_payload_locked()}
+            except (PermissionError, ProjectBindingChangedError):
+                pass
+            self.send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": str(error), **proof})
             return
         except (UnicodeDecodeError, json.JSONDecodeError, FileNotFoundError, ValueError) as error:
             self.send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": str(error)})

@@ -3,6 +3,7 @@ import { MaweHost } from '../boot/editor-host.js';
 import { seekFromWaveform } from '../cues/editor-text-cleanup.js';
 import { preferExplicitSeek } from '../media/editor-project-playhead.js';
 import { MaweMediaPlayback } from '../media/editor-media-playback.js';
+import { MaweMediaLoad } from '../media/editor-media-load.js';
 import { MaweCoreState } from '../state/editor-core-state.js';
 import { MaweState } from '../state/editor-state.js';
 import { MaweHint } from '../ui/editor-hint.js';
@@ -13,9 +14,10 @@ import { MaweServerSave } from './editor-server-save.js';
 const SEEK_KEY = 'mawe-protocol-seek';
 let pendingMetadataSeek;
 
-function seekToLinkTime(timeMs) {
+function seekToLinkTime(timeMs, current = () => true) {
   pendingMetadataSeek?.abort();
-  if (MaweProjectSave.jsonNameEl?.classList.contains('empty')) {
+  if (MaweProjectSave.jsonNameEl?.classList.contains('empty')
+      && MaweProjectLoad.localProtocolEpoch !== MaweState.projectEpoch) {
     MaweHint.flashHint('尚未打开工程，请先打开工程后重新点击链接', 'warning');
     return;
   }
@@ -37,7 +39,7 @@ function seekToLinkTime(timeMs) {
     events.signal.addEventListener('abort', () => window.clearTimeout(timeout), { once: true });
     player.addEventListener('loadedmetadata', () => {
       events.abort();
-      if (epoch === MaweState.projectEpoch && player.currentSrc === media) seekToLinkTime(timeMs);
+      if (current() && epoch === MaweState.projectEpoch && player.currentSrc === media) seekToLinkTime(timeMs, current);
     }, { once: true, signal: events.signal });
     // A failed <source> dispatches its own non-bubbling error event.
     player.addEventListener('error', fail, { capture: true, once: true, signal: events.signal });
@@ -66,14 +68,40 @@ export function initEditorProtocolLinks() {
   let dismissed = null;
   let staleSeekId = null;
   let busy = false;
+  let localSeekSequence = 0;
+  let committedLocalSeek = null;
 
-  async function post(action, requestId) {
+  function mediaSnapshot() {
+    const player = MaweCoreState.player;
+    return { player, mediaGeneration: MaweMediaLoad.mediaLoadGeneration,
+      source: player.getAttribute('src') || player.querySelector('source')?.getAttribute('src') || '',
+      sourceObject: player.srcObject };
+  }
+
+  function sameMedia(item) {
+    const current = mediaSnapshot();
+    return item.player === current.player && item.mediaGeneration === current.mediaGeneration
+      && item.source === current.source && item.sourceObject === current.sourceObject;
+  }
+
+  function retireCommittedLocalSeek(item, warn = false) {
+    if (committedLocalSeek !== item) return;
+    committedLocalSeek = null;
+    window.clearTimeout(item.timer);
+    item.player.removeEventListener('error', item.onError, true);
+    item.player.removeEventListener('loadedmetadata', item.onMetadata);
+    if (warn && MaweState.projectEpoch === item.epoch && MaweState.projectLoadGeneration === item.generation) {
+      MaweHint.flashHint('媒体无法读取，未跳转到链接时间', 'warning');
+    }
+  }
+
+  async function post(action, requestId, scope = {}) {
     const binding = action === 'seek'
       ? { bindingGeneration: config.bindingGeneration, sourceMediaId: config.sourceMediaId }
       : {};
     const response = await MaweHost.server.fetch('/api/project/protocol-link', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ action, requestId, requestToken: config.requestToken, ...binding }),
+      body: JSON.stringify({ action, requestId, requestToken: config.requestToken, ...binding, ...scope }),
     });
     const result = await response.json();
     if (!response.ok || !result.ok) {
@@ -90,6 +118,10 @@ export function initEditorProtocolLinks() {
 
   async function dismiss() {
     if (!pending || busy) return;
+    if (pending.local) {
+      await finishLocal(false);
+      return;
+    }
     dismissed = pending.id;
     pending = null;
     dialog.close();
@@ -106,6 +138,10 @@ export function initEditorProtocolLinks() {
 
   async function openProject() {
     if (!pending || busy) return;
+    if (pending.local) {
+      await finishLocal(true);
+      return;
+    }
     setBusy(true);
     let switchStarted = false;
     try {
@@ -156,6 +192,73 @@ export function initEditorProtocolLinks() {
     }
   }
 
+  function localCurrent(link) {
+    return pending === link && !document.hidden && document.hasFocus()
+      && !MaweState.projectLoadPending && MaweState.projectEpoch === link.epoch
+      && MaweState.projectLoadGeneration === link.generation
+      && MaweProjectLoad.localProtocolEpoch === link.epoch;
+  }
+
+  function retireLocalDialog() {
+    if (pending?.local && !localCurrent(pending)) {
+      pending = null;
+      if (dialog.open) dialog.close();
+    }
+  }
+
+  function applyCommittedLocalSeek() {
+    const item = committedLocalSeek;
+    if (!item) return;
+    if (item.sequence !== localSeekSequence || MaweState.projectEpoch !== item.epoch
+        || MaweState.projectLoadGeneration !== item.generation
+        || MaweProjectLoad.localProtocolEpoch !== item.epoch || !sameMedia(item)) {
+      retireCommittedLocalSeek(item);
+      return;
+    }
+    if (!item.accepted) return;
+    if (document.hidden || !document.hasFocus() || MaweState.projectLoadPending) return;
+    if (MaweMediaPlayback.hasLoadedMedia() && MaweCoreState.player.readyState < HTMLMediaElement.HAVE_METADATA) return;
+    retireCommittedLocalSeek(item);
+    seekToLinkTime(item.timeMs);
+  }
+
+  async function finishLocal(seek) {
+    const link = pending;
+    if (!localCurrent(link)) { retireLocalDialog(); return; }
+    const media = seek ? mediaSnapshot() : null;
+    setBusy(true);
+    let item = null;
+    try {
+      const scope = await MaweServerSave.localProtocolScope();
+      if (!scope || !localCurrent(link) || (media && !sameMedia(media))) return;
+      const sequence = seek ? ++localSeekSequence : localSeekSequence;
+      if (seek) {
+        if (committedLocalSeek) retireCommittedLocalSeek(committedLocalSeek);
+        item = { ...media, epoch: link.epoch, generation: link.generation, sequence, accepted: false, timer: null };
+        item.onError = () => retireCommittedLocalSeek(item, sameMedia(item));
+        item.onMetadata = () => { window.clearTimeout(item.timer); applyCommittedLocalSeek(); };
+        item.player.addEventListener('error', item.onError, true);
+        item.player.addEventListener('loadedmetadata', item.onMetadata);
+        committedLocalSeek = item;
+        if (MaweMediaPlayback.hasLoadedMedia() && item.player.readyState < HTMLMediaElement.HAVE_METADATA) {
+          item.timer = window.setTimeout(() => retireCommittedLocalSeek(item, sameMedia(item)), 10_000);
+        }
+      }
+      const result = await post(seek ? 'local-seek' : 'local-dismiss', link.id, scope);
+      if (item && committedLocalSeek === item && sequence === localSeekSequence) {
+        item.timeMs = result.timeMs;
+        item.accepted = true;
+        applyCommittedLocalSeek();
+      }
+    } catch (error) {
+      if (item) retireCommittedLocalSeek(item);
+      MaweHint.flashHint(error.message, 'warning');
+    } finally {
+      if (pending === link) { pending = null; if (dialog.open) dialog.close(); }
+      setBusy(false);
+    }
+  }
+
   function applyReloadSeek() {
     let seek;
     try {
@@ -182,6 +285,8 @@ export function initEditorProtocolLinks() {
   }
 
   async function poll() {
+    retireLocalDialog();
+    applyCommittedLocalSeek();
     if (busy || pending || !canPoll()) return;
     busy = true;
     try {
@@ -194,6 +299,14 @@ export function initEditorProtocolLinks() {
       dismissed = null;
       if (!link || !canPoll()) return;
       if (!link.file) {
+        if (MaweProjectLoad.localProtocolEpoch === MaweState.projectEpoch) {
+          pending = { ...link, local: true, epoch: MaweState.projectEpoch, generation: MaweState.projectLoadGeneration };
+          file.textContent = `${link.timeMs} ms`;
+          message.textContent = '是否在当前本地工程定位到链接时间？';
+          open.textContent = '跳转到时间';
+          dialog.showModal();
+          return;
+        }
         if (link.id === staleSeekId) return;
         const generation = MaweState.projectLoadGeneration;
         try {
@@ -228,7 +341,9 @@ export function initEditorProtocolLinks() {
   });
   dialog.addEventListener('keydown', (event) => event.stopPropagation());
   applyReloadSeek();
-  window.addEventListener('focus', () => void poll());
+  window.addEventListener('focus', () => { applyCommittedLocalSeek(); void poll(); });
+  window.addEventListener('blur', retireLocalDialog);
+  document.addEventListener('visibilitychange', () => { retireLocalDialog(); applyCommittedLocalSeek(); });
   window.setInterval(() => void poll(), 1000);
   void poll();
 }
