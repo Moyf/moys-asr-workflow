@@ -443,11 +443,13 @@ svg.i {
   background: var(--bg-base);
   box-shadow: inset 0 -1px var(--border-subtle);
 }
-.topbar.maw-frame::before {
-  content: "";
-  flex: 0 0 26px;
+.topbar .titlebar-mark { display: none; }
+.topbar.maw-frame .titlebar-mark {
+  display: block;
+  width: 26px;
   height: 26px;
-  background: url("../../assets/show.webp") center / contain no-repeat;
+  color: var(--text-secondary);
+  pointer-events: none;
 }
 .topbar.maw-frame .maw-caption button { height: var(--titlebar-height); }
 .topbar.maw-frame .topbar-spacer { flex: 1 1 40px; min-width: 28px; }

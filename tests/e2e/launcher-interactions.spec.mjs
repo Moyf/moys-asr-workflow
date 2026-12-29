@@ -23,6 +23,7 @@ async function gotoLauncher(page, { reload = false, realTimeStartup = false } = 
 test('desktop title bar stays out of the browser and follows window and theme changes', async ({ page }, testInfo) => {
   await gotoLauncher(page);
   await expect(page.locator('.maw-caption')).toHaveCount(0);
+  await expect(page.locator('.titlebar-mark')).toBeHidden();
   await expect(page.locator('#windowStyleField')).toBeHidden();
   const config = await page.evaluate(() => window.MAWLauncher.config);
   await page.addInitScript(initial => {
@@ -42,8 +43,8 @@ test('desktop title bar stays out of the browser and follows window and theme ch
   const buttons = page.locator('.maw-caption button');
   await expect(buttons).toHaveCount(3);
   const checkFrame = async () => {
-    const [shell, header, nav, main, first] = await Promise.all(
-      ['.shell', '.topbar', '#appNav', '.app-main', '#navWorkbench'].map(selector => page.locator(selector).boundingBox())
+    const [shell, header, nav, main, first, mark, title] = await Promise.all(
+      ['.shell', '.topbar', '#appNav', '.app-main', '#navWorkbench', '.titlebar-mark', '.wordmark'].map(selector => page.locator(selector).boundingBox())
     );
     expect(header.x).toBe(shell.x);
     expect(header.y).toBe(shell.y);
@@ -51,13 +52,16 @@ test('desktop title bar stays out of the browser and follows window and theme ch
     expect(nav.y).toBeCloseTo(header.y + header.height, 0);
     expect(main.y).toBeCloseTo(nav.y, 0);
     expect(first.y - nav.y).toBeGreaterThanOrEqual(8);
+    expect(title.x - (mark.x + mark.width)).toBeGreaterThanOrEqual(8);
   };
   await checkFrame();
+  await page.locator('.topbar.maw-frame').screenshot({ path: testInfo.outputPath('dark-titlebar.png') });
   await buttons.nth(1).click();
   await expect(page.locator('.maw-caption')).toHaveClass(/is-maximized/);
   await page.locator('#settingsButton').click();
   await page.locator('#themeLight').click();
   await expect.poll(() => page.evaluate(() => window.frameProbe.actions)).toContain('light');
+  await page.locator('.topbar.maw-frame').screenshot({ path: testInfo.outputPath('light-titlebar.png') });
   await page.locator('#windowStyle').selectOption('native');
   await expect.poll(() => page.evaluate(() => window.frameProbe.prefs)).toContainEqual({ windowStyle: 'native' });
   await page.setViewportSize({ width: 760, height: 640 });
