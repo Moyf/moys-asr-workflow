@@ -2,6 +2,21 @@
 
 2026-12-29 · 2.0 only · [合流 PR #643](https://github.com/Moyf/moys-asr-workflow/pull/643) · [首轮联合验收](../261223_2.0实验分支/2.0lab.checklist.md) · [此前 1.x 补迁](../261229_双线迁移补漏/README.md)
 
+## 合流结果
+
+2026-12-29 13:47（UTC+8），`2.0lab` 已合入 `2.0dev`。**37 个来源 PR 均为 `MERGED`，无待关闭条目。** 此前已合入 15 个，剩余 22 个随 #643 合并由 GitHub 自动标为已合并，未手动关单或删除分支。
+
+| 步骤 | 两个父提交 → 合并提交 | 最终检查 |
+| --- | --- | --- |
+| 补齐 lab · [#699](https://github.com/Moyf/moys-asr-workflow/pull/699) | [1b76b79cb](https://github.com/Moyf/moys-asr-workflow/commit/1b76b79cb776079c563fe55abca4114f4e471f28) ＋ [e61b763c7](https://github.com/Moyf/moys-asr-workflow/commit/e61b763c7d8435ab920de44a1e1a4dec74375c4c) → [a93699cb8](https://github.com/Moyf/moys-asr-workflow/commit/a93699cb842eb5df689c9930c50a59605fec57a3) | 21 项通过。[五组联测](https://github.com/Moyf/moys-asr-workflow/actions/runs/52454515369)保留 54 份文件、1,026 条浏览器用例。[Windows 预览](https://github.com/Moyf/moys-asr-workflow/actions/runs/52454515427)通过。 |
+| 合入 dev · [#643](https://github.com/Moyf/moys-asr-workflow/pull/643) | [3e4619ba3](https://github.com/Moyf/moys-asr-workflow/commit/3e4619ba3a2223971c5647c97295661f24d2bc31) ＋ [a93699cb8](https://github.com/Moyf/moys-asr-workflow/commit/a93699cb842eb5df689c9930c50a59605fec57a3) → [dff3c7bf7](https://github.com/Moyf/moys-asr-workflow/commit/dff3c7bf73e0e0bce3b53247d28929c617fdd29b) | 19 项通过，1 项按计划跳过。[主门禁](https://github.com/Moyf/moys-asr-workflow/actions/runs/52456026253)、[Windows 预览](https://github.com/Moyf/moys-asr-workflow/actions/runs/52456026260)、[Starlight 并装和独立 1.x 安装器预检](https://github.com/Moyf/moys-asr-workflow/actions/runs/52456026264)、[合入后检查](https://github.com/Moyf/moys-asr-workflow/actions/runs/52459163921)通过。 |
+
+合入后重新读取 37 个 PR 的目标、最新提交和 GitHub 记录的合并提交，与[来源表](#来源表)逐一一致。所有来源头都在 `dff3c7bf7` 的历史中，表中最右列可直接追到 GitHub 认定的合并提交。#585 仅提供 1.x 安装器预检所用的固定版本，不在本次清单中。
+
+- 两次合并及各自的 CI 试合并都指向文件树 `349e3da464eabe1b54614881f1f55365e20520f5`。#643 对 dev 变更 818 个文件，影响面超出定向辅助选测范围，按仓库约定跳过该作业。它不计作通过，具体覆盖见 #699 同一文件树的联测和下方[验证记录](#验证记录)。
+- GitHub 首次未能分配 macOS ARM64 机器，排队 15 分钟后取消。保持提交不变，单独[重跑 macOS 作业](https://github.com/Moyf/moys-asr-workflow/actions/runs/52456026264/job/162280129134)后通过。真实构建在 GitHub 执行。
+- 本机 Node 全量 2,333 项、Windows 协议链接 13 项通过。Windows Python 自动测试 4,846 通过、59 跳过，另有 1 项需手动提供工程。最后调整五组分配时，相关 94 项测试通过。各次结果分开记录，存在重叠。
+
 ## 阅读顺序
 
 查某个 PR，请在[来源表](#来源表)搜索编号。表中列出进 lab 的原提交、最后核对的来源提交和覆盖它的合并提交。若要定位行为变化，先看[九处冲突的处理](#九处冲突的处理)和[独立复核与修正](#独立复核与修正)。需要重跑时见[验证记录](#验证记录)。
