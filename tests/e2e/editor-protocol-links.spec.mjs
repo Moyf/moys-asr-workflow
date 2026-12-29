@@ -337,6 +337,13 @@ test('local projects confirm time links and cancel without blocking the next req
       && r.request().postDataJSON()?.action === 'local-seek');
     await dialog.getByRole('button', { name: '跳转到时间' }).click();
     expect((await staleResponse).status()).toBe(409);
+    await expect(dialog).toBeHidden();
+    // The old tab must stay quiet on the next poll without consuming the new tab's link.
+    const nextPeek = await page.waitForResponse(r => r.url().endsWith('/protocol-link')
+      && r.request().postDataJSON()?.action === 'peek' && r.ok());
+    expect((await nextPeek.json()).link.timeMs).toBe(2100);
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    await expect(dialog).toBeHidden();
     await page.evaluate(() => { document.hasFocus = () => false; window.dispatchEvent(new Event('blur')); });
     const accepted = newer.waitForResponse(r => r.url().endsWith('/protocol-link')
       && r.request().postDataJSON()?.action === 'seek');
@@ -354,6 +361,101 @@ test('local projects confirm time links and cancel without blocking the next req
     await dispatch(2200);
     await expect(page.getByText('无法确认工程切换，请先导出当前工程后刷新页面重试', { exact: true })).toBeVisible();
     await expect(dialog).toBeHidden();
+  } finally {
+    await server?.stop();
+    cleanupTempDir(directory);
+  }
+});
+
+test('a recovered draft accepts a time link as a local copy without rebinding the saved project', async ({ page }, testInfo) => {
+  const directory = makeTempDir('protocol-recovered');
+  const settings = join(directory, 'settings');
+  let server;
+  try {
+    server = await startBlankServer(await findFreePort(), settings, { production: true, isolateAiSettings: true });
+    await disableOnboarding(page);
+    await page.goto(new URL('?lang=en', server.url).href);
+    const project = createUtilsModule().makeProject([{ start: 0, end: 3000, text: 'original' }]);
+    await page.locator('#open-project-file').setInputFiles({ name: 'local.mosp', mimeType: 'application/json',
+      buffer: Buffer.from(JSON.stringify(project)) });
+    await page.locator('.cue[data-idx="0"]').click();
+    await page.locator('#cue-panel-text').fill('saved as draft');
+    await page.locator('#cue-panel-text').press('Tab');
+    await expect(page.locator('#recovery-draft-status')).toHaveText('Draft saved');
+    await page.goto(new URL('?lang=en', server.url).href);
+    await page.getByRole('button', { name: 'Recovery drafts' }).click();
+    page.once('dialog', dialog => dialog.accept());
+    await page.getByRole('button', { name: 'Recover copy' }).click();
+    await expect(page.locator('#recovery-draft-status')).toContainText('Draft restored');
+    await page.bringToFront();
+    await dispatchLink('time=750', settings, server);
+    const dialog = page.locator('#protocol-link-dialog');
+    await expect(dialog).toBeVisible();
+    await expect(dialog).toContainText('Seek to the linked time in the current local project?');
+    await dialog.screenshot({ path: testInfo.outputPath('recovered-time-confirmation.png') });
+    await dialog.getByRole('button', { name: 'Seek to time' }).click();
+    await expect(page.locator('#now')).toHaveText('00:00.750');
+    await expect(page.locator('.cue[data-idx="0"]')).toContainText('saved as draft');
+    await expect(page.locator('#recovery-draft-status')).toContainText('Draft restored');
+  } finally {
+    await server?.stop();
+    cleanupTempDir(directory);
+  }
+});
+
+test('Save As in a blank tab requires local confirmation before seeking imported media', async ({ page }) => {
+  const directory = makeTempDir('protocol-browser-save');
+  const settings = join(directory, 'settings');
+  let server;
+  try {
+    server = await startBlankServer(await findFreePort(), settings, { production: true, isolateAiSettings: true });
+    await disableOnboarding(page);
+    await page.goto(server.url);
+    await page.evaluate(async () => {
+      const root = await navigator.storage.getDirectory();
+      window.showDirectoryPicker = async () => root;
+      window.showSaveFilePicker = async () => root.getFileHandle('copy.mosp', { create: true });
+    });
+    await page.keyboard.press('ControlOrMeta+Shift+s');
+    await expect(page.locator('#json-name')).toHaveText('copy.mosp');
+    await page.locator('#load-media-file').setInputFiles(generateWav(join(directory, 'audio.wav'), 3));
+    const player = page.locator('#player');
+    await expect.poll(() => player.evaluate(media => media.readyState)).toBeGreaterThanOrEqual(1);
+    await dispatchLink('time=1800', settings, server);
+    const dialog = page.locator('#protocol-link-dialog');
+    await expect(dialog).toBeVisible();
+    expect(await player.evaluate(media => media.currentTime)).toBe(0);
+    await dialog.getByRole('button', { name: '跳转到时间' }).click();
+    await expect(page.locator('#now')).toHaveText('00:01.800');
+  } finally {
+    await server?.stop();
+    cleanupTempDir(directory);
+  }
+});
+
+test('local time links still work after a linked project could not be opened', async ({ page }) => {
+  const directory = makeTempDir('protocol-missing');
+  const settings = join(directory, 'settings');
+  let server;
+  try {
+    server = await startBlankServer(await findFreePort(), settings, { production: true, isolateAiSettings: true });
+    await disableOnboarding(page);
+    await page.goto(server.url);
+    const project = createUtilsModule().makeProject([{ start: 0, end: 3000, text: 'local' }]);
+    await page.locator('#open-project-file').setInputFiles({ name: 'local.mosp', mimeType: 'application/json',
+      buffer: Buffer.from(JSON.stringify(project)) });
+    await expect(page.locator('#json-name')).toHaveText('local.mosp');
+    const dialog = page.locator('#protocol-link-dialog');
+    await dispatchLink('file=' + encodeURIComponent(join(directory, 'moved.mosp')), settings, server);
+    const result = page.waitForResponse(r => r.url().endsWith('/protocol-link')
+      && r.request().postDataJSON()?.action === 'result' && r.ok());
+    await dialog.locator('#protocol-link-open').click();
+    expect((await (await result).json()).applied).toBe(false);
+    await expect(dialog).toBeHidden();
+    await dispatchLink('time=900', settings, server);
+    await dialog.getByRole('button', { name: '跳转到时间' }).click();
+    await expect(page.locator('#now')).toHaveText('00:00.900');
+    await expect(page.locator('#json-name')).toHaveText('local.mosp');
   } finally {
     await server?.stop();
     cleanupTempDir(directory);

@@ -100,6 +100,19 @@ test('only an explicit rejection for the original binding restores local protoco
   }
 });
 
+test('a failed protocol open uses the reconciled generation until the next switch', async () => {
+  const f = fixture(async (url, body) => {
+    if (url.endsWith('/switch-intent')) return response({});
+    if (body.action === 'open') return { ok: false, json: async () => ({ error: 'moved' }) };
+    assert.equal(body.action, 'result');
+    return response({ applied: false, bindingGeneration: 1, sourceMediaId: 'original', switchGeneration: 2 });
+  });
+  await assert.rejects(f.api.openProtocolProject('missing'), /moved/);
+  assert.equal((await f.api.localProtocolScope()).switchGeneration, 2);
+  f.state.beginProjectLoad();
+  assert.equal((await f.api.localProtocolScope()).switchGeneration, 3);
+});
+
 test('local-only loads notify immediately while an older attach is still blocked', async () => {
   const entered = deferred(), release = deferred();
   const f = fixture(async url => {

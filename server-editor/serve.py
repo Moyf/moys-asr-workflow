@@ -5559,10 +5559,11 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
                 with server.settings_lock:
                     server._check_project_switch_locked(request)
                     # Fence a lost request which may still be preparing the project.
-                    server.project_switch_generations[request["switchPageId"]] = request["switchGeneration"] + 1
+                    next_generation = request["switchGeneration"] + 1
+                    server.project_switch_generations[request["switchPageId"]] = next_generation
                     receipt = server.protocol_open_result
                     binding = {"bindingGeneration": server.binding_generation, "sourceMediaId": server.source_media_id}
-                    result = {"ok": True, "applied": False, **binding}
+                    result = {"ok": True, "applied": False, "switchGeneration": next_generation, **binding}
                     if receipt and receipt[0] == request_id and receipt[1]["sourceMediaId"] == server.source_media_id:
                         result.update({"applied": True, **receipt[1]})
                 self.send_json(HTTPStatus.OK, result)

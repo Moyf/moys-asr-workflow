@@ -475,7 +475,8 @@ export function initMaweServerSave() {
     const generation = MaweState.projectLoadGeneration;
     const payload = {
       switchPageId: MaweBoot.SERVER_CONFIG.projectSwitchPageId,
-      switchGeneration: generation,
+      // The server can advance its fence after a failed protocol open.
+      switchGeneration: serverSwitchIntent ? serverSwitchIntent.payload.switchGeneration + 1 : generation,
     };
     // Do not queue invalidation behind the slow operation it must invalidate.
     const ready = (async () => {
@@ -501,9 +502,10 @@ export function initMaweServerSave() {
   if (typeof MaweState !== 'undefined') MaweState.observeProjectLoad?.(notifyProjectSwitch);
 
   async function localProtocolScope() {
-    const intent = serverSwitchIntent;
+    // Browser Save As can create a local project before the first project load.
+    const intent = serverSwitchIntent || notifyProjectSwitch();
     const generation = MaweState.projectLoadGeneration;
-    if (serverBindingUnknown || !intent || !await intent.ready || serverBindingUnknown
+    if (!intent || !await intent.ready || serverBindingUnknown
         || intent !== serverSwitchIntent || generation !== MaweState.projectLoadGeneration) return null;
     return { ...serverBinding, ...intent.payload };
   }
@@ -645,8 +647,9 @@ export function initMaweServerSave() {
           serverBindingUnknown = false;
           return result;
         }
-        if (result?.ok && result.bindingGeneration === serverBinding.bindingGeneration
-            && result.sourceMediaId === serverBinding.sourceMediaId) {
+        if (result?.ok && result.applied === false && result.bindingGeneration === serverBinding.bindingGeneration
+            && result.sourceMediaId === serverBinding.sourceMediaId && Number.isSafeInteger(result.switchGeneration)) {
+          intent.switchGeneration = result.switchGeneration;
           serverBindingUnknown = false;
           throw error;
         }

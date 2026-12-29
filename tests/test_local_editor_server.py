@@ -131,7 +131,12 @@ class LocalEditorServerTests(CompactContainerAssertions, unittest.TestCase):
                         "bindingGeneration", "sourceMediaId", "switchPageId", "switchGeneration",
                     )}
                     server.advance_project_switch(scope)
-                    self.assertEqual(post("open", requestId=publish(broken), **scope)[0], 400)
+                    broken_id = publish(broken)
+                    self.assertEqual(post("open", requestId=broken_id, **scope)[0], 400)
+                    status, receipt = post("result", requestId=broken_id, switchPageId="test", switchGeneration=1)
+                    self.assertEqual((status, receipt["applied"], receipt["switchGeneration"]), (200, False, 2))
+                    self.assertEqual(post("open", requestId=broken_id, **scope)[0], 409)
+                    scope["switchGeneration"] = receipt["switchGeneration"]
                     self.assertEqual(server.project.json_path, original.resolve())
                     request_id = publish(target)
                     status, result = post("open", requestId=request_id, **scope)
