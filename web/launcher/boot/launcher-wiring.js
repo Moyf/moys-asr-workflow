@@ -91,29 +91,7 @@ bindDropField("postprocessScriptPath", "script");
 document.addEventListener("dragover", (event) => { if (hasFileDrag(event)) event.preventDefault(); });
 document.addEventListener("dragend", clearDropState);
 document.addEventListener("dragleave", (event) => { if (!event.relatedTarget && event.target === document.documentElement) clearDropState(); });
-// 真实后端模式下 drop 由 Python 侧异步回传事件，不能在这里清理 dropTarget，否则 handleRoutedDrop 读不到目标。
-document.addEventListener("drop", (event) => {
-  event.preventDefault();
-  if (launcherRuntime.backend === "real") return;
-  const files = Array.from(event.dataTransfer?.files || []);
-  const file = files[0];
-  if (files.length > 1 && (!state.dropTarget || state.dropTarget === "media")) {
-    const paths = files.map((item) => item.path || item.name || "");
-    if (paths.filter((path) => MEDIA_EXTS.has(ext(path))).length > 1) {
-      clearDropState();
-      launcherRuntime.addBatchPaths?.(paths);
-      return;
-    }
-  }
-  if (state.dropTarget) {
-    handleRoutedDrop(file?.path || file?.name || "", files.length, event.target.id);
-    return;
-  }
-  let handled = false;
-  if (launcherRuntime?.onBatchDrop) files.forEach((item) => { handled = launcherRuntime.onBatchDrop(item.path || item.name || "") || handled; });
-  if (handled) return;
-  handleRoutedDrop(file?.path || file?.name || "", files.length, event.target.id);
-});
+document.addEventListener("drop", handleFileDrop);
 setupScrollbarFlash();
 syncFixedFooterClearance();
 window.addEventListener("resize", syncFixedFooterClearance);

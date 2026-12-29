@@ -6579,6 +6579,46 @@ class _FakeLauncherWindow:
 
 @final
 class LauncherRuntimeTests(unittest.TestCase):
+    def test_webview2_drop_uses_only_native_files_from_the_launcher(self) -> None:
+        from maw.gui_web import _bind_webview2_drop
+
+        class CoreWebView2File:
+            def __init__(self, path):
+                self.Path = str(path)
+
+        window = _FakeLauncherWindow()
+        url = window.original_url = window.real_url = "file:///demo/MAW%20Launcher/index.html"
+        view = SimpleNamespace(
+            Source=url.replace("%20", " "), WebMessageReceived=_FakeEventHook(), CoreWebView2=mock.Mock(),
+        )
+        window.native = SimpleNamespace(webview=view)
+        self.assertTrue(_bind_webview2_drop(window, url))
+        receive, = view.WebMessageReceived.callbacks
+        post = view.CoreWebView2.PostWebMessageAsJson
+        paths = [str(Path.cwd() / sub / "样例%20.wav") for sub in ("one", "two")]
+        files = [CoreWebView2File(path) for path in paths]
+        args = SimpleNamespace(
+            Source=url, get_WebMessageAsJson=lambda: '"FilesDropped"', get_AdditionalObjects=lambda: files,
+        )
+        other = "https://example.invalid/"
+        for sender, current in ((url, other), (other, url)):
+            args.Source, view.Source = sender, current
+            receive(view, args)
+        args.Source, view.Source = url, url.replace("%20", " ")
+        window.original_url = other
+        receive(view, args)
+        window.original_url = url
+        receive(view, SimpleNamespace(get_WebMessageAsJson=lambda: '"unrelated"'))
+        post.assert_not_called()
+        receive(view, args)
+        self.assertEqual(json.loads(post.call_args.args[0]), {"type": "maw-launcher-drop", "paths": paths})
+        for invalid in (SimpleNamespace(Path=paths[0]), CoreWebView2File("only-a-name.wav")):
+            files[0] = invalid
+            post.reset_mock()
+            receive(view, args)
+            post.assert_called_once()
+            self.assertEqual(json.loads(post.call_args.args[0])["paths"], [])
+
     def test_windows_rejects_missing_webview_before_creating_window(self) -> None:
         from maw.webview_startup import WebView2Unavailable
 

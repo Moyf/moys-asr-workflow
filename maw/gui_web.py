@@ -707,6 +707,7 @@ class LauncherApi:
         self.server_log_file: BinaryIO | None = None
         self._native_burn_picker: Callable[[str, Path, str], BurnDestination | None] | None = None
         self._trusted_launcher_source: Callable[[], bool] | None = None
+        self._webview2_drop = False
         self._frame: WindowFrame | None = None
         self._native_burn_host: BurnHost | None = None
         self._native_burn_port: int | None = None
@@ -1000,6 +1001,7 @@ class LauncherApi:
         ]
         return {
             "platform": sys.platform,
+            "webview2Drop": self._webview2_drop,
             "webviewEditor": self._webview_editor,
             "projectAssociation": _project_association_registered(),
             "providerId": provider.id,
@@ -5876,8 +5878,17 @@ def run_app(
         api._frame = WindowFrame(window, config.window_style, config.theme)
         window.events.before_show += api._frame.prepare
 
+        def _prepare_drop() -> None:
+            if sys.platform == "win32":
+                api._webview2_drop = _bind_webview2_drop(window, launcher_url)
+
+        window.events.before_show += _prepare_drop
+
         def _on_loaded() -> None:
             api.pump.start()
+            # pywebview clears its DOM listeners when the page reloads.
+            if not api._webview2_drop and _trusted_launcher_page():
+                bind_launcher_drop(window, api)
 
         def _trusted_launcher_page() -> bool:
             # pywebview may serve a file through its private loopback server.
@@ -5908,7 +5919,6 @@ def run_app(
         logging.getLogger("pywebview").addHandler(handler)
     try:
         webview.start(
-            lambda: bind_launcher_drop(window, api),
             debug=debug or devtools,
             icon=str(icon) if icon.exists() else None,
             **({"gui": "edgechromium"} if sys.platform == "win32" else {}),
@@ -5916,6 +5926,36 @@ def run_app(
     finally:
         if handler is not None:
             logging.getLogger("pywebview").removeHandler(handler)
+
+
+def _bind_webview2_drop(window, launcher_url: str) -> bool:
+    """Read native files directly, without pywebview serializing the entire drop document."""
+
+    def receive(_sender, args) -> None:
+        try:
+            if args.get_WebMessageAsJson() != '"FilesDropped"':
+                return
+            if (
+                window.original_url != launcher_url
+                or not _launcher_url_matches(str(args.Source), window.real_url)
+                or not _launcher_url_matches(str(view.Source), window.real_url)
+            ):
+                return
+            files = list(args.get_AdditionalObjects() or ())
+            paths = [str(item.Path) for item in files if type(item).__name__ == "CoreWebView2File"]
+            if len(paths) != len(files) or not all(Path(path).is_absolute() for path in paths):
+                paths = []
+            view.CoreWebView2.PostWebMessageAsJson(json.dumps({"type": "maw-launcher-drop", "paths": paths}))
+        except Exception:
+            # The view can close during a drop. The page times out a missing reply.
+            return
+
+    try:
+        view = window.native.webview
+        view.WebMessageReceived += receive
+    except (AttributeError, TypeError):
+        return False
+    return True
 
 
 def bind_launcher_drop(window: object | None, api: LauncherApi) -> None:

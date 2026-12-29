@@ -24,6 +24,17 @@
   content:"✓";color:white;background:var(--green);font-size:12px;font-weight:700;
   width:20px;height:20px;border-radius:50%;display:grid;place-items:center;flex:none
 }
+#mediaReadStatus:not([hidden]) {
+  display:inline-flex;align-items:center;gap:8px;margin-right:auto;
+  color:var(--text-secondary);font-size:13px
+}
+#mediaReadStatus::before {
+  content:"";width:12px;height:12px;border:2px solid var(--heading-accent);
+  border-right-color:transparent;border-radius:50%;flex:none
+}
+@media(prefers-reduced-motion:no-preference){
+  #mediaReadStatus::before {animation:asr-step-spin .8s linear infinite}
+}
 :root #selectedMediaSummary {padding:12px 14px;gap:12px}
 .asr-thumb {
   display:grid;place-items:center;flex:none;width:44px;height:44px;border-radius:9px;

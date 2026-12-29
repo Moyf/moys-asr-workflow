@@ -784,7 +784,6 @@ Object.assign(STRINGS.en, { toolbox_combo: "Combined AI processing", combo_tasks
 Object.assign(STRINGS.zh, {
   audio_track: "音轨",
   audio_track_hint: "这个文件有多条音轨，请选择一条。",
-  audio_track_loading: "正在读取声音轨道……",
   audio_track_probe_failed: "无法读取声音轨道，将使用第一个轨道。",
   audio_track_number: "音频 #",
   audio_track_default: "默认",
@@ -796,7 +795,6 @@ Object.assign(STRINGS.zh, { toolbox_ffmpeg_log: "FFmpeg 日志", toolbox_ffmpeg_
 Object.assign(STRINGS.en, {
   audio_track: "Audio track",
   audio_track_hint: "This file has multiple audio tracks. Choose one.",
-  audio_track_loading: "Reading audio tracks…",
   audio_track_probe_failed: "Audio tracks could not be read; the first track will be used.",
   audio_track_number: "Audio #",
   audio_track_default: "Default",
@@ -2394,6 +2392,8 @@ Object.assign(STRINGS.zh, {
   redesign_max_chars: "每条最多 {count} 字",
   media_multiple_files: "多个文件？用",
   media_drop_bubble: "给我！",
+  media_reading: "正在读取媒体…",
+  drop_path_failed: "未能读取拖入文件的路径。请重新拖入，或点击选择文件。",
   media_drop_title: "拖入视频或音频",
   media_drop_or: "或",
   media_drop_choose: "点击选择文件",
@@ -2537,6 +2537,8 @@ Object.assign(STRINGS.en, {
   redesign_max_chars: "Up to {count} chars / subtitle",
   media_multiple_files: "Multiple files? Use",
   media_drop_bubble: "Gimme!",
+  media_reading: "Reading media…",
+  drop_path_failed: "Couldn’t read the file path. Drop the file again or use the file picker.",
   media_drop_title: "Drop video or audio",
   media_drop_or: "or",
   media_drop_choose: "choose a file",

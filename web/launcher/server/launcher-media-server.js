@@ -6,9 +6,84 @@ function isInsideMediaCard(node) { return node instanceof Node && $("mediaCard")
 function onDragEnter(event) { if (!hasFileDrag(event) || !isInsideMediaCard(event.target)) return; event.preventDefault(); if (isInsideMediaCard(event.relatedTarget)) return; dragState.depth += 1; setDropHighlight(true); }
 function onDragLeave(event) { if (!isInsideMediaCard(event.target)) return; if (isInsideMediaCard(event.relatedTarget)) return; dragState.depth = Math.max(0, dragState.depth - 1); if (dragState.depth === 0) setDropHighlight(false); }
 function bindDropField(id, target, controlId) { const field = $(id); const control = $(controlId || id); field.addEventListener("dragenter", (event) => { if (!hasFileDrag(event) || control.getAttribute("aria-disabled") === "true") return; event.preventDefault(); state.dropTarget = target; control.classList.add("drag-over"); }); field.addEventListener("dragover", (event) => { if (!hasFileDrag(event) || control.getAttribute("aria-disabled") === "true") return; event.preventDefault(); state.dropTarget = target; control.classList.add("drag-over"); }); field.addEventListener("dragleave", (event) => { if (!field.contains(event.relatedTarget)) { control.classList.remove("drag-over"); if (state.dropTarget === target) state.dropTarget = ""; } }); }
-function handleRoutedDrop(path, fileCount, targetId) {
+// WebView2 returns native paths in FileList order, without a request ID.
+// Keep one request in flight so two drops with the same basename cannot mix.
+let nativeDropQueue = Promise.resolve();
+let latestMediaDrop;
+function readNativeDrop(files) {
+  const host = window.chrome?.webview;
+  return new Promise(resolve => {
+    if (!host?.postMessageWithAdditionalObjects) return resolve([]);
+    const timer = setTimeout(() => finish([]), 3000);
+    function finish(paths) {
+      clearTimeout(timer);
+      host.removeEventListener("message", receive);
+      resolve(paths);
+    }
+    function receive({ data }) {
+      if (data?.type !== "maw-launcher-drop") return;
+      const paths = data.paths;
+      if (!Array.isArray(paths) || !paths.length) return finish([]);
+      if (paths.length === files.length && paths.every((path, i) => baseName(path) === files[i].name)) finish(paths);
+    }
+    host.addEventListener("message", receive);
+    try {
+      host.postMessageWithAdditionalObjects("FilesDropped", files);
+    } catch {
+      finish([]);
+    }
+  });
+}
+
+async function handleFileDrop(event) {
+  event.preventDefault();
+  const desktop = launcherRuntime.backend === "real";
+  // Other hosts supply full paths via the Python DOM listener.
+  if (desktop && !state.config?.webview2Drop) return;
+  const files = Array.from(event.dataTransfer?.files || []);
+  const target = state.dropTarget, targetId = event.target.id;
+  clearDropState();
+  if (!files.length) return;
+  let paths;
+  if (desktop) {
+    const single = activePage === "transcribe" && (!target || target === "media")
+      && files.length === 1 && MEDIA_EXTS.has(ext(files[0].name));
+    const probe = state.audioTrackProbeToken;
+    const request = nativeDropQueue.then(() => readNativeDrop(files));
+    nativeDropQueue = request;
+    if (single) {
+      latestMediaDrop = request;
+      setMediaReading(true);
+    }
+    paths = await request;
+    // A second drop, a manual edit or the file picker can supersede this request.
+    if (single && (request !== latestMediaDrop || probe !== state.audioTrackProbeToken)) return;
+    if (!paths.length) {
+      if (single) {
+        setMediaReading(false);
+        launcherWorkflow?.revealMediaFields();
+        setError("mediaPath", t("drop_path_failed"));
+      } else setStatus(t("drop_path_failed"));
+      return;
+    }
+  } else {
+    paths = files.map(file => file.path || file.name);
+  }
+  if ((!target || target === "media") && paths.filter(path => MEDIA_EXTS.has(ext(path))).length > 1) {
+    launcherRuntime.addBatchPaths?.(paths);
+    return;
+  }
+  if (!target && launcherRuntime.onBatchDrop) {
+    let handled = false;
+    for (const path of paths) handled = launcherRuntime.onBatchDrop(path) || handled;
+    if (handled) return;
+  }
+  handleRoutedDrop(paths[0], files.length, targetId, target);
+}
+
+function handleRoutedDrop(path, fileCount, targetId, dropTarget = state.dropTarget) {
   const target = fileCount === 1 && ["jsonPath", "projectDrop", "projectDropZone", "pickJson"].includes(targetId) ? "json"
-    : fileCount === 1 && targetId === "mediaPath" ? "media" : state.dropTarget;
+    : fileCount === 1 && targetId === "mediaPath" ? "media" : dropTarget;
   const droppedOnMedia = (targetId === "dropZone" || targetId === "mediaPath") && !$('singleMediaFields').classList.contains('hidden');
   clearDropState();
   if (target === "toolboxUtilityMedia" && $("toolboxUtilityMediaPath").disabled) return;

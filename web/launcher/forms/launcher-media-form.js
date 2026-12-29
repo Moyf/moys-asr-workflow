@@ -36,15 +36,17 @@ function renderAudioTracks(tracks = state.audioTracks) {
   state.audioTrack = Number(selected);
   select.value = String(state.audioTrack);
 }
-function showAudioTrackLoading() {
-  const field = $("audioTrackField");
-  const select = $("audioTrack");
-  if (!field || !select) return;
-  field.classList.remove("hidden");
-  select.disabled = true;
-  select.innerHTML = "";
-  select.add(new Option(t("audio_track_loading"), ""));
-  $("audioTrackHint").textContent = t("audio_track_loading");
+let mediaReadTimer;
+function setMediaReading(reading) {
+  const status = $("mediaReadStatus");
+  if (!reading) {
+    clearTimeout(mediaReadTimer);
+    mediaReadTimer = undefined;
+    status.hidden = true;
+  } else if (mediaReadTimer === undefined) {
+    // One delay covers both native path resolution and the metadata probe.
+    mediaReadTimer = setTimeout(() => { status.hidden = false; }, 120);
+  }
 }
 async function refreshAudioTracks(path) {
   const value = String(path || "").trim();
@@ -55,15 +57,16 @@ async function refreshAudioTracks(path) {
   state.audioTrackCount = null;
   state.mediaMetadata = null;
   state.audioTrack = null;
+  renderAudioTracks([]);
   if (!value || !MEDIA_EXTS.has(ext(value))) {
-    renderAudioTracks([]);
+    setMediaReading(false);
     return;
   }
+  setMediaReading(true);
   const video = VIDEO_EXTS.has(ext(value));
-  if (video) showAudioTrackLoading();
-  else renderAudioTracks([]);
   const result = await bridge("get_audio_tracks", { mediaPath: value, includeMetadata: true });
   if (token !== state.audioTrackProbeToken || key !== audioTrackPathKey($("mediaPath").value)) return;
+  setMediaReading(false);
   const tracks = result?.ok && Array.isArray(result.tracks) ? result.tracks : [];
   state.mediaMetadata = result?.ok ? result.metadata : null;
   if (!video) {
@@ -81,6 +84,7 @@ async function refreshAudioTracks(path) {
 }
 function scheduleAudioTrackProbe(path) {
   clearTimeout(state.audioTrackProbeTimer);
+  setMediaReading(false);
   const value = String(path || "").trim();
   state.audioTrackProbeToken += 1;
   state.audioTrackPath = audioTrackPathKey(value);
@@ -88,8 +92,7 @@ function scheduleAudioTrackProbe(path) {
   state.audioTrackCount = null;
   state.mediaMetadata = null;
   state.audioTrack = null;
-  if (VIDEO_EXTS.has(ext(value))) showAudioTrackLoading();
-  else renderAudioTracks([]);
+  renderAudioTracks([]);
   if (!value || !MEDIA_EXTS.has(ext(value))) return;
   state.audioTrackProbeTimer = window.setTimeout(() => { void refreshAudioTracks(value); }, 280);
 }
