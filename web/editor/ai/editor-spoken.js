@@ -1,5 +1,7 @@
 import { MaweBoot } from '../boot/editor-boot.js';
 import { MaweState } from '../state/editor-state.js';
+import { MaweGapRemoveData } from '../ui/editor-gap-remove-data.js';
+import { AsrGapRemoveCore } from '../../shared/gap-remove-core.js';
 import { AsrEditorUtils } from '../../shared/editor-utils.js';
 import { MAWE_I18N } from '../../shared/editor-i18n.js';
 import { MaweHint } from '../ui/editor-hint.js';
@@ -42,6 +44,18 @@ function gapWords(segment, prefix, quote) {
   return ids;
 }
 
+// A manual audio cut doesn't change the text compared by the model.
+function retakeIntact(s) {
+  if (s.kind !== 'retake') return true;
+  if (!s.next) return false;
+  const removed = AsrGapRemoveCore.clipRemovedGapRanges(
+    MaweGapRemoveData.getRemovedGapRanges(), s.next.start, s.next.end);
+  if (!removed.length) return true;
+  const words = AsrGapRemoveCore.reliableCleanupItems(main().segments[s.next.index]);
+  // A cut entirely between reliably timed words preserves the take.
+  return words.length > 0 && !words.some(w => removed.some(r => r.start < w.end && r.end > w.start));
+}
+
 function proposal(s, gap) {
   const { row, kind, prefix, quote, reason } = s;
   const review = message => ({ action: 'add_review', reason: [message, reason].filter(Boolean).join(' ').slice(0, 300) });
@@ -49,6 +63,7 @@ function proposal(s, gap) {
   if (!cuts.has(kind)) return { action: 'add_marker', name: tr(names[kind]) + ' · ' + s.title };
   if (typeof prefix !== 'string' || !row.text.startsWith(prefix + quote) || !quote.trim()) return review(tr('原文不匹配'));
   if (gap) {
+    if (!retakeIntact(s)) return review(tr('下一遍录音有删减，请复听。'));
     const wordIds = gapWords(main().segments[row.index], prefix, quote);
     const op = { action: 'add_gap', target: s.ref, wordIds };
     const words = main().segments[row.index].items || [];
@@ -297,7 +312,10 @@ export function wireSpoken(close, modelKey, busy) {
         targets: [...targets.values()].map(s => s.ref) },
       capture: ref => targets.get(ref.segment_id)?.capture,
       current: () => MaweAiTextTasks.taskContextCurrent(job.context),
-      allowed: op => fresh(byId.get(op.id)),
+      allowed: op => {
+        const suggestion = byId.get(op.id);
+        return fresh(suggestion) && (op.action !== 'add_gap' || retakeIntact(suggestion));
+      },
       done: receipt => {
         if (job !== batch) return;
         const applied = new Set(receipt.results.filter(r => r.status === 'applied').map(r => byId.get(r.id)));

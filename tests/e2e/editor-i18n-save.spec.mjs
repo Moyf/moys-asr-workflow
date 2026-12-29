@@ -427,6 +427,8 @@ test('English dynamic stored tooltips translate updates and restore Chinese with
   await page.goto(`${server.url}?lang=en`);
   const button = page.locator('#import-btn');
   await expect(button).toHaveAttribute('data-title', 'Import media / subtitles / lyrics');
+  const model = page.locator('#moy-model');
+  await expect(model).toHaveAttribute('data-title', 'AI settings');
   // Change an existing tooltip store, without adding a node or a title mutation.
   await button.evaluate(element => element.dataset.title = '打开工程设置的时间与语言页');
   await expect(button).toHaveAttribute('data-title', 'Open Time & language in project settings');
@@ -436,11 +438,16 @@ test('English dynamic stored tooltips translate updates and restore Chinese with
   await expect(page.locator('.mawe-tooltip')).toHaveAttribute('aria-hidden', 'true');
   await page.evaluate(() => window.MAWE_I18N.applyLanguage('zh'));
   await expect(button).toHaveAttribute('data-title', '打开工程设置的时间与语言页');
+  await expect(model).toHaveAttribute('data-title', 'AI 设置');
+  // The provider's model name is literal even if it matches a translatable label.
+  await model.locator('span').evaluate(node => { node.textContent = 'AI 设置'; });
   await button.hover();
   await expect(page.locator('.mawe-tooltip[aria-hidden="false"]')).toHaveText('打开工程设置的时间与语言页');
   await page.mouse.move(0, 0);
   await expect(page.locator('.mawe-tooltip')).toHaveAttribute('aria-hidden', 'true');
   await page.evaluate(() => window.MAWE_I18N.applyLanguage('en'));
+  await expect(model).toHaveAttribute('data-title', 'AI settings');
+  await expect(model).toHaveText('AI 设置');
   await button.evaluate(element => element.title = '导入媒体 / 字幕 / 歌词');
   await expect(button).not.toHaveAttribute('title');
   await expect(button).toHaveAttribute('data-title', 'Import media / subtitles / lyrics');
@@ -777,12 +784,17 @@ test('auto-saves a text edit shortly after it loses focus', async ({ page }) => 
 
 test('a disconnected save endpoint offers a JSON fallback download', async ({ page }) => {
   await page.goto(server.url);
+  await page.locator('.cue .text').first().click();
+  await page.locator('#cue-panel-text').fill('Unsaved fallback text');
   await page.route('**/api/project', (route) => route.abort('connectionrefused'));
   await page.evaluate(() => { window.showSaveFilePicker = undefined; });
   page.once('dialog', (dialog) => dialog.accept());
   const download = page.waitForEvent('download');
   await page.keyboard.press('Control+s');
-  expect((await download).suggestedFilename()).toBe('project_copy.mosp');
+  const file = await download;
+  expect(file.suggestedFilename()).toBe('project_copy.mosp');
+  const project = JSON.parse(readFileSync(await file.path(), 'utf8'));
+  expect(getMainTrack(project).segments[0].text).toBe('Unsaved fallback text');
 });
 
 test('shows a persistent warning when the server connection is lost and clears after recovery', async ({ page }) => {

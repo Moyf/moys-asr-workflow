@@ -481,6 +481,7 @@ try {
           MaweServerSave.scheduleAutoSave();
         }
         config.contentRevision = result.contentRevision;
+        if (result.previousBinding) document.dispatchEvent?.(new Event('mawe:projectbindingchange'));
         if (!current()) return false;
         const warnings = result.warnings || [];
         markProjectSaved(result.filename, result.backup, { silent: silent || warnings.length > 0, contentFingerprint, epoch: contentEpoch });

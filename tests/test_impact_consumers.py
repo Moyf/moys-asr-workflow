@@ -158,7 +158,8 @@ class ConsumerSelectionTests(unittest.TestCase):
         # Check identities so unrelated coverage cannot replace a real save path.
         consumers = (
             'ass-cue-position', 'audio-processing', 'editor-i18n-save', 'editor-save-integrity', 'editor-session-state',
-            'editor-transactions', 'launcher-sample-project', 'modal-save-investigation', 'open-project-attach',
+            'editor-suggestion-drafts', 'editor-transactions', 'launcher-sample-project',
+            'modal-save-investigation', 'open-project-attach',
             'pr239-view-save-integration', 'project-async-lifecycle', 'project-boundary',
             'project-font-check', 'timed-text-save-shortcuts', 'v2-color-merge-save',
             'v2-migration-save', 'waveform-drag-save', 'word-timing',

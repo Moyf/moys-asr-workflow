@@ -255,7 +255,10 @@ test('bare Enter cannot be transferred to Delete and still activates the focused
   await draft.press('End');
   await draft.press('Enter');
   await page.keyboard.type('第二行');
-  await expect(draft).toHaveValue('第一行\n第二行');
+  await expect(draft).toHaveValue('第一行');
+  const next = page.locator('#timed-text-edit-rows textarea').nth(1);
+  await expect(next).toBeFocused();
+  await expect(next).toHaveValue('第二行');
   await expect(editor).not.toBeVisible();
   await expect(page.locator('.cue')).toHaveCount(cueCount);
 });

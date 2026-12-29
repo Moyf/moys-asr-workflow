@@ -132,6 +132,7 @@
       "a failed clear restores the selected model path",
       "a failed clear does not overwrite the path of a model selected during saving",
       "a failed clear does not overwrite a newer edit to the same model",
+      "download cancellation carries the exact task identity for each kind",
       "recent list refresh waits for project readiness, repeats after restart and retries a failed read",
       "older recent-list responses cannot overwrite a newer refresh; bridge failures are contained",
       "all Launcher locales cover every primary UI key with identical parameter names",

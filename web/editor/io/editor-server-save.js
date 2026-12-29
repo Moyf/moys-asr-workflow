@@ -475,7 +475,8 @@ export function initMaweServerSave() {
     const generation = MaweState.projectLoadGeneration;
     const payload = {
       switchPageId: MaweBoot.SERVER_CONFIG.projectSwitchPageId,
-      switchGeneration: generation,
+      // The server can advance its fence after a failed protocol open.
+      switchGeneration: serverSwitchIntent ? serverSwitchIntent.payload.switchGeneration + 1 : generation,
     };
     // Do not queue invalidation behind the slow operation it must invalidate.
     const ready = (async () => {
@@ -499,6 +500,15 @@ export function initMaweServerSave() {
     return serverSwitchIntent;
   }
   if (typeof MaweState !== 'undefined') MaweState.observeProjectLoad?.(notifyProjectSwitch);
+
+  async function localProtocolScope() {
+    // Browser Save As can create a local project before the first project load.
+    const intent = serverSwitchIntent || notifyProjectSwitch();
+    const generation = MaweState.projectLoadGeneration;
+    if (!intent || !await intent.ready || serverBindingUnknown
+        || intent !== serverSwitchIntent || generation !== MaweState.projectLoadGeneration) return null;
+    return { ...serverBinding, ...intent.payload };
+  }
 
   // WebView2 transfers real file objects to the window. Only the single-use
   // ticket crosses back to the editor. The switch queue serializes the replies.
@@ -563,6 +573,10 @@ export function initMaweServerSave() {
       const result = await response.json().catch(() => ({}));
       if (response.ok && result.ok) {
         adoptServerProjectBinding(result);
+      } else if (url === MaweBoot.SERVER_CONFIG.attachUrl && response.status === 400
+          && result.notApplied === true && result.bindingGeneration === serverBinding.bindingGeneration
+          && result.sourceMediaId === serverBinding.sourceMediaId && isCurrent()) {
+        serverBindingUnknown = false;
       }
       return { response, result };
     });
@@ -633,8 +647,9 @@ export function initMaweServerSave() {
           serverBindingUnknown = false;
           return result;
         }
-        if (result?.ok && result.bindingGeneration === serverBinding.bindingGeneration
-            && result.sourceMediaId === serverBinding.sourceMediaId) {
+        if (result?.ok && result.applied === false && result.bindingGeneration === serverBinding.bindingGeneration
+            && result.sourceMediaId === serverBinding.sourceMediaId && Number.isSafeInteger(result.switchGeneration)) {
+          intent.switchGeneration = result.switchGeneration;
           serverBindingUnknown = false;
           throw error;
         }
@@ -659,7 +674,8 @@ export function initMaweServerSave() {
     const generation = MaweState.projectLoadGeneration;
     const current = isCurrent || (() => epoch === MaweProjectLoad.projectBindingEpoch && generation === MaweState.projectLoadGeneration);
     try {
-      const payload = droppedFiles ? { fileName } : { fileName, project: projectData };
+      const payload = { fileName, requestToken: MaweBoot.SERVER_CONFIG.requestToken,
+        ...(droppedFiles ? {} : { project: projectData }) };
       const outcome = await MaweState.waitForProjectLoad(
         queueServerProjectSwitch(MaweBoot.SERVER_CONFIG.attachUrl, payload, current, droppedFiles), generation);
       if (!current()) return false;
@@ -829,6 +845,7 @@ export function initMaweServerSave() {
     openRecentProject,
     acceptSavedMediaDetach,
     openProtocolProject,
+    localProtocolScope,
     attachProjectToServer,
     renderMissingRecentProjectItem,
     markRecentProjectMissing,
