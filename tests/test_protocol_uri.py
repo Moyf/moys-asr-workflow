@@ -128,6 +128,28 @@ class EditorProtocolInboxTests(unittest.TestCase):
                     [link], start_launcher=Mock(), start_editor=start,
                 ), 0)
 
+    def test_shell_file_opens_directly_then_reuses_only_the_desktop_inbox(self):
+        project = self.directory / "中文 100% #1.MOSP"
+        project.write_text("{}", encoding="utf-8")
+        start = Mock(return_value=0)
+        with editor_protocol.editor_protocol_inbox(8350) as headless:
+            with patch.object(maw_gui, "_run_internal_serve", start):
+                self.assertEqual(maw_gui.main(["--open-project", str(project)]), 0)
+                self.assertEqual(start.call_args.args[0], ["--port", "0", "--", str(project.resolve())])
+                self.assertEqual(maw_gui.main(["--open-project", str(project), "--debug"]), 1)
+                self.assertEqual(maw_gui.main(["--open-project", "other.json"]), 1)
+                self.assertEqual(maw_gui.main(["--open-project", "missing.mosp"]), 1)
+                with (editor_protocol.editor_protocol_inbox(8351, desktop=True) as desktop,
+                      patch.object(editor_protocol, "_focus_editor", return_value=True) as focus):
+                    self.assertEqual(maw_gui.main([str(project)]), 0)
+                    focus.assert_called_once_with(os.getpid())
+                    pending = desktop.peek()
+                    self.assertEqual(parse_protocol_uri(pending[1])[1]["file"], str(project.resolve()))
+                    self.assertEqual(maw_gui.main([str(project)]), 1)
+                    self.assertEqual(desktop.peek(), pending)
+            self.assertIsNone(headless.peek())
+        start.assert_called_once()
+
     def test_cold_start_does_not_publish_a_lease_before_browser_opens(self):
         registered = threading.Event()
 

@@ -17,12 +17,13 @@ from collections.abc import Callable, Iterator, Sequence
 from contextlib import ExitStack, contextmanager, suppress
 from pathlib import Path
 from typing import BinaryIO
+from urllib.parse import quote
 
 from maw.app_paths import default_app_data_root
 from maw.protocol_uri import MAX_URI_LENGTH, ProtocolUriError, parse_protocol_uri
 
 
-_LEASE_NAME = re.compile(r"editor-(\d{1,5})-[0-9a-f]{24}\.lock")
+_LEASE_NAME = re.compile(r"editor-(\d{1,5})-(?:window-(\d+)-)?[0-9a-f]{24}\.lock")
 _LINK_TTL_SECONDS = 300
 
 
@@ -114,13 +115,14 @@ class EditorProtocolInbox:
 @contextmanager
 def editor_protocol_inbox(
     port: int, initial_uri: str | None = None, launch_lock: BinaryIO | None = None,
-    *, before_ready: Callable[[], None] | None = None,
+    *, before_ready: Callable[[], None] | None = None, desktop: bool = False,
 ) -> Iterator[EditorProtocolInbox | None]:
     if sys.platform != "win32":
         yield None
         return
     directory = _directory()
-    inbox = EditorProtocolInbox(directory / f"editor-{port}-{secrets.token_hex(12)}.lock")
+    window = f"window-{os.getpid()}-" if desktop else ""
+    inbox = EditorProtocolInbox(directory / f"editor-{port}-{window}{secrets.token_hex(12)}.lock")
     with ExitStack() as stack:
         try:
             if before_ready is not None:
@@ -203,19 +205,98 @@ def run_protocol_entry(
     return 1
 
 
-def _send_to_active_editor(directory: Path, uri: str | None) -> int | None:
+def _focus_editor(pid: int) -> None:
+    """Restore only the MAWE frame belonging to the live desktop lease."""
+    import ctypes
+    from ctypes import wintypes
+
+    user = ctypes.windll.user32
+
+    @ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+    def visit(handle, _):
+        hwnd = wintypes.HWND(handle)
+        owner = wintypes.DWORD()
+        user.GetWindowThreadProcessId(hwnd, ctypes.byref(owner))
+        if owner.value != pid or not user.IsWindowVisible(hwnd):
+            return True
+        title = ctypes.create_unicode_buffer(256)
+        user.GetWindowTextW(hwnd, title, len(title))
+        if not title.value.startswith("MAWE "):
+            return True
+        if user.IsIconic(hwnd):
+            user.ShowWindowAsync(hwnd, 9)  # SW_RESTORE
+        if not user.SetForegroundWindow(hwnd):
+            # Windows may deny focus to a background sender. Never block that
+            # sender with a second, modal confirmation over the editor.
+            user.FlashWindow(hwnd, True)
+        return False
+
+    user.EnumWindows(visit, 0)
+
+
+def focus_desktop_editor(port: int) -> bool:
+    if sys.platform != "win32":
+        return False
+    directory = _directory()
+    with _dispatch_lock(directory):
+        for number, inbox in _active_editors(directory):
+            match = _LEASE_NAME.fullmatch(inbox.lease_path.name)
+            if number == port and match and match[2]:
+                pid = int(match[2])
+                break
+        else:
+            return False
+    _focus_editor(pid)
+    return True
+
+
+def _send_to_active_editor(directory: Path, uri: str | None, *, desktop_only: bool = False) -> int | None:
     with _dispatch_lock(directory):
         active = _active_editors(directory)
+        windows = [(port, inbox) for port, inbox in active if "-window-" in inbox.lease_path.name]
+        if desktop_only or windows:
+            active = windows
         if len(active) > 1:
             raise ProtocolUriError("有多个本机编辑器正在运行，请只保留要接收链接的编辑器后重试。")
-        if active:
-            port, inbox = active[0]
-            if uri is not None:
-                inbox.publish(uri)
-            if _lease_is_active(inbox.lease_path):
-                return port
+        if not active:
+            return None
+        port, inbox = active[0]
+        if uri is not None:
+            inbox.publish(uri)
+        if not _lease_is_active(inbox.lease_path):
             inbox._remove_files()
-    return None
+            return None
+        match = _LEASE_NAME.fullmatch(inbox.lease_path.name)
+    if match and match[2]:
+        _focus_editor(int(match[2]))
+        return 0  # The window itself shows the pending-switch confirmation.
+    return port
+
+
+def open_project_entry(argv: Sequence[str], *, start_editor: Callable[..., int]) -> int:
+    """A file chosen in Explorer can load directly on cold start. Never replace a live draft."""
+    try:
+        if len(argv) != 1 or Path(argv[0]).suffix.lower() != ".mosp":
+            raise ProtocolUriError("请选择一个 .mosp 工程文件。")
+        path = Path(argv[0]).resolve(strict=True)
+        if not path.is_file() or path.suffix.lower() != ".mosp":
+            raise ProtocolUriError("无法打开该 .mosp 工程。")
+        args = ["--port", "0", "--", str(path)]
+        if sys.platform != "win32":
+            return start_editor(args)
+        directory = _directory()
+        with _dispatch_lock(directory, name="launch.lock") as launch_lock:
+            uri = "maw://editor?file=" + quote(str(path), safe="")
+            parse_protocol_uri(uri)
+            port = _send_to_active_editor(directory, uri, desktop_only=True)
+            if port is None:
+                return start_editor(args, protocol_launch_lock=launch_lock)
+            return 0
+    except ProtocolUriError as error:
+        _show_message(str(error), error=True)
+    except OSError:
+        _show_message("无法读取工程，请检查文件位置和访问权限。", error=True)
+    return 1
 
 
 def _dispatch_editor(uri: str, parameters: dict[str, str], *, start_editor: Callable[..., int]) -> int:
@@ -232,10 +313,6 @@ def _dispatch_editor(uri: str, parameters: dict[str, str], *, start_editor: Call
                 if status != 0:
                     raise ProtocolUriError("本机编辑器启动失败，请直接启动 MAW 查看错误后重试。")
                 return status
-    if "file" in parameters:
-        _show_message(f"请切换到原编辑器确认打开工程。如果已关闭编辑器页面，请重新打开 http://127.0.0.1:{port}/ 。")
-    elif "time" in parameters:
-        _show_message(f"请切换到原编辑器处理时间跳转。如果已关闭编辑器页面，请重新打开 http://127.0.0.1:{port}/ 。")
-    else:
-        _show_message(f"编辑器已在运行。请切换到原编辑器，或打开 http://127.0.0.1:{port}/ 。")
+    if port:
+        _show_message(f"请切换到正在运行的 MAWE 确认操作。服务地址 http://127.0.0.1:{port}/")
     return 0

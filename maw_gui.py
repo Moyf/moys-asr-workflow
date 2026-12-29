@@ -139,6 +139,11 @@ def main(argv: Sequence[str] | None = None) -> int:
 
         if not profile_is_separate() or (sys.platform == "win32" and not register_running_preview()):
             return 1
+    if raw_argv[:1] == ["--open-project"] or _bare_project(raw_argv):
+        from maw.editor_protocol import open_project_entry
+
+        return open_project_entry(raw_argv[1:] if raw_argv[0] == "--open-project" else raw_argv,
+                                  start_editor=_run_internal_serve)
     # Internal editor arguments belong to serve.py. The debug Launcher parser
     # would swallow --port (and reject 0 for a new Open With window).
     if raw_argv[:1] == ["--serve"]:
@@ -188,7 +193,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             else:
                 print(str(error), file=sys.stderr)
             return 1
-    webview_editor = raw_argv[:1] != [_BROWSER_LAUNCHER_FLAG]
+    # Old shortcuts remain valid, but all interactive launches now use WebView.
     if raw_argv and raw_argv[0] in {_WEBVIEW_LAUNCHER_FLAG, _BROWSER_LAUNCHER_FLAG}:
         raw_argv = raw_argv[1:]
     if raw_argv and not _is_gui_debug_invocation(raw_argv) and raw_argv[0] not in _INTERNAL_FLAGS:
@@ -220,7 +225,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.serve_alignment:
         return _run_internal_alignment_serve(rest)
 
-    return _run_launcher(debug=args.debug or args.devtools, devtools=args.devtools, server_port=args.debug_port, webview_editor=webview_editor)
+    return _run_launcher(debug=args.debug or args.devtools, devtools=args.devtools, server_port=args.debug_port)
 
 
 def _run_launcher(*, debug: bool = False, devtools: bool = False, server_port: int | None = None,
@@ -280,10 +285,15 @@ def run_entrypoint(argv: Sequence[str] | None = None) -> int:
         raise
 
 
+def _bare_project(argv: Sequence[str]) -> bool:
+    return len(argv) == 1 and not argv[0].startswith("-") and argv[0].lower().endswith(".mosp")
+
+
 def _is_gui_invocation(argv: Sequence[str]) -> bool:
     return (
         not argv
-        or argv[0] in {_DESKTOP_EDITOR_FLAG, _WEBVIEW_LAUNCHER_FLAG, _BROWSER_LAUNCHER_FLAG}
+        or _bare_project(argv)
+        or argv[0] in {_DESKTOP_EDITOR_FLAG, _WEBVIEW_LAUNCHER_FLAG, _BROWSER_LAUNCHER_FLAG, "--open-project"}
         or _is_gui_debug_invocation(argv)
         or (
             len(argv) == 2 and argv[0] == "--protocol-uri"

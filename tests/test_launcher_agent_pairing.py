@@ -95,11 +95,43 @@ class LauncherAgentPairingTests(unittest.TestCase):
     def test_ordinary_launch_does_not_inherit_pairing(self, child):
         self.assertNotIn('MAW_EDITOR_AGENT_APPROVAL', _independent_app_child_environment())
 
-    @patch('maw.gui_web._open_external', side_effect=[False, OSError()])
-    def test_browser_launch_failure_is_reported(self, opener):
-        for _ in range(2):
-            result = self.api.open_url({'url': 'http://127.0.0.1:8250/', 'editor': True})
-            self.assertEqual(result, {'ok': False, 'code': 'editor_browser_failed'})
+    @patch('maw.gui_web._open_external')
+    @patch('maw.editor_protocol.focus_desktop_editor', return_value=False)
+    @patch('maw.gui_web._is_editor_listener', return_value=True)
+    def test_running_service_uses_unprivileged_webview_without_browser_fallback(self, listener, focus, external):
+        from unittest.mock import MagicMock
+        import sys
+        view = MagicMock()
+        closed = view.create_window.return_value.events.closed
+        closed.__iadd__.return_value = closed
+        closed.is_set.return_value = False
+        payload = {'url': 'http://127.0.0.1:8250/?lang=zh', 'editor': True}
+        with patch.dict(sys.modules, {'webview': view}):
+            view.create_window.side_effect = OSError()
+            self.assertEqual(self.api.open_url(payload), {'ok': False, 'code': 'editor_window_failed'})
+            view.create_window.side_effect = None
+            self.assertTrue(self.api.open_url(payload)['ok'])
+            self.assertNotIn('js_api', view.create_window.call_args.kwargs)
+            self.assertTrue(self.api.open_url(payload)['ok'])
+            view.create_window.return_value.show.assert_called_once()
+            self.assertFalse(self.api.shutdown())
+            self.assertEqual(self.api.stop_server({'port': 8250})['code'], 'webview_editor_already_open')
+            self.assertFalse(self.api.open_url({**payload, 'url': 'http://example.com:8250/'})['ok'])
+            listener.return_value = False
+            self.assertFalse(self.api.open_url(payload)['ok'])
+        external.assert_not_called()
+
+    @patch('maw.gui_web.os.startfile', create=True)
+    @patch('maw.gui_web._project_association_registered', return_value=True)
+    def test_windows_defaults_command_requires_trust_and_ignores_user_supplied_url(self, registered, start):
+        self.assertTrue(self.api.open_project_defaults({'url': 'https://example.org/'})['ok'])
+        start.assert_called_once_with('ms-settings:defaultapps?registeredAppUser=MAW.Starlight')
+        registered.return_value = False
+        self.assertFalse(self.api.open_project_defaults({})['ok'])
+        registered.return_value = True
+        self.api._trusted_launcher_source = lambda: False
+        self.assertFalse(self.api.open_project_defaults({})['ok'])
+        start.assert_called_once()
 
     @patch('maw.gui_web.sys.platform', 'win32')
     @patch('maw.gui_web.secrets.token_urlsafe')

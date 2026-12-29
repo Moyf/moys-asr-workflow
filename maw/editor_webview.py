@@ -17,6 +17,7 @@ from threading import Event, Lock, Thread
 from maw.file_mutex import file_mutex
 from maw.gui_platform import asset_path
 from maw.media import MEDIA_EXTENSIONS
+from maw.preview_window import PreviewWindow
 from maw.ui_locale import UI_LOCALES, normalize_ui_preference, ui_message
 from maw.window_frame import editor_frame
 
@@ -236,7 +237,7 @@ def run_editor_window(
 
         gui = "edgechromium"
         if winforms.renderer != gui:
-            raise RuntimeError("Microsoft Edge WebView2 is unavailable. Open the editor in your browser instead.")
+            raise RuntimeError("Microsoft Edge WebView2 is unavailable. Install or repair the WebView2 Runtime.")
     port = server.server_address[1]
     preference = "system" if follow_system else lang
     url = f"http://127.0.0.1:{port}/?lang={preference}&maw-webview=1"
@@ -320,6 +321,10 @@ def run_editor_window(
             window.set_title(_editor_title(language))
 
     frame = editor_frame(window)
+    preview = PreviewWindow(window, allowed_pages, lang)
+
+    def configure_video_preview(options):
+        return editor_close_available() and preview.configure(options)
 
     def window_frame(action):
         if editor_close_available():
@@ -361,7 +366,8 @@ def run_editor_window(
     # arbitrary dotted attributes can be resolved by the JS API dispatcher.
     try:
         window.expose(
-            editor_close_available, editor_title_locale, window_frame, editor_pick_draft_save, editor_pick_sticker_root
+            editor_close_available, editor_title_locale, window_frame, editor_pick_draft_save, editor_pick_sticker_root,
+            configure_video_preview,
         )
     except Exception:
         restore_settings()
@@ -398,6 +404,7 @@ def run_editor_window(
             # The navigation guard and close confirmation work independently.
             pass
         frame.prepare()
+        preview.prepare()
 
     window.events.before_show += configure_navigation
     def closing():

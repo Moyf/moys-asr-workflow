@@ -64,13 +64,17 @@ class StarlightPackagingTests(CompactContainerAssertions, unittest.TestCase):
         self.assertIn("Flags: unchecked", self.script)
         self.assertIn("OwnedPaths(True)", self.script)
         self.assertIn("OwnedPaths(False)", self.script)
-        self.assertIn(' --serve --port 0 -- ""%1""', self.script)
+        self.assertIn(' --open-project ""%1""', self.script)
         rows = [line for line in self.script.splitlines() if line.startswith("Root:")]
         self.assertTrue(rows)
-        self.assertTrue(all('Tasks: openwith' in line and r"Software\Classes" in line for line in rows))
+        self.assertTrue(all('Tasks: openwith' in line and (r"Software\Classes" in line or r"Software\RegisteredApplications" in line) for line in rows))
         self.assertTrue(all("{#ProgId}" in line for line in rows))
-        self.assertTrue(all("OpenWithProgids" in line for line in rows if ".mosp" in line))
-        for unwanted in ("[UninstallDelete]", "DelTree(", "[Run]", "Root: HKLM", "uninsdeletekey;"):
+        self.assertTrue(all("OpenWithProgids" in line or "FileAssociations" in line for line in rows if ".mosp" in line))
+        self.assertIn("ms-settings:defaultapps?registeredAppUser=MAW.Starlight", self.script)
+        self.assertIn("postinstall shellexec nowait skipifsilent", self.script)
+        self.assertIn("mose.ico", self.script)
+        self.assertNotIn("UserChoice", "".join(rows))
+        for unwanted in ("[UninstallDelete]", "DelTree(", "Root: HKLM", "uninsdeletekey;"):
             self.assertNotIn(unwanted, self.script)
 
     def test_real_install_harness_refuses_local_machine(self) -> None:

@@ -1,6 +1,6 @@
 # 本机编辑器 Server
 
-Server 从 `web/` 渲染 MAWE，并提供媒体 Range 请求、受限工程保存与本机设置。只监听 `127.0.0.1`。日常编辑操作见 [编辑器指南](../docs/user/EDITOR_GUIDE.md)，打包应用的服务管理见 [CLI](../docs/user/CLI.md)。
+Server 从 `web/` 渲染 MAWE，并提供媒体 Range 请求、受限工程保存与本机设置。只监听 `127.0.0.1`。交互式启动直接打开 WebView，脚本仅需 HTTP 服务时使用 `--no-open`。日常编辑操作见 [编辑器指南](../docs/user/EDITOR_GUIDE.md)，打包应用的服务管理见 [CLI](../docs/user/CLI.md)。
 
 ## 源码启动
 
@@ -19,7 +19,7 @@ uv run --no-sync python server-editor/serve.py
 # 本次强制空白启动
 uv run --no-sync python server-editor/serve.py --blank
 
-# 指定端口且不打开浏览器
+# 指定端口且不打开 MAWE 桌面窗口
 uv run --no-sync python server-editor/serve.py "project.mosp" --port 8350 --no-open
 ```
 
@@ -59,7 +59,7 @@ Windows Registry Editor Version 5.00
 | `maw://editor?file=D%3A%5CProjects%5Cclip.mosp&time=12500` | 确认后打开工程并跳到源时间轴 12.5 秒；`time` 可省略。 |
 | `maw://editor?time=12500` | 跳到当前工程的对应位置。未打开工程时提示先打开工程后重新点击链接。 |
 
-`file` 支持盘符绝对路径和标准 UNC 路径，例如 `\\server\share\clip.mosp`，只接受 `.mosp` 文件。参数值使用 UTF-8 百分号编码，空格写作 `%20`。`time` 使用非负整数毫秒。指定工程时始终先在 Editor 确认；当前有修改时可保存后打开，取消或保存失败时保留当前工程。已有 Editor 时切回正在工作的标签页处理链接。
+`file` 支持盘符绝对路径和标准 UNC 路径，例如 `\\server\share\clip.mosp`，只接受 `.mosp` 文件。参数值使用 UTF-8 百分号编码，空格写作 `%20`。`time` 使用非负整数毫秒。指定工程时始终先在 Editor 确认；当前有修改时可保存后打开，取消或保存失败时保留当前工程。已有 MAWE 窗口时，在原窗口中处理链接。
 
 浏览器中新建、导入、另存或从草稿恢复的本地工程收到纯时间链接时，确认后在当前工程定位，取消或按 Esc 不跳转。旧页面的绑定失效时，该页面不再反复弹窗，可切回有效页面处理同一链接。
 

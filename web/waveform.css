@@ -526,6 +526,23 @@
 }
   .dock-handle:hover { color: var(--amber-hover); background: var(--dock-bg-hover); }
 .dock-handle:active { cursor: grabbing; }
+.dock-handle:has(.preview-window-detach) { gap: 8px; }
+.dock-handle .preview-window-detach {
+  margin-inline-start: auto; padding: 2px 8px; border-radius: 4px; cursor: pointer;
+  color: var(--text); background: var(--btn-bg); border: 1px solid var(--btn-border);
+  font-size: 12px; line-height: 14px; white-space: nowrap;
+}
+.dock-handle .preview-window-detach:hover { background: var(--btn-bg-hover); }
+.preview-window-source {
+  position: fixed; inset: 0 auto auto 0; pointer-events: none; opacity: 0; contain: strict;
+  width: var(--preview-window-width); height: var(--preview-window-height);
+}
+.editor-workspace .preview-window-source > .player-wrap {
+  width: 100%; height: 100%; padding: 0; margin: 0; min-height: 0;
+}
+.preview-window-source .media-controls, .editor-workspace.layout-editing .preview-window-source .dock-handle {
+  display: none;
+}
 .editor-workspace.layout-editing .dock-handle { display: flex; }
 .editor-workspace.layout-editing > .player-wrap,
 .editor-workspace.layout-editing > .current-cue-panel,

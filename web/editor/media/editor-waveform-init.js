@@ -69,6 +69,7 @@ const CUE_DRAG_OVERLAP_HINT_SEEN = 'maw.editor.cue-drag-overlap-hint-seen.v1';
     return;
   }
   MaweCoreState.waveformEditor = AsrWaveform.create({
+    translate: source => MAWE_I18N?.translateText(source) || source,
     // A failed/cancelled load intent must not invalidate edits in the project
     // that remains installed. projectEpoch advances on actual replacement.
     getProjectSession: () => MaweState.projectEpoch,

@@ -580,7 +580,7 @@ class EditorWebviewTests(CompactContainerAssertions, unittest.TestCase):
         with mock.patch("maw.editor_webview.sys.platform", "win32"), mock.patch.dict(
             sys.modules, {"webview": view, "webview.platforms": platforms},
         ):
-            with self.assertRaisesRegex(RuntimeError, "WebView2.*browser"):
+            with self.assertRaisesRegex(RuntimeError, "WebView2.*repair.*Runtime"):
                 run_editor_window(mock.Mock(), "en")
         view.create_window.assert_not_called()
         view.start.assert_not_called()
@@ -698,8 +698,19 @@ class EditorWebviewTests(CompactContainerAssertions, unittest.TestCase):
                     self.assertEqual(view.settings["OPEN_DEVTOOLS_IN_DEBUG"], devtools)
                     self.assertIn("?lang=system&maw-webview=1", view.create_window.call_args.kwargs["url"])
 
-    def test_launcher_defaults_to_webview_and_preserves_browser_fallback(self) -> None:
-        for argv, enabled in (([], True), (["--webview-editor"], True), (["--browser-editor"], False)):
+    def test_implicit_desktop_routes_start_webview_and_respect_single_instance(self) -> None:
+        with tempfile.TemporaryDirectory() as temp, mock.patch.dict(
+            os.environ, {"MAW_APP_DATA_ROOT": temp},
+        ), mock.patch("maw.editor_webview.run_editor_window") as run, mock.patch("webbrowser.open") as browser:
+            self.assertEqual(maw_gui.main(["--serve", "--blank", "--port", "0"]), 0)
+            self.assertTrue(run.call_args.args[0].desktop_window)
+            with editor_instance(Path(temp) / "webview-editor.lock"):
+                self.assertEqual(maw_gui.main(["--serve", "--blank", "--port", "0"]), 1)
+            run.assert_called_once()
+            browser.assert_not_called()
+
+    def test_legacy_browser_shortcut_also_uses_webview(self) -> None:
+        for argv, enabled in (([], True), (["--webview-editor"], True), (["--browser-editor"], True)):
             with self.subTest(argv=argv), mock.patch("maw.gui_web.run_app") as launcher:
                 self.assertTrue(maw_gui._is_gui_invocation(argv))
                 self.assertEqual(maw_gui.main(argv), 0)

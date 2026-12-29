@@ -80,6 +80,14 @@ jobs:
       - name: Check both removal orders and rollback with a minimal 1.x fixture and real apps
         if: runner.os == 'Windows'
         run: uv run --no-sync python scripts/packaging/smoke_starlight_windows.py
+      - name: Keep the tested Windows Setup for manual desktop acceptance
+        if: runner.os == 'Windows'
+        uses: actions/upload-artifact@v6
+        with:
+          name: MAW-Starlight-Lite-Setup-${{ github.event.pull_request.head.sha }}
+          path: ${{ runner.temp }}/starlight-coexist/preview/MAW-Starlight-Lite-Windows-x64-v*-Setup.exe
+          if-no-files-found: error
+          retention-days: 14
 
       - name: Build and ad-hoc sign actual Apple Silicon app
         if: runner.os == 'macOS'

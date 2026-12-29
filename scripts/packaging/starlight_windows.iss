@@ -24,7 +24,7 @@ Compression=lzma2/fast
 SolidCompression=yes
 
 [Tasks]
-Name: "openwith"; Description: "Offer MAW Starlight under Open with for .mosp (do not change the default)"; Flags: unchecked
+Name: "openwith"; Description: "Register MAWE for .mosp projects (choose the default in Windows Settings)"; Flags: unchecked
 
 [Files]
 #include Stage + "\files.iss"
@@ -35,11 +35,20 @@ Name: "{userprograms}\MAW Starlight Preview"; Filename: "{app}\MAW-Starlight.exe
 
 [Registry]
 ; Own this ProgID only. Never touch .mosp's default, UserChoice or another ProgID.
-Root: HKCU; Subkey: "Software\Classes\{#ProgId}"; ValueType: string; ValueData: "MAW Starlight Project"; Flags: uninsdeletevalue uninsdeletekeyifempty; Tasks: openwith
+Root: HKCU; Subkey: "Software\Classes\{#ProgId}"; ValueType: string; ValueData: "MAWE Subtitle Project"; Flags: uninsdeletevalue uninsdeletekeyifempty; Tasks: openwith
+Root: HKCU; Subkey: "Software\Classes\{#ProgId}\DefaultIcon"; ValueType: string; ValueData: """{app}\_internal\assets\mose.ico"",0"; Flags: uninsdeletevalue uninsdeletekeyifempty; Tasks: openwith
 Root: HKCU; Subkey: "Software\Classes\{#ProgId}\shell"; Flags: uninsdeletekeyifempty; Tasks: openwith
 Root: HKCU; Subkey: "Software\Classes\{#ProgId}\shell\open"; Flags: uninsdeletekeyifempty; Tasks: openwith
-Root: HKCU; Subkey: "Software\Classes\{#ProgId}\shell\open\command"; ValueType: string; ValueData: """{app}\MAW-Starlight.exe"" --serve --port 0 -- ""%1"""; Flags: uninsdeletevalue uninsdeletekeyifempty; Tasks: openwith
+Root: HKCU; Subkey: "Software\Classes\{#ProgId}\shell\open\command"; ValueType: string; ValueData: """{app}\MAW-Starlight.exe"" --open-project ""%1"""; Flags: uninsdeletevalue uninsdeletekeyifempty; Tasks: openwith
 Root: HKCU; Subkey: "Software\Classes\.mosp\OpenWithProgids"; ValueName: "{#ProgId}"; ValueType: string; ValueData: ""; Flags: uninsdeletevalue uninsdeletekeyifempty; Tasks: openwith
+Root: HKCU; Subkey: "Software\Classes\{#ProgId}\Capabilities"; ValueName: "ApplicationName"; ValueType: string; ValueData: "MAWE (Starlight)"; Flags: uninsdeletevalue uninsdeletekeyifempty; Tasks: openwith
+Root: HKCU; Subkey: "Software\Classes\{#ProgId}\Capabilities"; ValueName: "ApplicationDescription"; ValueType: string; ValueData: "Open subtitle projects in the MAWE desktop editor"; Flags: uninsdeletevalue uninsdeletekeyifempty; Tasks: openwith
+Root: HKCU; Subkey: "Software\Classes\{#ProgId}\Capabilities"; ValueName: "ApplicationIcon"; ValueType: string; ValueData: """{app}\_internal\assets\mose.ico"",0"; Flags: uninsdeletevalue uninsdeletekeyifempty; Tasks: openwith
+Root: HKCU; Subkey: "Software\Classes\{#ProgId}\Capabilities\FileAssociations"; ValueName: ".mosp"; ValueType: string; ValueData: "{#ProgId}"; Flags: uninsdeletevalue uninsdeletekeyifempty; Tasks: openwith
+Root: HKCU; Subkey: "Software\RegisteredApplications"; ValueName: "MAW.Starlight"; ValueType: string; ValueData: "Software\Classes\{#ProgId}\Capabilities"; Flags: uninsdeletevalue; Tasks: openwith
+
+[Run]
+Filename: "ms-settings:defaultapps?registeredAppUser=MAW.Starlight"; Description: "Choose MAWE as the default for .mosp in Windows Settings"; Tasks: openwith; Flags: postinstall shellexec nowait skipifsilent
 
 [Code]
 const
@@ -123,6 +132,7 @@ begin
   Result := Unsafe;
   if not OwnedPaths(True) or RegKeyExists(HKCU, UninstallKey) then Exit;
   if WizardIsTaskSelected('openwith') and (RegKeyExists(HKCU, 'Software\Classes\{#ProgId}')
+      or RegValueExists(HKCU, 'Software\RegisteredApplications', 'MAW.Starlight')
       or RegValueExists(HKCU, 'Software\Classes\.mosp\OpenWithProgids', '{#ProgId}')) then Exit;
   Result := '';
 end;

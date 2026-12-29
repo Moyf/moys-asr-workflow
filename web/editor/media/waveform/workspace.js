@@ -1,3 +1,4 @@
+import { bindPreviewWindow } from '../editor-preview-window.js';
 // workspace: waveform class methods with explicit dependencies.
 export function createWaveformModule(dependencies) {
   'use strict';
@@ -26,9 +27,9 @@ export function createWaveformModule(dependencies) {
 
   // Hiding a section only borrows the tree renderer. Keep the original
   // preset in settings, history and saved projects until the tree is edited.
-  /** @param {import('./waveform-types.js').WaveformSettings} settings */
-  function renderedLayout(settings) {
-    return settings.hiddenModules.length ? 'custom' : settings.layout;
+  /** @param {import('./waveform-types.js').WaveformInstance} editor */
+  function renderedLayout({ settings, previewWindow }) {
+    return settings.hiddenModules.length || previewWindow?.active ? 'custom' : settings.layout;
   }
 
   class WaveformMethods {
@@ -40,7 +41,7 @@ export function createWaveformModule(dependencies) {
         if (!divider) return;
         let dividerDrag = null;
         divider.addEventListener('pointerdown', (event) => {
-          if (!this.isMultiMode() || renderedLayout(this.settings) !== 'classic') return;
+          if (!this.isMultiMode() || renderedLayout(this) !== 'classic') return;
           event.preventDefault();
           dividerDrag = { pointerId: event.pointerId, snapshot: this.getLayoutHistorySnapshot(), changed: false };
           divider.classList.add('dragging');
@@ -167,7 +168,7 @@ export function createWaveformModule(dependencies) {
         'waveform-right', 'layout-editing',
       );
       this.workspace.classList.add(`waveform-${this.settings.mode}`);
-      const layout = renderedLayout(this.settings);
+      const layout = renderedLayout(this);
       this.workspace.classList.add(`layout-${layout}`);
       if (layout === 'classic' && this.settings.side === 'right') {
         this.workspace.classList.add('waveform-right');
@@ -267,6 +268,7 @@ export function createWaveformModule(dependencies) {
       this.settings.layoutRows = normalized.rows;
       this.settings.layoutTree = normalized.tree;
       this.settings.hiddenModules = normalized.hiddenModules;
+      this.previewWindow?.restore(null);
       this.settings.layoutEditing = false;
       saveSettings(this.settings);
       this.applyLayout();
@@ -354,7 +356,7 @@ export function createWaveformModule(dependencies) {
 
     /** @this {import('./waveform-types.js').WaveformInstance} */
     isPresetResizableLayout() {
-      return renderedLayout(this.settings) === 'wave-right';
+      return renderedLayout(this) === 'wave-right';
     }
 
 
@@ -378,6 +380,7 @@ export function createWaveformModule(dependencies) {
           element.prepend(handle);
         }
         handle.draggable = true;
+        if (id === 'player') this.previewWindow = bindPreviewWindow(this, handle);
         handle.addEventListener('dragstart', (event) => {
           if (!this.isCustomLayout()) {
             event.preventDefault();
@@ -427,7 +430,7 @@ export function createWaveformModule(dependencies) {
         if (!id || !Object.hasOwn(MODULE_LABELS, id)) return;
         const hidden = this.settings.hiddenModules.filter(value => value !== id);
         if (!box.checked) hidden.push(id);
-        if (hidden.length === Object.keys(MODULE_LABELS).length) {
+        if (hidden.length + Number(!!this.previewWindow?.active) >= Object.keys(MODULE_LABELS).length) {
           this.syncLayoutVisibilityControls();
           return;
         }
@@ -449,11 +452,14 @@ export function createWaveformModule(dependencies) {
     /** @this {import('./waveform-types.js').WaveformInstance} */
     syncLayoutVisibilityControls() {
       const hidden = this.settings.hiddenModules;
+      const detached = !!this.previewWindow?.active;
+      this.previewWindow?.syncButton();
       for (const box of /** @type {NodeListOf<HTMLInputElement>} */ (
         document.querySelectorAll('[data-layout-visible]')
       )) {
         box.checked = !hidden.includes(box.dataset.layoutVisible);
-        box.disabled = box.checked && hidden.length === Object.keys(MODULE_LABELS).length - 1;
+        box.disabled = (detached && box.dataset.layoutVisible === 'player')
+          || (box.checked && hidden.length + Number(detached) === Object.keys(MODULE_LABELS).length - 1);
       }
     }
 
@@ -600,7 +606,7 @@ export function createWaveformModule(dependencies) {
         wave: this.pane,
       };
       if (node.type === 'module') {
-        if (this.settings.hiddenModules.includes(node.id)) return null;
+        if (this.settings.hiddenModules.includes(node.id) || (node.id === 'player' && this.previewWindow?.active)) return null;
         const slot = document.createElement('div');
         slot.className = 'layout-child layout-module-slot';
         slot.dataset.layoutModule = node.id;
@@ -639,7 +645,7 @@ export function createWaveformModule(dependencies) {
     bindCustomLayoutDivider(divider, split, first, node) {
       let drag = null;
       divider.addEventListener('pointerdown', (event) => {
-        if (renderedLayout(this.settings) !== 'custom') return;
+        if (renderedLayout(this) !== 'custom') return;
         event.preventDefault();
         drag = { pointerId: event.pointerId, snapshot: this.getLayoutHistorySnapshot(), changed: false,
           initialRatio: node.ratio };
@@ -677,7 +683,7 @@ export function createWaveformModule(dependencies) {
 
     /** @this {import('./waveform-types.js').WaveformInstance} */
     applyCustomLayoutTree() {
-      if (renderedLayout(this.settings) !== 'custom') {
+      if (renderedLayout(this) !== 'custom') {
         this.restoreDirectLayoutModules();
         return;
       }
@@ -686,7 +692,8 @@ export function createWaveformModule(dependencies) {
         ? this.settings.layoutTree
         : cloneLayoutTree(DEFAULT_RIGHT_LAYOUT_TREE);
       this.settings.layoutTree = tree;
-      const visibilityKey = this.settings.hiddenModules.slice().sort().join(',');
+      const detached = this.previewWindow?.active;
+      const visibilityKey = this.settings.hiddenModules.slice().sort().join(',') + (detached ? ':detached' : '');
       if (this.renderedCustomLayoutTree === tree && root.dataset.visibility === visibilityKey
           && root.childElementCount) return;
       // Park hidden modules in the document (and out of the tab order) so
@@ -698,7 +705,17 @@ export function createWaveformModule(dependencies) {
         if (modules[id]) parking.appendChild(modules[id]);
       }
       const visible = this.createCustomLayoutNode(tree);
-      root.replaceChildren(...(visible ? [visible, parking] : [parking]));
+      // Keep the single player and all overlay renderers alive at the preview
+      // viewport size. display:none would make subtitle geometry unmeasurable.
+      if (detached) {
+        const source = document.createElement('div');
+        source.className = 'preview-window-source';
+        source.inert = true;
+        source.appendChild(this.playerWrap);
+        root.replaceChildren(visible, parking, source);
+      } else {
+        root.replaceChildren(...(visible ? [visible, parking] : [parking]));
+      }
       root.dataset.visibility = visibilityKey;
       this.renderedCustomLayoutTree = tree;
     }
@@ -726,6 +743,7 @@ export function createWaveformModule(dependencies) {
         rows: [...this.settings.layoutRows],
         tree: cloneLayoutTree(this.settings.layoutTree),
         hiddenModules: [...this.settings.hiddenModules],
+        ...(this.previewWindow ? { previewWindow: this.previewWindow.snapshot() } : {}),
       };
     }
 
@@ -759,6 +777,7 @@ export function createWaveformModule(dependencies) {
       this.settings.layoutRows = layout.rows;
       this.settings.layoutTree = layout.tree;
       this.settings.hiddenModules = layout.hiddenModules;
+      this.previewWindow?.restore(snapshot.layout.previewWindow);
       this.settings.layoutEditing = layout.preset === 'custom' && !!snapshot.layoutEditing;
       saveSettings(this.settings);
       this.applyLayout();
@@ -788,6 +807,7 @@ export function createWaveformModule(dependencies) {
       this.settings.layoutRows = layout.rows;
       this.settings.layoutTree = layout.tree;
       this.settings.hiddenModules = layout.hiddenModules;
+      this.previewWindow?.restore(value?.previewWindow);
       this.settings.layoutEditing = false;
       saveSettings(this.settings);
       this.applyLayout();

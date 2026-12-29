@@ -153,11 +153,11 @@ async function launch(response, state = {}, browser = {ok: true}, agentPairing =
   return events;
 }
 
-test('pairing opens a fresh browser even after a disconnect and surfaces browser failure', async () => {
+test('pairing opens a WebView even after a disconnect and surfaces window failure', async () => {
   const expected = ['start_server_with_agent', 'monitor', 'open_url'];
   assert.deepEqual(await launch({ok: true, url}), expected);
-  assert.deepEqual(await launch({ok: true, url}, {}, {ok: false, code: 'editor_browser_failed'}),
-    [...expected, 'editor_browser_failed']);
+  assert.deepEqual(await launch({ok: true, url}, {}, {ok: false, code: 'editor_window_failed'}),
+    [...expected, 'editor_window_failed']);
 });
 
 test('existing editors cannot be replaced or reused for pairing', async () => {

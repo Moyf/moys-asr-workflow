@@ -131,7 +131,7 @@ function handleBackendEvent(event) {
     void refreshLauncherTasks();
   }
   if (event.type === "editorShutdownPending") {
-    setStatus(errText("server_stop_pending"));
+    setStatus(errText(event.windowOpen ? "webview_editor_already_open" : "server_stop_pending"));
     return;
   }
   if (event.type === "webviewEditorExited") {

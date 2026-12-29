@@ -26,7 +26,6 @@ import sys
 import tempfile
 import threading
 import time
-import webbrowser
 import zipfile
 import re
 from contextlib import contextmanager, nullcontext
@@ -4422,6 +4421,10 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
                 or self.headers.get("Origin") is not None or self.headers.get("Sec-Fetch-Site") is not None):
             self.send_json(HTTPStatus.FORBIDDEN, {"ok": False}, close_connection=True)
             return
+        if getattr(self.editor_server, "desktop_window", False):
+            # Stopping only the HTTP worker would strand an unsaved desktop project.
+            self.send_json(HTTPStatus.CONFLICT, {"ok": False, "error": "请在 MAWE 窗口中关闭工程。"}, close_connection=True)
+            return
         try:
             self.send_json(HTTPStatus.OK, {"ok": True, "service": EDITOR_SERVICE}, close_connection=True)
         finally:
@@ -6434,6 +6437,17 @@ def open_editor_server(
 
 def main(*, protocol_uri: str | None = None, protocol_launch_lock: BinaryIO | None = None,
          window_runner: Callable[[EditorServer, str], None] | None = None) -> int:
+    from maw.editor_webview import EditorAlreadyOpenError
+
+    try:
+        return _serve(protocol_uri, protocol_launch_lock, window_runner)
+    except EditorAlreadyOpenError as error:
+        print(str(error), file=sys.stderr)
+        return 1
+
+
+def _serve(protocol_uri: str | None, protocol_launch_lock: BinaryIO | None,
+           window_runner: Callable[[EditorServer, str], None] | None) -> int:
     configure_utf8_stdio()
     native_host = BurnHostClient.from_environment(os.environ)
     parser = argparse.ArgumentParser(
@@ -6448,7 +6462,7 @@ def main(*, protocol_uri: str | None = None, protocol_launch_lock: BinaryIO | No
         "-p", "--port", type=int, default=None,
         help=f"监听端口（省略时从 {DEFAULT_EDITOR_PORT} 起自动跳过被占用端口；显式指定则必须可用，0=系统选择）",
     )
-    parser.add_argument("--no-open", action="store_true", help="只启动服务，不自动打开浏览器")
+    parser.add_argument("--no-open", action="store_true", help="只启动服务，不打开 MAWE 桌面窗口")
     parser.add_argument("--no-waveform", action="store_true", help="跳过 ffmpeg 波形预计算")
     parser.add_argument("--from-launcher", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--sample-session", action="store_true", help=argparse.SUPPRESS)
@@ -6457,12 +6471,12 @@ def main(*, protocol_uri: str | None = None, protocol_launch_lock: BinaryIO | No
         "--waveform-peaks-per-second", type=int, default=edit.DEFAULT_PEAKS_PER_SECOND,
         help=f"波形峰值密度（默认: {edit.DEFAULT_PEAKS_PER_SECOND}/秒）",
     )
+    from maw.ui_locale import UI_LOCALES
+    parser.add_argument("--lang", choices=UI_LOCALES, default="zh")
     if window_runner is not None:
         parser.set_defaults(port=0)
-        from maw.ui_locale import UI_LOCALES
-
-        parser.add_argument("--lang", choices=UI_LOCALES, default="zh")
     args = parser.parse_args()
+    desktop = window_runner is not None or not args.no_open
     if args.blank and args.json_path:
         parser.error("--blank 不能与 json_path 同时使用")
     if args.sample_session and not args.json_path:
@@ -6487,7 +6501,7 @@ def main(*, protocol_uri: str | None = None, protocol_launch_lock: BinaryIO | No
                 peaks_per_second=args.waveform_peaks_per_second,
                 progress=progress,
                 remember_media=args.remember_media,
-                allow_missing_media=args.from_launcher or window_runner is not None,
+                allow_missing_media=args.from_launcher or desktop,
             )
 
         project_loader = load_requested_project
@@ -6497,7 +6511,7 @@ def main(*, protocol_uri: str | None = None, protocol_launch_lock: BinaryIO | No
         def load_last_project(progress: ProjectLoadProgressCallback) -> ServerProject:
             project = load_project(
                 last_project.path, None, args.stickers,
-                allow_missing_media=args.from_launcher or window_runner is not None,
+                allow_missing_media=args.from_launcher or desktop,
                 no_waveform=args.no_waveform,
                 load_reapeaks=not defer_reapeaks,
                 defer_waveform=defer_reapeaks,
@@ -6545,17 +6559,16 @@ def main(*, protocol_uri: str | None = None, protocol_launch_lock: BinaryIO | No
     host, port = server.server_address[:2]
     url = f"http://{host}:{port}/"
 
-    def open_protocol_browser() -> None:
-        try:
-            # ShellExecute hands this loopback URL to the Windows default
-            # browser without waiting for the browser process to exit.
-            os.startfile(url)
-        except OSError as error:
-            raise ProtocolUriError("无法打开默认浏览器。请检查浏览器设置后重试。") from error
+    # The explicit --desktop-editor entry already holds the instance lock.
+    instance = nullcontext()
+    if desktop and window_runner is None:
+        from maw.editor_webview import editor_instance, run_editor_window
 
-    protocol_browser = open_protocol_browser if protocol_launch_lock is not None and not args.no_open else None
-    with server, editor_protocol_inbox(port, protocol_uri, protocol_launch_lock, before_ready=protocol_browser) as inbox:
+        instance = editor_instance(default_app_data_root() / "webview-editor.lock")
+        window_runner = run_editor_window
+    with server, instance, editor_protocol_inbox(port, protocol_uri, protocol_launch_lock, desktop=desktop) as inbox:
         server.protocol_inbox = inbox
+        server.desktop_window = desktop
         if (window_runner is not None or args.from_launcher) and not args.sample_session:
             server.launcher_history = RecentProjects(default_app_data_root() / "launcher-recent-projects.json")
         if window_runner is not None:
@@ -6566,8 +6579,6 @@ def main(*, protocol_uri: str | None = None, protocol_launch_lock: BinaryIO | No
         print("MAWE 已启动（仅本机可访问）")
         print(f"地址: {url}")
         print("按 Ctrl+C 停止服务；修改 web/ 下源码后刷新页面即可看到最新界面。")
-        if not args.no_open and protocol_browser is None:
-            webbrowser.open(url)
         try:
             server.serve_forever()
         except KeyboardInterrupt:

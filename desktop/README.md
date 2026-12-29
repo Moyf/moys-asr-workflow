@@ -21,13 +21,13 @@
 
 ### 文件关联与回退
 
-Windows 安装时可自行勾选「Open with」，默认关闭。仅登记独立候选项，不接管 .mosp 默认值。预览打开旧工程后仍按原有规则首次另存，不把新格式覆盖到原件。请保留旧工程，并用原件在 1.x 继续工作；不保障 1.x 能读取新格式。
+Windows 安装时可勾选「Register MAWE for .mosp projects」，默认关闭。安装完成后可打开系统「默认应用」选择 MAWE，也可从启动器「设置 → 通用 → 设置 .mosp 默认应用」重新进入。安装器不会改写现有默认值。双击 `.mosp` 直接打开 MAWE。已经打开桌面编辑器时，在该窗口确认切换，取消或保存失败保留原工程。预览打开旧工程后仍按原有规则首次另存，不把新格式覆盖到原件。请保留旧工程，并用原件在 1.x 继续工作；不保障 1.x 能读取新格式。
 
 先关闭要移除的版本。Windows 在「已安装的应用」卸载 MAW Starlight Preview；Mac 只移走对应的 Starlight 应用。不会删除用户配置、模型、缓存或工程。无需卸载 1.x，直接从原快捷方式继续使用。
 
 ### 维护者验证
 
-- 在干净工作树按 Windows 开发构建流程生成 Lite 的 dist/MAW 后，用 Inno Setup 6.7.4 编译：`python scripts/packaging/starlight_windows.py --iscc <ISCC.exe 路径> --output <空目录>`。只接受 2.x beta/rc，不将安装包上传到 Release。
+- 在干净工作树按 Windows 开发构建流程生成 Lite 的 dist/MAW 后，用 Inno Setup 6.7.4 编译：`python scripts/packaging/starlight_windows.py --iscc <ISCC.exe 路径> --output <空目录>`。只接受 2.x beta/rc，并装检查成功后在 Actions 中保留 14 天的 Setup 工件，不发布到 Release。
 - [并装检查](../.github/workflows/starlight-preview.yml)仅在同库 2.0dev 相关 PR 的 GitHub 托管机运行。Windows 并装使用专门的测试安装器封装已校验的 1.13.0 Lite 实际程序，沿用 #585 的安装身份、路径和选择器，验证双启动、双向卸载与重装。这不证明 #585 安装器能用。另一个独立托管 Windows 环境直接演练固定提交的原始 #585 安装器，仅报告其自身的结果。两者均不是已发布的 1.x 安装器。Mac 用与发布相同的脚本检查包内工具、实际字幕像素和归档重开。
 - 运行成功仅证明托管机及该提交通过。用户实际桌面交互、双击、长期升级和正式签名分发需另行验收。
 
@@ -68,21 +68,21 @@ MOSE 不能脱离同套件的 `MAW.exe` 单独运行；`.mosp` 关联指向
 
 **web/ 永远是编辑器真源；`server-editor/serve.py` 永远是后端唯一真源。**
 
-## pywebview 试验入口
+## 当前分支的 WebView 入口
 
-本试验不替换默认浏览器入口，也不改变既定 Electron 发布路线。源码环境准备完成后：
+源码环境准备完成后，可通过启动器、工程文件或空白入口打开 MAWE。
 
 ```powershell
-uv run --no-sync python maw_gui.py --webview-editor
-uv run --no-sync python maw_gui.py --desktop-editor -- "project.mosp"
+uv run --no-sync python maw_gui.py
+uv run --no-sync python maw_gui.py --open-project "project.mosp"
 uv run --no-sync python maw_gui.py --desktop-editor --blank
 ```
 
-- 第一个命令开启 Launcher 试验模式；使用「打开 WebView 编辑器」打开当前工程。第二个命令不经过 Launcher。关闭 Launcher 不会关闭独立 Editor。
-- Launcher 的普通打开入口要求选定工程；试验模式下点击「打开空白工程」会跳过上次工程的自动恢复。
-- 试验版每个应用数据目录只允许一个 WebView Editor；再次从外部打开时，不覆盖已有窗口中的工程。请先保存并关闭窗口，或在 Editor 内打开工程。浏览器和 WebView 同时打开同一工程时，旧窗口不会覆盖磁盘上较新的版本。
-- 未注册系统 `.mosp` 文件关联。Editor 默认使用系统分配的本机端口；按浏览器来源保存的偏好不保证跨重启共享。
-- Windows 需要 Microsoft Edge WebView2；运行时缺失时请使用默认浏览器入口。
+- 第一个命令打开 Launcher。第二个命令直接打开工程。关闭 Launcher 不会关闭独立 Editor。
+- 「打开空白工程」跳过上次工程的自动恢复。旧快捷方式的 `--browser-editor` 也使用 WebView。
+- 每个应用数据目录只有一个独立编辑器。示例、外部 AI 配对及已启动的本机服务通过启动器的 WebView 打开，不向该窗口暴露启动器 API。
+- 独立编辑器使用系统分配的本机端口。命令行 `--server` 默认打开 WebView，自动化使用 `--no-open`。
+- Windows 需要 Microsoft Edge WebView2，运行时缺失时请安装或修复后重新打开。
 - 跨平台试验需分别检查播放、拖动和保存。旧工程仍需显式另存为 v2。已绑定工程可在原文件旁保存一个新文件；在窗口内导入的未绑定旧工程可导出到 MAW 用户数据目录的 `editor-recovery`，再通过界面显示的路径找到副本。该目录中的工程副本和恢复草稿含明文字幕及本地路径，需手动清理。
 
 License: AGPL-3.0-only（与 MAW 主仓库一致）。

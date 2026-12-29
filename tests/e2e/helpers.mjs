@@ -538,7 +538,8 @@ export function startProtocolEditor(port, settingsRoot, uri) {
     'sys.path.insert(0, "server-editor")',
     'import maw_gui, serve',
     'serve.DEFAULT_EDITOR_PORT = int(sys.argv[1])',
-    'os.startfile = lambda url: None',
+    'import maw.editor_webview',
+    'maw.editor_webview.run_editor_window = lambda server, lang: server.serve_forever()',
     'def unexpected_browser(url): raise AssertionError("Protocol startup must not wait for BROWSER")',
     'webbrowser.open = unexpected_browser',
     'raise SystemExit(maw_gui.run_entrypoint(["--protocol-uri", sys.argv[2]]))',
@@ -547,7 +548,7 @@ export function startProtocolEditor(port, settingsRoot, uri) {
     PYTHONUNBUFFERED: '1',
     MAW_APP_DATA_ROOT: settingsRoot,
     MAW_ENV_FILE: join(settingsRoot, 'fixture.env'),
-  }, { isolateAiSettings: true }));
+  }, { isolateAiSettings: true }), { readinessPath: '/api/startup-status' });
 }
 
 export function editorServerEntry(production = false) {

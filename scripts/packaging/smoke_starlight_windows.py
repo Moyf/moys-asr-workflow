@@ -291,8 +291,11 @@ def main() -> None:
     run_setup(preview, "/TASKS=openwith")
     assert registry(OPEN_WITH, PROG_ID) == ""
     opener = registry(CLASSES + "\\" + PROG_ID + r"\shell\open\command")
-    assert opener == f'"{new_exe}" --serve --port 0 -- "%1"'
-    # Match the verified Open With arguments, adding only headless test flags.
+    assert opener == f'"{new_exe}" --open-project "%1"'
+    assert registry(r"Software\RegisteredApplications", "MAW.Starlight") == CLASSES + "\\" + PROG_ID + r"\Capabilities"
+    assert registry(CLASSES + "\\" + PROG_ID + r"\Capabilities\FileAssociations", ".mosp") == PROG_ID
+    assert (new_root / "_internal/assets/mose.ico").is_file()
+    # Exercise the headless service separately from the desktop command above.
     with running(old_exe, 8250, project, old_env, starlight=False) as first:
         with running(new_exe, 0, project, common, starlight=True) as transient:
             assert first.poll() is None and transient.poll() is None
@@ -308,6 +311,7 @@ def main() -> None:
         preserved()
     run_setup(new_uninstall)
     assert registry(OPEN_WITH, PROG_ID) is None
+    assert registry(r"Software\RegisteredApplications", "MAW.Starlight") is None
     assert not new_exe.exists() and not new_link.exists()
     preserved()
     run_setup(old)

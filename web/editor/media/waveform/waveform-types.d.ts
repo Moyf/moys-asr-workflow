@@ -129,6 +129,7 @@ export interface NavigationSnapshot {
   cueListScrollTop?: number; waveformTopEdgeMs?: number;
 }
 export interface WaveformOptions {
+  translate?(source: string): string;
   getProjectSession?(): string | number;
   markProjectDirty?: (() => void) | undefined;
   wordTiming?: {
@@ -265,6 +266,7 @@ export interface WaveformState {
   pendingRowHeightDirection: number; rowHeightDebounceTimer: number;
   renderedRows: WaveformRow[]; renderedDurationMs: number; tool: string;
   workspace: HTMLElement; panel: HTMLElement; playerWrap: HTMLElement; cues: HTMLElement;
+  previewWindow?: ReturnType<typeof import('../editor-preview-window.js').bindPreviewWindow>;
   pane: HTMLElement; scroll: HTMLElement; content: HTMLElement; empty: HTMLElement; status: HTMLElement;
   spectralColorStatus: HTMLElement; divider: LayoutDivider; secondaryDivider: LayoutDivider;
   windowLabel: HTMLElement; waveformScaleLabel: HTMLElement;

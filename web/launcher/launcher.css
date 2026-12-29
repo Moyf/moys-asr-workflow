@@ -2277,6 +2277,8 @@ textarea::placeholder {
   scroll-margin-bottom: calc(var(--launcher-footer-clearance, 116px) + 12px);
 }
 
+#projectDefaults { margin: 8px 0 0 8px; }
+
 #webviewEditorFeedback > .error-notice {
   margin: 8px 24px;
 }

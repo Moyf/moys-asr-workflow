@@ -34,7 +34,7 @@ async function openWorkbenchEditor(sample) {
     state.detectedServerUrl = "";
     setServerStatus(result.url);
     startServerStatusMonitor();
-    await openEditorInBrowser(result.url);
+    await openEditorWindow(result.url);
     workbenchStatus();
   } finally {
     state.serverStarting = false;

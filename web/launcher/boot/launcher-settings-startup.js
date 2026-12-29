@@ -115,7 +115,7 @@ async function openServerEditor({ allowBlank = false, agentPairing = false, resu
   const resume = resumeLast && !selection.jsonPath && !agentPairing;
   if (resume && state.serverStopping) return;
   if (resume && (state.serverRunning || state.detectedServerUrl)) {
-    await openEditorInBrowser(state.detectedServerUrl || 'http://127.0.0.1:' + currentServerPort() + '/?lang=' + state.langPreference);
+    await openEditorWindow(state.detectedServerUrl || 'http://127.0.0.1:' + currentServerPort() + '/?lang=' + state.langPreference);
     return;
   }
   let requestedPayload = selection;
@@ -146,10 +146,10 @@ async function openServerEditor({ allowBlank = false, agentPairing = false, resu
   if (!webviewEditor) {
     const currentUrl = state.detectedServerUrl || `http://127.0.0.1:${$("port").value || "8350"}/?lang=${state.langPreference}`;
     if (!requestedPayload.mediaPath && state.serverRunning && projectPath === state.serverProjectPath) {
-      await openEditorInBrowser(currentUrl);
+      await openEditorWindow(currentUrl);
       return;
     }
-    // All browser entry points share this guard, including result cards and batch outputs.
+    // All managed service entry points share this guard, including result cards and batch outputs.
     if (state.detectedServerUrl) {
       $("recentProjectStatus").textContent = t("redesign_external_server_warning");
       showPage("projects");
@@ -240,7 +240,7 @@ async function openServerEditor({ allowBlank = false, agentPairing = false, resu
         } else {
           setServerStatus(result.url, Boolean(result.serverAlreadyRunning));
           startServerStatusMonitor();
-          await openEditorInBrowser(result.url);
+          await openEditorWindow(result.url);
         }
       } else setStatus(t("ready"));
     } else {
@@ -268,14 +268,14 @@ async function openSampleProject() {
     $("openMawe").classList.remove("attention");
     setServerStatus(result.url);
     startServerStatusMonitor();
-    await openEditorInBrowser(result.url);
+    await openEditorWindow(result.url);
   } finally {
     state.serverStarting = false;
     renderServerButton();
   }
 }
 
-async function openEditorInBrowser(url) {
+async function openEditorWindow(url) {
   // Detected servers can return a bare URL or the locale from their first launch.
   // Carry the current choice on every local editor handoff without losing other state.
   try {
@@ -286,7 +286,7 @@ async function openEditorInBrowser(url) {
     }
   } catch { /* Let the normal bridge reject an invalid URL. */ }
   const result = await bridge("open_url", { url, editor: true });
-  if (result.code === "editor_browser_failed") showErrorNotice(t("editor_browser_failed"));
+  if (result.code === "editor_window_failed") showErrorNotice(t("editor_window_failed"));
   else if (!result.ok) applyErrorResult(result);
 }
 

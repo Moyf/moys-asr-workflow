@@ -602,6 +602,7 @@ export function initWiringAssCanvasModule() {
       records.push(drawTrack(track, width, height));
     });
     lastRender = { playResX: width, playResY: height, tracks: records };
+    canvas.dispatchEvent?.(new Event('mawe-preview-paint', { bubbles: true }));
     MaweAssCuePosition?.sync({ frameOnly: true });
   }
 

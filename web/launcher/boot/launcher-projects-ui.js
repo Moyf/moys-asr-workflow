@@ -233,10 +233,17 @@ function initializeLauncherProjects() {
   $("recentProjectSearch").addEventListener("input", () => { expanded = false; render(); });
   $("recordRecentProjects").addEventListener("change", () => { void update({ action: "enabled", enabled: $("recordRecentProjects").checked }); });
   $("reopenLastProject").addEventListener("change", () => { void update({ action: "reopenLast", enabled: $("reopenLastProject").checked }); });
+  if (state.config?.projectAssociation) {
+    $("projectDefaults").classList.remove("hidden");
+    $("projectDefaults").addEventListener("click", async () => {
+      const result = await bridge("open_project_defaults");
+      if (!result?.ok) showErrorNotice(t("project_defaults_failed"));
+    });
+  }
   $("clearRecentProjects").addEventListener("click", async () => { if (await confirmAction(t("redesign_clear_recent_confirm"))) await update({ action: "clear" }); });
   $("projectOpenEditor").addEventListener("click", () => {
     if (state.serverRunning || state.detectedServerUrl) {
-      void openEditorInBrowser(state.detectedServerUrl || "http://127.0.0.1:" + currentServerPort() + "/?lang=" + state.langPreference);
+      void openEditorWindow(state.detectedServerUrl || "http://127.0.0.1:" + currentServerPort() + "/?lang=" + state.langPreference);
     }
   });
   $("projectOpenAgentEditor").addEventListener("click", () => { service.close(); void openServerEditor({ allowBlank: true, agentPairing: true }); });

@@ -16,7 +16,7 @@ PRODUCT_ID = "7CBE9B5C-03E2-4BC5-AB6C-40C22659A1C3"
 PROGRAM = "MAW-Starlight"
 PROG_ID = "Moyf.MAW.Starlight.Project"
 INSTALL_MARKER = "starlight-install.json"
-REQUIRED = {"MAW.exe", "_internal/base_library.zip", "bootstrap/get-pip.py", "bootstrap/python-3.11.9-embed-amd64.zip"}
+REQUIRED = {"MAW.exe", "_internal/base_library.zip", "_internal/assets/mose.ico", "bootstrap/get-pip.py", "bootstrap/python-3.11.9-embed-amd64.zip"}
 EXCLUDED = {"ffmpeg.exe", "ffprobe.exe", "ffplay.exe", "server-editor-settings.json",
             "new-features.sqlite3", "model-cache", "asr-presets", INSTALL_MARKER, "maw-install.json"}
 

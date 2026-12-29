@@ -470,6 +470,7 @@ def _launcher_for_native_shutdown():
     from maw.gui_web import LauncherApi
 
     api = LauncherApi.__new__(LauncherApi)
+    api._attached_editors = {}
     api._stop_server_lock = threading.Lock()
     api._server_start_lock = threading.Lock()
     api._sample_session_dir = None
@@ -616,11 +617,12 @@ class NativeBurnHTTPTests(unittest.TestCase):
                         time.sleep(0.025)
                     self.assertEqual(state["state"], "ready", state)
 
-                # Use the real Launcher method for the external browser handoff.
-                launcher = mock.Mock(server_process=process, _native_burn_host=host, _native_burn_port=port)
-                with mock.patch("maw.gui_web._open_external") as browser:
+                # Verify the one-use grant reaches only the attached WebView.
+                launcher = mock.Mock(server_process=process, _native_burn_host=host, _native_burn_port=port, _attached_editors={})
+                view = mock.MagicMock()
+                with mock.patch.dict(sys.modules, {"webview": view}), mock.patch("maw.editor_protocol.focus_desktop_editor", return_value=False):
                     self.assertTrue(LauncherApi.open_url(launcher, {"url": origin + "/?lang=zh", "editor": True})["ok"])
-                url = browser.call_args.args[0]
+                url = view.create_window.call_args.kwargs["url"]
                 grant = url.split("#maw-burn-host=")[1]
                 # Match the CLI's bodyless POST. Shutdown rejects these headers
                 # before reading a body; unread bytes can reset the reply on Windows.

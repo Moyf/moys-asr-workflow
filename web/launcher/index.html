@@ -680,7 +680,7 @@
     <section class="card project-server-strip">
       <span id="projectServerState" class="hint" aria-live="polite"></span>
       <button id="projectStopServer" class="ghost small hidden" type="button" data-i18n="server_stop">停止服务器</button>
-      <button id="projectOpenEditor" class="ghost hidden" type="button"><svg class="i" aria-hidden="true"><use href="#i-external"></use></svg><span data-i18n="project_open_browser">在浏览器打开</span></button>
+      <button id="projectOpenEditor" class="ghost hidden" type="button"><svg class="i" aria-hidden="true"><use href="#i-external"></use></svg><span data-i18n="project_open_window">打开 MAWE</span></button>
     </section>
     <p id="projectWebviewStatus" class="hint hidden" role="status" data-i18n="webview_editor_requested">如需从启动器打开另一个工程，请先关闭当前编辑器窗口。</p>
     <section class="card recent-projects-card" aria-labelledby="recentProjectsTitle">
@@ -1750,6 +1750,7 @@
             <input id="reopenLastProject" class="auto-head-switch" type="checkbox" checked aria-labelledby="reopenLastProjectLabel" aria-describedby="reopenLastProjectHint">
           </label>
           <button id="clearRecentProjects" class="ghost small" type="button" data-i18n="redesign_clear_recent">清除记录</button>
+          <button id="projectDefaults" class="ghost small hidden" type="button" data-i18n="project_defaults">设置 .mosp 默认应用</button>
         </div>
         <div class="field">
           <label for="stickerDir" data-i18n="sticker_dir">表情包根目录</label>

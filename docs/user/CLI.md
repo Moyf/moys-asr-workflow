@@ -209,19 +209,19 @@ uv run --no-sync python -m maw.asr.qwen "clip.mp4" -o "clip.srt" --json --no-htm
 
 | 参数 | 含义 |
 | --- | --- |
-| `--server [PORT]` | 前台启动，默认端口 8350。也可把工程路径放在该参数后。 |
+| `--server [PORT]` | 前台启动 MAWE 桌面窗口，默认端口 8350。也可把工程路径放在该参数后。 |
 | `--stop-server [PORT]` | 停止指定端口的 MAW Server，默认 8350。 |
 | `--port PORT` | 显式端口，公开 CLI 接受 1–65535。 |
 | `PROJECT` | 启动时打开 `.mosp` / `.json`，只能与 `--server` 同用。 |
 | `--media PATH` | 覆盖媒体引用，需指定工程。 |
-| `--no-open` | 不自动打开浏览器。 |
+| `--no-open` | 只启动本机服务，适用于脚本与自动化。 |
 | `--no-waveform` | 跳过启动波形预计算。 |
 | `--waveform-peaks-per-second N` | 波形峰值密度。 |
 | `-s` / `--stickers PATH` | 表情包目录。 |
 
 Server 只监听 `127.0.0.1`，转写参数不能与 Server 模式混用。`--server` 是持续运行的前台进程；自动化需自行后台启动并等待服务可用。源码 `server-editor/serve.py` 另支持 `--blank`、自动顺延端口和 `--port 0`，这些不是公开 CLI 参数，见 [Server README](../../server-editor/README.md)。
 
-停止前保存浏览器中的修改。停止命令优先调用 loopback 控制接口，旧 Windows 服务才回退到经命令行校验的进程；不会按名称随意结束其他 Python 进程。
+桌面编辑器请通过 MAWE 窗口关闭，按提示处理未保存修改。`--stop-server` 仅请求停止无窗口服务。Windows 安装版也可用 `MAW-Starlight.exe --open-project "clip.mosp"` 直接打开工程。
 
 ## 自动化验收与退出码
 

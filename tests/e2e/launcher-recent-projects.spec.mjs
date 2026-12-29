@@ -8,7 +8,7 @@ const projects = [
   {path: 'D:/Demo/missing.mosp', name: '已移动工程.mosp', exists: false},
 ];
 
-async function openLauncher(page, entries = projects, webviewEditor = false) {
+async function openLauncher(page, entries = projects, webviewEditor = false, projectAssociation = false) {
   await disableLauncherStartupCard(page);
   await page.goto(launcherUrl);
   await completeStaticLauncherDiscovery(page);
@@ -27,6 +27,7 @@ async function openLauncher(page, entries = projects, webviewEditor = false) {
     window.__mediaChecks = [];
     window.pywebview = {api: new Proxy({}, {get: (_target, method) => method === 'then' ? undefined : async payload => {
       if (method === 'get_config') return config;
+      if (method === 'open_project_defaults') window.__defaultSettings = payload;
       if (method === 'get_recent_projects') {
         window.__recentReads++;
         return {ok: true, ...window.__recentPrefs, entries: window.__recentProjects.map(entry => ({exists:true, ...entry}))};
@@ -74,13 +75,27 @@ async function openLauncher(page, entries = projects, webviewEditor = false) {
       if (method === 'open_url' && payload.editor) window.__browserOpens.push(payload.url);
       return {ok: true};
     }})};
-  }, {config: {...config, webviewEditor}, entries});
+  }, {config: {...config, webviewEditor, projectAssociation}, entries});
   await page.reload();
   await completeStaticLauncherDiscovery(page);
   await page.waitForFunction(() => document.body.classList.contains('launcher-ready'));
   await page.locator('#navProjects').click();
   await page.waitForFunction(() => window.__recentReads > 0);
 }
+
+test('registered Windows installation offers the system .mosp picker', async ({page}, testInfo) => {
+  await openLauncher(page, projects, true, true);
+  await page.locator('#manageHistory').click();
+  const defaults = page.locator('#projectDefaults');
+  await expect(defaults).toHaveText('设置 .mosp 默认应用');
+  await defaults.scrollIntoViewIfNeeded();
+  const clear = await page.locator('#clearRecentProjects').boundingBox();
+  const button = await defaults.boundingBox();
+  expect(Math.max(button.x - clear.x - clear.width, button.y - clear.y - clear.height)).toBeGreaterThanOrEqual(8);
+  await page.locator('#recentProjectsSettings').screenshot({path: testInfo.outputPath('project-defaults.png')});
+  await defaults.click();
+  await expect.poll(() => page.evaluate(() => window.__defaultSettings)).toEqual({});
+});
 
 async function closeDesktopEditor(page) {
   await page.evaluate(() => document.dispatchEvent(new CustomEvent('maw:backend-events', {
@@ -125,6 +140,7 @@ test('default editor opens blank when history is off, the target is unavailable,
   await page.locator('#navProjects').click();
   await page.locator('#manageHistory').click();
   const toggle = page.locator('#reopenLastProject');
+  await expect(page.locator('#projectDefaults')).toBeHidden();
   await expect(toggle).toBeChecked();
   await toggle.uncheck();
   await expect(page.locator('#reopenLastProjectHint')).toHaveText('没有指定工程时，直接打开空白编辑器。');

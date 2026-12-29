@@ -197,6 +197,7 @@ function mockApi() {
       const config = {
       platform: /^Mac/u.test(navigator.platform) ? "darwin" : "win32",
       webviewEditor: false,
+      projectAssociation: false,
       apiKey: saved.apiKey,
       maskedApiKey: saved.apiKey ? "sk-…demo" : "",
       providerId: "qwen",

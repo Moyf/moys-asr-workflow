@@ -108,7 +108,7 @@ def build_parser(prog: str | None = None) -> argparse.ArgumentParser:
     parser.add_argument("server_project", nargs="?", metavar="PROJECT", help="Server 启动时打开的 .mosp/.json 工程")
     parser.add_argument("--media", dest="server_media", help="Server 工程的媒体路径覆盖")
     parser.add_argument("-s", "--stickers", help="表情包目录（Server 或工程 HTML 使用）")
-    parser.add_argument("--no-open", action="store_true", help="启动 Server 后不自动打开浏览器")
+    parser.add_argument("--no-open", action="store_true", help="只启动 Server，不打开 MAWE 桌面窗口")
     parser.add_argument("--no-waveform", action="store_true", help="Server 启动时跳过波形预计算")
     parser.add_argument("--waveform-peaks-per-second", type=int, help="Server 波形峰值密度")
 

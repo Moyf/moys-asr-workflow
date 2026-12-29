@@ -673,6 +673,7 @@ class LauncherApi:
         self._editor_devtools = editor_devtools
         self._webview_editor_lock = Lock()
         self._webview_editor_process: subprocess.Popen[bytes] | None = None
+        self._attached_editors: dict[int, Window] = {}
         self._task_ledger = task_ledger
         self._supporter_directory: SupporterDirectory | None = None
         self._supporter_directory_lock = Lock()
@@ -996,6 +997,7 @@ class LauncherApi:
         return {
             "platform": sys.platform,
             "webviewEditor": self._webview_editor,
+            "projectAssociation": _project_association_registered(),
             "providerId": provider.id,
             "modelId": selected_model.id,
             "apiKey": selected_api_key,
@@ -2796,14 +2798,43 @@ class LauncherApi:
             directory.refresh(automatic=payload.get("automatic") is True)
         return directory.snapshot()
 
+    def open_project_defaults(self, _payload: Mapping[str, object]) -> dict[str, object]:
+        if not self._is_trusted_launcher_source() or not _project_association_registered():
+            return {"ok": False}
+        try:
+            os.startfile("ms-settings:defaultapps?registeredAppUser=MAW.Starlight")
+        except OSError:
+            return {"ok": False}
+        return {"ok": True}
+
     def open_url(self, payload: Mapping[str, object]) -> dict[str, object]:
         url = str(payload.get("url") or "").strip()
         if not url.startswith(("https://", "http://")):
             return {"ok": False, "error": "Invalid URL."}
-        host, port, process = self._native_burn_host, self._native_burn_port, self.server_process
-        if payload.get("editor") is True and host and port and process and process.poll() is None:
+        if payload.get("editor") is not True:
+            _open_external(url)
+            return {"ok": True}
+        try:
             parts = urlsplit(url)
-            if (parts.scheme, parts.netloc, parts.path, parts.fragment) == ("http", f"127.0.0.1:{port}", "/", ""):
+            port = parts.port
+            if (not port or (parts.scheme, parts.netloc, parts.path, parts.fragment)
+                    != ("http", f"127.0.0.1:{port}", "/", "")
+                    or not self._is_trusted_launcher_source()
+                    or not _is_editor_listener(f"http://127.0.0.1:{port}/", port)):
+                return _error_result("port", "server_no_response")
+            # Only attach to a running local service. Never expose the Launcher
+            # API or native file privileges to a process identified by a port.
+            from maw.editor_protocol import focus_desktop_editor
+
+            if focus_desktop_editor(port):
+                return {"ok": True}
+            existing = self._attached_editors.get(port)
+            if existing is not None and not existing.events.closed.is_set():
+                existing.restore()
+                existing.show()
+                return {"ok": True}
+            host, process = self._native_burn_host, self.server_process
+            if host and port == self._native_burn_port and process and process.poll() is None:
                 if not host.owns_editor(port):
                     return _error_result("port", "server_no_response", url)
                 try:
@@ -2811,14 +2842,21 @@ class LauncherApi:
                 except PermissionError:
                     return _error_result("port", "server_stop_pending")
                 url = parts._replace(fragment=f"maw-burn-host={grant}").geturl()
-        try:
-            opened = _open_external(url)
-        except (OSError, webbrowser.Error):
-            if payload.get("editor") is not True:
-                raise
-            opened = False
-        if opened is False and payload.get("editor") is True:
-            return {"ok": False, "code": "editor_browser_failed"}
+            import webview
+
+            window = webview.create_window("MAWE", url=url, width=1920, height=1080,
+                                           min_size=(760, 540), text_select=True, confirm_close=True)
+            if window is None:
+                return {"ok": False, "code": "editor_window_failed"}
+            self._attached_editors[port] = window
+
+            def closed():
+                if self._attached_editors.get(port) is window:
+                    self._attached_editors.pop(port, None)
+
+            window.events.closed += closed
+        except (ValueError, OSError, RuntimeError):
+            return {"ok": False, "code": "editor_window_failed"}
         return {"ok": True}
 
     def open_file(self, payload: Mapping[str, object]) -> dict[str, object]:
@@ -3414,6 +3452,8 @@ class LauncherApi:
         with self._stop_server_lock:
             process, host, port = self.server_process, self._native_burn_host, self._native_burn_port
             stopped = process is not None and process.poll() is None
+            if stopped and port in self._attached_editors:
+                return None
             stopped_gracefully = False
             if stopped and host is not None:
                 may_be_saving = host.stop_issuing_grants()
@@ -3545,6 +3585,8 @@ class LauncherApi:
             return self._stop_server_locked(payload)
 
     def _stop_server_locked(self, payload: Mapping[str, object] | None) -> dict[str, object]:
+        if _port(payload or {}) in self._attached_editors:
+            return _error_result("port", "webview_editor_already_open")
         stopped = self._stop_owned_server()
         if stopped is None:
             return _error_result("port", "server_stop_pending")
@@ -4746,6 +4788,9 @@ class LauncherApi:
         return _open_existing_path(directory.resolve())
 
     def shutdown(self) -> bool | None:
+        if self._attached_editors:
+            self._emit({"type": "editorShutdownPending", "windowOpen": True})
+            return False
         # A server launch may itself need the GUI thread. Defer closing instead of waiting here.
         if not self._server_start_lock.acquire(blocking=False):
             self._emit({"type": "editorShutdownPending"})
@@ -5768,7 +5813,7 @@ def _launcher_url_matches(current: str | None, expected: str | None) -> bool:
 
 
 def run_app(
-    *, debug: bool = False, devtools: bool = False, server_port: int | None = None, webview_editor: bool = False,
+    *, debug: bool = False, devtools: bool = False, server_port: int | None = None, webview_editor: bool = True,
 ) -> None:
     import webview
 
@@ -7025,6 +7070,23 @@ def _stop_external_maw_server(port: int) -> bool:
     from maw.cli import _request_server_shutdown
 
     return _request_server_shutdown(port)
+
+
+def _project_association_registered() -> bool:
+    if sys.platform != "win32" or not getattr(sys, "frozen", False):
+        return False
+    from maw.app_paths import installed_preview
+
+    if not installed_preview():
+        return False
+    import winreg
+
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\RegisteredApplications") as key:
+            target, _ = winreg.QueryValueEx(key, "MAW.Starlight")
+            return target == r"Software\Classes\Moyf.MAW.Starlight.Project\Capabilities"
+    except OSError:
+        return False
 
 
 def _open_external(target: str) -> bool:

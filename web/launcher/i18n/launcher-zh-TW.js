@@ -535,7 +535,9 @@ STRINGS["zh-TW"] = {
   "project_less_rows": "收合",
   "project_today": "今天",
   "project_yesterday": "昨天",
-  "project_open_browser": "在瀏覽器開啟",
+  "project_defaults": "設定 .mosp 預設應用程式",
+  "project_defaults_failed": "請在 Windows 設定的「預設應用程式」中搜尋 .mosp。",
+  "project_open_window": "開啟 MAWE",
   "project_status_refresh": "重新整理狀態",
   "project_need_file": "請先選擇專案檔案",
   "batch_drop_zone": "拖入影片或音訊，或點選新增檔案",
@@ -1337,7 +1339,7 @@ STRINGS["zh-TW"] = {
   "redesign_server_running": "編輯器服務執行中",
   "redesign_server_stopped": "編輯器服務未啟動",
   "redesign_external_server_warning": "此埠的編輯器由其他視窗啟動。請先儲存專案並停止該服務，再開啟其他專案。",
-  "redesign_switch_project_warning": "切換專案會重啟編輯器服務。請先儲存瀏覽器中的修改，是否繼續？",
+  "redesign_switch_project_warning": "切換專案會重啟編輯器服務。請先儲存編輯器中的修改，是否繼續？",
   "redesign_project_missing": "檔案已移動或刪除",
   "redesign_project_editing": "正在編輯",
   "redesign_use_toolbox": "用作工具箱輸入",
@@ -1345,7 +1347,7 @@ STRINGS["zh-TW"] = {
   "redesign_relocate_project": "重新定位",
   "redesign_remove_recent": "移除記錄",
   "redesign_recent_error": "無法讀取或儲存最近專案記錄，請檢查路徑和本機儲存許可權。",
-  "redesign_about_description": "從本地媒體到字幕專案，再到瀏覽器校對。保持簡單，專注字幕。",
+  "redesign_about_description": "從本地媒體到字幕專案，再到桌面校對。保持簡單，專注字幕。",
   "toolbox_compare_heading": "對比工具",
   "toolbox_match_source": "文稿來源：{path}",
   "toolbox_manuscript": "文稿",
@@ -1641,7 +1643,7 @@ Object.assign(STRINGS["zh-TW"], {
   "agent_pairing_running": "現有編輯器無法直接啟用配對。請儲存並關閉工程、停止伺服器，再啟動新的編輯器。",
   "agent_pairing_unavailable": "無法在可信任的本機啟動器視窗中確認，未啟用外部 AI 配對。",
   "agent_pairing_display_failed": "編輯器已啟動，但無法顯示核准碼。請儲存工程並停止伺服器，再重新啟用配對。",
-  "editor_browser_failed": "無法開啟瀏覽器。請在工程頁按一下「開啟編輯器」重試。",
+  "editor_window_failed": "無法開啟 MAWE 視窗。請在工程頁按一下「開啟編輯器」重試。",
   "webview_editor_running": "編輯器執行中",
   "webview_editor_requested": "如需從啟動器開啟另一個專案，請先關閉目前的編輯器視窗。",
   "plan_recovery_providerManaged": "上次未完成，將複核並複用已就緒檔案。部分檔案能否續傳由下載源決定。",
@@ -1892,8 +1894,8 @@ Object.assign(STRINGS["zh-TW"], {
   "err.sample_project_editor_active": "編輯器仍在執行。請先儲存工作並停止伺服器，再開啟範例專案。",
   "err.sample_project_mock": "請在桌面 Launcher 中開啟內建範例專案。",
   "err.webview_editor_already_open": "WebView 編輯器已開啟。請先儲存並關閉目前視窗，再開啟其他專案。",
-  "err.webview_editor_exited": "WebView 編輯器意外結束。請檢視日誌，或以一般方式啟動 Launcher，使用瀏覽器編輯器。",
-  "err.webview_editor_exited.detail": "WebView 編輯器意外結束（結束碼 {detail}）。請檢視日誌，或以一般方式啟動 Launcher，使用瀏覽器編輯器。"
+  "err.webview_editor_exited": "WebView 編輯器意外結束。請檢視日誌後重試。",
+  "err.webview_editor_exited.detail": "WebView 編輯器意外結束（結束碼 {detail}）。請檢視日誌後重試。"
 });
 
 Object.assign(STRINGS["zh-TW"], {

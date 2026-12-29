@@ -535,7 +535,9 @@ STRINGS["ja"] = {
   "project_less_rows": "折りたたむ",
   "project_today": "今日",
   "project_yesterday": "昨日",
-  "project_open_browser": "ブラウザーで開く",
+  "project_defaults": ".mosp の既定のアプリを設定",
+  "project_defaults_failed": "Windows の設定の「既定のアプリ」で .mosp を検索してください。",
+  "project_open_window": "MAWE で開く",
   "project_status_refresh": "状態を更新",
   "project_need_file": "プロジェクトを先に選択してください",
   "batch_drop_zone": "動画や音声をドロップするか、クリックして追加",
@@ -1337,7 +1339,7 @@ STRINGS["ja"] = {
   "redesign_server_running": "エディターサーバー稼働中",
   "redesign_server_stopped": "エディターサーバー停止中",
   "redesign_external_server_warning": "このポートのサーバーは別ウィンドウで起動されています。作業を保存してサーバーを停止してから、他のプロジェクトを開いてください。",
-  "redesign_switch_project_warning": "切り替えるとサーバーが再起動します。ブラウザーでの変更を保存しましたか？",
+  "redesign_switch_project_warning": "切り替えるとサーバーが再起動します。エディターでの変更を保存しましたか？",
   "redesign_project_missing": "移動または削除されたファイル",
   "redesign_project_editing": "編集中",
   "redesign_use_toolbox": "ツールボックスの入力に使用",
@@ -1345,7 +1347,7 @@ STRINGS["ja"] = {
   "redesign_relocate_project": "場所を指定し直す",
   "redesign_remove_recent": "履歴から削除",
   "redesign_recent_error": "履歴を読み書きできません。パスと保存先の権限を確認してください。",
-  "redesign_about_description": "メディアから字幕プロジェクトを作成し、ブラウザーで校正。字幕作りに集中できます。",
+  "redesign_about_description": "メディアから字幕プロジェクトを作成し、デスクトップで校正。字幕作りに集中できます。",
   "toolbox_compare_heading": "比較ツール",
   "toolbox_match_source": "原稿：{path}",
   "toolbox_manuscript": "原稿",
@@ -1641,7 +1643,7 @@ Object.assign(STRINGS["ja"], {
   "agent_pairing_running": "起動中のエディターではペアリングを有効にできません。保存してプロジェクトを閉じ、サーバーを停止してから新しいエディターを起動してください。",
   "agent_pairing_unavailable": "信頼できるローカルのランチャーで確認できなかったため、外部 AI ペアリングは無効です。",
   "agent_pairing_display_failed": "エディターは起動しましたが、承認コードを表示できません。保存してサーバーを停止し、ペアリングを再度有効にしてください。",
-  "editor_browser_failed": "ブラウザーを開けません。プロジェクト画面でエディターを開き直してください。",
+  "editor_window_failed": "MAWE を開けません。プロジェクト画面でエディターを開き直してください。",
   "webview_editor_running": "エディター実行中",
   "webview_editor_requested": "ランチャーから別のプロジェクトを開くには、現在のエディターを閉じてください。",
   "plan_recovery_providerManaged": "前回は完了しませんでした。準備済みのファイルを確認して再利用します。未完了のファイルを続きからダウンロードできるかは配布元によります。",
@@ -1892,8 +1894,8 @@ Object.assign(STRINGS["ja"], {
   "err.sample_project_editor_active": "エディターはまだ実行中です。作業を保存してサーバーを停止してから、サンプルプロジェクトを開いてください。",
   "err.sample_project_mock": "デスクトップ Launcher からサンプルプロジェクトを開いてください。",
   "err.webview_editor_already_open": "WebView エディターはすでに開いています。現在の内容を保存し、ウィンドウを閉じてから別のプロジェクトを開いてください。",
-  "err.webview_editor_exited": "WebView エディターが予期せず終了しました。ログを確認するか、通常の方法で Launcher を起動してブラウザー版を使用してください。",
-  "err.webview_editor_exited.detail": "WebView エディターが予期せず終了しました（終了コード {detail}）。ログを確認するか、通常の方法で Launcher を起動してブラウザー版を使用してください。"
+  "err.webview_editor_exited": "WebView エディターが予期せず終了しました。ログを確認して再試行してください。",
+  "err.webview_editor_exited.detail": "WebView エディターが予期せず終了しました（終了コード {detail}）。ログを確認して再試行してください。"
 });
 
 Object.assign(STRINGS["ja"], {

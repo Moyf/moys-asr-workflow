@@ -207,6 +207,7 @@ export function initHtmlSubtitleStyles() {
     if (lastPaint === key) return;
     lastPaint = key;
     drawHtmlSubtitles(canvas, width, height, style, texts, image);
+    canvas.dispatchEvent(new Event('mawe-preview-paint', { bubbles: true }));
     position();
   }
   view = { refresh };
