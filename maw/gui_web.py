@@ -4791,7 +4791,7 @@ class LauncherApi:
         self, request: TranscriptionRequest, *, on_frames: Callable[[str], None] | None = None, **kwargs,
     ) -> TranscriptionResult:
         result = run_transcription(replace(request, generate_keyframes=False, generate_thumbnails=False), **kwargs)
-        if (request.generate_keyframes and os.environ.get("MAW_MEDIA_KEYFRAMES", "1") != "0"
+        if (not request.srt_only and request.generate_keyframes and os.environ.get("MAW_MEDIA_KEYFRAMES", "1") != "0"
                 and not (kwargs.get("cancel_event") and kwargs["cancel_event"].is_set())):
             try:
                 ffmpeg = _postprocess_ffmpeg(self.paths.env_path)
