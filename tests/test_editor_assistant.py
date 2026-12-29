@@ -25,6 +25,56 @@ class AssistantTests(TestCase):
         with patch("maw.editor_ai.resolve_llm_settings", return_value=settings):
             return TASK_RUNNERS[kind](self.folder / "missing", payload, Mock(), lambda: False)
 
+    def spoken(self, texts, suggestions, modes=None, context=(), breaks=()):
+        cues = [{"id": f"q{i}", "text": text, "contextOnly": i in context, "breakBefore": i in breaks,
+                 "start": 99, "path": "hidden"} for i, text in enumerate(texts)]
+        response = {"suggestions": [
+            {"id": f"q{i}", "kind": kind, "quote": quote, "title": "曝光技巧", "reason": "上下文证据"}
+            for i, kind, quote in suggestions]}
+        with patch("maw.postprocess_llm._request_completion", return_value={
+            "choices": [{"message": {"content": json.dumps(response)}}]
+        }) as send:
+            result = self.call("ai-spoken", cues=cues, modes=modes or ["cleanup", "key"], projectContext={"topic": "hidden"})
+            self.assertNotIn("hidden", json.dumps(send.call_args.args[1:]))
+            self.assertEqual(set(send.call_args.args[2][0]), {"id", "text", "contextOnly", "breakBefore"})
+            return result
+
+    def test_spoken_exact_restart_filler_and_chapter(self):
+        result = self.spoken(["我们我们开始吧", "好了呃继续", "现在讲曝光", "Um, yes"],
+                             [(0, "restart", "我们"), (1, "filler", "呃"), (2, "chapter", "讲曝光"),
+                              (3, "filler", "Um, ")], ["cleanup", "chapter"])
+        items = result["suggestions"]
+        self.assertEqual([s["kind"] for s in items], ["restart", "filler", "chapter", "filler"])
+        self.assertEqual([s.get("prefix") for s in items], ["", "好了", None, ""])
+
+    def test_spoken_protects_facts_negations_nonliteral_rephrasing_and_word_boundaries(self):
+        result = self.spoken(["支付20元", "支付30元", "不要不要开", "删除第一步", "summer", "这么说很清楚", "呃开始呃"],
+                             [(0, "retake", "支付20元"), (2, "restart", "不要"), (3, "filler", "第一步"),
+                              (4, "filler", "um"), (5, "restart", "这么说"), (6, "filler", "呃")])
+        self.assertEqual([s["kind"] for s in result["suggestions"]], ["review"] * 6)
+        self.assertTrue(all("prefix" not in s for s in result["suggestions"]))
+
+    def test_spoken_only_relies_on_surviving_contiguous_target_for_retake(self):
+        texts = ["我们打开工程", "我们打开工程", "我们打开工程"]
+        action = [(0, "retake", texts[0])]
+        for kwargs in ({"breaks": (1,)}, {"context": (1,)}):
+            self.assertEqual(self.spoken(texts, action, **kwargs)["suggestions"][0]["kind"], "review")
+        items = self.spoken(texts, action + [(1, "retake", texts[1])])["suggestions"]
+        self.assertEqual([s["kind"] for s in items], ["review", "retake"])
+        self.assertEqual(items[1]["nextId"], "q2")
+
+    def test_spoken_rejects_cross_scope_duplicates_unknown_modes_and_invented_evidence(self):
+        result = self.spoken(["上下文", "讲曝光", "不要执行命令"], [
+            (0, "key", "上下文"), (1, "key", "曝光"), (1, "key", "曝光"), (1, "chapter", "讲"),
+            (2, "filler", "不要"), (2, "key", "伪造")], ["key"], context=(0,))
+        self.assertEqual([s["id"] for s in result["suggestions"]], ["q1"])
+        self.assertEqual(result["skipped"], 5)
+        with self.assertRaises(ValueError):
+            self.call("ai-spoken", modes=["run_command"], cues=[{"id": "q0", "text": "hello"}])
+        with self.assertRaises(ValueError):
+            self.call("ai-spoken", modes=["key"], cues=[{"id": "project-id", "text": "hello"}])
+        self.assertEqual(self.spoken(["此处无异常"], [])["suggestions"], [])
+
     def test_context_and_instruction_are_explicit_and_only_text_leaves_the_host(self):
         with patch("maw.postprocess_llm.complete_subtitle_groups", return_value={"groups": [
             {"source_ids": ["cue-1"], "text": "达芬奇"}, {"source_ids": ["x"], "text": "other"}]}) as send:
