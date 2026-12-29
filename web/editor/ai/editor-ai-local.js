@@ -45,7 +45,7 @@ export function prepareLocalReview(pending, options) {
       if (!await MaweAiTextTasks.waitForTaskApply(options.context, live)) return [];
       const guard = () => live() && MaweAiTextTasks.taskContextCurrent(options.context)
         && pending.refresh(rows.map(row => ({ ...row }))).every(r => !r.conflict);
-      const ids = commitLocalRows(rows, pending.label, boundary, guard, options.applyMarker);
+      const ids = commitLocalRows(rows, pending.label, boundary, guard, options.applySpoken);
       if (ids.length) boundary = localBoundary();
       options.done?.(ids);
       return ids;

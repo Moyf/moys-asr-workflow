@@ -308,41 +308,52 @@ export function wireSpoken(close, modelKey, busy) {
       const range = voice.action === 'add_gap' ? planAiGap(original, voice).range : null;
       const useGap = field('method').value === 'gap';
       if (useGap && !range && voice.action === 'add_review') op = { ...voice, ...target };
-      const marker = op.action !== 'replace_text';
+      // A complete retake keeps its source cue. Its exact word scope is
+      // applied through add_gap, never a replacement with empty text.
+      const retake = useGap && s.kind === 'retake' && range ? s.next : null;
+      const marker = !retake && op.action !== 'replace_text';
       const after = ('text' in op && op.text) || ('name' in op && op.name) || ('reason' in op && op.reason) || '';
       const gap = !marker && range ? { start: range.start, end: range.end, enabled: useGap } : null;
       // Keep the precise occurrence picked by the spoken task. A generic
       // diff cannot tell which of two identical takes was removed.
-      let part = marker ? original : editPart(original, after);
-      if (!marker && range?.cleanup_scope) {
+      let part = marker || retake ? original : editPart(original, after);
+      if (!marker && !retake && range?.cleanup_scope) {
         const { item_start, item_end } = range.cleanup_scope;
         const items = original.items.filter((_, i) => i < item_start || i >= item_end);
         if (items.map(item => item.text).join('') === after) part = { ...original, text: after, items };
       }
       const local = reviewPlan(marker ? '标记' : '口播清理', [original], [part || original], gap);
       if (!marker) Object.assign(local, { removal: { prefix: s.prefix, quote: s.quote } });
+      Object.assign(local, { retake });
       local.marker = marker;
       local.reason = s.reason;
-      const blocked = !marker && (!part || !localEligible([original], refs) || used.has(original.id));
+      const blocked = !marker && (!part || (!retake && !localEligible([original], refs)) || used.has(original.id));
       if (!marker) used.add(original.id);
-      link.set(id, { s, op, blocked });
+      link.set(id, { s, op, blocked, voice: { ...voice, ...target } });
       return { id, index: s.row.index, start: original.start, end: original.end, before: original.text,
         after, checked: false, structuralChange: true, local };
     });
+    const operation = row => {
+      const { op, voice } = link.get(row.id);
+      return row.local.retake && row.local.draft.gap.enabled ? voice : op;
+    };
     const refresh = drafts => drafts.map(row => {
-      const { s, op, blocked } = link.get(row.id);
-      const duplicate = row.local.marker && MaweBoot.DATA.markers?.some(m => m.start === s.row.start
+      const { s, blocked } = link.get(row.id);
+      const op = operation(row);
+      const duplicate = (op.action === 'add_marker' || op.action === 'add_review') && MaweBoot.DATA.markers?.some(m => m.start === s.row.start
         && (op.name ? m.name === op.name : m.review?.reason === op.reason));
       const check = inspectOperation(op, s.capture);
       const conflict = blocked || !!duplicate || job !== batch || !available(job) || !fresh(s)
-        || !['ok', 'warning'].includes(check.status);
+        || (op.action === 'add_gap' ? check.status !== 'ok' || !retakeIntact(s) : !['ok', 'warning'].includes(check.status));
       return { ...row, conflict, reason: conflict ? tr('字幕、标记或绑定已变化，请使用清单核对。') : '' };
     });
     const local = {
       kind: 'spoken', context: job.context,
-      applyMarker(row) {
-        const { s, op } = link.get(row.id);
-        return applyOperation(op, s.capture);
+      applySpoken(row) {
+        const { s } = link.get(row.id);
+        const op = operation(row);
+        if (!fresh(s) || (op.action === 'add_gap' && !retakeIntact(s))) return false;
+        return applyOperation(op, s.capture) && op.action;
       },
       done(ids) {
         if (job !== batch) return;

@@ -413,7 +413,7 @@ export function initMaweAiPreview() {
         const toggle = document.createElement('button');
         toggle.id = 'ai-preview-local';
         toggle.type = 'button';
-        toggle.textContent = pending.view.local ? text('返回清单', 'Back to list') : text('波形核验', 'Waveform review');
+        toggle.textContent = pending.view.local ? translate('返回清单') : translate('波形核验');
         toggle.setAttribute('aria-pressed', String(pending.view.local));
         toggle.onclick = () => {
           stopReviewAudio(pending.view);
@@ -435,9 +435,7 @@ export function initMaweAiPreview() {
     element('title').textContent = text(`${translate(pending.label)} · 检查建议`, `${translate(pending.label)} · Review suggestions`);
     element('close').textContent = text('稍后查看', 'Review later');
     element('hint').textContent = text('检查并编辑建议，再应用勾选的字幕。关闭窗口会保留建议。', 'Review and edit suggestions, then apply the selected cues. Closing this window keeps the suggestions.');
-    if (pending.view.local) element('hint').textContent = text(
-      'W / S 切换，G 选用，R 保留原句。手改后请重新选用。断点和空隙调整仅在本次会话中保留。',
-      'W / S navigate, G select, R keep original. Select again after edits. Cuts and gaps stay in this session.');
+    if (pending.view.local) element('hint').textContent = translate('W / S 切换，G 选用，R 保留原句。手改后请重新选用。断点和空隙调整仅在本次会话中保留。');
     element('select-label').textContent = text('全选可应用的建议', 'Select all applicable suggestions');
     element('discard').textContent = text('丢弃全部', 'Discard all');
   }
@@ -473,7 +471,7 @@ export function initMaweAiPreview() {
     try {
       refreshRows();
       if (current.view.local && hasAiReview()) {
-        setStatus(text('请先处理其他待核验的建议。', 'Finish the other pending review first.'));
+        setStatus(translate('请先处理其他待核验的建议。'));
         return;
       }
       const selected = current.rows.filter((row) => row.checked && !row.conflict && visibleRisk(row));
@@ -487,7 +485,7 @@ export function initMaweAiPreview() {
         .map(r => '#' + (r.index + 1) + ' ' + r.local.draft.gap.start + '–' + r.local.draft.gap.end + ' ms').join(', ');
       if (gapKey && current.confirmGaps !== gapKey) {
         current.confirmGaps = gapKey;
-        setStatus(text('将添加可撤销的空隙，再点应用确认。', 'Click Apply again to confirm reversible gaps. ') + gapKey);
+        setStatus(translate('将添加可撤销的空隙，再点应用确认。') + ' ' + gapKey);
         return;
       }
       current.confirmGaps = '';
@@ -513,7 +511,10 @@ export function initMaweAiPreview() {
         ? text(`已应用 ${processedIds.size} 条，剩余建议已保留。`, `Applied ${processedIds.size} cues. Remaining suggestions are kept.`)
         : text('没有应用建议。建议已保留。', 'No suggestions were applied. Suggestions are kept.'));
     } catch (error) {
-      if (pending === current) setStatus(text(`无法应用建议：${error.message || error}`, `Could not apply suggestions: ${error.message || error}`));
+      if (pending === current) {
+        const reason = translate(error.message || error);
+        setStatus(text(`无法应用建议：${reason}`, `Could not apply suggestions: ${reason}`));
+      }
     } finally {
       if (pending === current) {
         current.busy = false;

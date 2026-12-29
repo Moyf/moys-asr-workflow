@@ -92,8 +92,16 @@ function boundaries(part) {
 function joined(a, b) {
   const items = a.items?.length && b.items?.length ? [...a.items, ...b.items] : undefined;
   if (!items && (a.items?.length || b.items?.length)) return null;
+  // Restore only the two edges shared by this cut. The outer edges may
+  // still be clipped by neighbouring cuts, including on single-word cues.
+  if (items) {
+    const i = a.items.length;
+    if (a.uncutEnd != null) items[i - 1] = { ...items[i - 1], end: a.uncutEnd };
+    if (b.uncutStart != null) items[i] = { ...items[i], start: b.uncutStart };
+  }
   const space = /[a-z0-9]$/i.test(readSource(a.text).plain) && /^[a-z0-9]/i.test(readSource(b.text).plain) ? ' ' : '';
-  return { start: a.start, end: b.end, separator: a.separator, text: a.text + (b.separator ?? space) + b.text, items, unmapped: a.unmapped || b.unmapped };
+  return { start: a.start, end: b.end, uncutStart: a.uncutStart, uncutEnd: b.uncutEnd,
+    separator: a.separator, text: a.text + (b.separator ?? space) + b.text, items, unmapped: a.unmapped || b.unmapped };
 }
 
 export function changeCut(parts, index, time, free = false, insert = false) {
@@ -117,6 +125,8 @@ export function changeCut(parts, index, time, free = false, insert = false) {
   const b = { start: at.right, end: cue.end, text: rightText.trimStart(),
     separator: leftText.slice(a.text.length) + rightText.slice(0, rightText.length - rightText.trimStart().length) };
   if (cue.items?.length) {
+    a.uncutStart = cue.uncutStart;
+    b.uncutEnd = cue.uncutEnd;
     a.items = cue.items.slice(0, at.i);
     b.items = cue.items.slice(at.i);
     if (!a.items.length || !b.items.length) return null;
@@ -128,6 +138,8 @@ export function changeCut(parts, index, time, free = false, insert = false) {
     if (min > max) return null;
     a.end = b.start = Math.max(min, Math.min(max, Math.round(time)));
     if (a.items) {
+      a.uncutEnd = a.items.at(-1).end;
+      b.uncutStart = b.items[0].start;
       a.items[a.items.length - 1] = { ...a.items.at(-1), end: Math.min(a.items.at(-1).end, a.end) };
       b.items[0] = { ...b.items[0], start: Math.max(b.items[0].start, b.start) };
     }

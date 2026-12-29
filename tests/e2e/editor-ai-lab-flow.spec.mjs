@@ -203,6 +203,23 @@ test('波形核验编辑、空隙、刷新和一次撤销', async ({ page }, inf
   const bandRatio = await review.locator('.arl-band').evaluate(el =>
     el.getBoundingClientRect().width / el.parentElement.getBoundingClientRect().width);
   expect(bandRatio).toBeCloseTo(0.15, 3);
+  const start = review.locator('.arl-edge.start');
+  await start.press('Alt+ArrowRight');
+  await expect(start).toHaveAttribute('aria-label', /01\.251$/);
+  await expect(start).toBeFocused();
+  await page.keyboard.press('Alt+ArrowLeft');
+  await expect(start).toHaveAttribute('aria-label', /01\.250$/);
+  for (const [lang, label, select] of [
+    ['ja', '音声を除去（ギャップを追加）', '選択して次へ'],
+    ['zh-TW', '移除聲音（新增空隙）', '選用並繼續'],
+    ['en', 'Remove audio (add gap)', 'Select & next'],
+    ['zh', '移除声音（添加空隙）', '选用并继续'],
+  ]) {
+    await page.evaluate(lang => MAWE_I18N.applyLanguage(lang, false), lang);
+    await expect(review.locator('.arl-tools label')).toHaveText(label);
+    await expect(review.locator('.arl-footer .primary')).toContainText(select);
+    await expect(chip.last().locator('strong')).toHaveText('达芬奇');
+  }
   await review.locator('.arl-tools input').uncheck();
   await expect(review.locator('.arl-band.inactive')).toHaveCount(1);
   await review.locator('.arl-tools input').check();

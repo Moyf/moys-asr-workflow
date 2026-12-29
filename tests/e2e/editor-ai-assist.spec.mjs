@@ -679,6 +679,17 @@ test('波形核验拖动断点、手改并跳过过期字幕', async ({ page }, 
   await modal.locator('.arl-footer button').nth(2).click();
   await drag(.44);
   await expect(modal.locator('.arl-text')).toHaveText(['我在', '深圳']);
+  const handle = modal.locator('.arl-handle');
+  await handle.click();
+  await expect(handle).toBeFocused();
+  await page.keyboard.press('Alt+ArrowRight');
+  await expect(handle).toHaveAttribute('aria-label', /01\.201$/);
+  await expect(handle).toBeFocused();
+  await page.keyboard.press('Alt+ArrowLeft');
+  await page.keyboard.press('ArrowLeft');
+  await expect(handle).toHaveAttribute('aria-label', /01\.190$/);
+  await page.keyboard.press('ArrowRight');
+  await expect(handle).toHaveAttribute('aria-label', /01\.200$/);
   await drag(.49, true);
   await expect(modal.locator('.arl-duration').first()).toHaveText(/1\.4[67] s/);
   await modal.locator('.arl-footer button').nth(2).click();
@@ -691,5 +702,8 @@ test('波形核验拖动断点、手改并跳过过期字幕', async ({ page }, 
   await page.evaluate(() => { AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments[1].text = '另有安排'; });
   await page.locator('#ai-preview-apply').click();
   await expect.poll(current).toEqual([['我在', 0, 1200], ['深圳', 1200, 3000], ['另有安排', 3100, 5600]]);
-  expect(await page.evaluate(() => AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments[1].items[0].text)).toBe('深圳');
+  expect(await page.evaluate(() => {
+    const [left, right] = AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments;
+    return [left.items.at(-1).end, right.items[0].start, right.items[0].text];
+  })).toEqual([1200, 1200, '深圳']);
 });

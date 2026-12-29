@@ -4,6 +4,9 @@ import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import { createEditorAiOperations } from '../web/editor/ai/editor-ai-operations.js';
 import { createAiBatchController } from '../web/editor/ai/editor-ai-batch.js';
+import { changeCut } from '../web/editor/ai/editor-ai-local-plan.js';
+import { initMaweMultiSubtitleCore } from '../web/editor/state/editor-multi-subtitle-core.js';
+import { initEditorUtils } from '../web/shared/editor-utils.js';
 import { planAiGap } from '../web/editor/ai/editor-ai-gap.js';
 import { createUtilsModule } from '../web/shared/utils/timed-text-core.js';
 import { runtimeProject } from './helpers/runtime-project.mjs';
@@ -637,4 +640,22 @@ test('effect preview isolates cue text, rejects foreign assets and releases on E
   body.find('dialog')[0].onkeydown({ key: 'Escape', preventDefault() {}, stopPropagation() {} });
   assert.equal(body.find('figure').length, 0);
   assert.equal(context.hasAiReview(), true);
+});
+
+test('waveform edits restore word boundaries after repeated free moves, snap and join', () => {
+  initEditorUtils();
+  initMaweMultiSubtitleCore();
+  const parts = ['one', 'two', 'three'].map((text, i) => {
+    const item = { text, start: i * 500, end: i * 500 + 500 };
+    return { ...item, items: [item] };
+  });
+  const times = rows => rows.flatMap(p => p.items.map(w => [w.start, w.end]));
+  const moved = changeCut(changeCut(parts, 0, 600, true), 1, 900, true);
+  assert.deepEqual(times(moved), [[0, 500], [600, 900], [1000, 1500]]);
+  const back = changeCut(moved, 0, 500, true);
+  assert.deepEqual(times(back), [[0, 500], [500, 900], [1000, 1500]]);
+  assert.deepEqual(times(changeCut(back, 1, 1000, true)), times(parts));
+  assert.deepEqual(times(changeCut(back, 1, 995)), times(parts));
+  assert.deepEqual(times(changeCut(back, 1, null)), times(parts));
+  assert.deepEqual(times(parts), [[0, 500], [500, 1000], [1000, 1500]]);
 });

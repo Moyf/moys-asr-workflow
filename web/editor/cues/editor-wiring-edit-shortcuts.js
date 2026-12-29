@@ -42,6 +42,9 @@ export function initMaweEditShortcutsWiring() {
 document.addEventListener('click', (event) => {
   if (event.detail === 0) return;
   const target = event.target instanceof Element ? event.target : null;
+  // Waveform review handles its own keys inside the modal. Blurring a
+  // clicked handle or audition button would send the next key to the body.
+  if (target?.closest('#ai-preview-rows.arl')) return;
   target?.closest('button')?.blur();
 }, true);
 

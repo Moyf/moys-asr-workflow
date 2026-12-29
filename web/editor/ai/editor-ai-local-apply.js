@@ -72,7 +72,7 @@ function projectGap(data, ranges) {
 
 // Call only after the owning task has rechecked its grants, bindings and cues.
 // Prepare everything first. The aiBatch snapshot includes gaps and markers.
-export function commitLocalRows(rows, label, boundary, guard, applyMarker = null) {
+export function commitLocalRows(rows, label, boundary, guard, applySpoken = null) {
   if (!rows.length || !guard() || localBoundary() !== boundary) return [];
 
   const data = MaweBoot.DATA, track = utils.getMainTrack(data);
@@ -84,7 +84,15 @@ export function commitLocalRows(rows, label, boundary, guard, applyMarker = null
     const { originals, draft: { parts, gap } } = work;
     const index = track.segments.findIndex(segment => segment.id === originals[0].id);
     if (index < 0 || originals.some((cue, n) => JSON.stringify(cue) !== JSON.stringify(track.segments[index + n]))) return [];
-    if (work.marker && applyMarker) { plans.push({ row, index, marker: true }); continue; }
+    if ((work.marker || work.retake) && applySpoken) {
+      // Never remove or rewrite the take relied on by another selected cut.
+      if (work.retake && gap.enabled && rows.some(other =>
+        !other.local.marker && other.local.originals[0].id === work.retake.id)) {
+        throw new Error('请保留下一遍录音，分开核验这两条建议。');
+      }
+      plans.push({ row, index, spoken: true });
+      continue;
+    }
     if (!localEligible(originals, refs) || originals.some(cue => claimed.has(cue.id))) return [];
     originals.forEach(cue => claimed.add(cue.id));
     const start = originals[0].start, end = originals.at(-1).end;
@@ -108,19 +116,21 @@ export function commitLocalRows(rows, label, boundary, guard, applyMarker = null
     }
     plans.push({ row, index, output, count: originals.length });
   }
-  const projected = ranges.length ? projectGap(data, ranges) : null;
   const changes = [], previous = MaweHistory.editorHistory.peekUndo();
   MaweCommands.run(label, () => {
     if (!guard() || boundary !== localBoundary()) throw new Error('字幕已变化，请重新核验。');
-    for (const plan of plans.filter(p => p.marker)) {
-      if (!applyMarker(plan.row)) throw new Error('标记已变化，请重新核验。');
-      changes.push({ segment: track.segments[plan.index], before: '', after: plan.row.after, action: 'add_marker' });
+    for (const plan of plans.filter(p => p.spoken)) {
+      const action = applySpoken(plan.row);
+      if (!action) throw new Error('字幕或标记已变化，请重新核验。');
+      changes.push({ segment: track.segments[plan.index], before: action === 'add_gap' ? plan.row.before : '',
+        after: action === 'add_gap' ? '' : plan.row.after, action });
     }
-    for (const { row, index, output, count } of plans.filter(p => !p.marker).sort((a, b) => b.index - a.index)) {
+    for (const { row, index, output, count } of plans.filter(p => !p.spoken).sort((a, b) => b.index - a.index)) {
       track.segments.splice(index, count, ...output);
       changes.push({ segment: output[0], before: row.before, after: output.map(cue => cue.text).join('│') });
     }
-    if (projected) data.gap_remove = projected;
+    // Include scoped retake gaps already added by the spoken operations.
+    if (ranges.length) data.gap_remove = projectGap(data, ranges);
     utils.refreshSubtitleGroupViews(data);
     // waitForTaskApply already committed live input. Never replay a stale panel value.
     MaweSelection.clearSelection({ silent: true, commitCuePanel: false });
