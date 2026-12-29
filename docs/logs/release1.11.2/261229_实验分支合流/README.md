@@ -78,7 +78,9 @@
 [#699](https://github.com/Moyf/moys-asr-workflow/pull/699) 的[首轮检查](https://github.com/Moyf/moys-asr-workflow/actions/runs/52444895157)中，主门禁通过，两个浏览器辅助作业超时。按原计划的 47 份文件清点，共 960 条用例。
 
 - 英文界面残留“AI 设置”。模型按钮整块被当成用户内容。[f3d127941](https://github.com/Moyf/moys-asr-workflow/commit/f3d1279410e35607b600fee29496136ff58b4ee0) 将原文保护限制在显示模型名的子元素，切换语言时只翻译按钮提示，覆盖英文、中文往返。
-- 旧分组在 900 秒内分别进展到第 390/398 和 421/562 条。[d57ad4bb3](https://github.com/Moyf/moys-asr-workflow/commit/d57ad4bb34afe81d62c2c2663a8e2abc1dc10328) 将四组起点从 60 份下调到 47 份。按原清单重排为 230、187、168、375 条，无重复或遗漏。每组仍使用两个 worker、零重试和 900 秒上限。后续提交会重新按改动选择测试。
+- 旧分组在 900 秒内分别进展到第 390/398 和 421/562 条。[d57ad4bb3](https://github.com/Moyf/moys-asr-workflow/commit/d57ad4bb34afe81d62c2c2663a8e2abc1dc10328) 将四组起点从 60 份下调到 47 份。按原清单重排为 230、187、168、375 条，无重复或遗漏。每组仍使用两个 worker、零重试和 900 秒上限。[第二轮检查](https://github.com/Moyf/moys-asr-workflow/actions/runs/52449299762)选中 54 份文件，包含首轮的全部文件和 7 份新增关联测试。按实际清单收集到 451、215、161、199 条用例，四组全部通过。Windows 文件锁协议测试另在本机运行。
+
+在 `9893ad631` 上，加入两条 OCR 测试后的 Windows 全量自动测试为 4,905 项，唯一失败是[保存用例清单](../../../../tests/test_impact_consumers.py)仍少一份文件。新的[草稿场景](../../../../tests/e2e/editor-suggestion-drafts.spec.mjs)直接调用 `saveProjectAsToFile()`，选测器已经正确识别。本轮补列该文件，保留逐项比对和重型用例排除断言。独立复核确认应纳入，模块 34 项复跑通过。在同一 Windows 隔离目录配置及锁定依赖下，全量重跑 4,905 项，4,846 通过、59 跳过，无失败或错误。另有一项需手动提供真实工程。
 
 以上增量经独立复核，未发现阻断。2.0 的 AI 草稿、OCR 任务恢复和分组脚本不在本轮 1.x 修正范围。逐条编辑的 [#698](https://github.com/Moyf/moys-asr-workflow/pull/698) 已经[审查及检查](https://github.com/Moyf/moys-asr-workflow/actions/runs/52444603069)，以 [dcac32597](https://github.com/Moyf/moys-asr-workflow/commit/dcac3259705d7494746dcaed5e0babf4a7be6a8e) 合入 `main`，[合入后检查](https://github.com/Moyf/moys-asr-workflow/actions/runs/52445147074)通过。
 
@@ -98,7 +100,7 @@
 | 另存与恢复 | 157 项关联 Node、11 项 Python 通过。小墨、AI 核对、国际化、保存完整性和首次保存共 80 项浏览器测试通过，已查看模型按钮截图。另用 Windows WebView2 测试入口，选择器返回临时文件名，真实本地服务先后写入两份工程。两次保存后从磁盘读回两条不同的模拟建议，原草稿未被覆盖。 |
 | OCR、波形和 CI | OCR、任务恢复和批处理 160 项通过。用锁定的 `quapeaks 2026.0.1` 运行波形 121 项、编辑器服务 117 项通过。CI 选择、分组与用例发现 60 项通过。 |
 | 构建与文档 | Editor、Launcher 构建与新鲜度、TypeScript、发布说明、22 项文档测试及官网检查通过，站点构建 48 页。文档校验无新增坏链或结构错误，另有 14 个已知历史链接及 8 个原有日志索引提示。 |
-| 代码与历史 | `ruff check` 和两组基线的个人路径检查通过。额外的 `ruff format --check` 提示 249 个文件，未施加全仓格式化。相对 lab 改动的六份 Python 文件中，四份测试按项目配置排除，`server-editor/serve.py` 和 `scripts/ci_auxiliary.py` 在 lab 基线和候选上均有格式差异。历史扫描命中两处示例路径，核实为 Launcher 模拟接口，未带入个人素材、密钥或构建包。 |
+| 代码与历史 | `ruff check` 和两组基线的个人路径检查通过。额外的 `ruff format --check` 提示 249 个文件，未施加全仓格式化。相对 lab 改动的七份 Python 文件中，五份测试按项目配置排除，`server-editor/serve.py` 和 `scripts/ci_auxiliary.py` 在 lab 基线和候选上均有格式差异。历史扫描命中两处示例路径，核实为 Launcher 模拟接口，未带入个人素材、密钥或构建包。 |
 
 复跑前先按[调试指南](../../../engineering/DEBUG_WORKFLOW.md)核对依赖，在对应提交用 `scripts/run_check.py --timeout` 包裹各命令，前端先按[开发指南](../../../engineering/DEVELOPMENT.md)生成并检查两个入口。可从下列测试开始。
 
@@ -135,6 +137,7 @@ node node_modules/@playwright/test/cli.js test --config=tests/config/playwright.
 | 用真实导出结果验证空字幕，保留零字节检查。 | 放行任意空文件会误认中途截断的输出。新增特殊状态也无法提供更可靠的交付凭据。 |
 | 仅把模型名标成原文，按钮沿用通用翻译。 | 翻译整个按钮会误改恰好同名的模型，给全局翻译器新增特例会扩大影响面。 |
 | 按已复现的 47 份文件提前启用现有四组分配。 | 延长超时、增加重试都没有分散负载。为这次合流另建调度器成本更高。 |
+| 让保存选测清单明确包含新草稿场景。 | 只比较数量或改名避开自动发现，会让实际的保存回归失去覆盖。 |
 
 ## 来源表
 
