@@ -1305,8 +1305,8 @@ async function spokenFixture(page, options = {}) {
       ] },
     })),
   } }));
-  await page.evaluate(() => {
-    MaweProjectLoad.applyCanonicalProject({ schema: 'moy.asr.project.v1', media: '', segments: [
+  await page.evaluate(segments => {
+    MaweProjectLoad.applyCanonicalProject({ schema: 'moy.asr.project.v1', media: '', segments: segments ?? [
       { id: 'private-a', start: 1000, end: 3000, text: '我们我们开始吧', items: [
         { text: '我们', start: 1000, end: 1440 }, { text: '我们', start: 1500, end: 1900 },
         { text: '开始吧', start: 1900, end: 3000 },
@@ -1318,7 +1318,7 @@ async function spokenFixture(page, options = {}) {
       { id: 'private-f', start: 10300, end: 11400, text: '隐藏文本', disabled: true },
     ] }, '虚构例子.mosp');
     MaweSelection.selectRange(0, 1);
-  });
+  }, options.segments);
   await page.locator('#moy-assistant').click();
   await page.locator('[data-moy-mode="check"]').click();
   await page.locator('#mc-spoken').click();
@@ -1367,6 +1367,54 @@ test('spoken analysis confirms timed restart removal, marks highlights, and flag
   await page.evaluate(() => MaweHistory.performUndo());
   expect(await page.evaluate(() => MaweBoot.DATA.markers?.length || 0)).toBe(0);
 });
+
+for (const when of ['already cut', 'cut during review', 'restored', 'silence only']) {
+  test(`spoken retake protects the only complete recording (${when})`, async ({ page }) => {
+    const text = '请支付两百元';
+    const segments = [1000, 3000].map((start, i) => ({
+      id: 'take-' + i, start, end: start + 1500, text, items: [
+        { text: '请支付', start, end: start + 400 },
+        { text: '两百', start: start + 500, end: start + 1100 },
+        { text: '元', start: start + 1100, end: start + 1500 },
+      ],
+    }));
+    await spokenFixture(page, { segments, results: [
+      { id: 'q0', nextId: 'q1', kind: 'retake', quote: text, prefix: '', reason: '保留第二遍。' },
+    ] });
+    const cutSecondTake = () => page.evaluate(mode => {
+      const gap = mode === 'silence only' ? { start: 3400, end: 3500, removed: true }
+        : { start: 3500, end: 4100, removed: mode !== 'restored' };
+      MaweBoot.DATA.gap_remove = { gaps: [gap] };
+    }, when);
+    if (when !== 'cut during review') await cutSecondTake();
+    await page.locator('#spoken-run').click();
+    await page.locator('#spoken-method').selectOption('gap');
+    const summary = page.locator('#spoken-summary');
+    if (when === 'already cut') {
+      await expect(summary).toHaveText('清理 0 · 标记 0 · 复核 1');
+      await expect(page.locator('#spoken-list')).toContainText('下一遍录音有删减，请复听。');
+    } else {
+      await expect(summary).toHaveText('清理 1 · 标记 0 · 复核 0');
+    }
+    await page.locator('#spoken-review').click();
+    const review = page.locator('dialog.air-dialog:not(.air-confirm)');
+    await review.locator('.air-footer .air-primary').click();
+    if (when !== 'already cut') {
+      if (when === 'cut during review') await cutSecondTake();
+      await page.locator('dialog.air-confirm .air-primary').click();
+    }
+    const state = await page.evaluate(() => ({
+      gaps: (MaweBoot.DATA.gap_remove?.gaps || []).filter(g => g.removed).map(g => [g.start, g.end]),
+      reviews: (MaweBoot.DATA.markers || []).filter(m => m.review).map(m => m.start),
+    }));
+    const expected = {
+      'already cut': [[3500, 4100]], 'cut during review': [[3500, 4100]],
+      restored: [[1000, 2500]], 'silence only': [[1000, 2500], [3400, 3500]],
+    };
+    expect(state.gaps).toEqual(expected[when]);
+    expect(state.reviews).toEqual(when === 'already cut' ? [1000] : []);
+  });
+}
 
 test('spoken analysis sends only selected text and never applies an outdated suggestion', async ({ page }) => {
   const calls = await spokenFixture(page, { results: [

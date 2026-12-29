@@ -384,6 +384,7 @@
   "ui.ai.spoken.highlight": "精彩片段",
   "ui.ai.spoken.lost": "原文不符",
   "ui.ai.spoken.gap": "無法安全定位聲音區段",
+  "ui.ai.spoken.retakeCut": "下一次錄音有刪減，請重新試聽。",
   "ui.ai.spoken.whole": "整句重錄僅標記複核",
   "ui.ai.spoken.total": "主字幕 {0} 條",
   "ui.ai.spoken.stop": "停止分析",

@@ -384,6 +384,7 @@
   "ui.ai.spoken.highlight": "Highlight",
   "ui.ai.spoken.lost": "Source mismatch",
   "ui.ai.spoken.gap": "Audio range cannot be verified",
+  "ui.ai.spoken.retakeCut": "Part of the next take was cut. Listen again before removing this one.",
   "ui.ai.spoken.whole": "Review full retakes manually",
   "ui.ai.spoken.total": "Main cues · {0}",
   "ui.ai.spoken.stop": "Stop",

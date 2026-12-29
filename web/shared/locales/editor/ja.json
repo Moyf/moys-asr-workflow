@@ -384,6 +384,7 @@
   "ui.ai.spoken.highlight": "見どころ",
   "ui.ai.spoken.lost": "原文が一致しません",
   "ui.ai.spoken.gap": "音声範囲を確認できません",
+  "ui.ai.spoken.retakeCut": "次のテイクは一部カットされています。もう一度確認してください。",
   "ui.ai.spoken.whole": "全文の撮り直しは確認のみ",
   "ui.ai.spoken.total": "主字幕 {0} 件",
   "ui.ai.spoken.stop": "分析を停止",
