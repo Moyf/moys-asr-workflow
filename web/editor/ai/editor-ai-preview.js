@@ -215,8 +215,13 @@ export function initMaweAiPreview() {
         },
         change(row, draft) {
           row.local.draft = draft;
-          if (current.local.textOnly) editDraft(row, draft.parts.map(p => p.text).join(''), true);
-          else if (typeof current.refresh === 'function') Object.assign(row, current.refresh(snapshot([row]))[0]);
+          if (current.local.textOnly) {
+            // The recovery format stores one text per cue. Never overwrite it
+            // with a flattened session-only split or reselect a lost gap.
+            if (draft.parts.length > 1 || draft.gap?.enabled) row.textBeforeStructure ??= row.after;
+            else delete row.textBeforeStructure;
+            editDraft(row, draft.parts.map((p, i) => (i ? p.separator || '' : '') + p.text).join(''), true);
+          } else if (typeof current.refresh === 'function') Object.assign(row, current.refresh(snapshot([row]))[0]);
           current.confirmGaps = '';
         },
       });

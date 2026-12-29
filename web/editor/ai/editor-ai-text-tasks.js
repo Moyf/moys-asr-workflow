@@ -685,7 +685,8 @@ export function initMaweAiTextTasks() {
         resumed: Boolean(saved),
         capture(remaining) {
           return { kind, track: trackId, extension: expectedTrackId, validatePreset, language: payload.lang,
-            rows: remaining.map(row => ({ id: row.id, after: row.after, checked: Boolean(row.checked), original: originals.get(row.id) })) };
+            rows: remaining.map(row => ({ id: row.id, after: row.textBeforeStructure ?? row.after,
+              checked: row.textBeforeStructure == null && Boolean(row.checked), original: originals.get(row.id) })) };
         },
       };
       if (!MaweAiPreview?.present({ label: previewLabel, rows, refresh, apply, draft,

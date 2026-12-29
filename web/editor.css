@@ -6718,7 +6718,8 @@ button.air-entry[hidden] { display: none; }
   display: block; font: inherit; padding: 0; color: var(--text-primary); background: transparent;
   border: none; outline-offset: 1px; cursor: text; line-height: 1.6;
 }
-.arl .arl-input { width: auto; min-width: 4em; max-width: min(52vw, 580px); field-sizing: content; }
+.arl button.arl-text { white-space: pre; }
+.arl .arl-input { resize: none; min-height: 1.6em; max-height: 8em; width: auto; min-width: 4em; max-width: min(52vw, 580px); field-sizing: content; }
 .arl .arl-input[aria-invalid=true] { outline: 1px solid var(--amber); }
 .arl button.arl-duration { font: 12px/1.6 Consolas, monospace; padding: 1px 6px; border: 0; background: var(--bg-raised); color: var(--text-secondary); }
 .arl button.arl-duration:hover { color: var(--accent); }

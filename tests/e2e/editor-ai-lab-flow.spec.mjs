@@ -169,6 +169,11 @@ test('波形核验编辑、空隙、刷新和一次撤销', async ({ page }, inf
   page.on('pageerror', error => errors.push(error.message));
   const before = await projected(page);
   const gap = () => page.evaluate(() => MaweBoot.DATA.gap_remove ?? null);
+  await page.evaluate(() => {
+    MaweBoot.DATA.gap_remove = AsrGapRemoveCore.normalizeGapRemoveData({
+      gaps: [{ start: 4200, end: 4530, removed: true, custom: 'keep' }],
+    });
+  });
   const originalGap = await gap();
   await page.evaluate(() => MaweSelection.selectRange(0, 0));
   await page.locator('#moy-assistant').click();
@@ -232,6 +237,7 @@ test('波形核验编辑、空隙、刷新和一次撤销', async ({ page }, inf
   await apply.click();
   await expect(review).not.toBeVisible();
   expect(await page.evaluate(() => AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments[1].inline_bold?.ranges)).toEqual([[0, 3]]);
+  expect((await gap()).gaps).toContainEqual(expect.objectContaining({ start: 4200, custom: 'keep' }));
   expect((await gap()).provenance.manual_overrides).toContainEqual(expect.objectContaining({ removed: true }));
   await page.keyboard.press('Control+z');
   expect(await projected(page)).toEqual(before);

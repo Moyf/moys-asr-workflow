@@ -674,6 +674,9 @@ test('波形核验拖动断点、手改并跳过过期字幕', async ({ page }, 
     await page.mouse.up();
     if (free) await page.keyboard.up('Alt');
   };
+  await drag(0, true);
+  await expect(modal.locator('.arl-duration').first()).toHaveText('0.10 s');
+  await modal.locator('.arl-footer button').nth(2).click();
   await drag(.44);
   await expect(modal.locator('.arl-text')).toHaveText(['我在', '深圳']);
   await drag(.49, true);

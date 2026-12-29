@@ -1,3 +1,4 @@
+import { MaweMultiSubtitleCore } from '../state/editor-multi-subtitle-core.js';
 import { syncSegmentTimebase } from '../cues/editor-timeline.js';
 import { MaweBoot } from '../boot/editor-boot.js';
 import { MaweCommands } from '../state/editor-commands.js';
@@ -66,7 +67,7 @@ function projectGap(data, ranges) {
   const provenance = gaps.appendGapRemoveManualOverrides(old.provenance,
     ranges.map(({ start, end }) => ({ start, end, removed: true })), old.gaps || []);
   return gaps.normalizeGapRemoveData({ ...old, detector: 'audio_gate', manual_corrections: true,
-    provenance, gaps: gaps.gapRangesFromProvenance(provenance) });
+    provenance, gaps: old.gaps || [] });
 }
 
 // Call only after the owning task has rechecked its grants, bindings and cues.
@@ -91,6 +92,7 @@ export function commitLocalRows(rows, label, boundary, guard, applyMarker = null
     const used = new Set();
     const output = parts.map((part, n) => {
       if (![part.start, part.end].every(Number.isSafeInteger) || part.end <= part.start
+          || (parts.length > 1 && part.end - part.start < MaweMultiSubtitleCore.SUBTITLE_MIN_DURATION_MS)
           || (n && part.start < parts[n - 1].end)
           || part.items?.some(w => w.start < part.start || w.end > part.end)) throw new Error('请检查分句时间。');
       const old = originals.find(cue => part.start >= cue.start && part.start < cue.end) ?? originals[0];

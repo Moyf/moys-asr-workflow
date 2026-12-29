@@ -117,7 +117,8 @@ function detail(row, line, view, change) {
       const listen = button('arl-duration', duration, () => play(view, row, part.start, part.end));
       listen.title = tr('单独复听', 'Listen to this cue');
       const text = button('arl-text', '', () => {
-        const field = node('input', 'arl-input');
+        const field = node('textarea', 'arl-input');
+        field.rows = 1;
         field.value = part.text;
         field.maxLength = 4000;
         field.setAttribute('aria-label', tr('编辑分句', 'Edit cue') + ' ' + (index + 1));
@@ -147,7 +148,7 @@ function detail(row, line, view, change) {
         };
         field.dataset.reviewEdit = '';
         field.onkeydown = event => {
-          if (event.isComposing || event.keyCode === 229) return;
+          if (event.isComposing || event.keyCode === 229 || event.shiftKey) return;
           if (event.key !== 'Escape' && event.key !== 'Enter') return;
           event.preventDefault();
           if (event.key === 'Escape') next = part;

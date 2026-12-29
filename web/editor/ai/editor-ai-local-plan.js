@@ -1,3 +1,4 @@
+import { MaweMultiSubtitleCore } from '../state/editor-multi-subtitle-core.js';
 // Local review drafts contain only the main-track cues already authorized for
 // this task. No displayed string is interpreted as HTML or as an AI operation.
 import { AsrEditorUtils } from '../../shared/editor-utils.js';
@@ -46,8 +47,20 @@ export function editPart(part, text) {
 export function reviewPlan(category, originals, proposed, gap = null) {
   const parts = proposed.map(cue => {
     const { start, end, items } = cue;
-    return { start, end, text: sourceText(cue), unmapped: !!cue.unmapped, items: structuredClone(items) };
+    return { start, end, text: sourceText(cue), separator: undefined, unmapped: !!cue.unmapped, items: structuredClone(items) };
   });
+  if (originals.length === 1 && parts.length > 1) {
+    // Recover the exact separators for a plain split, including mid-word cuts.
+    const original = originals[0].text;
+    let offset = 0;
+    for (const part of parts) {
+      const text = readSource(part.text).plain;
+      const start = original.indexOf(text, offset);
+      if (start < 0 || original.slice(offset, start).trim()) break;
+      part.separator = original.slice(offset, start);
+      offset = start + text.length;
+    }
+  }
   const initial = { parts, gap };
   return { category, originals: structuredClone(originals), initial, draft: initial };
 }
@@ -80,7 +93,7 @@ function joined(a, b) {
   const items = a.items?.length && b.items?.length ? [...a.items, ...b.items] : undefined;
   if (!items && (a.items?.length || b.items?.length)) return null;
   const space = /[a-z0-9]$/i.test(readSource(a.text).plain) && /^[a-z0-9]/i.test(readSource(b.text).plain) ? ' ' : '';
-  return { start: a.start, end: b.end, text: a.text + space + b.text, items, unmapped: a.unmapped || b.unmapped };
+  return { start: a.start, end: b.end, separator: a.separator, text: a.text + (b.separator ?? space) + b.text, items, unmapped: a.unmapped || b.unmapped };
 }
 
 export function changeCut(parts, index, time, free = false, insert = false) {
@@ -99,15 +112,19 @@ export function changeCut(parts, index, time, free = false, insert = false) {
     : words.reduce((best, word) => !best || Math.abs(word.left - time) < Math.abs(best.left - time) ? word : best, null);
   if (!at) return null;
   const source = readSource(cue.text);
-  const a = { start: cue.start, end: at.left, text: source.slice(0, at.offset).trimEnd() };
-  const b = { start: at.right, end: cue.end, text: source.slice(at.offset, source.plain.length).trimStart() };
+  const leftText = source.slice(0, at.offset), rightText = source.slice(at.offset, source.plain.length);
+  const a = { start: cue.start, end: at.left, text: leftText.trimEnd(), separator: cue.separator };
+  const b = { start: at.right, end: cue.end, text: rightText.trimStart(),
+    separator: leftText.slice(a.text.length) + rightText.slice(0, rightText.length - rightText.trimStart().length) };
   if (cue.items?.length) {
     a.items = cue.items.slice(0, at.i);
     b.items = cue.items.slice(at.i);
     if (!a.items.length || !b.items.length) return null;
   }
+  const duration = MaweMultiSubtitleCore.SUBTITLE_MIN_DURATION_MS;
   if (free) {
-    const min = (a.items?.at(-1).start ?? a.start) + 1, max = (b.items?.[0].end ?? b.end) - 1;
+    const min = Math.max(a.start + duration, (a.items?.at(-1).start ?? a.start) + 1);
+    const max = Math.min(b.end - duration, (b.items?.[0].end ?? b.end) - 1);
     if (min > max) return null;
     a.end = b.start = Math.max(min, Math.min(max, Math.round(time)));
     if (a.items) {
@@ -115,7 +132,7 @@ export function changeCut(parts, index, time, free = false, insert = false) {
       b.items[0] = { ...b.items[0], start: Math.max(b.items[0].start, b.start) };
     }
   }
-  if (!a.text.trim() || !b.text.trim() || a.end <= a.start || b.start >= b.end) return null;
+  if (!a.text.trim() || !b.text.trim() || a.end - a.start < duration || b.end - b.start < duration) return null;
   output.splice(index, insert ? 1 : 2, a, b);
   return output;
 }
