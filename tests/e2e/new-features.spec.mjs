@@ -1415,6 +1415,10 @@ test('Editor preserves an unspent startup opportunity across the project-ready r
   let documents = 0;
   try {
     server = await startBlankServer(await findFreePort(), join(root, '.settings'));
+    // Keep the startup opportunity unspent while Playwright relays two HTML documents.
+    const now = Date.now();
+    await page.clock.install({ time: now });
+    await page.clock.pauseAt(now + 1000);
     await disableEditorTour(page);
     await page.route(`${server.url}*`, async route => {
       if (route.request().resourceType() !== 'document') return route.fallback();
@@ -1430,6 +1434,8 @@ test('Editor preserves an unspent startup opportunity across the project-ready r
     await page.addInitScript(() => localStorage.setItem('mawe.language', 'zh'));
     await page.goto(`${server.url}?lang=ja&theme=dark`, { waitUntil: 'commit' });
     await expect.poll(() => documents).toBe(2);
+    await page.waitForURL(server.url + '?theme=dark');
+    await page.clock.resume();
     await expect(dialog(page)).toBeVisible();
     await expect(page.locator('html')).toHaveAttribute('lang', 'ja', { timeout: 2000 });
     await expect(page).toHaveURL(`${server.url}?theme=dark`);

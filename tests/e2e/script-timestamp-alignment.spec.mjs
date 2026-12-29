@@ -318,7 +318,7 @@ test('review only treats media as chosen after a pick or direct input, not after
   await page.locator('#runExtractAudio').click();
   await expect(page.locator('#toolboxUtilityMediaPath')).toHaveValue('/tmp/extracted.wav');
   await page.locator('#toolboxAlignmentTab').click();
-  await page.locator('#toolboxRecordingInputMode').selectOption('project');
+  await page.locator('[data-recording-mode="project"]').click();
   const originalField = page.locator('#toolboxAlignmentInputs #toolboxUtilityMediaDropZone');
   await expect(originalField.locator('label')).toContainText('媒体覆盖');
   const gaps = await originalField.evaluate(el => [
@@ -335,7 +335,7 @@ test('review only treats media as chosen after a pick or direct input, not after
   await page.locator('#toolboxUtilityMediaPath').fill('/tmp/original.wav');
   await page.locator('#runToolboxAlignment').click();
   await expect.poll(() => page.evaluate(() => window.mediaChoices.at(-1))).toEqual(['/tmp/original.wav', false]);
-  await page.locator('#toolboxRecordingInputMode').selectOption('recording');
+  await page.locator('[data-recording-mode="recording"]').click();
   await expect(originalField.locator('label')).toHaveText('媒体文件');
   await page.locator('#toolboxExtractAudioTab').click();
   await expect(page.locator('#toolboxUtilitiesView > #toolboxUtilityMediaDropZone')).toBeVisible();
