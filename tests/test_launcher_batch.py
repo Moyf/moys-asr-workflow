@@ -468,6 +468,19 @@ class BatchRunnerTests(unittest.TestCase):
         saved = read_project(Path(delivered["jsonPath"]))
         self.assertIn("inline_bold", get_main_track(saved)["segments"][0])
 
+    def test_preflight_reservation_and_worker_disk_recheck_keep_their_naming_order(self) -> None:
+        from maw import gui_web, launcher_batch
+
+        requested = self.root / "clip.srt"
+        reserved = {requested.with_suffix(".mosp")}
+        (self.root / "clip-1.srt").touch()
+        selected = gui_web._batch_unique_output_path(requested, reserved)
+        self.assertEqual(selected.name, "clip-1.srt")
+        # A historical HTML file can also appear while the item is queued.
+        (self.root / "clip-1-1.edit.html").touch()
+        actual = launcher_batch._batch_unique_output_path(selected, set())
+        self.assertEqual(actual.name, "clip-1-2.srt")
+
     def test_batch_allocates_duplicate_requested_outputs(self) -> None:
         requested = self.root / "same.srt"
         items = tuple(BatchItem(str(index), TranscriptionRequest(self.root / f"clip-{index}.mp3", requested)) for index in range(2))

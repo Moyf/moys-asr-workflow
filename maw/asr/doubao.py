@@ -28,7 +28,8 @@ from maw.speaker_identity import make_asr_project
 from maw.editor_entry_policy import should_generate_standalone_editor
 from maw.stickers import get_default_sticker_dir
 from maw.asr.common import (
-    FFMPEG_MISSING_MESSAGE,
+    _resolve_media_tool,
+    _run_media_tool,
     generate_srt,
     get_duration_sec,
     parse_duration,
@@ -41,7 +42,6 @@ from maw.asr.segmentation import (
     split_coarse_segments,
 )
 from maw.console import configure_utf8_stdio
-from maw.ffmpeg import resolve_ffmpeg_tool
 from maw.project_io import write_mosp
 from maw.project import repair_segment_durations, validate_project
 from maw.doubao import (
@@ -63,30 +63,6 @@ from maw.language import (
     split_mode_for_text,
     timestamp_granularity_for_items,
 )
-
-
-def _run_media_tool(cmd: list[str], **kwargs):
-    try:
-        return subprocess.run(cmd, **kwargs)
-    except FileNotFoundError as exc:
-        executable = Path(str(cmd[0])).stem.lower() if cmd else ""
-        if executable in {"ffmpeg", "ffprobe"}:
-            raise RuntimeError(FFMPEG_MISSING_MESSAGE) from exc
-        raise
-
-
-def _resolve_media_tool(
-    tool: str,
-    configured_path: str | os.PathLike[str] | None = None,
-) -> str:
-    resolved = resolve_ffmpeg_tool(
-        tool,
-        configured_path,
-        allow_missing_explicit=bool(configured_path),
-    )
-    if resolved is None:
-        raise RuntimeError(FFMPEG_MISSING_MESSAGE)
-    return str(resolved)
 
 
 def extract_audio_ogg(

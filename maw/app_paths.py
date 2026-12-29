@@ -103,6 +103,20 @@ def default_env_path() -> Path:
     return (default_app_data_root() / ".env").resolve(strict=False)
 
 
+def read_env_file(path: Path) -> dict[str, str]:
+    """Read literal KEY=VALUE pairs. Callers choose the path and environment precedence."""
+    if not path.exists():
+        return {}
+    values: dict[str, str] = {}
+    for line in path.read_text(encoding="utf-8").splitlines():
+        line = line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, value = line.split("=", 1)
+        values[key.strip()] = value.strip()
+    return values
+
+
 def default_log_directory() -> Path:
     """Return the shared directory for ordinary and startup diagnostics."""
     return default_app_data_root() / "logs"

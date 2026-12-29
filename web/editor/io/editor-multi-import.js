@@ -396,7 +396,8 @@ export function initMaweMultiImport() {
       if (!imported.ok) throw new Error(imported.errors.map(error => `${error.path}: ${error.message}`).join('; '));
       const data = imported.project;
       MaweJsonRepair.noteImportReport(imported.changes);
-      MaweProjectLoad.applyCanonicalProject(data, file.name, {
+      // Server attachment needs the prepared snapshot even after the editor mutates its working copy.
+      MaweProjectLoad.applyPreparedProject(AsrEditorUtils.cloneJsonValue(data), file.name, {
         loadGeneration: generation, repaired: imported.changes.length > 0,
         requiresMigrationSaveAs: AsrEditorUtils.requiresProjectMigrationSaveAs(rawProject),
       });

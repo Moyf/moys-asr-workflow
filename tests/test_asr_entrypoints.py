@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import subprocess
 import sys
+import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -13,6 +15,19 @@ PROVIDERS = ("qwen", "soniox", "doubao", "bcut", "tencent", "openai", "moss", "l
 
 
 class AsrEntrypointTests(unittest.TestCase):
+    def test_providers_read_their_own_config_path_with_literal_values(self) -> None:
+        from maw import bcut, doubao, soniox
+        from maw.asr import qwen
+
+        with tempfile.TemporaryDirectory() as directory:
+            for provider in (bcut, doubao, soniox, qwen):
+                path = Path(directory) / (provider.__name__ + ".txt")
+                with self.subTest(provider=provider.__name__), mock.patch.object(provider, "ENV_FILE", path):
+                    self.assertEqual(provider._load_env_file(), {})
+                    path.write_text(' # ignored\nbad line\nname=first\n name = 字=a \nempty=\nquoted="x" # y\n',
+                                    encoding="utf-8")
+                    self.assertEqual(provider._load_env_file(), {"name": "字=a", "empty": "", "quoted": '"x" # y'})
+
     def assert_help(self, command: list[str]) -> None:
         result = subprocess.run(
             [sys.executable, *command, "--help"],

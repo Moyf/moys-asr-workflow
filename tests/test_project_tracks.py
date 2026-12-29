@@ -5,7 +5,9 @@ import json
 import os
 from pathlib import Path
 import unittest
+from unittest.mock import patch
 
+from maw import project_tracks
 from maw.project import PROJECT_SCHEMA, ProjectValidationFailed, normalize_project, validate_project, repair_project_timing_ranges
 from maw.project_tracks import (
     get_main_track, get_track, get_tracks_by_role, import_project, iter_segments,
@@ -30,6 +32,27 @@ def canonical():
 
 
 class ProjectTracksTests(unittest.TestCase):
+    def test_canonical_validation_does_not_reimport_or_build_a_change_report(self):
+        raw = canonical()
+        with patch.object(project_tracks, "_validate_canonical", wraps=project_tracks._validate_canonical) as validate, \
+             patch.object(project_tracks, "_changes", wraps=project_tracks._changes) as diff:
+            result = normalize_project(raw)
+        self.assertEqual(result, raw)
+        self.assertIsNot(result["tracks"][0]["segments"], raw["tracks"][0]["segments"])
+        self.assertEqual(validate.call_count, 1)
+        diff.assert_not_called()
+
+    def test_multiple_bindings_share_the_same_implicit_secondary_alias(self):
+        raw = {"segments": [cue("m1", 0, 100), cue("m2", 100, 200)],
+               "multi_subtitle": {"tracks": [{"segments": [cue("t1", 0, 100), cue("t2", 100, 200)]}],
+                                  "bindings": [{"track_id": "extension-001", "main_segment_ids": [f"m{i}"],
+                                                "extension_segment_ids": [f"t{i}"]} for i in (1, 2)]}}
+        result = migrate_project_tracks(raw)
+        self.assertEqual([b["target"] for b in result["bindings"]],
+                         [{"track_id": "extension-1", "segment_id": f"t{i}"} for i in (1, 2)])
+        raw["multi_subtitle"]["bindings"][1]["track_id"] = "unknown"
+        self.assertRejected(raw, "$.multi_subtitle.bindings[1].track_id")
+
     def assertRejected(self, value, path):
         original = copy.deepcopy(value)
         result = validate_project(value)

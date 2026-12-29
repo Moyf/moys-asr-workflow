@@ -10,6 +10,20 @@ from maw import app_paths
 
 
 class AppPathsTests(unittest.TestCase):
+    def test_stickers_keep_explicit_paths_and_environment_precedence(self) -> None:
+        from maw import stickers
+
+        with tempfile.TemporaryDirectory() as directory:
+            default = Path(directory) / "default.txt"
+            explicit = Path(directory) / "explicit.txt"
+            default.write_text("STICKER_DIR=default", encoding="utf-8")
+            explicit.write_text("STICKER_DIR=explicit", encoding="utf-8")
+            with mock.patch.dict(os.environ, {"MAW_ENV_FILE": str(default), "STICKER_DIR": ""}):
+                self.assertEqual(stickers.load_env(explicit), {"STICKER_DIR": "explicit"})
+                self.assertEqual(stickers.get_default_sticker_dir(), "default")
+                os.environ["STICKER_DIR"] = "override"
+                self.assertEqual(stickers.get_default_sticker_dir(), "override")
+
     def test_windows_user_data_paths_share_the_maw_root(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
             local_app_data = Path(temp_dir) / "LocalAppData"

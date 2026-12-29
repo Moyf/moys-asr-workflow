@@ -55,7 +55,7 @@ from maw.asr.segmentation import (
     build_segments_preserving_speakers,
     build_segments_from_api_sentences,
 )
-from maw.app_paths import default_env_path
+from maw.app_paths import default_env_path, read_env_file
 from maw.project import repair_segment_durations
 from maw.qwen_audio import parse_qwen_audio_hotwords
 from maw.speaker import speaker_color_summary, apply_project_speaker_colors
@@ -120,16 +120,7 @@ LANGUAGE_MAP = {
 
 def _load_env_file() -> dict[str, str]:
     """读取 .env 文件，返回 key=value 字典。"""
-    if not ENV_FILE.exists():
-        return {}
-    config: dict[str, str] = {}
-    for line in ENV_FILE.read_text(encoding="utf-8").splitlines():
-        line = line.strip()
-        if not line or line.startswith("#") or "=" not in line:
-            continue
-        k, v = line.split("=", 1)
-        config[k.strip()] = v.strip()
-    return config
+    return read_env_file(ENV_FILE)
 
 
 def _get_config() -> dict:
