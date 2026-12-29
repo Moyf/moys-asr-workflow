@@ -816,7 +816,7 @@ export function initMaweTimedTextEdit() {
 
 
 
-  function updateTimedTextEditReport({ rebuildRows = false } = {}) {
+  function updateTimedTextEditReport({ splitRow = -1 } = {}) {
     if (!MaweDom.timedTextEditDraft) return;
     const draftTexts = timedTextEditEffectiveTexts();
     // 传入上一轮报告供逐行复用：draft.report 每轮整体替换，此刻仍是上一轮结果。
@@ -828,7 +828,15 @@ export function initMaweTimedTextEdit() {
     );
     MaweDom.timedTextEditDraft.report = report;
     const { stats } = report;
-    if (rebuildRows || MaweDom.timedTextEditRows.childElementCount !== MaweDom.timedTextEditDraft.texts.length) {
+    const draftRowReports = timedTextEditDraftRowReports(report, draftTexts);
+    // As with search navigation, reveal the destination before placing the caret.
+    if (splitRow >= 0 && MaweDom.timedTextEditDraft.filter) {
+      const target = draftRowReports[splitRow];
+      if (!target || timedTextEditRowFilterKey(target) !== MaweDom.timedTextEditDraft.filter) {
+        MaweDom.timedTextEditDraft.filter = null;
+      }
+    }
+    if (splitRow >= 0 || MaweDom.timedTextEditRows.childElementCount !== MaweDom.timedTextEditDraft.texts.length) {
       renderTimedTextEditRows();
     }
     MaweDom.timedTextEditReportSummary.replaceChildren();
@@ -893,7 +901,6 @@ export function initMaweTimedTextEdit() {
       MaweDom.timedTextEditReportHint.textContent = '当前修改可以完整复用原字词时间码；字幕段整体时间范围不会改变。';
     }
 
-    const draftRowReports = timedTextEditDraftRowReports(report, draftTexts);
     // renderTimedTextEditRows 按 index 顺序 append，行数与草稿不一致时整体重建
     // （上方守卫），children 顺序即 data-index 顺序；逐行 querySelector 是
     // O(N²)，数千行时每键卡顿的第二来源。

@@ -126,7 +126,7 @@ MaweDom.timedTextEditRows?.addEventListener('input', (event) => {
     const target = index + caret.length - 1;
     const row = Math.min(target, texts.length - 1);
     const offset = row === target ? caret[caret.length - 1].length : texts[row].length;
-    flushTimedTextEditReport({ rebuildRows: true });
+    flushTimedTextEditReport({ splitRow: row });
     const next = MaweDom.timedTextEditRows.children[row]?.querySelector('textarea');
     if (focused && next) {
       next.setSelectionRange(offset, offset);
