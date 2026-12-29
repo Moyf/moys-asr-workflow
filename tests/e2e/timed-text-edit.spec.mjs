@@ -79,6 +79,23 @@ async function openWithPausedClock(page) {
   await page.clock.pauseAt(start + 60_000);
 }
 
+test('a split keeps typing visible when the new row no longer matches the active filter', async ({ page }) => {
+  await openWithPausedClock(page);
+  await page.locator('#timed-text-edit-btn').click();
+  await page.locator('#timed-text-edit-report-mapping .timed-text-edit-stat-row')
+    .filter({ hasText: '未修改' }).getByRole('button').click();
+  await expect(page.locator('#timed-text-edit-show-all')).toBeVisible();
+  const rows = page.locator('#timed-text-edit-rows textarea');
+  await rows.first().focus();
+  await rows.first().evaluate(el => el.setSelectionRange(2, 2));
+  await page.keyboard.press('Enter');
+  await page.keyboard.insertText('A');
+  await page.clock.runFor(200);
+  expect(await page.evaluate(() => MaweDom.timedTextEditDraft.texts)).toEqual(['就是', 'A这颗', 'abc']);
+  await expect(rows.nth(1)).toBeFocused();
+  await expect(page.locator('#timed-text-edit-show-all')).toBeHidden();
+});
+
 test('a split replaces the old input even when a cleared last row offsets the extra row', async ({ page }) => {
   await openWithPausedClock(page);
   await page.locator('#timed-text-edit-btn').click();
