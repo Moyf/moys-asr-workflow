@@ -782,9 +782,9 @@ export function initMaweTimedTextEdit() {
 
 
 
-  function flushTimedTextEditReport() {
+  function flushTimedTextEditReport(options = {}) {
     cancelTimedTextEditReport();
-    updateTimedTextEditReport();
+    updateTimedTextEditReport(options);
   }
 
 
@@ -810,7 +810,7 @@ export function initMaweTimedTextEdit() {
 
 
 
-  function updateTimedTextEditReport() {
+  function updateTimedTextEditReport({ rebuildRows = false } = {}) {
     if (!MaweDom.timedTextEditDraft) return;
     const draftTexts = timedTextEditEffectiveTexts();
     // 传入上一轮报告供逐行复用：draft.report 每轮整体替换，此刻仍是上一轮结果。
@@ -822,7 +822,7 @@ export function initMaweTimedTextEdit() {
     );
     MaweDom.timedTextEditDraft.report = report;
     const { stats } = report;
-    if (MaweDom.timedTextEditRows.childElementCount !== MaweDom.timedTextEditDraft.texts.length) {
+    if (rebuildRows || MaweDom.timedTextEditRows.childElementCount !== MaweDom.timedTextEditDraft.texts.length) {
       renderTimedTextEditRows();
     }
     MaweDom.timedTextEditReportSummary.replaceChildren();
@@ -1278,6 +1278,8 @@ export function initMaweTimedTextEdit() {
     MaweDom.timedTextEditModal.classList.add('show');
     const scrollRowIndex = timedTextEditInitialScrollRowIndex();
     setTimeout(() => {
+      // 拆行或点入其它控件后，首次聚焦不能再把光标移回首行。
+      if (MaweDom.timedTextEditModal.contains(document.activeElement)) return;
       // 整体视图没有行元素可滚（Greptile P2：此前无条件查 rows 容器，single
       // 视图下为空导致选中字幕留在屏外）：把 caret 预置到选中行首再聚焦，
       // 浏览器随焦点滚动到该行；逐条视图维持 scrollIntoView 原路径。

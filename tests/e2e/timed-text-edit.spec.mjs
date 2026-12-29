@@ -3,6 +3,7 @@ import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
   cleanupTempDir,
+  disableOnboarding,
   findFreePort,
   generateWav,
   generateWaveformPayload,
@@ -14,6 +15,7 @@ let tempDir;
 let server;
 
 test.beforeEach(async ({ page }) => {
+  await disableOnboarding(page, { skipNewFeatures: true });
   // Tests share one server fixture; a view-only change is now a project edit.
   // Keep automatic saves from leaking one test's draft/project into the next.
   await page.addInitScript(() => {
@@ -69,6 +71,59 @@ async function openTimedTextEditor(page) {
     : page.locator('#timed-text-edit-rows textarea').first();
   await expect(initialEditor).toBeFocused();
 }
+
+async function openWithPausedClock(page) {
+  const start = Date.now();
+  await page.clock.install({ time: start });
+  await page.goto(server.url);
+  await page.clock.pauseAt(start + 60_000);
+}
+
+test('a split replaces the old input even when a cleared last row offsets the extra row', async ({ page }) => {
+  await openWithPausedClock(page);
+  await page.locator('#timed-text-edit-btn').click();
+  const rows = page.locator('#timed-text-edit-rows textarea');
+  await rows.nth(1).fill('');
+  await rows.first().focus();
+  await rows.first().evaluate(el => el.setSelectionRange(2, 2));
+  await page.keyboard.press('Enter');
+  await page.keyboard.insertText('A');
+  await page.clock.runFor(200);
+  expect(await page.evaluate(() => MaweDom.timedTextEditDraft.texts)).toEqual(['就是', 'A这颗']);
+  await expect(rows.nth(1)).toBeFocused();
+});
+
+test('pasting a final newline keeps typing at the end of the last retained row', async ({ page }) => {
+  await openWithPausedClock(page);
+  await page.locator('#timed-text-edit-btn').click();
+  const rows = page.locator('#timed-text-edit-rows textarea');
+  await rows.nth(1).press('End');
+  await page.keyboard.insertText('X\nY\n');
+  await page.clock.runFor(200);
+  await page.keyboard.insertText('Z');
+  expect(await page.evaluate(() => MaweDom.timedTextEditDraft.texts)).toEqual(['就是这颗', 'abcX', 'YZ']);
+  await expect(rows.nth(2)).toBeFocused();
+});
+
+test('splitting a row preserves its suffix exactly once and typing survives the next preview', async ({ page }) => {
+  await openWithPausedClock(page);
+  await page.locator('#timed-text-edit-btn').click();
+  const rows = page.locator('#timed-text-edit-rows textarea');
+  await rows.first().focus();
+  await rows.first().evaluate(el => el.setSelectionRange(2, 2));
+  await page.keyboard.press('Enter');
+  await page.keyboard.insertText('A');
+  await page.keyboard.insertText('B');
+  const texts = () => page.evaluate(() => MaweDom.timedTextEditDraft.texts);
+  expect(await texts()).toEqual(['就是', 'AB这颗', 'abc']);
+  await page.clock.runFor(200);
+  await expect(rows.nth(1)).toBeFocused();
+  await page.keyboard.insertText('C');
+  await page.clock.runFor(200);
+  await expect(rows).toHaveCount(3);
+  await expect(rows.nth(1)).toHaveValue('ABC这颗');
+  expect(await texts()).toEqual(['就是', 'ABC这颗', 'abc']);
+});
 
 test('overall editing completes MASS styles in both preview and saved word timings', async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem('moy.asr.editor.onboarding.v1', 'completed'));
