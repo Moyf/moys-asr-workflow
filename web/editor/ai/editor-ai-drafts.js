@@ -30,10 +30,11 @@ export function wireSuggestionDrafts(preview) {
   const banner = document.getElementById('ai-saved-entry');
   const restore = /** @type {HTMLButtonElement} */ (document.getElementById('ai-saved-open'));
   const remove = /** @type {HTMLButtonElement} */ (document.getElementById('ai-saved-delete'));
-  if (!config?.recoveryDraftUrl || !config.canSave || !save || !banner || !crypto.subtle) return;
-  const binding = { bindingGeneration: config.bindingGeneration, sourceMediaId: config.sourceMediaId };
-  const valid = () => config.canSave && config.bindingGeneration === binding.bindingGeneration
-    && config.sourceMediaId === binding.sourceMediaId && !MaweState.projectLoadPending;
+  if (!config?.recoveryDraftUrl || !save || !banner || !crypto.subtle) return;
+  let binding = null;
+  const valid = (expected = binding) => expected && expected === binding && config.canSave
+    && config.bindingGeneration === expected.bindingGeneration && config.sourceMediaId === expected.sourceMediaId
+    && !MaweState.projectLoadPending;
   let saved, attached = null, active = null, timer, latest = '', ready = false;
   let queue = Promise.resolve();
   let saving = false;
@@ -68,17 +69,19 @@ export function wireSuggestionDrafts(preview) {
     latest = encoded;
     saving = true;
     display();
+    const expected = binding;
     queue = queue.then(async () => {
-      if (!valid()) return;
+      if (!valid(expected)) return;
       const result = await request(draft ? 'ai-save' : 'ai-delete', {
         stamp: saved?.stamp ?? null, ...(draft ? { draft } : {}),
       });
-      saved = { draft, stamp: result.stamp };
+      if (valid(expected)) saved = { draft, stamp: result.stamp };
     }).catch(error => {
+      if (!valid(expected)) return;
       if (encoded === latest) { latest = ''; attached = null; }
       warn(error);
     }).finally(() => {
-      if (encoded === latest || !latest) { saving = false; display(); }
+      if (valid(expected) && (encoded === latest || !latest)) { saving = false; display(); }
     });
   }
   function persist() {
@@ -130,8 +133,10 @@ export function wireSuggestionDrafts(preview) {
   // A cancelled or invalid file open leaves the same native project in place.
   // Wait for earlier writes and check the binding again after the load settles.
   async function readSaved() {
-    const generation = MaweState.projectLoadGeneration;
-    const current = () => generation === MaweState.projectLoadGeneration && valid();
+    if (!config.canSave || MaweState.projectLoadPending) return;
+    binding = { bindingGeneration: config.bindingGeneration, sourceMediaId: config.sourceMediaId };
+    const expected = binding;
+    const current = () => valid(expected);
     await queue;
     if (!current()) return;
     try {
@@ -143,15 +148,26 @@ export function wireSuggestionDrafts(preview) {
       display();
     } catch (error) { if (current()) warn(error); }
   }
+  function detach() {
+    clearTimeout(timer);
+    binding = null;
+    attached = null;
+    ready = saving = false;
+    latest = '';
+    saved = null;
+    display();
+  }
   preview.setRecovery({ sync, clear, persist });
   MaweState.observeProjectLoad(() => {
-    clearTimeout(timer);
-    attached = null;
-    ready = false;
-    saved = null;
+    detach();
     if (active?.draft) preview.clear();
-    display();
   }, readSaved);
+  // A confirmed Save As changes the destination without a project load.
+  // Keep the preview, but never auto-save or delete the old project's draft.
+  document.addEventListener('mawe:projectbindingchange', () => {
+    detach();
+    void readSaved();
+  });
   document.addEventListener('visibilitychange', () => { if (document.hidden) persist(); });
   document.addEventListener('mawe:languagechange', display);
   void readSaved();
