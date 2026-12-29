@@ -57,6 +57,12 @@ for (const language of ['zh', 'en']) {
     }));
     await expect(message).toContainText(language === 'zh' ? '剩余磁盘空间' : 'free disk space');
     await expect(message).not.toContainText(language === 'zh' ? '缩短原文件名' : 'Shorten the source filename');
+    // A retry needs its own task or original output. Never reuse the earlier error's project.
+    await expect(page.locator('#retryPostprocess')).toBeHidden();
+    await page.evaluate(() => window.MAWLauncher.onBackendEvent({
+      type: 'error', code: 'intermediate_file_failed', detail: '[Errno 28] No space left on device', canRetry: true,
+      originalProjectPath: 'C:/media/clip.mosp',
+    }));
     await expect(page.locator('#retryPostprocess')).toBeVisible();
     await page.evaluate(() => window.MAWLauncher.onBackendEvent({
       type: 'error', code: 'file_write_failed', detail: '[Errno 13] final destination denied', canRetry: false,
@@ -97,6 +103,7 @@ for (const width of [1100, 380]) {
     await page.locator('#navTranscribe').click();
     await page.evaluate(() => window.MAWLauncher.onBackendEvent({
       type: 'error', code: 'intermediate_file_failed', canRetry: true,
+      originalProjectPath: 'C:/media/clip.mosp',
       detail: '[Errno 28] No space left on device',
       errorContext: { version: '2.0.0-beta.1', occurredAt: '2026-12-18T00:00:00.000Z' },
     }));
