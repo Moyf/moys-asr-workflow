@@ -1041,6 +1041,60 @@ os._exit(9)
                 self.assertEqual(response["rawPath"], str(expected))
                 self.assertTrue(expected.is_file())
 
+    def test_managed_ocr_can_resume_delivery_of_an_intentionally_empty_srt(self):
+        from maw.postprocess_io import read_project
+        from maw.postprocess_ocr import run_ocr_dedup
+        from tests.test_postprocess_ocr import FakeImage
+        from tests.track_helpers import main_segments
+
+        task = self.claim()
+        media = self.root / "sample.mp4"
+        media.write_bytes(b"synthetic video")
+        ffmpeg = self.root / "fake-ffmpeg"
+        ffmpeg.touch()
+        plan = {"enabled": True, "steps": [{"id": "ocr", "enabled": True}]}
+        request = TranscriptionRequest(media, self.request.srt_path, provider="qwen", postprocess_plan=plan)
+        output, base = ManagedOutput.create(task, request).recognize(request, self.transcribe)
+        recognize = mock.Mock(return_value=[("sample subtitle", 0.99)])
+
+        def dedup(request, **options):
+            return run_ocr_dedup(request, **options, recognizer=recognize,
+                                 frame_extractor=lambda *_: True, image_loader=lambda _: FakeImage())
+
+        with (mock.patch.object(pipeline, "run_ocr_dedup", side_effect=dedup),
+              mock.patch.object(publication, "_rename_no_replace", side_effect=OSError("interrupted delivery")),
+              self.assertRaisesRegex(OSError, "interrupted delivery")):
+            pipeline.run_postprocess_pipeline(plan, media_path=media, project_path=base.json_path,
+                srt_path=base.srt_path, env_path=self.root / "fixture-prefs.txt", ffmpeg_path=ffmpeg,
+                cancel_event=task.cancel, managed=output)
+        self.assertFalse(output.base.exists())
+        task.close()
+        self.ledger.recover()
+        restarted = self.claim(resume_id=task.id)
+        recovered, stage, saved = ManagedOutput.reopen(restarted)
+        self.assertEqual(stage, "publish")
+        delivered = recovered.resume_publication(saved)
+        self.assertEqual(self.transcribe.call_count, 1)
+        self.assertEqual(recognize.call_count, 1)
+        # All cues are disabled, but the exporter writes the SRT signature.
+        self.assertEqual(Path(delivered["srtPath"]).read_bytes(), b"\xef\xbb\xbf")
+        project = read_project(Path(delivered["jsonPath"]))
+        self.assertTrue(main_segments(project)[0]["disabled"])
+        self.assertEqual(publication.committed_result(output.base, task.id), delivered)
+        Path(delivered["srtPath"]).write_bytes(b"")
+        with self.assertRaises(ValueError):
+            publication.committed_result(output.base, task.id)
+
+    def test_empty_srt_still_fails_when_the_managed_project_has_exportable_text(self):
+        task = self.claim()
+        output, original = ManagedOutput.create(task, self.request).recognize(self.request, self.transcribe)
+        original.srt_path.write_bytes(b"")
+        with self.assertRaises(ValueError):
+            output.commit(original.json_path, original.srt_path)
+        self.assertFalse(output.base.exists())
+        with self.assertRaises(ValueError):
+            publication.file_digest(original.srt_path)
+
     def test_pipeline_resume_replays_local_failed_step_only(self):
         task = self.claim()
         script = self.root / "fixture-lines.txt"
