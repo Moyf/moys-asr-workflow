@@ -105,15 +105,17 @@ class LauncherAgentPairingTests(unittest.TestCase):
         closed = view.create_window.return_value.events.closed
         closed.__iadd__.return_value = closed
         closed.is_set.return_value = False
-        payload = {'url': 'http://127.0.0.1:8250/?lang=zh', 'editor': True}
+        payload = {'url': 'http://127.0.0.1:8250/?lang=system', 'editor': True, 'uiLocale': 'zh-TW'}
         with patch.dict(sys.modules, {'webview': view}):
             view.create_window.side_effect = OSError()
             self.assertEqual(self.api.open_url(payload), {'ok': False, 'code': 'editor_window_failed'})
             view.create_window.side_effect = None
             self.assertTrue(self.api.open_url(payload)['ok'])
+            self.assertEqual(view.create_window.call_args.args[0], '墨嗷字幕編輯器')
             self.assertNotIn('js_api', view.create_window.call_args.kwargs)
-            self.assertTrue(self.api.open_url(payload)['ok'])
+            self.assertTrue(self.api.open_url({**payload, 'uiLocale': 'en'})['ok'])
             view.create_window.return_value.show.assert_called_once()
+            view.create_window.return_value.set_title.assert_not_called()
             self.assertFalse(self.api.shutdown())
             self.assertEqual(self.api.stop_server({'port': 8250})['code'], 'webview_editor_already_open')
             self.assertFalse(self.api.open_url({**payload, 'url': 'http://example.com:8250/'})['ok'])

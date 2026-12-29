@@ -2,6 +2,7 @@
 
 const STRINGS = {
   zh: {
+    app_name: "墨嗷字幕",
     review_alternatives: "断句备选",
     review_adjusted: "调句",
     review_split: "拆分",
@@ -390,6 +391,7 @@ language_filter_hint_suffix: "中开启。",
     speaker_colors_title: "转写时按说话人自动着色（生成后仍可在编辑器修改）"
   },
   en: {
+    app_name: "Moy's ASR Workflow",
     review_alternatives: "Other breaks",
     review_adjusted: "Adjusted",
     review_split: "Split",

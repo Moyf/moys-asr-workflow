@@ -285,7 +285,7 @@ async function openEditorWindow(url) {
       url = target.href;
     }
   } catch { /* Let the normal bridge reject an invalid URL. */ }
-  const result = await bridge("open_url", { url, editor: true });
+  const result = await bridge("open_url", { url, editor: true, uiLocale: state.lang });
   if (result.code === "editor_window_failed") showErrorNotice(t("editor_window_failed"));
   else if (!result.ok) applyErrorResult(result);
 }

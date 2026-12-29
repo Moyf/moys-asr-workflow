@@ -461,8 +461,8 @@ svg.i {
 }
 @container launcher-frame (max-width: 640px) {
   .topbar .wordmark { flex: none; }
-  .topbar .app-name { position: absolute; clip-path: inset(50%); }
-  .topbar .app-initials { display: inline; }
+  .topbar .app-name:not(:lang(zh)) { position: absolute; clip-path: inset(50%); }
+  .topbar .app-initials:not(:lang(zh)) { display: inline; }
   .topbar.maw-frame .maw-caption button { width: 36px; }
   .topbar.maw-frame .topbar-spacer { min-width: 8px; }
 }

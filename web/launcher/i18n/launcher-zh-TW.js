@@ -1,5 +1,6 @@
 // User-interface copy. Keys and placeholders are shared with the source catalogs.
 STRINGS["zh-TW"] = {
+  "app_name": "墨嗷字幕",
   "review_alternatives": "斷句備選",
   "review_adjusted": "調句",
   "review_split": "拆分",

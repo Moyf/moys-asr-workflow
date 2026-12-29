@@ -25,9 +25,12 @@ test('desktop title bar stays out of the browser and follows window and theme ch
   await expect(page.locator('.maw-caption')).toHaveCount(0);
   await expect(page.locator('.titlebar-mark')).toBeHidden();
   await expect(page.locator('#windowStyleField')).toBeHidden();
+  const brand = page.locator('.topbar .app-name');
+  await expect(brand).toHaveText('墨嗷字幕');
+  await expect(page).toHaveTitle('墨嗷字幕');
   const config = await page.evaluate(() => window.MAWLauncher.config);
   await page.addInitScript(initial => {
-    const frame = window.frameProbe = { actions: [], prefs: [], maximized: false };
+    const frame = window.frameProbe = { actions: [], prefs: [], maximized: false, locale: '' };
     window.pywebview = { api: new Proxy({}, { get: (_, key) => key === 'then' ? undefined : async payload => {
       if (key === 'get_config') return { ...initial, platform: 'win32', windowStyle: 'integrated', theme: 'dark' };
       if (key === 'window_frame') {
@@ -36,6 +39,7 @@ test('desktop title bar stays out of the browser and follows window and theme ch
         return { integrated: true, maximized: frame.maximized };
       }
       if (key === 'save_prefs') frame.prefs.push(payload);
+      if (key === 'launcher_title_locale') frame.locale = payload;
       return { ok: true };
     } }) };
   }, config);
@@ -70,8 +74,23 @@ test('desktop title bar stays out of the browser and follows window and theme ch
   expect((await buttons.nth(2).boundingBox()).y).toBe(0);
   await checkFrame();
   await expect(page.locator('#settingsButton')).toBeInViewport({ ratio: 0.99 });
+  await expect(page.locator('.app-initials')).toBeHidden();
+  await expect(brand).toHaveCSS('clip-path', 'none');
+  await expect(brand).toBeInViewport({ ratio: 0.99 });
+  await page.locator('.topbar.maw-frame').screenshot({ path: testInfo.outputPath('zoom-zh-titlebar.png') });
+  for (const [locale, name] of [
+    ['zh-TW', '墨嗷字幕'], ['ja', "Moy's ASR Workflow"], ['en', "Moy's ASR Workflow"],
+  ]) {
+    await page.locator('#interfaceLanguage').selectOption(locale);
+    await expect(brand).toHaveText(name);
+    await expect(page).toHaveTitle(name);
+    await expect.poll(() => page.evaluate(() => window.frameProbe.locale)).toBe(locale);
+  }
   await expect(page.locator('.app-initials')).toBeVisible();
   await page.locator('.topbar.maw-frame').screenshot({ path: testInfo.outputPath('zoom-titlebar.png') });
+  await page.setViewportSize({ width: 1600, height: 900 });
+  await expect(brand).toHaveCSS('clip-path', 'none');
+  await page.locator('.topbar.maw-frame').screenshot({ path: testInfo.outputPath('en-titlebar.png') });
   await buttons.nth(2).click();
   await expect.poll(() => page.evaluate(() => window.frameProbe.actions)).toContain('close');
 });

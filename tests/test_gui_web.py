@@ -6751,8 +6751,8 @@ class LauncherRuntimeTests(unittest.TestCase):
     def test_launcher_title_tracks_resolved_ui_locale(self) -> None:
         window = mock.Mock()
         api = LauncherApi(window_getter=lambda: window)
-        for locale, title in (("zh", "MAW 启动器"), ("zh-TW", "MAW 啟動器"),
-                              ("ja", "MAW ランチャー"), ("en", "MAW Launcher")):
+        for locale, title in (("zh", "墨嗷字幕"), ("zh-TW", "墨嗷字幕"),
+                              ("ja", "MAW ランチャー"), ("en", "Moy's ASR Workflow")):
             api.launcher_title_locale(locale)
             window.set_title.assert_called_with(title)
         api.launcher_title_locale("arbitrary text")

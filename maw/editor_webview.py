@@ -180,9 +180,9 @@ def editor_instance(path: Path) -> Iterator[None]:
         yield
 
 
-def _editor_title(lang: str) -> str:
+def editor_window_title(lang: str) -> str:
     return ui_message(
-        lang, zh="MAWE 字幕编辑器", traditional="MAWE 字幕編輯器",
+        lang, zh="墨嗷字幕编辑器", traditional="墨嗷字幕編輯器",
         ja="MAWE 字幕エディター", en="MAWE Subtitle Editor",
     )
 
@@ -266,7 +266,7 @@ def run_editor_window(
                 webview.settings.pop(key, None)
     try:
         window = webview.create_window(
-            _editor_title(lang),
+            editor_window_title(lang),
             url=url,
             width=1920,
             height=1080,
@@ -318,7 +318,7 @@ def run_editor_window(
     def editor_title_locale(locale):
         language = normalize_ui_preference(locale)
         if language in UI_LOCALES and editor_close_available():
-            window.set_title(_editor_title(language))
+            window.set_title(editor_window_title(language))
 
     frame = editor_frame(window)
     preview = PreviewWindow(window, allowed_pages, lang)

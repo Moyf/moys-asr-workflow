@@ -1,5 +1,6 @@
 // User-interface copy. Keys and placeholders are shared with the source catalogs.
 STRINGS["ja"] = {
+  "app_name": "Moy's ASR Workflow",
   "review_alternatives": "区切りの候補",
   "review_adjusted": "調整済み",
   "review_split": "分割",

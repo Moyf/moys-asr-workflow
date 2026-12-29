@@ -358,8 +358,8 @@ class EditorWebviewTests(CompactContainerAssertions, unittest.TestCase):
                     self.assertEqual(maw_gui.main(args), 0)
                     options = view.create_window.call_args.kwargs
                     self.assertEqual(view.create_window.call_args.args[0], {
-                        "ja": "MAWE 字幕エディター", "zh-TW": "MAWE 字幕編輯器",
-                        "en": "MAWE Subtitle Editor", "zh": "MAWE 字幕编辑器",
+                        "ja": "MAWE 字幕エディター", "zh-TW": "墨嗷字幕編輯器",
+                        "en": "MAWE Subtitle Editor", "zh": "墨嗷字幕编辑器",
                     }[lang])
                     self.assertIn(f"?lang={lang}&maw-webview=1", options["url"])
                     self.assertIn(prompt, options["localization"]["global.quitConfirmation"])
@@ -400,8 +400,14 @@ class EditorWebviewTests(CompactContainerAssertions, unittest.TestCase):
             window.events.before_show.handler()
             attest = window.expose.call_args.args[0]
             self.assertTrue(attest())
+            update_title = window.expose.call_args.args[1]
+            update_title('zh-CN')
+            update_title('arbitrary text')
+            window.set_title.assert_called_once_with('墨嗷字幕编辑器')
             window.get_current_url.return_value = 'http://127.0.0.1:1234/untrusted'
             self.assertFalse(attest())
+            update_title('en')
+            window.set_title.assert_called_once_with('墨嗷字幕编辑器')
             pick = window.expose.call_args.args[3]
             choose_folder = window.expose.call_args.args[4]
             self.assertIsNone(pick("draft.mosp"))
@@ -672,7 +678,7 @@ class EditorWebviewTests(CompactContainerAssertions, unittest.TestCase):
         self.assertTrue(view.create_window.call_args.kwargs['confirm_close'])
         self.assertEqual(view.create_window.call_args.kwargs['localization']['global.quitConfirmation'], '关闭编辑器？未保存的更改可能会丢失。')
         window.evaluate_js.assert_not_called()
-        self.assertEqual(view.create_window.call_args.args[0], "MAWE 字幕编辑器")
+        self.assertEqual(view.create_window.call_args.args[0], "墨嗷字幕编辑器")
         icon = Path(__file__).resolve().parents[1] / "assets" / "mose.ico"
         self.assertTrue(icon.is_file())
         view.start.assert_called_once_with(gui="edgechromium", icon=str(icon), debug=False)

@@ -585,11 +585,14 @@ test('desktop title bar keeps window controls above the clickable media and proj
   await page.addInitScript(() => {
     window.frameActions = [];
     let maximized = false;
-    window.pywebview = { api: { window_frame: async action => {
-      window.frameActions.push(action);
-      if (action === 'toggle') maximized = !maximized;
-      return { integrated: location.search.includes('maw-webview=1'), maximized };
-    } } };
+    window.pywebview = { api: {
+      editor_title_locale: async locale => { window.frameLocale = locale; },
+      window_frame: async action => {
+        window.frameActions.push(action);
+        if (action === 'toggle') maximized = !maximized;
+        return { integrated: location.search.includes('maw-webview=1'), maximized };
+      },
+    } };
   });
   const bar = page.locator('#mawe-titlebar');
   const title = bar.locator('strong');
@@ -604,13 +607,16 @@ test('desktop title bar keeps window controls above the clickable media and proj
   await expect(bar.locator('.maw-caption button')).toHaveCount(3);
   await page.evaluate(() => window.dispatchEvent(new Event('pywebviewready')));
   await expect(page.locator('.maw-caption')).toHaveCount(1);
-  await expect(title).toHaveText('MAWE 字幕编辑器');
+  await expect(title).toHaveText('墨嗷字幕编辑器');
+  await expect.poll(() => page.evaluate(() => window.frameLocale)).toBe('zh-CN');
   await expect(version).toHaveText(original.match(/v[\d.]+\S*/)[0]);
   await expect(page.locator('#app-version')).toBeHidden();
   await expect(row.locator('#json-name')).toBeVisible();
   await expect(row.locator('#media-name')).toBeVisible();
   await expect(row.locator('.maw-caption')).toHaveCount(0);
   await expect(page.locator('#editor-loading')).toBeHidden();
+  const projectTitle = await page.title();
+  const projectNames = await row.locator('#media-name, #json-name').allTextContents();
   for (const [width, theme] of [[1280, 'dark'], [760, 'light']]) {
     await page.setViewportSize({ width, height: 720 });
     await page.evaluate(theme => { document.documentElement.dataset.theme = theme; }, theme);
@@ -633,14 +639,26 @@ test('desktop title bar keeps window controls above the clickable media and proj
     });
     await page.screenshot({ path: info.outputPath(theme + '.png'), clip: { x: 0, y: 0, width, height: 114 } });
   }
-  await page.evaluate(() => MAWE_I18N.applyLanguage('en'));
-  await expect(title).toHaveText('MAWE Subtitle Editor');
+  for (const [locale, name] of [
+    ['zh-TW', '墨嗷字幕編輯器'], ['ja', 'MAWE 字幕エディター'], ['en', 'MAWE Subtitle Editor'],
+  ]) {
+    await page.locator('#language-toggle').selectOption(locale, { force: true });
+    await expect(title).toHaveText(name);
+    await expect.poll(() => page.evaluate(() => window.frameLocale)).toBe(locale);
+    await expect(page).toHaveTitle(projectTitle);
+    await expect(row.locator('#media-name, #json-name')).toHaveText(projectNames);
+  }
+  await bar.screenshot({ path: info.outputPath('en-titlebar.png') });
   await bar.getByRole('button', { name: 'Minimize' }).click();
   await bar.getByRole('button', { name: 'Maximize' }).click();
   await bar.getByRole('button', { name: 'Restore' }).click();
   await bar.getByRole('button', { name: 'Close' }).click();
   expect(await page.evaluate(() => window.frameActions.filter(action =>
     ['minimize', 'toggle', 'close'].includes(action)))).toEqual(['minimize', 'toggle', 'toggle', 'close']);
+  // The desktop editor keeps its own explicit choice across Launcher handoffs.
+  await page.goto(new URL('?maw-webview=1&lang=zh', server.url).href);
+  await expect(title).toHaveText('MAWE Subtitle Editor');
+  await expect.poll(() => page.evaluate(() => window.frameLocale)).toBe('en');
 });
 
 test('WebView Ctrl+S saves and Ctrl+Shift+S invokes save as', async ({ page }) => {

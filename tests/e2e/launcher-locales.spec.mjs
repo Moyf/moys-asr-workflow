@@ -54,7 +54,7 @@ for (const [returned,expected] of [
     await expect(page.locator('#status a')).toHaveAttribute('href',returned);
     await page.locator('#interfaceLanguage').selectOption('zh-TW', { force: true });
     await page.locator('#status a').evaluate(el=>el.click());
-    await expect.poll(()=>page.evaluate(()=>window.openedEditor)).toEqual({url:expected,editor:true});
+    await expect.poll(()=>page.evaluate(()=>window.openedEditor)).toEqual({url:expected,editor:true,uiLocale:'zh-TW'});
   });
 }
 

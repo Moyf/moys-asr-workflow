@@ -1524,7 +1524,7 @@
   "ui.editing.word.timings": "字詞時間碼編輯",
   "ui.editor.performance.diagnostics": "編輯器效能診斷",
   "ui.editor.settings": "編輯設定",
-  "ui.editor.titlebar": "MAWE 字幕編輯器",
+  "ui.editor.titlebar": "墨嗷字幕編輯器",
   "ui.editor.tools": "編輯器工具",
   "ui.edits.the.subtitle.timeline.directly.the.whole.run.is": "直接修改字幕時間軸，整個操作一次撤銷",
   "ui.edits.were.applied.but.project.saving.could.not.be": "編輯已應用，但無法確認專案是否儲存，請檢查下載結果",

@@ -606,8 +606,8 @@ def _alignment_server_child_environment() -> dict[str, str]:
 
 def _launcher_title(lang: str) -> str:
     return ui_message(
-        lang, zh="MAW 启动器", traditional="MAW 啟動器",
-        ja="MAW ランチャー", en="MAW Launcher",
+        lang, zh="墨嗷字幕", traditional="墨嗷字幕",
+        ja="MAW ランチャー", en="Moy's ASR Workflow",
     )
 
 
@@ -2852,7 +2852,9 @@ class LauncherApi:
                 url = parts._replace(fragment=f"maw-burn-host={grant}").geturl()
             import webview
 
-            window = webview.create_window("MAWE", url=url, width=1920, height=1080,
+            from maw.editor_webview import editor_window_title
+
+            window = webview.create_window(editor_window_title(_gui_lang(payload)), url=url, width=1920, height=1080,
                                            min_size=(760, 540), text_select=True, confirm_close=True)
             if window is None:
                 return {"ok": False, "code": "editor_window_failed"}
