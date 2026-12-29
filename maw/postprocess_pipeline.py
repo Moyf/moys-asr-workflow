@@ -487,6 +487,7 @@ class PipelineResult:
     skipped_steps: tuple[str, ...] = ()
     fallback_batches: int = 0
     resegment_summary: dict[str, object] | None = None
+    proofread_review: bool = False
 
 
 class PostprocessCancelled(RuntimeError):
@@ -998,7 +999,8 @@ def run_postprocess_pipeline(
         manifest["status"] = "done"
         fallback_batches = sum(s.get("boundaryStats", {}).get("fallbackBatches", 0) for s in manifest_steps)
         manifest["fallbackBatches"] = fallback_batches
-        keep_intermediate = bool(normalized.get("retainIntermediate") or skipped or fallback_batches)
+        proofread_review = any(step.get("reviewRequired") for step in manifest_steps)
+        keep_intermediate = bool(normalized.get("retainIntermediate") or skipped or fallback_batches or proofread_review)
         # Compare this step only, even when proofread or translation also ran.
         resegment_summary = None
         before = str(initial_project_path)
@@ -1057,6 +1059,7 @@ def run_postprocess_pipeline(
             tuple(skipped),
             fallback_batches,
             resegment_summary,
+            proofread_review=proofread_review,
         )
         if not keep_intermediate:
             shutil.rmtree(run_directory, ignore_errors=True)
