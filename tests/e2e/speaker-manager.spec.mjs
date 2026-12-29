@@ -18,12 +18,22 @@ test('speaker manager edits, binds and merges identities with atomic undo and sa
     await openSettingsPage(page, 'project-color');
     await page.locator('#speaker-manager-toggle').click();
     await expect(page.locator('#speaker-manager')).toBeVisible();
+    await page.locator('#project-settings-close').click();
+    await page.evaluate(() => MaweSpeakerLabels.createIdentity({ name: 'Outside settings' }));
+    await openSettingsPage(page, 'project-color');
+    await expect(page.locator('.speaker-manager-row [data-speaker-field="name"]')).toHaveValue('Outside settings');
+    await page.evaluate(() => MaweHistory.performUndo());
+    await expect(page.locator('.speaker-manager-row')).toHaveCount(0);
     for (const slot of [6, 7, 8, 9]) await expect(page.locator(`[data-speaker-shortcut="${slot}"]`)).toBeHidden();
     for (let index = 0; index < 2; index++) {
       await page.locator('#speaker-new-name').fill('删除');
       await page.locator('#speaker-add').click();
     }
     await expect(page.locator('.speaker-manager-row')).toHaveCount(2);
+    await page.locator('#speaker-manager').screenshot({ path: info.outputPath('speaker-manager-zh.png') });
+    const colors = page.locator('[data-speaker-field="color"]');
+    expect(await colors.nth(0).inputValue()).not.toBe(await colors.nth(1).inputValue());
+    await expect(page.locator('.speaker-manager-actions button').first()).toBeDisabled();
     const [first, second] = await page.evaluate(() => MaweBoot.DATA.speakers.map(speaker => speaker.id));
     await page.locator('#speaker-palette-extended').check();
     await expect(page.locator('[data-speaker-shortcut="6"]')).toBeVisible();
@@ -82,6 +92,10 @@ test('speaker manager edits, binds and merges identities with atomic undo and sa
       await openSettingsPage(page, 'interface');
       await page.locator(`[data-editor-theme="${theme}"]`).click();
       await openSettingsPage(page, 'project-color');
+      const layout = await page.locator('#speaker-manager, .speaker-manager-row, .speaker-manager-slots, .speaker-manager-add')
+        .evaluateAll(nodes => nodes.map(node => ({ overflow: node.scrollWidth - node.clientWidth,
+          gap: parseFloat(getComputedStyle(node).gap) })));
+      expect(layout.every(({ overflow, gap }) => overflow <= 1 && gap >= 8), JSON.stringify(layout)).toBe(true);
       await page.locator('#speaker-manager').screenshot({ path: info.outputPath(`speaker-manager-narrow-${theme}.png`) });
     }
     expect(await page.evaluate(() => MaweProjectSave.saveCurrentProject({ silent: true }))).toBe(true);

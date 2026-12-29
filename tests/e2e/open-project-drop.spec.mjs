@@ -112,6 +112,7 @@ test('opening and serializing a legacy project writes v2 and preserves transcrip
     language: 'en',
     language_source: 'detected',
     split_mode: 'word',
+    asr_limits: { max_len: 23, max_words: 9 },
     timestamp_granularity: 'segment',
     future_optional_metadata: { producer: 'research-build' },
     segments: [{ start: 100, end: 1900, text: 'metadata' }],
@@ -132,6 +133,7 @@ test('opening and serializing a legacy project writes v2 and preserves transcrip
   expect(main.language_source).toBe('detected');
   expect(main.split_mode).toBe('word');
   expect(main.timestamp_granularity).toBe('segment');
+  expect(serialized.asr_limits).toEqual(project.asr_limits);
   expect(serialized.future_optional_metadata).toEqual({ producer: 'research-build' });
 });
 
@@ -455,4 +457,24 @@ test('can use a dropped project subtitle as an extension and preserve optional i
   expect(stripDerivedFrameFields(getExtensionTrack(roundTripped).segments[0].items)).toEqual([
     { text: '带字词时间码的副字幕', start: 100, end: 1900 },
   ]);
+});
+
+test('deferring media on a browser import does not show unconfirmed analysis', async ({ page }) => {
+  await page.goto(server.url);
+  await page.waitForFunction(() => window.MaweBoot?.DATA && window.MaweCoreState?.waveformEditor);
+  const incoming = {
+    media: 'missing.wav', browser_media_reference: { needs_relink: true },
+    segments: [{ start: 100, end: 1100, text: '保留文字' }],
+    waveform: { stale: true }, spectral: { stale: true }, loudness: { stale: true },
+  };
+  await dropFiles(page, [projectFileSpec('pending.mosp', incoming)]);
+  await expect(page.locator('#json-name')).toHaveText('pending.mosp');
+  await page.locator('#project-media-later').click();
+  await expect(page.locator('#project-media-modal')).not.toHaveClass(/show/);
+  const status = await page.evaluate(() => {
+    const data = MaweBoot.DATA;
+    return [data.browser_media_reference?.needs_relink, Boolean(data.waveform || data.spectral || data.loudness),
+      AsrEditorUtils.getMainTrack(data).segments[0].text];
+  });
+  expect(status).toEqual([true, false, '保留文字']);
 });

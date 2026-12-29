@@ -2,7 +2,14 @@
 
 按任务找到正文。主题 ID 是通用引用入口；正文路径可以迁移，ID 保持稳定。分类与维护见[文档约定](README.md#doc-policy)。
 
+[2.0 单句 ASS 样式引用草案](plans/CUE_STYLE_REFERENCES.md)
+
 ## 用户指南
+
+<a name="user-windows-dependencies"></a>
+### Windows 运行依赖
+
+[打开正文](user/WINDOWS_DEPENDENCIES.md)
 
 <a name="user-alignment-features"></a>
 ### 文稿、时间码与口播工具：当前差异和演进建议
@@ -19,10 +26,15 @@
 
 [MAW 命令行与自动化](user/CLI.md)
 
-<a name="user-mcp"></a>
-### 用户 MCP 指南（规划中）
+<a name="user-external-ai"></a>
+### 编辑器外部 AI 协作
 
-[查看接入状态](user/CLI.md#maw-mcp)
+[本机配对、发送任务与核对建议](user/EXTERNAL_AI.md)
+
+<a name="user-mcp"></a>
+### 用户 MCP 指南
+
+[配置本机客户端、连接窗口和核对结果](user/CLI.md#maw-mcp)
 
 <a name="user-editor"></a>
 ### MAWE 编辑器指南
@@ -87,6 +99,11 @@
 [打开正文](user/WORKFLOW.md)
 
 ## 工程说明
+
+<a name="engineering-editor-agent"></a>
+### 编辑器外部 AI 协议
+
+[窗口授权、命令与批次回执](engineering/EDITOR_AGENT_PROTOCOL.md)
 
 <a name="engineering-pr-tracker"></a>
 ### 用一个 Issue 跟踪开放 PR

@@ -44,6 +44,35 @@ function savedColorGroup(project, segment) {
   return project.subtitle_groups.color.find(group => group.id === segment.color_group_id);
 }
 
+test('sticker modal drag, Escape and backdrop preserve the current sticker and restore focus', async ({ page }) => {
+  await page.goto(server.url);
+  const sticker = { name: 'keep', filename: 'keep.png', rel: 'keep.png' };
+  await dropProject(page, { segments: [{ id: 'a', start: 0, end: 900, text: 'main cue', sticker }] });
+  const entry = page.locator('#command-palette-open');
+  await entry.focus();
+  await page.evaluate(s => {
+    MaweBoot.STICKERS.push(s);
+    MaweStickerPicker.openStickerPicker([0], false);
+  }, sticker);
+  const modal = page.locator('#sticker-modal');
+  await expect(page.locator('#sticker-filter')).toBeFocused();
+  const box = await page.locator('#sticker-modal-title').boundingBox();
+  await page.mouse.move(box.x + 4, box.y + 5);
+  await page.mouse.down();
+  await page.mouse.move(4, 4, { steps: 5 });
+  await page.mouse.up();
+  await expect(modal).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(modal).toBeHidden();
+  await expect(entry).toBeFocused();
+  await page.evaluate(() => MaweStickerPicker.openStickerPreview(0));
+  await expect(page.locator('#sticker-preview-close')).toBeFocused();
+  await page.mouse.click(4, 4);
+  await expect(page.locator('#sticker-preview-modal')).toBeHidden();
+  await expect(entry).toBeFocused();
+  expect(await page.evaluate(() => MaweBoot.DATA.tracks[0].segments[0].sticker_group_id)).toBeTruthy();
+});
+
 for (const target of ['main', 'overlay']) test(`clears ${target} stickers through the picker without affecting the other track`, async ({ page }) => {
   const pageErrors = [];
   page.on('pageerror', error => pageErrors.push(String(error)));
@@ -1167,9 +1196,8 @@ test('assigns colors and disabled state to overlay cues with main-track parity',
   await expect(page.locator('#ctxmenu .item', { hasText: '分配表情包…' })).toBeVisible();
   await expect(page.locator('#ctxmenu .item', { hasText: '转为主字幕' })).toBeVisible();
   await expect(page.locator('#ctxmenu .item', { hasText: '转为主字幕' })).toHaveClass(/disabled/);
-  // 色块在颜色行第二个子容器中；选择器不依赖 tooltip 转存/翻译的属性。
   await page.locator('#ctxmenu .item', { hasText: '标记颜色' })
-    .locator(':scope > div').nth(1).locator(':scope > span').first().click();
+    .locator('.speaker-context-swatches button').first().click();
   const firstPalette = await page.evaluate(() => MaweColors.COLOR_PALETTE[0].name);
   await expect.poll(() => page.evaluate(() => AsrEditorUtils.getSubtitleGroupValue(MaweBoot.DATA, AsrEditorUtils.getOverlayTrack(MaweBoot.DATA).segments[0], 'color')?.name)).toBe(firstPalette);
   await page.locator('.overlay-track-cue').click();

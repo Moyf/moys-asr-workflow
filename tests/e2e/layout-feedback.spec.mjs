@@ -157,6 +157,7 @@ test('shows the installed OCR settings hint and highlights video drops', async (
   await page.locator('#settingsButton').click();
   await page.locator('[data-settings-tab="runtime"]').click();
   await expect(page.locator('[data-settings-tab="runtime"]')).toHaveAttribute('aria-selected', 'true');
+  await page.locator('#ocrSettingsSection > summary').click();
   await page.locator('#ocrRuntimeHint .runtime-path-link').click();
   await expect.poll(() => page.evaluate(() => window.__openedRuntimeFolder)).toEqual({ kind: 'ocr-runtime' });
 });

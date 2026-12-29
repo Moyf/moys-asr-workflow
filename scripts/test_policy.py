@@ -10,14 +10,34 @@ WINDOWS_FFMPEG_TESTS = (
     "tests.test_ffmpeg.FfmpegResolverTests.test_windows_scripts_are_not_accepted_as_ffmpeg_executables",
 )
 WINDOWS_RUNTIME_SKIP_REASONS = {
+    "test_jev_eval.JevEvalTests.test_dpapi_storage_is_provider_scoped": "Windows DPAPI required",
+    "test_jev_eval.JevEvalTests.test_local_key_use_requires_matching_provider_session_and_success": "Windows DPAPI required",
+    "test_editor_webview.EditorWebviewTests.test_blank_editor_uses_windowed_python_and_no_console_fallback":
+        "Windows console handling",
     "test_runtime_pathwin.Win32RealApiSmokeTests.test_existing_temp_dir_converts_and_points_to_same_dir":
         "真实 Windows API 冒烟",
+    "test_editor_recovery_drafts.RecoveryDraftTests.test_new_directory_does_not_inherit_read_access_from_its_parent":
+        "Windows inherited DACLs",
     **dict.fromkeys((
         "test_runtime_winsecurity.WindowsSecurityIntegrationTests.test_atomic_private_creation_and_reuse",
         "test_runtime_winsecurity.WindowsSecurityIntegrationTests.test_existing_world_writable_root_is_not_adopted_or_repaired",
         "test_runtime_winsecurity.WindowsSecurityIntegrationTests.test_inherit_only_write_grants_cannot_make_child_executables_public",
         "test_runtime_winsecurity.WindowsSecurityIntegrationTests.test_token_identity_is_independent_of_environment",
     ), "Actual Windows token and ACL APIs"),
+}
+WINDOWS_PROTOCOL_SKIP_REASONS = {
+    **dict.fromkeys((
+        "test_protocol_uri.EditorProtocolInboxTests.test_cold_start_keeps_project_in_inbox_until_consumed",
+        "test_protocol_uri.EditorProtocolInboxTests.test_cold_start_does_not_publish_a_lease_before_browser_opens",
+        "test_protocol_uri.EditorProtocolInboxTests.test_warm_start_reuses_inbox_and_preserves_pending_request",
+        "test_protocol_uri.EditorProtocolInboxTests.test_editor_exit_waits_until_dispatch_releases_the_lock",
+        "test_protocol_uri.EditorProtocolInboxTests.test_dispatch_removes_its_orphaned_inbox",
+        "test_protocol_uri.EditorProtocolInboxTests.test_peek_reclaims_an_expired_request_without_retiring_the_editor",
+        "test_protocol_uri.EditorProtocolInboxTests.test_normal_editor_registration_waits_past_the_dispatch_deadline",
+        "test_protocol_uri.EditorProtocolInboxTests.test_dispatch_retries_cold_start_if_editor_exits_during_publish",
+    ), "Windows file locks"),
+    "test_local_editor_server.LocalEditorServerTests.test_protocol_link_requires_same_origin_token_and_pending_request":
+        "Windows protocol paths and file locks",
 }
 MEDIA_MODULES = {"test_ffprobe_failure_integration", "test_gap_removed_audio_export", "test_gap_removed_video_compatibility",
                  "test_media_cache", "test_quapeaks_generation",
@@ -86,9 +106,12 @@ def allowed_platform_skip(test_id: str, reason: str) -> bool:
                                 "test_process_tree_posix.RealPosixGroupTests.test_exited_root_sigterm_ignoring_child_is_reclaimed"}
                 and reason == "POSIX process groups require a POSIX host")
     return ((identity, reason) in WINDOWS_RUNTIME_SKIP_REASONS.items()
+            or (identity, reason) in WINDOWS_PROTOCOL_SKIP_REASONS.items()
             or identity in {name.removeprefix("tests.") for name in WINDOWS_FFMPEG_TESTS} and reason == "Windows PATHEXT resolution"
             or identity == "test_gui_web.GuiWebBridgeTests.test_open_output_folder_uses_startfile_on_windows"
             and reason == "os.startfile 仅 Windows 可用；os.name 补丁会让 pathlib 选择 WindowsPath"
+            or identity == "test_packaging_contract.PackagingContractTests.test_windows_zip_preserves_non_ascii_filenames_for_standard_extractors"
+            and reason == "Windows archive build"
             or identity == "test_local_log.DefaultLogDirectoryTests.test_uses_localappdata_namespace"
             and reason == "LOCALAPPDATA 变量仅为 Windows 语义"
             or identity == "test_term_extract_fixture_paths.FixturePathTests.test_real_short_path_fixture_reaches_publication_failure_injections"

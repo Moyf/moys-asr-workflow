@@ -4,12 +4,16 @@
 
 from __future__ import annotations
 
+import errno
 import json
 import os
 import re
+import shutil
 import tempfile
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from enum import StrEnum
+from hashlib import file_digest
 from pathlib import Path
 
 from maw.file_errors import file_write_operation
@@ -20,6 +24,17 @@ from maw.track_output import select_export_tracks
 from maw.project_boundary import import_project
 from maw.project_preview import JsonDict, JsonValue
 from maw.speaker_export import labelled_export_text
+
+
+ARTIFACT_PAIR_PARTIAL_PUBLISH = "自动对齐产物已部分发布"
+
+
+class OutputMode(StrEnum):
+    """Output format shared by post-processing and standalone workers."""
+
+    JSON = "json"
+    SRT = "srt"
+    BOTH = "both"
 
 
 @dataclass(frozen=True, slots=True)
@@ -39,6 +54,30 @@ class SubtitleArtifact:
     # Validated translation before track composition; carried between pipeline
     # steps in memory, never serialized as a second project source of truth.
     translation_project: JsonDict | None = None
+    # Bounded, host-only completion data. Never part of MOSP or the manifest.
+    ai_receipt: Mapping[str, object] | None = None
+    # Bind final composition to the source read before translation. Memory only.
+    translation_source_digest: str | None = field(default=None, repr=False, compare=False)
+
+
+class SourceChangedError(ValueError):
+    """A changed input is no longer safe to publish, even as a skipped step."""
+
+
+def source_digest(path: Path) -> str:
+    with path.open("rb") as stream:
+        return file_digest(stream, "sha256").hexdigest()
+
+
+def verify_source(path: Path, expected: str | None) -> None:
+    if expected is None:
+        return
+    try:
+        if source_digest(path) == expected:
+            return
+    except OSError as error:
+        raise SourceChangedError("源文件已不可读取，未写出结果。") from error
+    raise SourceChangedError("源文件在处理期间发生变化，未写出结果。")
 
 
 @dataclass(frozen=True, slots=True)
@@ -77,6 +116,7 @@ def read_srt(path: Path, *, strict: bool = False) -> JsonDict:
     segments: list[JsonValue] = []
     overlay_segments: list[JsonValue] = []
     previous_start = 0
+    main_end = overlay_end = 0
     stripped = text.strip()
     blocks = re.split(r"\r?\n\s*\r?\n", stripped) if stripped else []
     for cue_index, block in enumerate(blocks, 1):
@@ -95,13 +135,17 @@ def read_srt(path: Path, *, strict: bool = False) -> JsonDict:
         end = _parse_srt_time(right_parts[0], source, cue_index)
         if start < previous_start or end <= start:
             raise PostprocessFileError(source, f"cue {cue_index} has overlapping or invalid timing")
-        if strict and not _fits_track(segments, start, end):
-            raise PostprocessFileError(source, f"cue {cue_index} has overlapping timing")
         cue = {"start": start, "end": end, "text": "\n".join(lines[timing_index + 1 :]).strip()}
-        if _fits_track(segments, start, end):
+        # Starts are ordered and each track is non-overlapping, so only its
+        # last accepted end can conflict with the incoming interval.
+        if start >= main_end:
             segments.append(cue)
-        elif _fits_track(overlay_segments, start, end):
+            main_end = end
+        elif strict:
+            raise PostprocessFileError(source, f"cue {cue_index} has overlapping timing")
+        elif start >= overlay_end:
             overlay_segments.append(cue)
+            overlay_end = end
         else:
             raise PostprocessFileError(source, f"cue {cue_index} cannot fit into the main and overlay tracks")
         previous_start = start
@@ -119,16 +163,6 @@ def read_srt(path: Path, *, strict: bool = False) -> JsonDict:
     return normalize_project(project)
 
 
-def _fits_track(segments: list[JsonValue], start: int, end: int) -> bool:
-    """Return whether a positive cue range fits without overlapping a track."""
-    return all(
-        not isinstance(segment, dict)
-        or end <= int(segment.get("start", 0))
-        or start >= int(segment.get("end", 0))
-        for segment in segments
-    )
-
-
 def write_artifacts(
     project: JsonDict,
     *,
@@ -144,8 +178,11 @@ def write_artifacts(
     comparison_source: Mapping[str, object] | None = None,
     comparison_rows: list[Mapping[str, object]] | None = None,
     comparison_translation: Mapping[str, object] | None = None,
+    reviewed_translation: bool = False,
     bilingual_line_order: str = "",
     srt_project: JsonDict | None = None,
+    expected_source_digest: str | None = None,
+    grouped_pair: bool = False,
 ) -> SubtitleArtifact:
     normalized = normalize_project(project)
     raw_media = normalized.get("media")
@@ -159,24 +196,36 @@ def write_artifacts(
     if base is None:
         raise PostprocessFileError(Path("."), "an input project or SRT is required")
     output_directory = output_directory.expanduser().resolve() if output_directory is not None else None
-    project_path = _available_output(base, operation, base.suffix if source_project_path else ".mosp", output_directory=output_directory) if write_project else None
-    srt_path = _available_output(base, operation, ".srt", output_directory=output_directory) if write_srt else None
+    project_suffix = base.suffix if source_project_path else ".mosp"
+    if grouped_pair and write_project and write_srt:
+        project_path, srt_path = _available_output_pair(base, operation, project_suffix, output_directory=output_directory)
+    else:
+        project_path = _available_output(base, operation, project_suffix, output_directory=output_directory) if write_project else None
+        srt_path = _available_output(base, operation, ".srt", output_directory=output_directory) if write_srt else None
     comparison_path = _available_output(base, f"{operation}-comparison", ".html", output_directory=output_directory) if comparison_source is not None else None
     comparison_html = None
     if comparison_source is not None:
         from maw.postprocess_comparison import comparison_data, render_comparison
-        comparison_html = render_comparison(comparison_data(comparison_source, normalized, operation, comparison_rows or [], translation=comparison_translation, line_order=bilingual_line_order, download_name=f"{base.stem}.核对后.mosp"))
+        comparison_html = render_comparison(comparison_data(comparison_source, normalized, operation, comparison_rows or [], translation=comparison_translation, reviewed_translation=reviewed_translation, line_order=bilingual_line_order, download_name=f"{base.stem}.核对后.mosp"))
     srt_content = None
     if srt_path is not None:
         export_project = normalize_project(srt_project) if srt_project is not None else normalized
         srt_content = _render_normalized_srt(export_project, mode="main")
+    project_content = None
     if project_path is not None:
         from maw.project_io import rebase_project_media, serialize_normalized_mosp
 
         portable = rebase_project_media(normalized, project_path, source_project_path=base)
-        _atomic_write(project_path, serialize_normalized_mosp(portable))
-    if srt_path is not None:
-        _atomic_write(srt_path, srt_content)
+        project_content = serialize_normalized_mosp(portable)
+    # Rendering/serialization may take time. Verify just before the first write.
+    verify_source(base, expected_source_digest)
+    if grouped_pair and project_path is not None and srt_path is not None:
+        _publish_artifact_pair(((project_path, project_content), (srt_path, srt_content)))
+    else:
+        if project_path is not None:
+            _atomic_write(project_path, project_content)
+        if srt_path is not None:
+            _atomic_write(srt_path, srt_content)
     if comparison_path is not None and comparison_html is not None:
         _atomic_write(comparison_path, comparison_html)
     return SubtitleArtifact(
@@ -188,6 +237,10 @@ def write_artifacts(
         stats=stats,
         comparison_path=comparison_path,
     )
+
+
+def srt_cue_text(text: str) -> str:
+    return re.sub(r"\r?\n\s*\r?\n+", "\n", text.strip())
 
 
 def render_srt(project: JsonDict, *, mode: str = "main") -> str:
@@ -214,8 +267,7 @@ def _render_normalized_srt(project: JsonDict, *, mode: str) -> str:
         end = segment.get("end")
         text = segment.get("text")
         if type(start) is int and type(end) is int and isinstance(text, str) and text.strip():
-            safe_text = re.sub(r"\r?\n\s*\r?\n+", "\n", text.strip())
-            safe_text = labelled_export_text(project, segment, safe_text)
+            safe_text = labelled_export_text(project, segment, srt_cue_text(text))
             blocks.append(f"{output_index}\n{_format_srt_time(start)} --> {_format_srt_time(end)}\n{safe_text}\n")
     return "\n".join(blocks)
 
@@ -263,6 +315,64 @@ def _available_output(source: Path, operation: str, suffix: str, *, output_direc
         candidate = directory / f"{source.stem}.{safe_operation}-{counter}{suffix}"
         counter += 1
     return candidate.resolve()
+
+
+def _available_output_pair(
+    source: Path, operation: str, project_suffix: str, *, output_directory: Path | None,
+) -> tuple[Path, Path]:
+    directory = (output_directory or source.parent).resolve()
+    prefix = f"{source.stem}.{_operation_file_token(operation)}"
+    counter = 1
+    while True:
+        stem = prefix if counter == 1 else f"{prefix}-{counter}"
+        pair = (directory / f"{stem}{project_suffix}", directory / f"{stem}.srt")
+        if not any(path.exists() or path.is_symlink() for path in pair):
+            return pair
+        counter += 1
+
+
+@file_write_operation
+def _publish_artifact_pair(entries: tuple[tuple[Path, str], tuple[Path, str]]) -> None:
+    directory = entries[0][0].parent
+    directory.mkdir(parents=True, exist_ok=True)
+    # Staging uses normal per-file atomic writes, including the existing SRT
+    # encoding. A failed second write cannot leave a published first artifact.
+    with tempfile.TemporaryDirectory(prefix=".maw-alignment-", dir=directory, ignore_cleanup_errors=True) as scratch:
+        staged = []
+        for index, (target, text) in enumerate(entries):
+            stage = Path(scratch) / f"part-{index}{target.suffix}"
+            _atomic_write(stage, text)
+            staged.append((stage, target))
+
+        published: list[Path] = []
+        try:
+            for stage, target in staged:
+                try:
+                    # Atomic and no-clobber on NTFS/Unix. Never overwrite an
+                    # output created after the name-availability check.
+                    os.link(stage, target)
+                    published.append(target)
+                except OSError as error:
+                    unsupported = {errno.EPERM, errno.EACCES, errno.EXDEV, errno.ENOSYS, errno.EINVAL, errno.ENOTSUP}
+                    if error.errno not in unsupported:
+                        raise
+                    # FAT/exFAT and other filesystems may lack hard links.
+                    # Exclusive create never overwrites a preexisting file.
+                    with stage.open("rb") as source, target.open("xb") as output:
+                        published.append(target)
+                        shutil.copyfileobj(source, output, length=1024 * 1024)
+                        output.flush()
+        except OSError as error:
+            if published:
+                # Never unlink a public path to roll back: another process can
+                # replace it between any identity check and the unlink. Leave
+                # public files untouched, clean only private staging, and do
+                # not offer automatic retry when it could create duplicates.
+                raise OSError(
+                    f"{ARTIFACT_PAIR_PARTIAL_PUBLISH}：请先检查可能不完整的生成文件"
+                    f"（{', '.join(path.name for path in published)}），原转写仍可打开。"
+                ) from error
+            raise
 
 
 def _operation_file_token(operation: str, *, lang: str | None = None) -> str:

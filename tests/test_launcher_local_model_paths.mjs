@@ -22,7 +22,10 @@ function fixture() {
     });
     return controls.get(id);
   };
-  const state = {localModelId: '', localModelPaths: {}};
+  const state = {
+    config: {providers: [{id: 'local', models: MODELS}]},
+    localModelId: '', localModelPaths: {},
+  };
   const context = vm.createContext({
     $,
     state,
@@ -103,8 +106,7 @@ function clearPathFixture() {
   const context = vm.createContext({
     state,
     $: id => id === 'clearLocalModelPath' ? {addEventListener: (_event, fn) => { handler = fn; }} : path,
-    selectedModel: () => selected,
-    isLocalProvider: () => true,
+    managedLocalModel: () => selected,
     setError() {}, setStatus() {}, t: key => key,
     savePrefsNow: () => new Promise(resolve => { finishSave = resolve; }),
     refreshLocalModels: async () => {},
@@ -146,4 +148,34 @@ test('a failed clear does not overwrite a newer edit to the same model', async (
   await pending;
   assert.equal(ui.state.localModelPaths['qwen3-asr-local'], '/models/new-qwen');
   assert.equal(ui.path.value, '/models/new-qwen');
+});
+
+test('download cancellation carries the exact task identity for each kind', async () => {
+  const {context} = fixture();
+  const calls = [];
+  context.planJob = null;
+  context.clearTimeout = () => {};
+  context.bridge = async (method, payload) => {
+    if (method.startsWith('cancel_')) {
+      calls.push([method, payload.taskId]);
+      return {ok: true, cancelling: true};
+    }
+    return {ok: true, taskId: 'id:' + method};
+  };
+  for (const [kind, start, stop] of [
+    ['model', 'prepare_local_model', 'cancel_local_model'],
+    ['alignment', 'prepare_alignment_model', 'cancel_alignment_model'],
+    ['runtime', 'install_local_runtime', 'cancel_local_runtime'],
+    ['ocr', 'install_ocr_runtime', 'cancel_ocr_runtime'],
+  ]) {
+    Object.assign(context, {kind, start, stop});
+    vm.runInContext('submitDownload(kind, start, {})', context);
+    await vm.runInContext('stopDownload(kind, stop, () => {})', context);
+  }
+  assert.deepEqual(calls, [
+    ['cancel_local_model', 'id:prepare_local_model'],
+    ['cancel_alignment_model', 'id:prepare_alignment_model'],
+    ['cancel_local_runtime', 'id:install_local_runtime'],
+    ['cancel_ocr_runtime', 'id:install_ocr_runtime'],
+  ]);
 });

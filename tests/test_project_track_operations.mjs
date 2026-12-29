@@ -14,7 +14,7 @@ function rejects(raw, path) {
   assert.deepEqual(raw, before);
 }
 
-const utilsModule = async name => import(`data:text/javascript;base64,${Buffer.from(readFileSync(new URL(`../web/shared/utils/${name}.js`, import.meta.url), 'utf8')).toString('base64')}`);
+const utilsModule = async name => import(new URL(`../web/shared/utils/${name}.js`, import.meta.url));
 const dependencies = { ...model, cloneJsonValue: json, stableId: value => typeof value === 'string' ? value.trim() : '' };
 const subtitle = (await utilsModule('multi-subtitle')).createUtilsModule(dependencies);
 const history = (await utilsModule('history')).createUtilsModule(dependencies);

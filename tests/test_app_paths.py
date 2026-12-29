@@ -20,7 +20,7 @@ class AppPathsTests(unittest.TestCase):
             ):
                 root = app_paths.default_app_data_root()
 
-                self.assertEqual(root, local_app_data / "MAW")
+                self.assertEqual(root, local_app_data / "MAW-Starlight")
                 self.assertEqual(app_paths.default_log_directory(), root / "logs")
                 self.assertEqual(app_paths.default_server_settings_path(), root / "server-editor-settings.json")
 
@@ -30,7 +30,7 @@ class AppPathsTests(unittest.TestCase):
         ), mock.patch.dict(os.environ, {"MAW_APP_DATA_ROOT": ""}, clear=True):
             self.assertEqual(
                 app_paths.default_app_data_root(),
-                Path("/Users/test-user") / "Library" / "Application Support" / "MAW",
+                Path("/Users/test-user") / "Library" / "Application Support" / "MAW-Starlight",
             )
 
     def test_linux_user_data_root_uses_xdg_data_home(self) -> None:
@@ -39,7 +39,7 @@ class AppPathsTests(unittest.TestCase):
             {"XDG_DATA_HOME": temp_dir, "MAW_APP_DATA_ROOT": ""},
             clear=True,
         ):
-            self.assertEqual(app_paths.default_app_data_root(), Path(temp_dir) / "MAW")
+            self.assertEqual(app_paths.default_app_data_root(), Path(temp_dir) / "MAW-Starlight")
 
     def test_source_env_stays_at_repository_root(self) -> None:
         with mock.patch.object(app_paths.sys, "frozen", False, create=True), mock.patch.dict(
@@ -75,22 +75,9 @@ class AppPathsTests(unittest.TestCase):
                 {"LOCALAPPDATA": str(local_app_data), "MAW_ENV_FILE": ""},
                 clear=True,
             ):
-                self.assertEqual(app_paths.default_env_path(), (local_app_data / "MAW" / ".env").resolve())
+                self.assertEqual(app_paths.default_env_path(), (local_app_data / "MAW-Starlight" / ".env").resolve())
                 os.environ["MAW_ENV_FILE"] = str(override)
                 self.assertEqual(app_paths.default_env_path(), override.resolve())
-
-    def test_legacy_server_settings_path_keeps_old_namespace_for_fallback(self) -> None:
-        with tempfile.TemporaryDirectory() as temp_dir:
-            local_app_data = Path(temp_dir) / "LocalAppData"
-            with mock.patch.object(app_paths.sys, "platform", "win32"), mock.patch.dict(
-                os.environ,
-                {"LOCALAPPDATA": str(local_app_data), "MAW_APP_DATA_ROOT": ""},
-                clear=True,
-            ):
-                self.assertEqual(
-                    app_paths.legacy_server_settings_path(),
-                    local_app_data / "Moy" / "moys-asr-workflow" / "server-editor-settings.json",
-                )
 
 
 if __name__ == "__main__":

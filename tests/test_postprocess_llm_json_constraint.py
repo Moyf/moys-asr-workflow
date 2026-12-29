@@ -99,6 +99,33 @@ class JsonConstraintDowngradeTests(unittest.TestCase):
     def tearDown(self) -> None:
         _json_constraint_support.clear()
 
+    def test_combo_unconstrained_does_not_change_other_tools_endpoint_cache(self) -> None:
+        from maw.postprocess_combo import Options, run_batch
+        settings = _make_settings()
+        formats = []
+        def once(_settings, _prompt, cues, **kwargs):
+            formats.append(kwargs["json_format"])
+            if kwargs["json_format"] is None:
+                atom = cues[0]["atoms"][0]
+                return _completion_body(json.dumps({"end_ids": [atom["id"]]}))
+            return _completion_body(_NEEDLE_PROTOCOL)
+        with mock.patch("maw.postprocess_llm._request_completion_once", side_effect=once):
+            complete_subtitle_groups(settings, "Return JSON.", [{"id": "c0001", "text": "原文"}])
+            result = run_batch([{"id": "a", "start": 0, "end": 1000, "text": "字幕"}], Options(resegment=True), settings)
+            self.assertEqual(result.requests, 1)
+            self.assertTrue(json_constraint_supported(settings))
+            complete_subtitle_groups(settings, "Return JSON.", [{"id": "c0001", "text": "原文"}])
+        self.assertEqual(len(formats), 3)
+        self.assertEqual([fmt.get("type") if fmt else None for fmt in formats], ["json_object", None, "json_object"])
+
+    def test_unconstrained_request_does_not_mark_unknown_endpoint(self) -> None:
+        from maw.postprocess_llm import _request_completion
+        settings = _make_settings()
+        with mock.patch("maw.postprocess_llm._request_completion_once", return_value=_completion_body("{}")) as once:
+            _request_completion(settings, "test", [], on_delta=None, use_json_format=False)
+        self.assertEqual(once.call_count, 1)
+        self.assertIsNone(json_constraint_supported(settings))
+
     def test_rejected_json_object_falls_back_to_schema_then_prompt(self) -> None:
         settings = _make_settings()
         payloads: list[dict] = []

@@ -97,16 +97,14 @@ test('智能合并经过真实合并命令、AI 回写并可撤销', async ({ pa
   await page.evaluate(() => MaweContextMenus.showContextMenu(100, 100, 0));
   await page.locator('.ctxmenu-submenu.ai-actions').hover();
   await page.locator('.ctxmenu-submenu.ai-actions').getByRole('button', { name: 'AI 智能合并…' }).click();
-  expect(await page.evaluate(() => AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments.length)).toBe(1);
+  expect(await page.evaluate(() => AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments.length)).toBe(2);
   await expect.poll(() => submitted?.kind).toBe('ai-smart-merge');
   await openSuggestions(page);
   await page.locator('#ai-preview-dialog').screenshot({ path: test.info().outputPath('ai-suggestion.png') });
-  expect(await page.evaluate(() => AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments[0].text)).toBe(submitted.payload.mergedText);
+  expect(await page.evaluate(() => AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments.map(c => c.text))).toEqual(['can', 'not']);
   await page.locator('#ai-preview-apply').click();
   await expect.poll(() => page.evaluate(() => AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments[0].text)).toBe('cannot');
   expect(await page.evaluate(() => AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments.length)).toBe(1);
-  await page.evaluate(() => MaweHistory.performUndo());
-  expect(await page.evaluate(() => AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments[0].text)).toBe(submitted.payload.mergedText);
   await page.evaluate(() => MaweHistory.performUndo());
   expect(await page.evaluate(() => AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments.map(segment => segment.text))).toEqual(['can', 'not']);
 });
@@ -137,7 +135,7 @@ test('智能合并遵守不同说话人不可合并的规则', async ({ page }) 
   expect(requested).toBe(false);
 });
 
-test('后台拆句保留行内编辑焦点，显式应用后保留后方字幕的人工输入', async ({ page }) => {
+test('后台拆句保留行内编辑焦点，显式应用后保留后方字幕的人工输入', async ({ page }, testInfo) => {
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
   await disableOnboarding(page);
@@ -162,6 +160,16 @@ test('后台拆句保留行内编辑焦点，显式应用后保留后方字幕�
   await page.locator('.ctxmenu-submenu.ai-actions').hover();
   await page.locator('.ctxmenu-submenu.ai-actions').getByRole('button', { name: 'AI 拆分建议…' }).click();
   const target = page.locator('.cue[data-idx="1"] .text');
+  await expect(page.locator('#ai-task-progress')).toBeVisible();
+  await expect(page.locator('#recovery-draft-banner')).toBeVisible();
+  const gaps = await page.evaluate(() => {
+    const banner = document.querySelector('#recovery-draft-banner').getBoundingClientRect();
+    const progress = document.querySelector('#ai-task-progress').getBoundingClientRect();
+    const moy = document.querySelector('#moy-assistant').getBoundingClientRect();
+    return [Math.max(progress.left - banner.right, progress.top - banner.bottom), moy.left - progress.right];
+  });
+  expect(Math.min(...gaps)).toBeGreaterThanOrEqual(8);
+  await page.screenshot({ path: testInfo.outputPath('unbound-ai-progress.png'), animations: 'disabled' });
   await target.dblclick();
   await target.fill('manually revised B');
   release();
@@ -556,6 +564,37 @@ test('自定义提示词的中英文说明都披露请求发送范围', async ({
     await expect(page.locator('#ai-prompts-modal')).toBeVisible();
     await expect(page.locator('#ai-prompts-modal')).toContainText(notice);
   }
+});
+
+test('prompt dismissal protects unsaved edits and returns to the opener', async ({ page }, info) => {
+  await disableOnboarding(page);
+  await page.goto(server.url);
+  await page.waitForFunction(() => Boolean(window.MaweAiTextTasks));
+  const entry = page.locator('#command-palette-open');
+  const panel = page.locator('#ai-prompts-modal');
+  await entry.focus();
+  await page.evaluate(() => MaweAiTextTasks.openPromptsModal());
+  const input = panel.locator('#ai-prompt-bold');
+  await expect(input).toBeFocused();
+  await input.fill('尚未保存');
+  const prompts = [];
+  page.on('dialog', async dialog => {
+    prompts.push(dialog.message());
+    if (prompts.length === 1) await dialog.dismiss();
+    else await dialog.accept();
+  });
+  await page.mouse.click(4, 4);
+  await expect(panel).toBeVisible();
+  await expect(input).toHaveValue('尚未保存');
+  await panel.screenshot({ path: info.outputPath('prompt-close.png') });
+  await panel.locator('#ai-prompts-close').click();
+  await expect(panel).toBeHidden();
+  await expect(entry).toBeFocused();
+  await page.evaluate(() => MaweAiTextTasks.openPromptsModal());
+  await expect(input).toHaveValue('');
+  await page.keyboard.press('Escape');
+  await expect(panel).toBeHidden();
+  expect(prompts).toEqual(['放弃未保存的提示词修改？', '放弃未保存的提示词修改？']);
 });
 
 test('submitting cancellation failure keeps the original task recoverable', async ({ page }) => {

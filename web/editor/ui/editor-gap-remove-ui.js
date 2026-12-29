@@ -1,9 +1,11 @@
+import { writeEditorPreference } from '../boot/editor-preferences.js';
 import { MawePreviewAudio } from '../media/editor-preview-audio.js';
 import { editorDialogs } from '../../shared/editor-dialogs.js';
 import { AsrGapRemoveCore } from '../../shared/gap-remove-core.js';
 import { MaweBoot } from '../boot/editor-boot.js';
 import { MaweStickerPicker } from '../cues/editor-sticker-picker.js';
 import { MaweAudioProcessing } from '../media/editor-audio-processing.js';
+import { MawePlaybackLoop } from '../media/editor-playback-loop.js';
 import { MaweGapPlayback } from '../media/editor-gap-playback.js';
 import { MaweCoreState } from '../state/editor-core-state.js';
 import { MaweCuePanelState } from '../state/editor-cue-panel-state.js';
@@ -12,6 +14,7 @@ import { MaweSettings } from '../state/editor-settings.js';
 import { MaweDom } from './editor-dom.js';
 import { MaweFloatingPanel } from './editor-floating-panel.js';
 import { MaweGapRemoveData } from './editor-gap-remove-data.js';
+import { initEditorTextCut } from './editor-text-cut-ui.js';
 import { MaweHint } from './editor-hint.js';
 import { refreshAiCleanupReviewMuteButtons } from '../markers/editor-markers-panel.js';
 export let MaweGapRemoveUi;
@@ -25,6 +28,7 @@ export function initMaweGapRemoveUi() {
   // 装配器无参调用；宿主对象固定为当前页面 window。
   // 顶层 DOM 查询/监听随函数体在装配器调用位次执行，时机不变（G07 gate）。
   const global = window;
+  let refreshTextCuts = () => {};
 
 
 
@@ -227,6 +231,7 @@ export function initMaweGapRemoveUi() {
 
 
   function updateGapRemoveUi() {
+    refreshTextCuts();
     if (MaweDom.gapRemoveScanButton) MaweDom.gapRemoveScanButton.disabled = !MaweMediaPlayback.hasLoadedMedia();
     const state = MaweGapRemoveData.getGapRemoveData(false);
     const gaps = MaweGapRemoveData.getGapRemoveGaps();
@@ -306,11 +311,14 @@ export function initMaweGapRemoveUi() {
       disable_remaining_ms: previousState?.disable_remaining_ms,
       gaps: AsrGapRemoveCore.gapRangesFromProvenance(provenance),
     }, { provenance });
+    // Even an empty rescan can replace previous gaps. Keep Undo reachable.
+    MaweHint.clearMediaSuccessHint();
     MaweHint.flashHint(
       gaps.length
         ? `已移除 ${gaps.length} 段音量空隙，共 ${formatGapRemoveTotal(gapRemoveTotalMs(gaps))}`
         : '没有达到门限的音量空隙',
       gaps.length ? 'success' : 'invalid',
+      { position: 'bottom-right', passive: true },
     );
   }
 
@@ -636,7 +644,7 @@ export function initMaweGapRemoveUi() {
     MaweDom.gapRemoveAdvancedToggle.setAttribute('aria-expanded', open ? 'true' : 'false');
     if (persist) {
       try {
-        localStorage.setItem(MaweGapRemoveData.GAP_REMOVE_ADVANCED_OPEN_KEY, open ? '1' : '0');
+        writeEditorPreference(MaweGapRemoveData.GAP_REMOVE_ADVANCED_OPEN_KEY, open ? '1' : '0');
       } catch (_) {
         // file:// 隐私模式下 localStorage 可能被拒；折叠状态仅本次会话生效。
       }
@@ -669,7 +677,7 @@ export function initMaweGapRemoveUi() {
     MaweDom.gapRemoveDisableToggle.setAttribute('aria-expanded', open ? 'true' : 'false');
     if (persist) {
       try {
-        localStorage.setItem(MaweGapRemoveData.GAP_REMOVE_DISABLE_OPEN_KEY, open ? '1' : '0');
+        writeEditorPreference(MaweGapRemoveData.GAP_REMOVE_DISABLE_OPEN_KEY, open ? '1' : '0');
       } catch (_) {
         // file:// 隐私模式下 localStorage 可能被拒；折叠状态仅本次会话生效。
       }
@@ -711,7 +719,7 @@ export function initMaweGapRemoveUi() {
     MaweDom.gapRemovePanel.style.right = 'auto';
     if (persist) {
       try {
-        localStorage.setItem(MaweDom.GAP_REMOVE_PANEL_POSITION_KEY, JSON.stringify({ left: nextLeft, top: nextTop }));
+        writeEditorPreference(MaweDom.GAP_REMOVE_PANEL_POSITION_KEY, JSON.stringify({ left: nextLeft, top: nextTop }));
       } catch (_) {
         // file:// 隐私模式可能拒绝 localStorage；拖动本身仍保持可用。
       }
@@ -911,6 +919,16 @@ export function initMaweGapRemoveUi() {
     MaweHint.flashHint(`已填充并合并为 ${MaweGapRemoveUi.formatGapRemoveTotal(range.end - range.start)} 静音空隙`, 'success');
     return true;
   }
+
+  refreshTextCuts = initEditorTextCut({
+    getState: () => MaweGapRemoveData.getGapRemoveData(true),
+    commit(provenance, label) {
+      const state = MaweGapRemoveData.getGapRemoveData(true);
+      MaweHistory.pushGapRemoveUndo(label);
+      setGapRemoveData({ ...state, gaps: AsrGapRemoveCore.gapRangesFromProvenance(provenance) }, { provenance });
+      MawePlaybackLoop.update();
+    },
+  });
 
   MaweGapRemoveUi = Object.freeze({
     usesGapExport,

@@ -4,10 +4,12 @@
 
 from __future__ import annotations
 
+import os
 import ipaddress
 import json
 import re
 from collections.abc import Callable, Iterable, Mapping
+from contextvars import ContextVar
 from dataclasses import dataclass
 from threading import Event, Lock, Thread
 from typing import Final
@@ -16,11 +18,25 @@ from urllib.parse import urlparse
 import requests
 from requests.exceptions import HTTPError, JSONDecodeError, RequestException
 
+from maw import editor_ai_usage
 from maw.asr_errors import api_key_error_code
 from maw.project_preview import JsonValue
 
 
 DEFAULT_REASONING_MODE: Final[str] = "off"
+_completion_dispatch: ContextVar[Event | None] = ContextVar("completion_dispatch", default=None)
+
+
+class CompletionDispatch:
+    """Observe transport attempts in just this pipeline step, including retries."""
+
+    def __enter__(self) -> Event:
+        dispatched = Event()
+        self._token = _completion_dispatch.set(dispatched)
+        return dispatched
+
+    def __exit__(self, *_exc) -> None:
+        _completion_dispatch.reset(self._token)
 
 
 @dataclass(frozen=True, slots=True)
@@ -39,6 +55,11 @@ class LlmSettings:
     base_url: str
     model: str
     reasoning_mode: str = DEFAULT_REASONING_MODE
+
+    def matches_preview(self, payload: Mapping[str, object]) -> bool:
+        """A preview can reject stale settings, never override the saved endpoint."""
+        return (payload.get("expectedModel", self.model) == self.model
+                and payload.get("expectedBaseUrl", self.base_url) == self.base_url)
 
 
 @dataclass(frozen=True, slots=True)
@@ -247,6 +268,22 @@ def preset_by_id(provider_id: str) -> LlmProviderPreset:
     return next((preset for preset in PRESETS if preset.id == provider_id), PRESETS[0])
 
 
+def provider_values(values: Mapping[str, str], provider_id: str) -> dict[str, str]:
+    # 与 Launcher 的 _postprocess_values / postprocess_pipeline._llm_values
+    # 保持同一优先级：进程环境变量优先，其次 .env 文件，最后预设默认值。
+    preset = preset_by_id(provider_id)
+    prefix = preset.env_prefix
+    api_key = os.environ.get(f"{prefix}_API_KEY") or values.get(f"{prefix}_API_KEY", "")
+    if provider_id == "qwen" and not api_key:
+        api_key = os.environ.get("DASHSCOPE_API_KEY") or values.get("DASHSCOPE_API_KEY", "")
+    return {
+        "apiKey": api_key,
+        "baseUrl": os.environ.get(f"{prefix}_BASE_URL") or values.get(f"{prefix}_BASE_URL", "") or preset.base_url,
+        "model": os.environ.get(f"{prefix}_MODEL") or values.get(f"{prefix}_MODEL", "") or preset.model,
+        "reasoningMode": os.environ.get(f"{prefix}_REASONING_MODE") or values.get(f"{prefix}_REASONING_MODE", "") or DEFAULT_REASONING_MODE,
+    }
+
+
 def complete_subtitle_groups(
     settings: LlmSettings,
     system_prompt: str,
@@ -301,10 +338,10 @@ def complete_subtitle_groups(
                     "模型返回了空内容，无法解析 JSON。"
                     "这通常是推理模型（Qwen3、DeepSeek-R1 蒸馏等）与 JSON 输出约束冲突的已知问题"
                     "（LM Studio #1773）：请更换非推理模型，或在本地服务端关闭该模型的思考模式。"
-                    "已尝试过无约束重试。"
+                    "已尝试过无约束重试。", category="protocol",
                 ) from error
             raise LlmClientError(
-                f"LLM returned invalid JSON after retry: {error}"
+                f"LLM returned invalid JSON after retry: {error}", category="protocol",
             ) from error
         protocol_error = _response_protocol_error(parsed)
         if protocol_error is not None:
@@ -316,7 +353,7 @@ def complete_subtitle_groups(
             if isinstance(parsed, dict):
                 return parsed
             raise LlmClientError(
-                f"LLM response violates the JSON protocol after retry: {protocol_error}"
+                f"LLM response violates the JSON protocol after retry: {protocol_error}", category="protocol",
             )
         return parsed
     raise AssertionError("LLM response retry loop did not return or raise")
@@ -377,6 +414,7 @@ def _request_completion(
     return _unconstrained_completion(
         settings, system_prompt, cues, on_delta=on_delta,
         is_cancelled=is_cancelled, on_response=on_response,
+        record_capability=use_json_format is not False,
     )
 
 
@@ -400,8 +438,10 @@ def _unconstrained_completion(
     on_delta: LlmDelta | None,
     is_cancelled: Callable[[], bool] | None = None,
     on_response: LlmResponseObserver | None = None,
+    record_capability: bool = True,
 ) -> dict[str, JsonValue]:
-    _record_json_constraint_mode(settings, JSON_CONSTRAINT_NONE)
+    if record_capability:
+        _record_json_constraint_mode(settings, JSON_CONSTRAINT_NONE)
     if on_delta is not None:
         on_delta("reset", "")
     body = _request_completion_once(
@@ -450,6 +490,8 @@ def _request_completion_once(
     streaming = on_delta is not None
     if streaming:
         payload["stream"] = True
+        if editor_ai_usage.tracking() and connection_service(endpoint) in {"deepseek", "openai", "qwen"}:
+            payload["stream_options"] = {"include_usage": True}
         if _provider_family(settings) == "qwen":
             # DashScope can otherwise repeat the full accumulated content in
             # every chunk, which is not useful for a live text area.
@@ -544,7 +586,8 @@ def _request_completion_once(
             operation="completion",
         ) from error
     if not isinstance(body, dict):
-        raise LlmClientError("LLM response must be a JSON object")
+        raise LlmClientError("LLM response must be a JSON object", category="protocol")
+    editor_ai_usage.record_usage(settings, body.get("usage"))
     return body
 
 
@@ -710,10 +753,15 @@ def _post_completion_request(
     streaming: bool,
     is_cancelled: Callable[[], bool] | None,
 ) -> _CompletionResponseLease:
+    # Capture on the calling thread; cancellable sends run on a worker.
+    dispatched = _completion_dispatch.get()
+
     def post() -> _CompletionResponseLease:
         _raise_if_cancelled(is_cancelled)
         session = requests.Session()
         try:
+            if dispatched is not None:
+                dispatched.set()
             response = session.post(
                 endpoint,
                 headers=dict(headers),
@@ -1131,6 +1179,7 @@ def _read_stream_response(
         raise AssertionError("stream callback is required for an SSE response")
     content_parts: list[str] = []
     reasoning_parts: list[str] = []
+    usage = None
     # Read raw bytes and let _iter_sse_data decode as UTF-8 explicitly.
     # With decode_unicode=True, requests falls back to ISO-8859-1 for
     # text/event-stream responses without an explicit charset, which mangles
@@ -1148,6 +1197,8 @@ def _read_stream_response(
             ) from error
         if not isinstance(chunk, dict):
             continue
+        if isinstance(chunk.get("usage"), dict):
+            usage = chunk["usage"]
         error = chunk.get("error")
         if isinstance(error, dict):
             diagnostic = _bound_diagnostic(
@@ -1178,6 +1229,7 @@ def _read_stream_response(
             content_parts.append(content)
             on_delta("content", content)
     return {
+        **({"usage": usage} if usage is not None else {}),
         "choices": [
             {
                 "message": {
@@ -1376,16 +1428,16 @@ def _is_loopback_host(host: str | None) -> bool:
 
 def _response_content(body: JsonValue) -> str:
     if not isinstance(body, dict):
-        raise LlmClientError("LLM response must be a JSON object")
+        raise LlmClientError("LLM response must be a JSON object", category="protocol")
     choices = body.get("choices")
     if not isinstance(choices, list) or not choices or not isinstance(choices[0], dict):
-        raise LlmClientError("LLM response is missing choices[0]")
+        raise LlmClientError("LLM response is missing choices[0]", category="protocol")
     message = choices[0].get("message")
     if not isinstance(message, dict):
-        raise LlmClientError("LLM response is missing message content")
+        raise LlmClientError("LLM response is missing message content", category="protocol")
     content = message.get("content")
     if not isinstance(content, str):
-        raise LlmClientError("LLM response is missing message content")
+        raise LlmClientError("LLM response is missing message content", category="protocol")
     return content
 
 
@@ -1436,6 +1488,15 @@ def _close_truncated_json(value: str) -> str | None:
     return repaired + "".join(closer_for[opener] for opener in reversed(stack))
 
 
+def _unique_fields(pairs: list[tuple[str, JsonValue]]) -> dict[str, JsonValue]:
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise json.JSONDecodeError("Duplicate JSON field", "", 0)
+        result[key] = value
+    return result
+
+
 def _loads_with_trailing_repair(content: str) -> JsonValue:
     """json.loads with one best-effort repair for truncated JSON suffixes.
 
@@ -1445,12 +1506,12 @@ def _loads_with_trailing_repair(content: str) -> JsonValue:
     protocol retry still happens.
     """
     try:
-        return json.loads(content)
+        return json.loads(content, object_pairs_hook=_unique_fields)
     except json.JSONDecodeError as error:
         repaired = _close_truncated_json(content)
         if repaired is not None:
             try:
-                return json.loads(repaired)
+                return json.loads(repaired, object_pairs_hook=_unique_fields)
             except json.JSONDecodeError:
                 pass
         raise error from None

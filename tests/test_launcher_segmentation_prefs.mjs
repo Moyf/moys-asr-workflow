@@ -26,7 +26,7 @@ function fixture() {
   const timers = {pending: null};
   const context = vm.createContext({
     document: {getElementById: control},
-    window: {},
+    window: {addEventListener() {}},
     localStorage: {getItem: () => null, setItem: () => {}},
     setTimeout: (fn) => { timers.pending = fn; return 1; },
     clearTimeout: () => { timers.pending = null; },
@@ -95,6 +95,12 @@ test('segmentationPrefsPayload reflects blank fields as empty strings', () => {
 // launcher-presets.js，应用预设后断言快照等于赋值后的字段值；把快照读取移到赋值之前即红。
 test('applyAsrPreset persists segmentation snapshot taken after field assignment', async () => {
   const {timers, context} = fixture();
+  const resegmentLimits = [];
+  context.launcherRuntime = {
+    onSegmentationSettingsChanged() {
+      resegmentLimits.push(vm.runInContext('[$("maxLen").value, $("maxWords").value].join("/")', context));
+    },
+  };
   vm.runInContext(
     'var bridgeCalls = []; var bridge = async (name, payload) => { bridgeCalls.push([name, payload]); return {ok: true}; };',
     context,
@@ -137,6 +143,7 @@ test('applyAsrPreset persists segmentation snapshot taken after field assignment
   // 预设覆盖后的字段值（快照读取顺序正确的直接证据）。
   assert.equal(vm.runInContext('$("gapSplit").value', context), '750');
   assert.equal(vm.runInContext('$("maxLen").value', context), '42');
+  assert.deepEqual(resegmentLimits, ['42/60']);
   assert.ok(timers.pending, 'applyAsrPreset 应触发一次防抖保存');
   timers.pending();
   await Promise.resolve();

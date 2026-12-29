@@ -16,7 +16,7 @@ import { applyCharCount, setTextHtml } from './editor-cue-elements.js';
 import { scrollCueToCenter } from './editor-cue-list-anchor.js';
 import { getCurrentCuePanelTarget, setCurrentCuePanelExtensionIndex, updateCuePanelMetrics } from './editor-cue-panel.js';
 import { hideCueSplitPreview, scheduleCueSplitPreview } from './editor-nav-preview.js';
-import { selectExtensionRange, selectOnlyExtension, toggleExtensionSelection } from './editor-selection.js';
+import { captureBoundSelectionHint, extendCueSelection, selectOnlyExtension, toggleExtensionSelection } from './editor-selection.js';
 import { toggleDisabled } from './editor-sticker-picker.js';
 import { seekFromWaveform } from './editor-text-cleanup.js';
 import { syncTextChange } from './editor-word-timing.js';
@@ -152,16 +152,21 @@ export function bindExtensionCueEvents(el, index, track = MaweMultiSubtitleCore.
       pointerDown = null;
       return;
     }
-    pointerDown = { x: event.clientX, y: event.clientY };
-    if (event.shiftKey && MaweSelection.lastClickedExtensionIdx >= 0) selectExtensionRange(MaweSelection.lastClickedExtensionIdx, index);
-    else if (event.ctrlKey || event.metaKey) toggleExtensionSelection(index);
+    pointerDown = { x: event.clientX, y: event.clientY,
+      boundHint: captureBoundSelectionHint('extension', index, event, track) };
+    const toggle = event.ctrlKey || event.metaKey;
+    if (event.shiftKey && (!toggle || MaweSelection.lastClickedExtensionIdx >= 0)) {
+      extendCueSelection('extension', index, { onlyVisibleListRows: true });
+    } else if (toggle) toggleExtensionSelection(index);
     else selectOnlyExtension(index);
     MaweSelection.lastClickedExtensionIdx = index;
   });
   el.addEventListener('click', (event) => {
     event.stopPropagation();
     if (!pointerDown) return;
+    const boundHint = pointerDown.boundHint;
     pointerDown = null;
+    if (event.isTrusted) boundHint?.();
     const segment = track.segments[index];
     const previousSuppress = MawePlaybackLoop.suppressCueListAutoScroll;
     // 副字幕点击后 seek 会同步刷新主字幕 active 状态；这次刷新不能把

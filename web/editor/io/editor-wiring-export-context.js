@@ -255,7 +255,7 @@ function syncProjectBackupControls() {
   projectBackupTimer = null;
   if (available && enabled.checked) {
     projectBackupTimer = window.setInterval(() => {
-      void MaweProjectSave.saveProjectToServer({ silent: true, backupOnly: true });
+      if (!MaweServerSave.windowClosePending) void MaweProjectSave.saveProjectToServer({ silent: true, backupOnly: true });
     }, MaweSettings.EDITOR_SETTINGS.projectBackupMinutes * 60000);
   }
 }

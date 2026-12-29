@@ -10,7 +10,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
-from maw.media import MediaConversionError, probe_audio_tracks, probe_video_fps, project_media_reference, project_mp3_m4a
+from maw.media import MediaConversionError, probe_audio_tracks, probe_video_fps, project_media_reference, project_mp3_m4a, requires_source_confirmation
 from maw.media_identity import source_fingerprint
 from maw.project import normalize_project
 
@@ -47,40 +47,46 @@ def rebase_project_media(
     return result
 
 
+def _persistent_fields(project: Mapping[str, Any]) -> dict[str, Any]:
+    """Read-only projection. Copy only the containers we need to edit."""
+    def clean(value):
+        if not isinstance(value, dict) or "_dirty" not in value:
+            return value
+        result = value.copy()
+        del result["_dirty"]
+        return result
+
+    def clean_track(track):
+        if not isinstance(track, dict) or not isinstance(track.get("segments"), list):
+            return clean(track)
+        return {**clean(track), "segments": [clean(cue) for cue in track["segments"]]}
+
+    def clean_tracks(container):
+        if not isinstance(container, dict) or not isinstance(container.get("tracks"), list):
+            return clean(container)
+        return {**clean(container), "tracks": [clean_track(track) for track in container["tracks"]]}
+
+    result = dict(project)
+    for key in INLINE_CACHE_KEYS:
+        result.pop(key, None)
+    result = clean_tracks(clean_track(result))
+    if "overlay_track" in result:
+        result["overlay_track"] = clean_track(result["overlay_track"])
+    if "multi_subtitle" in result:
+        result["multi_subtitle"] = clean_tracks(result["multi_subtitle"])
+    if "bilingual" in result:
+        result["bilingual"] = clean(result["bilingual"])
+    return result
+
+
 def strip_inline_caches(project: Mapping[str, Any]) -> dict[str, Any]:
     """Copy persistent content without caches or reserved session highlights."""
-    stripped = copy.deepcopy(dict(project))
-    for key in INLINE_CACHE_KEYS:
-        stripped.pop(key, None)
-    stripped.pop("_dirty", None)
+    return copy.deepcopy(_persistent_fields(project))
 
-    def strip_track(track: object) -> None:
-        if not isinstance(track, dict):
-            return
-        track.pop("_dirty", None)
-        segments = track.get("segments")
-        if isinstance(segments, list):
-            for segment in segments:
-                if isinstance(segment, dict):
-                    segment.pop("_dirty", None)
 
-    strip_track(stripped)
-    tracks = stripped.get("tracks")
-    if isinstance(tracks, list):
-        for track in tracks:
-            strip_track(track)
-    strip_track(stripped.get("overlay_track"))
-    multi = stripped.get("multi_subtitle")
-    if isinstance(multi, dict):
-        multi.pop("_dirty", None)
-        tracks = multi.get("tracks")
-        if isinstance(tracks, list):
-            for track in tracks:
-                strip_track(track)
-    bilingual = stripped.get("bilingual")
-    if isinstance(bilingual, dict):
-        bilingual.pop("_dirty", None)
-    return stripped
+def serialize_project_snapshot(project: Mapping[str, Any]) -> str:
+    """Immediately serialize a validated project without retaining shared references."""
+    return json.dumps(_persistent_fields(project), ensure_ascii=False, indent=2) + "\n"
 
 
 def selected_audio_track_from_metadata(metadata: object) -> int | None:
@@ -122,8 +128,9 @@ def confirm_source(project: dict[str, Any], path: Path, *, identity: str | None 
     if not identity:
         raise ValueError("无法确认媒体内容，请重新选择完整文件")
     metadata = dict(project.get("media_metadata") or {})
-    if metadata.get("source_fingerprint") == identity and not metadata.get("source_confirmation_required"):
+    if metadata.get("source_fingerprint") == identity and not requires_source_confirmation(project):
         return False
+    project.pop("browser_media_reference", None)
     for key in ("video_width", "video_height", "video_fps", "video_fps_ratio",
                 "audio_tracks", "source_confirmation_required"):
         metadata.pop(key, None)
@@ -160,13 +167,14 @@ def enrich_project_media_metadata(
 
     enriched = dict(project)
     existing_metadata = enriched.get("media_metadata")
+    if requires_source_confirmation(enriched):
+        return enriched
     if existing_metadata is not None and not isinstance(existing_metadata, Mapping):
         return enriched
     metadata = dict(existing_metadata) if isinstance(existing_metadata, Mapping) else {}
     # Only a known native path is evidence; never sample relative to CWD.
     # Do not silently bless a stale same-name file over a stored identity.
-    if (media_path and enriched.get("media") and "source_fingerprint" not in metadata
-            and not metadata.get("source_confirmation_required")):
+    if media_path and enriched.get("media") and "source_fingerprint" not in metadata:
         identity = source_fingerprint(Path(media_path))
         if identity:
             metadata["source_fingerprint"] = identity
@@ -260,7 +268,7 @@ def write_mosp(
         probe_media_path = Path(raw_media.strip()).expanduser()
         if not probe_media_path.is_absolute():
             probe_media_path = target.resolve().parent / probe_media_path
-    if probe_media_path and Path(probe_media_path).suffix.lower() == ".mp3":
+    if probe_media_path and not requires_source_confirmation(portable) and Path(probe_media_path).suffix.lower() == ".mp3":
         try:
             converted = project_mp3_m4a(
                 Path(probe_media_path), target.parent, ffmpeg_path=Path(ffprobe_path) if ffprobe_path else None,

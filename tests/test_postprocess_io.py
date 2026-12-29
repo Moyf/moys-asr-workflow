@@ -211,6 +211,77 @@ class PostprocessOutputNamingTests(unittest.TestCase):
         saved = json.loads(artifact.project_path.read_text(encoding="utf-8"))
         self.assertEqual(saved["tracks"][0]["segments"][0]["text"], "字幕")
         self.assertIn("译文", artifact.srt_path.read_text(encoding="utf-8"))
+    def test_grouped_pair_partial_publication_preserves_public_files_on_collision(self):
+        import os
+        import errno
+        from maw import postprocess_io
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            project, srt = root / "result.mosp", root / "result.srt"
+            original_link = os.link
+            def collide(source, target):
+                if target == srt:
+                    srt.write_bytes(b"concurrent user file")
+                return original_link(source, target)
+            with mock.patch.object(postprocess_io.os, "link", side_effect=collide):
+                with self.assertRaisesRegex(OSError, postprocess_io.ARTIFACT_PAIR_PARTIAL_PUBLISH):
+                    postprocess_io._publish_artifact_pair(((project, "{}"), (srt, "subtitle")))
+            self.assertEqual(project.read_text(), "{}")
+            self.assertEqual(srt.read_bytes(), b"concurrent user file")
+            self.assertEqual(set(root.iterdir()), {project, srt})
+            project.unlink()
+            srt.unlink()
+            # The same protections must hold on filesystems without hard links.
+            with mock.patch.object(postprocess_io.os, "link", side_effect=OSError(errno.ENOTSUP, "no hard links")):
+                postprocess_io._publish_artifact_pair(((project, "{}"), (srt, "subtitle")))
+            self.assertEqual(project.read_text(), "{}")
+            self.assertEqual(srt.read_text(encoding="utf-8-sig"), "subtitle")
+
+    def test_grouped_pair_partial_publication_never_deletes_replaced_output(self):
+        import os
+        from maw import postprocess_io
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            project, srt = root / "result.mosp", root / "result.srt"
+            original_link = os.link
+            def replaced(source, target):
+                if target == srt:
+                    project.unlink()
+                    project.write_bytes(b"user replacement")
+                    raise OSError("second publication failed")
+                return original_link(source, target)
+            with mock.patch.object(postprocess_io.os, "link", side_effect=replaced):
+                with self.assertRaisesRegex(OSError, postprocess_io.ARTIFACT_PAIR_PARTIAL_PUBLISH):
+                    postprocess_io._publish_artifact_pair(((project, "{}"), (srt, "subtitle")))
+            self.assertEqual(project.read_bytes(), b"user replacement")
+            self.assertFalse(srt.exists())
+
+    def test_partial_publication_never_calls_unlink_even_if_path_could_swap_at_unlink(self):
+        import os
+        from maw import postprocess_io
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            project, srt = root / "result.mosp", root / "result.srt"
+            real_link, real_unlink = os.link, Path.unlink
+            attempted = []
+            def fail_second(source, target):
+                if target == srt:
+                    raise OSError("publication failed")
+                return real_link(source, target)
+            def swap_at_unlink(path, *args, **kwargs):
+                if path == project:
+                    attempted.append(path)
+                    real_unlink(path)
+                    project.write_bytes(b"concurrent user replacement")
+                return real_unlink(path, *args, **kwargs)
+            with (mock.patch.object(postprocess_io.os, "link", side_effect=fail_second),
+                  mock.patch.object(Path, "unlink", autospec=True, side_effect=swap_at_unlink)):
+                with self.assertRaisesRegex(OSError, postprocess_io.ARTIFACT_PAIR_PARTIAL_PUBLISH):
+                    postprocess_io._publish_artifact_pair(((project, "{}"), (srt, "subtitle")))
+            self.assertFalse(attempted)
+            self.assertEqual(project.read_text(), "{}")
+            self.assertFalse(srt.exists())
+            self.assertEqual(set(root.iterdir()), {project})
 
     def test_write_artifacts_localizes_known_operation_file_names(self) -> None:
         output_directory = self.root / "out"

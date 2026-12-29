@@ -171,7 +171,7 @@ test('new menu labels and the actual change count are translated', async ({ page
   await editor.row('extension', 0).click();
   await editor.row('extension', 2).click(add);
   await editor.row('extension', 2).click({ button: 'right' });
-  await expect(page.locator('#ctxmenu .item[aria-description="Select consecutive secondary subtitles"]'))
+  await expect(page.locator('#ctxmenu .item[aria-description="The selected secondary subtitles must be contiguous."]'))
     .toHaveAttribute('aria-disabled', 'true');
 });
 

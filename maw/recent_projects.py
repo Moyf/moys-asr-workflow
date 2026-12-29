@@ -10,10 +10,11 @@
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 from typing import Final
 
-from maw.app_paths import default_server_settings_path, legacy_server_settings_path
+from maw.app_paths import default_app_data_root, default_server_settings_path
 
 MAX_RECENT_PROJECTS: Final = 10
 
@@ -62,11 +63,24 @@ def read_recent_projects(path: Path) -> list[dict[str, object]]:
 
 
 def load_recent_projects() -> list[dict[str, object]]:
-    """Read the shared settings path, falling back to the legacy path once."""
-    path = default_server_settings_path()
-    if path.is_file():
-        return read_recent_projects(path)
-    legacy_path = legacy_server_settings_path()
-    if legacy_path != path and legacy_path.is_file():
-        return read_recent_projects(legacy_path)
-    return []
+    """Never read the project history of an unrelated 1.x installation."""
+    return read_recent_projects(default_server_settings_path())
+
+
+def workbench_history_policy() -> tuple[bool, str]:
+    """Read one policy snapshot and its filesystem revision for same-origin tabs."""
+    path = default_app_data_root() / "launcher-recent-projects.json"
+    revision = "0"
+    try:
+        with path.open(encoding="utf-8") as stream:
+            revision = str(os.fstat(stream.fileno()).st_mtime_ns)
+            payload = json.load(stream)
+    except FileNotFoundError:
+        return True, revision
+    except (OSError, ValueError):
+        return False, revision
+    return isinstance(payload, dict) and payload.get("enabled") is not False, revision
+
+
+def workbench_history_enabled() -> bool:
+    return workbench_history_policy()[0]

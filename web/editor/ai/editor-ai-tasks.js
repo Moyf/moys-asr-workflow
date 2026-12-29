@@ -11,9 +11,11 @@ import { MaweDom } from '../ui/editor-dom.js';
 import { MaweHint } from '../ui/editor-hint.js';
 import { MAWE_I18N } from '../../shared/editor-i18n.js';
 import { MaweAiPreview } from './editor-ai-preview.js';
+import { hasAiReview } from './editor-ai-review.js';
 import { MaweAiSettings } from './editor-ai-settings.js';
 import { MaweAiStructureTasks } from './editor-ai-structure-tasks.js';
 import { MaweAiTextTasks } from './editor-ai-text-tasks.js';
+import { projectAiContext } from './editor-project-context.js';
 import { MaweAi } from './editor-wiring-ai.js';
 
 export let MaweAiTasks;
@@ -39,6 +41,8 @@ export function initMaweAiTasks() {
     queued: '排队中…',
     starting: '启动中…',
     connecting: '连接供应商…',
+    extract: '正在提取选区音频…',
+    transcribe: '正在转写选区…',
     waiting_provider: '等待供应商响应…',
     waiting_edit: '结果已生成，等待结束字幕编辑…',
     applying: '正在应用结果…',
@@ -85,39 +89,56 @@ export function initMaweAiTasks() {
   }
 
 
-  // percent<=0 视为不定进度：<progress> 去掉 value 显示浏览器原生不定态。
+  // A provider wait has no meaningful percentage. Only show measurable progress.
+  const translate = message => MAWE_I18N?.translateText?.(message) || message;
   function renderTask(task) {
     const box = element('ai-task-progress');
     if (!box || !active) return;
+    // Quick merges finish with a toast. Keep cancellation available for slower requests.
+    if (active.quickMerge && (active.phase === 'applying' ||
+        (active.phase === 'running' && performance.now() < active.showAfter))) return;
     box.hidden = false;
     box.classList.remove('is-error');
     box.classList.remove('is-connection-issue');
     const retry = element('ai-task-progress-retry');
     if (retry) retry.hidden = true;
-    const stageText = STAGE_LABELS[task.stage] || task.stage || '处理中…';
+    const stage = translate(STAGE_LABELS[task.stage] || task.stage || '处理中…');
     const label = element('ai-task-progress-label');
-    if (label) label.textContent = `${active.label} · ${stageText}`;
+    const model = element('ai-task-progress-model');
+    const name = translate(active.label);
+    const waiting = ['submitting', 'queued', 'starting', 'connecting', 'waiting_provider'].includes(task.stage);
+    if (label) {
+      const title = [name, active.model, stage].filter(Boolean).join(' · ');
+      const action = active.label === 'AI 校对' ? translate('正在校对字幕') : name;
+      const summary = waiting || !task.stage ? action : [name, stage].filter(Boolean).join(' · ');
+      if (label.textContent !== summary) label.textContent = summary;
+      label.title = title;
+    }
+    if (model && model.textContent !== active.model) model.title = model.textContent = active.model;
     const percentText = element('ai-task-progress-percent');
     const bar = element('ai-task-progress-bar');
+    box.classList.toggle('is-finished', task.stage === 'done');
+    box.classList.toggle('is-complete', task.stage === 'done');
     const cancel = element('ai-task-progress-cancel');
     if (cancel) {
       const discard = ['waiting_edit', 'applying'].includes(task.stage);
       const action = discard ? '丢弃尚未应用的 AI 结果' : '取消此 AI 任务';
-      const translated = MAWE_I18N?.translateText?.(action) || action;
+      const translated = translate(action);
       cancel.title = translated;
       cancel.setAttribute('aria-label', translated);
-      cancel.textContent = MAWE_I18N?.translateText?.(discard ? '丢弃' : '取消') || (discard ? '丢弃' : '取消');
+      const caption = translate(discard ? '丢弃' : '取消');
+      if (cancel.textContent !== caption) cancel.textContent = caption;
     }
-    // LLM 的 connecting / waiting_provider 是阶段而非可测的完成百分比。
-    const percent = ['submitting', 'cancel_pending', 'queued', 'starting', 'connecting', 'waiting_provider', 'waiting_edit', 'applying'].includes(task.stage)
+    const batch = active.batchProgress;
+    const percent = waiting || ['cancel_pending', 'waiting_edit', 'applying'].includes(task.stage)
       ? NaN : Number(task.percent);
-    if (Number.isFinite(percent) && percent > 0) {
-      if (percentText) percentText.textContent = `${percent}%`;
-      if (bar) bar.setAttribute('value', String(Math.min(100, Math.max(0, percent))));
-    } else {
-      if (percentText) percentText.textContent = '…';
-      if (bar) bar.removeAttribute('value');
-    }
+    const counting = batch && task.stage !== 'done';
+    const value = counting ? 100 * batch.completed / batch.total : Math.min(100, percent);
+    const measured = counting || (Number.isFinite(percent) && percent > 0);
+    const caption = counting ? batch.completed + ' / ' + batch.total : measured ? String(value) + '%' : '';
+    if (percentText && percentText.textContent !== caption) percentText.textContent = caption;
+    if (measured) bar?.setAttribute('value', String(value));
+    else bar?.removeAttribute('value');
   }
 
 
@@ -125,9 +146,13 @@ export function initMaweAiTasks() {
     const box = element('ai-task-progress');
     if (!box) return;
     box.hidden = false;
-    box.classList.add('is-error');
+    box.classList.remove('is-connection-issue');
+    box.classList.add('is-error', 'is-finished');
+    box.classList.remove('is-complete');
+    const retry = element('ai-task-progress-retry');
+    if (retry) retry.hidden = true;
     const label = element('ai-task-progress-label');
-    if (label) label.textContent = message;
+    if (label) label.title = label.textContent = message;
     const percentText = element('ai-task-progress-percent');
     if (percentText) percentText.textContent = '';
     const bar = element('ai-task-progress-bar');
@@ -181,8 +206,11 @@ export function initMaweAiTasks() {
     if (active !== current || current.settled) return;
     const resolve = current.resolve;
     settle();
-    renderTask({ ...task, stage: 'done', percent: 100 });
-    scheduleHide(DONE_HIDE_DELAY_MS);
+    if (current.quickMerge) hideProgress();
+    else {
+      renderTask({ ...task, stage: 'done', percent: 100 });
+      scheduleHide(DONE_HIDE_DELAY_MS);
+    }
     resolve?.(task.result || {});
   }
 
@@ -195,7 +223,8 @@ export function initMaweAiTasks() {
     const retry = element('ai-task-progress-retry');
     if (retry) retry.hidden = true;
     const label = element('ai-task-progress-label');
-    if (label && active) label.textContent = `${active.label} · 已取消`;
+    box?.classList.add('is-finished');
+    if (label && active) label.title = label.textContent = translate(active.label) + ' · ' + translate('已取消');
     const percentText = element('ai-task-progress-percent');
     if (percentText) percentText.textContent = '';
     scheduleHide(CANCELLED_HIDE_DELAY_MS);
@@ -287,7 +316,7 @@ export function initMaweAiTasks() {
         ? (en ? `Connection lost; retrying (${current.retryCount}/3)…` : `连接中断，正在重试（${current.retryCount}/3）…`)
         : (en ? 'Connection not restored; please take over' : '连接未恢复，请手动接管');
       const taskLabel = MAWE_I18N?.translateText?.(current.label) || current.label;
-      label.textContent = `${taskLabel} · ${detail}`;
+      label.title = label.textContent = `${taskLabel} · ${detail}`;
     }
     element('ai-task-progress-bar')?.removeAttribute('value');
     const percent = element('ai-task-progress-percent');
@@ -373,27 +402,61 @@ export function initMaweAiTasks() {
    * @param {string} label 进度浮条标题
    * @returns {Promise<Record<string, unknown>>} resolve 为任务 result
    */
-  function begin(kind, payload = {}, label = 'AI 任务', { beforeComplete = null } = {}) {
+  function begin(kind, payload = {}, label = 'AI 任务', { beforeComplete = null, includeContext = true, batchProgress = null } = {}) {
     MaweAiSettings.ensureServerAvailable();
     if (active && !active.settled) {
       return Promise.reject(new Error('已有 AI 任务进行中，请等它完成或取消后再试'));
     }
-    if (MaweAiPreview?.hasPending()) {
+    if (kind !== 'ai-chat' && (MaweAiPreview?.hasPending() || hasAiReview())) {
       return Promise.reject(new Error('请先处理或丢弃已有的 AI 建议'));
+    }
+    if (includeContext && kind.startsWith('ai-') && kind !== 'ai-timecode-items' && kind !== 'ai-chat' && MaweBoot.DATA?.ai_context) {
+      const context = projectAiContext();
+      if (context) payload = { ...payload, projectContext: context };
     }
     hideProgress();
     let resolve;
     let reject;
     const promise = new Promise((res, rej) => { resolve = res; reject = rej; });
-    active = { id: '', kind, label, settled: false, timer: 0, retryTimer: 0, hideTimer: 0, resolve, reject, beforeComplete,
+    active = { id: '', kind, label, batchProgress, model: '', settled: false, timer: 0, retryTimer: 0, hideTimer: 0, resolve, reject, beforeComplete,
+      quickMerge: kind === 'jev-spacing' && payload.automatic, showAfter: performance.now() + 500,
       phase: 'running', retryCount: 0, pollVersion: 0 };
     const current = active;
     renderTask({ stage: 'submitting', percent: 0 });
-    MaweHost.server.fetch(TASK_URL, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ requestToken: MaweBoot.SERVER_CONFIG.requestToken, kind, payload }),
-    }).then(async (response) => {
+    async function submit() {
+      if (kind === 'jev-spacing') {
+        const settings = await MaweAiSettings.fetchSettings({ force: true });
+        if (current.cancelRequested) { markCancelled(); return; }
+        if ((payload.automatic && (!MaweAiSettings.aiEnabled() || !settings?.jev?.autoSpacing)) ||
+            !(settings?.jev?.ready ?? settings?.jev?.hasApiKey) ||
+            settings.jev.baseUrl !== payload.expectedBaseUrl || settings.jev.reasoningMode !== payload.expectedReasoningMode ||
+            settings.jev.model !== payload.expectedModel ||
+            (settings.jev.provider || 'typesafe') !== payload.expectedProvider ||
+            (payload.expectedProvider === 'bailian' && settings.jev.bailianHost !== payload.expectedHost)) {
+          throw new Error(MAWE_I18N.translateText('快速判断设置已变更，请重新确认。'));
+        }
+        current.model = MaweAiSettings.decisionLabel(settings.jev);
+        renderTask({ stage: 'submitting', percent: 0 });
+      }
+      if (kind.startsWith('ai-') && kind !== 'ai-timecode-items') {
+        const previous = MaweAiSettings.selectedProvider();
+        const settings = await MaweAiSettings.fetchSettings({ force: true });
+        if (current.cancelRequested) { markCancelled(); return; }
+        const item = MaweAiSettings.selectedProvider(settings);
+        const model = MaweAiSettings.modelLabel(item);
+        if (!model) throw new Error(MAWE_I18N.translateText('请检查 AI 设置'));
+        if (previous && (previous.id !== item.id || previous.model !== item.model || previous.baseUrl !== item.baseUrl)) {
+          throw new Error(MAWE_I18N.translateText('AI 配置已更新，请确认后重试。') + ' ' + model);
+        }
+        current.model = model;
+        renderTask({ stage: 'submitting', percent: 0 });
+        payload = { ...payload, providerId: item.id, expectedModel: item.model, expectedBaseUrl: item.baseUrl };
+      }
+      const response = await MaweHost.server.fetch(TASK_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ requestToken: MaweBoot.SERVER_CONFIG.requestToken, kind, payload }),
+      });
       const body = await response.json();
       if (!response.ok || !body?.ok || !body?.task?.id) {
         throw new Error(body?.error || `提交 AI 任务失败（HTTP ${response.status}）`);
@@ -406,8 +469,9 @@ export function initMaweAiTasks() {
         return;
       }
       renderTask(body.task);
-      current.timer = setInterval(() => { tick(); }, POLL_INTERVAL_MS);
-    }).catch((error) => {
+      current.timer = setInterval(() => { tick(); }, kind === 'jev-spacing' ? 150 : POLL_INTERVAL_MS);
+    }
+    submit().catch((error) => {
       if (active !== current || current.settled) return;
       const message = error?.message || String(error);
       if (!current.id) {
@@ -452,6 +516,10 @@ export function initMaweAiTasks() {
     };
     const textTask = (kind) => (selected) => MaweAiTextTasks.runTextTask(kind, selected);
     const hasTargets = targets.length > 0;
+    addEntry('AI 助手 小墨同学…', selected => MaweAi.openAssistant(selected), { disabled: !hasTargets });
+    addEntry('校对错字…', textTask('ai-proofread'), { disabled: !hasTargets, hint: '核对识别错误、专名和错别字，逐条预览' });
+    addEntry('组合处理…', selected => MaweAi.openAssistant(selected, 'combo'), { disabled: !hasTargets });
+    addSeparator();
     addEntry('加粗关键词…', textTask('ai-bold'), {
       disabled: !hasTargets,
       hint: 'AI 为每条字幕的核心词添加 ** 强调标记（可撤销）',
@@ -473,14 +541,28 @@ export function initMaweAiTasks() {
     });
     addSeparator();
     const structure = MaweAiStructureTasks;
+    const jev = MaweAiSettings.serverSettings?.jev;
+    const adjacent = targets.length === 2 && Math.abs(targets[0] - targets[1]) === 1;
+    const destination = jev && [MaweAiSettings.decisionLabel(jev), jev.baseUrl || (jev.provider === 'bailian' && jev.bailianHost)]
+      .filter(Boolean).join(' · ');
+    addEntry('智能判断合并…', () => structure?.runSmartMerge(targets, true), {
+      disabled: !adjacent,
+      hint: adjacent && destination
+        ? destination + '\n' + MAWE_I18N.translateText('仅发送交界处两侧各最多 48 个字符，可能计费。应用前可预览。')
+        : '请选择相邻两句含文字的主字幕。',
+    });
     const timecodeReady = Boolean(MaweBoot.SERVER_CONFIG?.sourceMediaId && !MaweProjectMediaInputs?.currentMediaBlobUrl);
     addEntry('AI 拆分建议…', () => structure?.runSuggestSplit(targets), {
       disabled: !hasTargets,
-      hint: 'AI 建议一个断句位置并直接拆分（可撤销）',
+      hint: '先预览 AI 建议的断句位置，确认后拆分（可撤销）',
     });
     addEntry('AI 智能合并…', () => structure?.runSmartMerge(targets), {
       disabled: targets.length < 2,
-      hint: '先合并选中的连续字幕，再由 AI 修顺合并缝（可撤销）',
+      hint: '预览连续字幕合并及润色结果，确认后一次应用（可撤销）',
+    });
+    addEntry('仅补缺失的字词时间码…', () => structure?.runTimecodeItems(targets, true), {
+      disabled: !hasTargets || !timecodeReady || !structure?.missingTimingTargets?.(targets)?.length,
+      hint: '用本地对齐模型补齐时间码，跳过已有字词时间码的字幕',
     });
     addEntry('时间码→字词…', () => structure?.runTimecodeItems(targets), {
       disabled: !hasTargets || !timecodeReady,

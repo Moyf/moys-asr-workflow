@@ -201,6 +201,7 @@ test('script match completion points to the comparison tools and keeps diagnosti
   expect(await page.evaluate(() => window.matchDiagnostics)).toContain('6 个字幕段缺少字词时间码。');
   const tools = page.locator('.toolbox-compare-row');
   await expect(tools).toContainText('对比工具');
+  await expect(tools.locator('button')).toHaveText(['转写对比', '时间码对比']);
   const screenshots = process.env.MAW_REVIEW_SCREENSHOTS;
   if (screenshots) await mkdir(screenshots, { recursive: true });
   const screenshotPath = name => screenshots ? path.join(screenshots, name) : testInfo.outputPath(name);
@@ -208,11 +209,13 @@ test('script match completion points to the comparison tools and keeps diagnosti
     await page.emulateMedia({ colorScheme: theme, reducedMotion: 'reduce' });
     await expect.poll(() => tools.locator('button').evaluateAll(buttons => buttons.map(button => {
       const probe = document.createElement('span');
-      probe.style.color = 'var(--info)';
+      // In the tool directory these actions use the same neutral styling as inactive tools.
+      probe.style.color = 'var(--text-secondary)';
       button.parentElement.append(probe);
       const expected = getComputedStyle(probe).color;
       probe.remove();
-      return getComputedStyle(button).color === expected;
+      const style = getComputedStyle(button);
+      return style.color === expected && style.backgroundColor === 'rgba(0, 0, 0, 0)';
     }))).toEqual([true, true]);
     await tools.screenshot({ path: screenshotPath(`comparison-tools-${theme}.png`) });
   }

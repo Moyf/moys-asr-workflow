@@ -25,7 +25,7 @@ export function createEditorHost({ browser, environment, storage, files, server,
   });
 }
 
-export function initEditorHost() {
-  MaweHost = createEditorHost({ browser: window, environment: globalThis });
+export function initEditorHost(storage = undefined) {
+  MaweHost = createEditorHost({ browser: window, environment: globalThis, storage });
 
 }

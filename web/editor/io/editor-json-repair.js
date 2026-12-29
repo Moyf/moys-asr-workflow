@@ -39,12 +39,12 @@ function importRequiresSave(changes) {
   return changes.some((change) => change.kind !== 'add' || /\.(start|end)$/.test(change.path));
 }
 
-function buildJson({ forFileExport = false } = {}) {
+function prepareSaveFields({ forFileExport = false } = {}) {
   MaweTimeline.syncProjectTimebaseAndBindingOffsets(MaweBoot.DATA, { preferFrames: false });
   const timingReport = {};
   showTimingRepairs(repairCurrentProjectTimings(timingReport), timingReport);
   MaweTimeline.syncProjectTimebaseAndBindingOffsets(MaweBoot.DATA, { preferFrames: false });
-  const out = projectSnapshot();
+  const out = currentProjectContent();
   if (forFileExport && (!MaweProjectMediaInputs.currentMediaBlobUrl
       || MaweProjectMediaInputs.currentMediaBlobUrl === MaweBoot.SERVER_CONFIG?.importedMediaUrl)
       && MaweBoot.SERVER_CONFIG?.autoLoadedMediaPath) {
@@ -52,14 +52,30 @@ function buildJson({ forFileExport = false } = {}) {
     out.media = !MaweProjectMediaInputs.currentMediaBlobUrl && config.sampleSession && config.sampleExportMedia
       ? config.sampleExportMedia : config.autoLoadedMediaPath;
   }
+  return out;
+}
+
+function validateSaveJson(json) {
+  // Validate exactly what JSON persists, including omitted undefined fields.
+  const out = JSON.parse(json);
   const validation = AsrEditorUtils.validateTracksProject(out);
   if (!validation.ok) throw new AsrEditorUtils.ProjectTracksError(validation.errors);
-  return JSON.stringify(out, null, 2);
+  return out;
+}
+
+function buildServerProject() {
+  return validateSaveJson(JSON.stringify(prepareSaveFields()));
+}
+
+function buildJson(options = {}) {
+  const json = JSON.stringify(prepareSaveFields(options), null, 2);
+  validateSaveJson(json);
+  return json;
 }
 
   // One pure projection drives both save and content checkpoints. Preserve all
   // source metadata and extension fields on every role; runtime views stay out.
-function projectSnapshot() {
+function currentProjectFields() {
   const out = { ...MaweBoot.DATA };
   // rows is the legacy default view; omit it so switching the timed-text
   // view back to rows leaves the project byte-identical (and not dirty),
@@ -93,7 +109,15 @@ function projectSnapshot() {
     preview.extension_subtitle = { ...out.preview?.extension_subtitle, ...MaweAppearance.getStoredExtensionSubtitleAppearance() };
   }
   out.preview = preview;
-  return AsrEditorUtils.snapshotProjectContent(out);
+  return out;
+}
+
+function currentProjectContent() {
+  return AsrEditorUtils.projectContentFields(currentProjectFields());
+}
+
+function projectSnapshot() {
+  return AsrEditorUtils.snapshotProjectContent(currentProjectFields());
 }
 
 function captureCleanupNormalization(segments, project) {
@@ -341,12 +365,14 @@ function repairCurrentProjectTimings(report) {
 
 export const MaweJsonRepair = Object.freeze({
   buildJson,
+  buildServerProject,
   noteImportReport,
   importRequiresSave,
   setMarkerContainer,
   get lastImportReport() { return JSON.parse(JSON.stringify(lastImportReport)); },
   projectSnapshot,
   showTimingRepairs,
+  currentProjectContent,
   normalizeProjectTimings,
   timingRepairSignature,
   projectTimingSignature,

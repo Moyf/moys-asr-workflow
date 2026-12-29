@@ -13,7 +13,7 @@ function setServerStatus(url, alreadyRunning = false, prefix = "") {
   link.addEventListener("click", (event) => { event.preventDefault(); void openEditorInBrowser(url); });
   status.append(link);
 }
-function currentServerPort() { return $("port").value || "8250"; }
+function currentServerPort() { return $("port").value || "8350"; }
 function stopServerStatusMonitor() {
   serverStatusMonitorEnabled = false;
   serverStatusMonitorState = "idle";
@@ -113,5 +113,44 @@ function appendLog(text, { inline = false } = {}) {
 function appendRuntimeLogLines(messages) {
   appendLogText(messages.map(redactSensitive).join("\n") + "\n");
 }
-function confirmAction(message) { $("batchConfirmMessage").textContent = String(message || ""); $("batchConfirmModal").classList.remove("hidden"); $("batchConfirmYes").focus(); return new Promise((resolve) => { launcherRuntime.confirmResolve = resolve; }); }
-function finishConfirm(value) { const resolve = launcherRuntime.confirmResolve; launcherRuntime.confirmResolve = null; $("batchConfirmModal").classList.add("hidden"); resolve?.(value); }
+function confirmAction(message, { cancelFirst = false } = {}) {
+  const modal = $("batchConfirmModal");
+  launcherRuntime.confirmOpener = document.activeElement;
+  $("batchConfirmMessage").textContent = String(message || "");
+  // A native model sheet makes the rest of the document inert. Keep the
+  // existing confirmation controls reachable for a billable sample request.
+  const sheet = document.querySelector("#asrModelSheet[open], #asrApiSheet[open]");
+  if (sheet) {
+    const home = document.createComment("confirmation");
+    modal.before(home);
+    const layer = document.createElement("dialog");
+    layer.className = "asr-confirmation";
+    layer.setAttribute("aria-labelledby", "batchConfirmTitle");
+    layer.append(modal);
+    document.body.append(layer);
+    layer.addEventListener("cancel", event => { event.preventDefault(); finishConfirm(false); });
+    layer.showModal();
+    launcherRuntime.closeConfirmation = () => {
+      layer.close();
+      home.replaceWith(modal);
+      layer.remove();
+    };
+  }
+  modal.classList.remove("hidden");
+  // The second click on Restore must not land on Delete in the next prompt.
+  const first = $(cancelFirst ? "batchConfirmNo" : "batchConfirmYes");
+  if (first.previousElementSibling) first.parentElement.prepend(first);
+  first.focus();
+  return new Promise(resolve => { launcherRuntime.confirmResolve = resolve; });
+}
+function finishConfirm(value) {
+  const resolve = launcherRuntime.confirmResolve;
+  launcherRuntime.confirmResolve = null;
+  $("batchConfirmModal").classList.add("hidden");
+  launcherRuntime.closeConfirmation?.();
+  launcherRuntime.closeConfirmation = null;
+  const opener = launcherRuntime.confirmOpener;
+  launcherRuntime.confirmOpener = null;
+  if (opener?.isConnected) opener.focus({ preventScroll: true });
+  resolve?.(value);
+}

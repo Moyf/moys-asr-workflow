@@ -1,4 +1,4 @@
-// 调色板：颜色标签、内置和自定义五色，以及应用控件同步。
+// 调色板：颜色标签、内置和自定义色板，以及应用控件同步。
 // 由 split-cluster codemod 自 editor.js 拆出；main #135（ASS 样式库）引入自定义
 // 五色后，调色板变为可变状态（let），随设置联动重建并同步给波形运行时。
 import { ASR_EDITOR_PALETTE } from '../../shared/editor-palette.js';
@@ -14,7 +14,7 @@ export let MaweColors;
 import { AsrEditorUtils } from '../../shared/editor-utils.js';
 
 export function initMaweColors() {
-  // 标记颜色：5 种基础色，用于给字幕分组着色。
+  // 标记颜色：五种基础色和四种扩展色，用于给字幕分组着色。
   // 数据模型与表情包同构：head 持完整 color {name, value, start, end}，后续 ref 持 color_ref {name, headIdx}
   // 内置色值由 maw/colors.py 提供，渲染器嵌入页面。
   // 这里只补充编辑器 UI 用的中文标签。
@@ -29,7 +29,7 @@ export function initMaweColors() {
   );
 
   function currentSubtitleColorPalette() {
-    // 开关关闭时不读取自定义值，统一回落到内置五色。
+    // 开关关闭时不读取自定义值，统一回落到内置色板。
     if (MaweSettings.EDITOR_SETTINGS.subtitleColorPaletteEnabled !== true) {
       return AsrEditorUtils.normalizeSubtitleColorPalette(null, COLOR_PALETTE_DEFAULTS);
     }
@@ -40,7 +40,7 @@ export function initMaweColors() {
   }
 
   function buildEditorColorPalette() {
-    // 自定义五色关闭时（subtitleColorPaletteEnabled ≠ true）一律使用内置色值。
+    // 自定义色板关闭时（subtitleColorPaletteEnabled ≠ true）一律使用内置色值。
     const configured = currentSubtitleColorPalette();
     return ASR_EDITOR_PALETTE.map((c) => ({
       name: c.name,
@@ -50,7 +50,7 @@ export function initMaweColors() {
   }
   let COLOR_PALETTE = buildEditorColorPalette();
   let COLOR_BY_NAME = Object.fromEntries(COLOR_PALETTE.map(c => [c.name, c]));
-  // 五色调色板同步为根级 CSS 变量：cue 列表的 --color-bar 引用这些变量，
+  // 调色板同步为根级 CSS 变量：cue 列表的 --color-bar 引用这些变量，
   // 调整自定义色值时由变量级联传播，不必重建全部字幕行 DOM（勾选卡顿的根因）。
   function syncSubtitleColorCssVars() {
     const rootStyle = document.documentElement.style;
@@ -77,7 +77,7 @@ export function initMaweColors() {
     return colorValue(name);
   }
 
-  // 自定义五色设置控件（main #135）：纯 DOM 引用表与取值/重建/同步逻辑。
+  // 自定义色板设置控件（main #135）：纯 DOM 引用表与取值/重建/同步逻辑。
   const subtitleColorPaletteEnabledInput = /** @type {HTMLInputElement} */ (document.getElementById('subtitle-color-palette-enabled'));
   const subtitleColorPaletteGrid = document.getElementById('subtitle-color-palette-grid');
   const subtitleColorPaletteNames = AsrEditorUtils.EDITOR_SUBTITLE_COLOR_NAMES || [
@@ -112,7 +112,7 @@ export function initMaweColors() {
       const swatch = subtitleColorPaletteSwatches[name];
       if (colorInput && document.activeElement !== colorInput) colorInput.value = value;
       if (hexInput && document.activeElement !== hexInput) hexInput.value = value;
-      // 色块是用户感知自定义五色的主要位置，保存/重绘后要和色值控件一起刷新。
+      // 色块是用户感知自定义色板的主要位置，保存/重绘后要和色值控件一起刷新。
       if (swatch) swatch.style.backgroundColor = value;
     });
   }

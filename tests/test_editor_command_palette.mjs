@@ -34,6 +34,23 @@ test('ranks exact title ahead of fuzzy results and matches both languages, alias
   assert.deepEqual(palette.list('save something-impossible'), []);
 });
 
+test('matches the current Japanese or Traditional Chinese title and category without losing English search', () => {
+  let language = 'ja';
+  const text = {
+    ja: { '打开工程': 'プロジェクトを開く', '文件': 'ファイル' },
+    'zh-TW': { '打开工程': '開啟專案', '文件': '檔案' },
+  };
+  const palette = createCommandRegistry({
+    translate: value => ({ '打开工程': 'Open project', '文件': 'File' })[value] ?? value,
+    localeAliases: value => [text[language][value] ?? value],
+  });
+  palette.register(def('file.open', { title: '打开工程', category: '文件' }));
+  assert.deepEqual(ids(palette.list('ファイル プロジェクトを開く')), ['file.open']);
+  language = 'zh-TW';
+  assert.deepEqual(ids(palette.list('檔案 開啟專案')), ['file.open']);
+  assert.deepEqual(ids(palette.list('Open project')), ['file.open']);
+});
+
 test('filters availability, keeps provider ids unique and isolates provider errors', () => {
   const errors = [];
   const palette = createCommandRegistry({ reportError: error => errors.push(error.message) });
@@ -180,4 +197,16 @@ test('built-in save and seek commands follow the editor capability and reuse its
   win.MaweServerSave.projectSaveInFlight = true;
   assert.equal(get('file.save'), undefined);
   assert.equal(get('file.save-as'), undefined);
+});
+
+test('unavailable actions explain prerequisites only on search and follow live control state', () => {
+  const palette = createCommandRegistry();
+  let ready = false;
+  palette.register(def('edit.split', { when: () => ready, unavailableReason: 'Select one cue' }));
+  assert.equal(palette.list().length, 0);
+  const [blocked] = palette.list('split');
+  assert.equal(blocked.disabledReason, 'Select one cue');
+  assert.equal(palette.available(blocked.command), false);
+  ready = true;
+  assert.equal(palette.list()[0].disabledReason, '');
 });

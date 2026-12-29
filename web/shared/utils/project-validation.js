@@ -3,10 +3,11 @@ export let MaweProjectValidation;
 export function initProjectValidation(importProject) {
   const object = value => value !== null && typeof value === 'object' && !Array.isArray(value);
   const clone = value => JSON.parse(JSON.stringify(value));
-  function validateProject(input) {
+  function validateProject(input, includeChanges = false) {
     try {
       const imported = importProject(input);
-      return { ok: true, errors: [], project: imported.project, preview: null };
+      const result = { ok: true, errors: [], project: imported.project, preview: null };
+      return includeChanges ? { ...result, changes: imported.changes } : result;
     } catch (error) {
       if (!Array.isArray(error.errors)) throw error;
       return { ok: false, errors: error.errors, project: null, preview: null };
@@ -14,6 +15,7 @@ export function initProjectValidation(importProject) {
   }
 
   function changes(before, after, path = '$') {
+    if (before === after) return [];
     if (object(before) && object(after)) return [...new Set([...Object.keys(before), ...Object.keys(after)])].sort().flatMap((key) => {
       const child = `${path}.${key}`;
       if (!Object.hasOwn(before, key)) return [{ path: child, kind: 'add', after: after[key] }];
@@ -57,14 +59,16 @@ export function initProjectValidation(importProject) {
   }
 
   function prepareProject(input, { repair = true } = {}) {
-    let result = validateProject(input);
+    // Canonical imports already report this exact field-by-field comparison.
+    // Legacy migration and timing repairs must compare against the original input.
+    let result = validateProject(input, input?.schema === 'moy.asr.project.v2');
     const timing = new Set(['must be non-negative', 'must be non-negative integer milliseconds', 'must be greater than start in integer milliseconds', 'must be greater than start', 'must be >= previous segment end', 'must be within segment bounds', 'must be within segment bounds and >= start', 'must be >= previous item end', 'must be within segment bounds and >= previous item end']);
     if (!result.ok && repair && hasNumericTimings(input) && result.errors.every((e) => /\.(start|end)$/.test(e.path) && timing.has(e.message))) {
       const candidate = clone(input);
       repairTimings(candidate);
       result = validateProject(candidate);
     }
-    return { ...result, changes: result.ok ? changes(input, result.project) : [] };
+    return { ...result, changes: result.ok ? result.changes ?? changes(input, result.project) : [] };
   }
 
   MaweProjectValidation = Object.freeze({ validateProject, prepareProject, changes });

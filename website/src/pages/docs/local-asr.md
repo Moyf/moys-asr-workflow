@@ -102,7 +102,7 @@ uv run --no-sync python -m maw.asr.local "clip.mp4" --engine whisper --model lar
 | `--debug-raw` | 保存原始/中间产物与 `.local-debug.json` 清单。 |
 | `--no-model-tag` | 省略默认文件名的模型段；实时率仍在日志中显示。 |
 
-断句长度与停顿参数沿用统一字符型/单词型规则，详见 [CLI](../cli/)。本页参数属于 `python -m maw.asr.local` 模块命令，不能直接传给公开 `MAW.exe` CLI。
+断句长度与停顿参数沿用统一字符型/单词型规则，详见 [CLI](../cli/)。本页参数属于 `python -m maw.asr.local` 模块命令，不能直接传给公开 `MAW-Starlight-Portable.exe` CLI。
 
 ## 设备与长音频
 

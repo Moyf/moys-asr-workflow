@@ -1,0 +1,77 @@
+/* The existing app header becomes the drag surface only after the host opts in. */
+.maw-frame {
+  -webkit-app-region: drag;
+  app-region: drag;
+  user-select: none;
+}
+.maw-frame :is(button, a, input, select, .maw-caption) {
+  -webkit-app-region: no-drag;
+  app-region: no-drag;
+}
+.maw-frame .maw-caption {
+  display: flex;
+  align-self: flex-start;
+  flex: none;
+  margin-left: 6px;
+}
+.maw-frame .maw-caption button {
+  display: grid;
+  place-items: center;
+  width: 46px;
+  height: 34px;
+  min-width: 0;
+  padding: 0;
+  margin: 0;
+  border: none;
+  border-radius: 0;
+  box-shadow: none;
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: default;
+}
+.maw-frame .maw-caption button:hover { background: var(--bg-raised); color: var(--text-primary); }
+.maw-frame .maw-caption .maw-close:hover { background: #c42b1c; color: white; }
+.maw-frame .maw-caption button:focus-visible { outline: 2px solid var(--accent); outline-offset: -3px; }
+.maw-caption svg { width: 16px; height: 16px; stroke: currentColor; fill: none; stroke-width: 1; }
+.maw-caption:not(.is-maximized) .maw-toggle path,
+.maw-caption.is-maximized .maw-toggle rect { display: none; }
+
+/* MAWE keeps clickable media and project names outside the drag surface. */
+body:has(> #mawe-titlebar.maw-frame), [data-mac-titlebar] body:has(> #mawe-titlebar) {
+  --mawe-titlebar-height: 38px;
+}
+#mawe-titlebar { display: none; }
+#mawe-titlebar.maw-frame, [data-mac-titlebar] #mawe-titlebar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 10px;
+  margin: -12px -12px 10px;
+  padding-left: 14px;
+  height: var(--mawe-titlebar-height);
+  background: var(--bg-base);
+  box-shadow: inset 0 -1px var(--border-subtle);
+  color: var(--text-primary);
+  font-size: 14px;
+  white-space: nowrap;
+  user-select: none;
+}
+#mawe-titlebar strong { font-weight: 600; }
+#mawe-titlebar .mawe-version {
+  margin-right: auto;
+  color: var(--text-muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+#mawe-titlebar .maw-caption button { height: var(--mawe-titlebar-height); }
+/* AppKit keeps its own traffic lights on the left. */
+[data-mac-titlebar] #mawe-titlebar { padding-left: 104px; }
+#mawe-titlebar.maw-frame + h1, [data-mac-titlebar] #mawe-titlebar + h1 {
+  align-items: center;
+  flex-wrap: nowrap;
+}
+#mawe-titlebar.maw-frame + h1 .app-version,
+[data-mac-titlebar] #mawe-titlebar + h1 .app-version { display: none; }
+@media (max-width: 680px) {
+  .maw-frame .maw-caption button { width: 36px; }
+}

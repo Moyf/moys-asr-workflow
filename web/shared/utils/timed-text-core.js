@@ -184,6 +184,41 @@ export function createUtilsModule(dependencies) {
   }
 
 
+  // AI corrections often contain several small changes. Keep intervening text
+  // intact, including whole graphemes, and compute all three views in one pass.
+  let reviewSegmenter;
+  function buildAiTextDiff(before, after) {
+    const split = text => {
+      if (typeof Intl.Segmenter !== 'function') return Array.from(text);
+      reviewSegmenter ??= new Intl.Segmenter(undefined, { granularity: 'grapheme' });
+      return Array.from(reviewSegmenter.segment(text), item => item.segment);
+    };
+    const a = split(before), b = split(after);
+    let first = 0, endA = a.length, endB = b.length;
+    while (first < endA && first < endB && a[first] === b[first]) first++;
+    while (first < endA && first < endB && a[endA - 1] === b[endB - 1]) { endA--; endB--; }
+    const left = a.slice(first, endA), right = b.slice(first, endB);
+    const inline = [];
+    const push = (kind, text) => { if (text) inline.push({ kind, text }); };
+    push('equal', a.slice(0, first).join(''));
+    // The shared LCS routine has a hard cell budget. Keep the outer matches
+    // even if the middle of a very long rewrite exceeds that budget.
+    const edits = timedTextDiffOpcodes(left, right);
+    if (!edits) {
+      push('remove', left.join(''));
+      push('add', right.join(''));
+    } else for (const edit of edits) {
+      const source = left.slice(edit.sourceStart, edit.sourceEnd).join('');
+      if (edit.tag === 'equal') push('equal', source);
+      else {
+        push('remove', source);
+        push('add', right.slice(edit.targetStart, edit.targetEnd).join(''));
+      }
+    }
+    push('equal', a.slice(endA).join(''));
+    return { inline, before: inline.filter(p => p.kind !== 'add'), after: inline.filter(p => p.kind !== 'remove') };
+  }
+
   function buildTimedTextDiff(before, after) {
     const beforeTokens = timedTextTokens(before);
     const afterTokens = timedTextTokens(after);
@@ -645,5 +680,5 @@ export function createUtilsModule(dependencies) {
     return opcodes;
   }
 
-  return Object.freeze({ buildTimedTextDiff, hasTimedTextContent, isTimedTextNeutralToken, normalizeTimedTextNeutralItems, sameTimedTextTokens, timedTextDiffOpcodes, timedTextItemCoverage, timedTextItemLayout, timedTextItemReuse, timedTextItemsOrdered, timedTextItemsPartition, timedTextItemsSlice, timedTextNeutralDriftItems, timedTextNeutralInsertionItems, timedTextTokens });
+  return Object.freeze({ buildAiTextDiff, buildTimedTextDiff, hasTimedTextContent, isTimedTextNeutralToken, normalizeTimedTextNeutralItems, sameTimedTextTokens, timedTextDiffOpcodes, timedTextItemCoverage, timedTextItemLayout, timedTextItemReuse, timedTextItemsOrdered, timedTextItemsPartition, timedTextItemsSlice, timedTextNeutralDriftItems, timedTextNeutralInsertionItems, timedTextTokens });
 }

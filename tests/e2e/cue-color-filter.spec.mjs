@@ -451,7 +451,7 @@ test('split trim chips and extra input drive shared trim behavior and persist', 
   await settingsPanel.screenshot({ path: test.info().outputPath('split-trim-preview-zh.png') });
   await openSettingsPage(page, 'interface');
   await page.locator('[data-editor-theme="light"]').click();
-  await page.locator('#language-toggle').click();
+  await page.locator('#language-toggle').selectOption('en');
   await openSettingsPage(page, 'split-merge');
   await expect(page.locator('#split-trim-settings-title')).toHaveText('Punctuation removed when splitting');
   await expect(page.locator('#split-trim-extra-preview-label')).toHaveText('Active other symbols');

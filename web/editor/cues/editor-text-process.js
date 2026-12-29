@@ -200,6 +200,26 @@ export function initMaweTextProcess() {
           input('区分大小写', step.caseSensitive, (value) => { step.caseSensitive = value; }, 'checkbox'),
           input('正则', step.regex, (value) => { step.regex = value; }, 'checkbox'));
         row.append(fields, options);
+      } else if (step.type === 'spaceChineseEnglish') {
+        fields.className = 'processing-controls';
+        fields.append(input('英文左右加空格', step.letters, (value) => { step.letters = value; }, 'checkbox'),
+          input('数字左右加空格', step.numbers, (value) => { step.numbers = value; }, 'checkbox'));
+        row.append(fields);
+      } else if (step.type === 'punctuationWidth') {
+        fields.className = 'processing-controls';
+        const label = document.createElement('label');
+        label.textContent = '转换方向';
+        const select = document.createElement('select');
+        select.setAttribute('aria-label', '转换方向');
+        for (const [value, title] of [['full', '转为全角'], ['half', '转为半角']]) {
+          const option = document.createElement('option'); option.value = value; option.textContent = title; select.append(option);
+        }
+        select.value = step.direction;
+        select.addEventListener('change', () => { step.direction = select.value; schedulePreview(); });
+        label.append(select); fields.append(label);
+        const hint = document.createElement('p'); hint.className = 'modal-hint';
+        hint.textContent = '转换逗号、句号、问号、感叹号、分号、冒号和括号；保留网址、小数与时间。';
+        row.append(fields, hint);
       } else if (step.type === 'wrap') {
         fields.className = 'processing-wrap-fields';
         renderWrappers(fields, step, MaweSettings.EDITOR_SETTINGS.assMode);
@@ -232,6 +252,8 @@ export function initMaweTextProcess() {
       if (!pairs.length || pairs.some(({ left, right }) => !left && !right)) throw new IncompleteStepError('请选择包裹字符或填写自定义字符');
       return { addWrapChars: true, wrapPairs: pairs, skipWrapped: true };
     }
+    if (step.type === 'spaceChineseEnglish') return { spaceChineseEnglish: { letters: step.letters, numbers: step.numbers } };
+    if (step.type === 'punctuationWidth') return { punctuationWidth: step.direction };
     if (!Object.hasOwn(stepLabels, step.type)) throw new Error('未知步骤');
     return { [step.type]: true };
   }
@@ -570,6 +592,8 @@ export function initMaweTextProcess() {
 
   function createStep(type) {
     if (type === 'replace') return { type, find: '', replacement: '', regex: false, caseSensitive: false };
+    if (type === 'spaceChineseEnglish') return { type, letters: true, numbers: false };
+    if (type === 'punctuationWidth') return { type, direction: 'full' };
     return type === 'wrap' ? { type, wraps: [] } : { type };
   }
 

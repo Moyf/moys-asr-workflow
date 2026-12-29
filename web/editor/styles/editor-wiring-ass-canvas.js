@@ -80,7 +80,7 @@ export function initWiringAssCanvasModule() {
 
 
   function fontSpec(style, cssSize, run) {
-    const weight = style.bold ? '700' : '400';
+    const weight = style.bold || run?.inlineBold ? '700' : '400';
     // 斜体 run（//…//）覆盖样式级斜体设置：任一为真即按斜体字体绘制/测量。
     const italic = style.italic || Boolean(run?.italic) ? 'italic ' : '';
     return `${italic}${weight} ${cssSize}px ${fontFamilyCss(run?.fontName || style.fontName)}`.trim();
@@ -140,10 +140,12 @@ export function initWiringAssCanvasModule() {
     // 一致时复用整轨比例，避免重复查表。
     const styleItalic = Boolean(track.style.italic);
     const runItalic = styleItalic || Boolean(run?.italic);
+    const styleBold = Boolean(track.style.bold);
+    const runBold = styleBold || Boolean(run?.inlineBold);
     const effectiveRatio = Number.isFinite(run?.fontEmRatio) && run.fontEmRatio > 0
       ? run.fontEmRatio
-      : runItalic === styleItalic && (!run?.fontName || run.fontName === track.style.fontName) ? ratio
-        : fontBoxRatio({ ...track.style, fontName: run?.fontName || track.style.fontName, italic: runItalic });
+      : runItalic === styleItalic && runBold === styleBold && (!run?.fontName || run.fontName === track.style.fontName) ? ratio
+        : fontBoxRatio({ ...track.style, fontName: run?.fontName || track.style.fontName, italic: runItalic, bold: runBold });
     const nativeSize = runNativeSize(track, run);
     const cssSize = nativeSize * effectiveRatio;
     const spacingCss = track.fractionalFontSize ? Number(track.style.spacing) || 0
@@ -236,6 +238,7 @@ export function initWiringAssCanvasModule() {
     // libass 的 \k 行为一致（像素 oracle 场景 5 实证）。
     if (run?.karaoke && run.ktvSung === false) return style.secondaryColor || '#ffffff';
     if (run?.speakerColor) return run.speakerColor;
+    if (run?.inlineColor) return run.inlineColor;
     if (run?.comment && style.commentStyle !== 'stroke') return style.commentColor;
     if (run?.emphasized && style.emphasisStyle === 'text') return style.emphasisColor;
     return style.primaryColor;
@@ -245,6 +248,7 @@ export function initWiringAssCanvasModule() {
   function runDecorColor(style, run) {
     if (run?.karaoke && run.ktvSung === false) return style.secondaryColor || '#ffffff';
     if (run?.speakerColor) return run.speakerColor;
+    if (run?.inlineColor) return run.inlineColor;
     if (run?.comment && style.commentStyle !== 'stroke') return style.commentColor;
     if ((run?.underlined || run?.struck) && run?.emphasized && style.emphasisStyle === 'text') {
       return style.emphasisColor;
@@ -268,7 +272,7 @@ export function initWiringAssCanvasModule() {
     return JSON.stringify([
       line.items.map((item) => [item.text, Boolean(item.run.emphasized), Boolean(item.run.underlined),
         Boolean(item.run.struck), item.run.size || '', Boolean(item.run.comment),
-        Boolean(item.run.italic), item.run.speakerColor || '', item.run.fontName || '',
+        Boolean(item.run.italic), Boolean(item.run.inlineBold), item.run.inlineColor || '', item.run.speakerColor || '', item.run.fontName || '',
         item.run.fontEmRatio || 0, quantize(item.width),
         // KTV 唱态改变 run 颜色：未唱/已唱必须分成不同缓存键。
         item.run.karaoke === undefined ? '' : (item.run.ktvSung === false ? 'ktv-unsung' : 'ktv-sung')]),

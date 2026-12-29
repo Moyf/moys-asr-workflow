@@ -79,6 +79,7 @@ function revealLauncherFeedback(element, message) {
   });
 }
 function revealErrorNotice(notice) {
+  if (notice.parentElement === $("webviewEditorFeedback")) return;
   if (notice.closest("#pageProjects")) {
     // The port field may also request scrolling. Leave this report in view.
     window.requestAnimationFrame(() => {
@@ -100,6 +101,9 @@ function revealErrorNotice(notice) {
     if (overlap > 0) window.scrollBy({ top: overlap, behavior: "smooth" });
   });
 }
+function placeWebviewErrorNotice(notice) {
+  if (activePage === "toolbox" || activePage === "settings") $("webviewEditorFeedback").append(notice);
+}
 function redactSensitive(value) {
   // Cover common key/value forms and HTTP Authorization: Bearer <token>
   // output before an error report is copied out of the local Launcher.
@@ -110,9 +114,10 @@ function redactSensitive(value) {
 }
 function renderErrorContext() {
   const report = state.errorReport;
-  $("errorNoticeContext").textContent = !report ? "" : state.lang === "zh"
-    ? `版本：${report.version}\n发生时间：${report.occurredAt.replace("T", " ")}`
-    : `Version: ${report.version}\nOccurred at: ${report.occurredAt.replace("T", " ")}`;
+  const zh = state.lang === "zh";
+  const sep = state.lang === "en" ? ": " : "：";
+  $("errorNoticeContext").textContent = report ? displayCopy("label_version", zh ? "版本" : "Version") + sep + report.version
+    + "\n" + displayCopy("label_time", zh ? "发生时间" : "Occurred at") + sep + report.occurredAt.replace("T", " ") : "";
 }
 function clearErrorReport() {
   state.errorReport = null;
@@ -149,10 +154,12 @@ function hideErrorNotice() {
   revealLauncherFeedback(notice, "");
   clearErrorReport();
 }
-function showErrorNotice(message, code = "", detail = "", diagnostics = "", context = null, { localRuntimeInstall = false, downloadKind = null, downloadTarget = undefined } = {}) {
+function showErrorNotice(message, code = "", detail = "", diagnostics = "", context = null, { localRuntimeInstall = false, recoveryProject = "", failedStep = "", completedSteps = [], downloadKind = null, downloadTarget = undefined } = {}) {
   const notice = $("errorNotice");
   const action = $("errorNoticeAction");
   const issue = $("errorNoticeIssue");
+  if (code === "webview_editor_exited") placeWebviewErrorNotice(notice);
+  else if (notice.parentElement === $("webviewEditorFeedback")) $("logCard").after(notice);
   if (localRuntimeInstall || downloadKind) notice.classList.add("hidden");
   const settingsScroll = localRuntimeInstall || downloadKind ? placeErrorNoticeInSettings(notice) : null;
   if (!settingsScroll) {
@@ -167,16 +174,28 @@ function showErrorNotice(message, code = "", detail = "", diagnostics = "", cont
   });
   const version = context?.version || state.config?.appVersion || $("appVersion")?.textContent?.trim().replace(/^v/, "") || "unknown";
   const occurredAt = context?.occurredAt || new Date().toISOString();
-  state.errorReport = { code: code || "backend_error", message: String(message || ""), detail: String(detail || ""), diagnostics: diagnostic, version, occurredAt, localRuntimeInstall, downloadKind, downloadTarget };
+  state.errorReport = { code: code || "backend_error", message: String(message || ""), detail: String(detail || ""), diagnostics: diagnostic, version, occurredAt, localRuntimeInstall, recoveryProject, downloadKind, downloadTarget };
   renderErrorContext();
-  $("errorNoticeTitle").textContent = t("error_notice_title");
+  const title = $("errorNoticeTitle");
+  title.dataset.i18n = recoveryProject ? "recovery_title" : "error_notice_title";
+  title.textContent = t(title.dataset.i18n);
+  if (recoveryProject) {
+    const summary = [];
+    if (completedSteps.length) summary.push(t("recovery_completed").replace("{steps}", completedSteps.join(" → ")));
+    if (failedStep) summary.push(t("recovery_failed").replace("{step}", failedStep));
+    if (summary.length) message = summary.join(" · ") + "\n" + message;
+  }
   renderMessage($("errorNoticeMessage"), message);
   const diagnosticNode = $("errorNoticeDiagnostics");
   if (diagnosticNode) {
     renderMessage(diagnosticNode, diagnostic);
     diagnosticNode.classList.toggle("hidden", !diagnostic);
   }
-  if (downloadKind && downloadTarget !== undefined) {
+  if (recoveryProject) {
+    notice.dataset.action = "recover-project";
+    action.textContent = t("recovery_open_project");
+    action.classList.remove("hidden");
+  } else if (downloadKind && downloadTarget !== undefined) {
     notice.dataset.action = "download-retry";
     action.textContent = t("download_retry");
     action.classList.remove("hidden");
@@ -191,6 +210,10 @@ function showErrorNotice(message, code = "", detail = "", diagnostics = "", cont
   } else if (["asr_empty_result_multitrack", "audio_tracks_missing", "audio_track_invalid", "audio_extraction_failed"].includes(code)) {
     notice.dataset.action = "audio-track";
     action.textContent = t("error_check_audio_track");
+    action.classList.remove("hidden");
+  } else if (code === "webview_editor_exited") {
+    notice.dataset.action = "log-folder";
+    action.textContent = t("open_log_folder");
     action.classList.remove("hidden");
   } else {
     notice.dataset.action = "";
@@ -213,6 +236,7 @@ function errorReportText() {
   const labels = state.lang === "zh"
     ? { title: "MAW Launcher 错误报告", version: "版本", code: "错误码", message: "提示", detail: "详细信息", diagnostics: "诊断信息", log: "日志" }
     : { title: "MAW Launcher error report", version: "Version", code: "Error code", message: "Message", detail: "Detail", diagnostics: "Diagnostics", log: "Log" };
+  for (const key of Object.keys(labels)) labels[key] = displayCopy("label_" + (key === "title" ? "report" : key), labels[key]);
   const message = compactDetail(report.message);
   const detail = compactDetail(report.detail);
   const diagnostics = compactDetail(report.diagnostics);
@@ -220,7 +244,7 @@ function errorReportText() {
     labels.title,
     ...(diagnostics ? [labels.diagnostics + ": " + redactSensitive(report.diagnostics)] : []),
     `${labels.version}: ${redactSensitive(version)}`,
-    `${state.lang === "zh" ? "发生时间" : "Occurred at"}: ${report.occurredAt}`,
+    `${displayCopy("label_time", state.lang === "zh" ? "发生时间" : "Occurred at")}: ${report.occurredAt}`,
     `${labels.code}: ${redactSensitive(report.code)}`,
     `${labels.message}: ${redactSensitive(report.message)}`,
     ...(detail && detail !== message ? [`${labels.detail}: ${redactSensitive(report.detail)}`] : []),

@@ -1,6 +1,6 @@
 import { importProject } from './helpers.mjs';
 import { expect, test } from '@playwright/test';
-import { writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { cleanupTempDir, disableOnboarding, findFreePort,
   generateWaveformPayload, generateWav, makeTempDir, startBlankServer, startServer } from './helpers.mjs';
@@ -208,6 +208,70 @@ test('Enter commits the marker quick edit name and closes the popup in one press
   const afterClick = await markerData(page);
   expect(afterClick).toHaveLength(2);
   expect(afterClick.find(marker => marker.id !== 'original')?.name).toBe('Quick enter save plus esc and click');
+});
+
+test('a focused marker draft survives a multi-row redraw and Enter commits once', async ({ page }) => {
+  await seed(page);
+  await page.locator('#markers-quick-toggle').click();
+  const click = await point(page, 2600);
+  await page.mouse.dblclick(click.x, click.y);
+  const popup = page.locator('.waveform-marker-quick-edit');
+  const name = popup.getByRole('textbox');
+  await expect(name).toBeFocused();
+  await name.fill('Resize draft');
+  await page.evaluate(() => MaweCoreState.waveformEditor.renderMultiVisible(true));
+  await expect(name).toBeFocused();
+  await expect(name).toHaveValue('Resize draft');
+  await page.keyboard.press('Enter');
+  await expect(popup).toHaveCount(0);
+  const committed = await markerData(page);
+  expect(committed).toHaveLength(2);
+  expect(committed.find(marker => marker.id !== 'original')?.name).toBe('Resize draft');
+});
+
+test('unblurred marker name participates in saving and the desktop close decision', async ({ page }) => {
+  const folder = makeTempDir('marker-name-on-close');
+  const path = join(folder, 'marker.mosp');
+  const media = join(folder, 'synthetic.wav');
+  generateWav(media, 6);
+  writeFileSync(path, JSON.stringify(importProject({
+    segments: [{ id: 'main', start: 0, end: 4200, text: 'main cue' }],
+    markers: [{ id: 'original', start: 100, name: 'original name' }],
+    waveform: generateWaveformPayload(6000),
+  }).project));
+  const saveServer = await startServer(path, media, await findFreePort());
+  try {
+    await disableOnboarding(page);
+    await page.addInitScript(() => {
+      window.pywebview = { api: { editor_close_available: async () => true } };
+      localStorage.setItem('moy.asr.editor.settings.v1', JSON.stringify({ autoSaveProject: false }));
+    });
+    await page.goto(new URL('?lang=en&maw-webview=1', saveServer.url).href);
+    await page.waitForFunction(() => window.MAWE_WINDOW_CLOSE && window.MaweServerSave);
+    const openName = async () => {
+      await page.locator('.waveform-marker-item[data-marker-id="original"]').first().dblclick();
+      const input = page.locator('.waveform-marker-quick-edit').getByRole('textbox');
+      await expect(input).toBeFocused();
+      return input;
+    };
+    const dirty = () => page.evaluate(() => MaweServerSave.hasUnsavedProjectChanges());
+    const input = await openName();
+    expect(await dirty()).toBe(false);
+    await input.fill('save without blur');
+    expect(await dirty()).toBe(true);
+    expect(await page.evaluate(() => MaweProjectSave.saveCurrentProject())).toBe(true);
+    expect(JSON.parse(readFileSync(path, 'utf8')).markers.items[0].name).toBe('save without blur');
+    expect(await dirty()).toBe(false);
+    if (!await input.isVisible()) await openName();
+    await input.fill('close without blur');
+    await page.evaluate(() => { window.decision = window.MAWE_WINDOW_CLOSE.request(); });
+    await page.locator('#editor-window-close').getByRole('button', { name: 'Save and close' }).click();
+    expect(await page.evaluate(() => window.decision)).toBe(true);
+    expect(JSON.parse(readFileSync(path, 'utf8')).markers.items[0].name).toBe('close without blur');
+  } finally {
+    await saveServer.stop();
+    cleanupTempDir(folder);
+  }
 });
 
 test('the Enter-committed marker name persists through project save and reopen', async ({ page }) => {
