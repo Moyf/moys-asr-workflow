@@ -892,7 +892,7 @@ fieldset.output-formats { grid-column: 1/-1; min-width: 0; border: 0; padding: 0
 .output-names-grid label { min-width: 0; color: var(--text-muted); cursor: text; }
 .output-names-grid input { min-width: 0; font-size: 13px; }
 .output-names-grid input[aria-invalid=true] { border-color: var(--red); }
-.output-names-grid span { font: 13px ui-monospace, "Cascadia Mono", Consolas, monospace; }
+.output-names-grid span { font-size: 13px; }
 .output-names > .hint { display: block; margin-top: 8px; }
 @media (max-width: 540px) {
   .output-names-grid { column-gap: 8px; }
@@ -2559,7 +2559,6 @@ textarea::placeholder {
   min-width: 0;
   overflow: hidden;
   color: var(--accent-hover);
-  font-family: var(--font-mono);
   font-size: 13px;
   text-align: right;
   text-overflow: ellipsis;
@@ -4069,7 +4068,6 @@ summary.component-row::-webkit-details-marker { display: none; }
 .component-copy { min-width: 0; display: grid; gap: 2px; }
 .component-copy strong { font-size: 13.5px; font-weight: 600; }
 .component-copy .hint { font-size: 13px; overflow-wrap: anywhere; }
-#ffmpegDir { font-family: var(--font-mono); }
 #ffmpegSettingsSection:has(#modalFfmpegFound.hidden) :is([data-state="ready"],#changeFfmpeg),
 #ffmpegSettingsSection:has(#modalFfmpegMissing.hidden) [data-state="missing"] { display: none; }
 #runtimeComponents .settings-badge { justify-self: start; white-space: normal; overflow-wrap: anywhere; }

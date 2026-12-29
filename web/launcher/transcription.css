@@ -14,7 +14,7 @@
 }
 :root #mediaCard.asr-complete {
   --accent:#ff8f3f;--control-border:#4a4a52;--control-ring:rgba(255,143,63,.22);
-  font:14px/1.55 "Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;
+  font:14px/1.55 var(--font-sans);
 }
 :root[data-theme=light] #mediaCard.asr-complete {
   --accent:#c8322f;--control-border:#d2d2d7;--control-ring:rgba(200,50,47,.16);
@@ -68,10 +68,9 @@
 }
 .asr-media-control > button:hover {color:var(--accent)}
 .asr-media-control :is(#audioTrack,#outputFolder) {
-  height:36px;font-size:13.5px;padding:0 36px 0 11px;text-overflow:ellipsis;
+  height:var(--control-h);font:inherit;padding:0 36px 0 11px;text-overflow:ellipsis;
   background:var(--bg-panel);border:1px solid var(--control-border);border-radius:9px
 }
-.asr-media-control #outputFolder {font:13px/1.55 ui-monospace,"Cascadia Mono",Consolas,monospace;padding-bottom:2px}
 .asr-media-control :is(#audioTrack,#outputFolder):is(:hover,:focus) {border-color:var(--accent);box-shadow:0 0 0 3px var(--control-ring)}
 .asr-media-control #outputFolder.invalid {border-color:var(--red)}
 /* 让步骤名称、配置按钮和开关对齐。摘要长时单独占一行。 */
@@ -650,7 +649,7 @@
 #taskProgress #transcriptionResultFiles {gap:8px;margin:0;grid-template-columns:minmax(0,1fr)}
 #taskProgress .result-file {
   display:flex;align-items:center;gap:0;min-height:20px;margin:0;padding:0;
-  color:var(--text-primary);font:13px/1.5 Consolas,monospace
+  color:var(--text-primary);font:13px/1.5 var(--font-sans)
 }
 #taskProgress .result-file:hover {color:var(--accent-strong)}
 #taskProgress .result-file .i,#taskProgress .result-chain .i {width:15px;height:15px;flex:none;color:var(--text-muted)}

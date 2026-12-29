@@ -176,13 +176,21 @@ test('new transcription resets only media and output, including after closing th
   await expect(page.locator('#audioTrack')).toBeVisible();
   const metrics = await page.evaluate(() => {
     const box = selector => document.querySelector(selector).getBoundingClientRect();
+    const typography = selector => {
+      const { fontFamily, fontSize, fontWeight, lineHeight } = getComputedStyle(document.querySelector(selector));
+      return { fontFamily, fontSize, fontWeight, lineHeight };
+    };
     return {
+      media: typography('#mediaPath'), output: typography('#outputFolder'),
+      mediaLabel: typography('label[for="mediaPath"]'), outputLabel: typography('label[for="outputFolder"]'),
       mediaGap: box('label[for="mediaPath"]').top - box('#selectedMediaSummary').bottom,
       optionsGap: box('#recognitionSettingsBody').top - box('.asr-task-row').bottom,
       border: getComputedStyle(document.querySelector('#recognitionSettingsBody')).borderTopWidth,
     };
   });
   await info.attach('input-spacing', { body: JSON.stringify(metrics), contentType: 'application/json' });
+  expect(metrics.output).toEqual(metrics.media);
+  expect(metrics.outputLabel).toEqual(metrics.mediaLabel);
   expect(metrics.mediaGap).toBeGreaterThanOrEqual(8);
   expect(metrics.optionsGap).toBeGreaterThanOrEqual(12);
   expect(metrics.border).toBe('0px');
