@@ -66,6 +66,7 @@
       "silent autosave failures never prompt or start a recovery download",
       "declining recovery leaves the project unsaved and does not build an export copy",
       "successful server saves keep their project-relative reference",
+      "a converted media receipt adopts the next binding without detaching the audio",
       "changing only the timed-text view during a save keeps the newer preference dirty",
       "non-connection errors do not trigger the recovery-download branch",
       "all pending-load save entrances refuse before writing or opening a picker",

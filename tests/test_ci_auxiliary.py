@@ -39,7 +39,7 @@ class AuxiliaryPlanTests(CompactContainerAssertions, TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             for count, job_count in ((0, 1), (1, 1), (2, 1), (3, 2), (59, 2), (60, 4), (62, 4), (79, 4),
-                                     (99, 4), (100, 4), (124, 4), (149, 4), (150, 6), (158, 6), (400, 6)):
+                                     (99, 4), (100, 4), (124, 4), (149, 4), (150, 10), (158, 10), (176, 10), (400, 10)):
                 with self.subTest(count=count):
                     output = root / f'outputs-{count}'
                     plan = {'python_tests': ['tests/test_asr_presets.py'], 'node_tests': [],

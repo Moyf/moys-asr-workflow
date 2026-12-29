@@ -45,8 +45,9 @@ def write_plan(plan: dict, output: Path) -> None:
     if len(specs) > 2:
         # Two jobs timed out at 79 and 62 files (#507, #596). Four cut
         # their largest groups from 645/669 to 443/379 cases respectively.
-        # At 158 files (#577), six cut the largest group from 553 to 363.
-        count = 6 if len(specs) >= 150 else 4 if len(specs) >= 60 else 2
+        # With six jobs for 176 files (#693), the largest group timed out
+        # at 480/486. Ten jobs bring the largest group down to 359 cases.
+        count = 10 if len(specs) >= 150 else 4 if len(specs) >= 60 else 2
         groups = [specs[index::count] for index in range(count)]
     plan = {**plan, 'browser_file_groups': groups}
     output.parent.mkdir(parents=True, exist_ok=True)
