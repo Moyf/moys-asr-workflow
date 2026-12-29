@@ -654,7 +654,7 @@ export function initMaweAiTextTasks() {
           else if (!row.after.trim()) reason = '模型未返回有效结果';
           else if (validatePreset && !translation && ((kind === 'ai-bold' && !preservesDefaultBold(cue.text, row.after))
             || (kind === 'ai-emoji' && !preservesDefaultEmoji(cue.text, row.after)))) reason = '结果修改了原文或格式不符';
-          else if (row.before === row.after) reason = '没有变化';
+          else if (row.before === row.after && !(row.local?.draft.parts.length > 1 || row.local?.draft.gap?.enabled)) reason = '没有变化';
         }
         return { ...row, reason, conflict: Boolean(reason), draftInvalid: !targetConflict && Boolean(reason) };
       });
@@ -685,10 +685,12 @@ export function initMaweAiTextTasks() {
         resumed: Boolean(saved),
         capture(remaining) {
           return { kind, track: trackId, extension: expectedTrackId, validatePreset, language: payload.lang,
-            rows: remaining.map(row => ({ id: row.id, after: row.after, checked: Boolean(row.checked), original: originals.get(row.id) })) };
+            rows: remaining.map(row => ({ id: row.id, after: row.textBeforeStructure ?? row.after,
+              checked: row.textBeforeStructure == null && Boolean(row.checked), original: originals.get(row.id) })) };
         },
       };
-      if (!MaweAiPreview?.present({ label: previewLabel, rows, refresh, apply, draft })) throw new Error('无法保存 AI 建议，请先处理已有结果');
+      if (!MaweAiPreview?.present({ label: previewLabel, rows, refresh, apply, draft,
+        local: !translation && ['ai-proofread', 'ai-instruct', 'ai-bold'].includes(kind) ? { kind, context: taskContext, cues } : null })) throw new Error('无法保存 AI 建议，请先处理已有结果');
       presented = true;
       return true;
     };

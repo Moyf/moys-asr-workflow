@@ -1,8 +1,9 @@
 import { expect, test } from '@playwright/test';
 import { join } from 'node:path';
+import { readFileSync } from 'node:fs';
 import { launcherFixtureUrl } from '../helpers/launcher-browser-fixture.mjs';
 import { disableLauncherStartupCard, openLauncherStorageFixture } from './launcher-ready.mjs';
-import { cleanupTempDir, disableOnboarding, findFreePort, makeTempDir, startBlankServer } from './helpers.mjs';
+import { cleanupTempDir, disableOnboarding, findFreePort, generateWav, makeTempDir, startBlankServer } from './helpers.mjs';
 
 let directory, server;
 test.beforeAll(async () => {
@@ -1368,8 +1369,8 @@ test('spoken analysis confirms timed restart removal, marks highlights, and flag
   expect(await page.evaluate(() => MaweBoot.DATA.markers?.length || 0)).toBe(0);
 });
 
-for (const when of ['already cut', 'cut during review', 'restored', 'silence only']) {
-  test(`spoken retake protects the only complete recording (${when})`, async ({ page }) => {
+for (const when of ['already cut', 'cut during review', 'restored', 'silence only', 'waveform', 'waveform stale', 'waveform flag']) {
+  test(`spoken retake protects the only complete recording (${when})`, async ({ page }, info) => {
     const text = '请支付两百元';
     const segments = [1000, 3000].map((start, i) => ({
       id: 'take-' + i, start, end: start + 1500, text, items: [
@@ -1386,7 +1387,19 @@ for (const when of ['already cut', 'cut during review', 'restored', 'silence onl
         : { start: 3500, end: 4100, removed: mode !== 'restored' };
       MaweBoot.DATA.gap_remove = { gaps: [gap] };
     }, when);
-    if (when !== 'cut during review') await cutSecondTake();
+    if (when === 'waveform') {
+      const file = join(directory, 'takes.wav');
+      generateWav(file, 5);
+      await page.evaluate(audio => {
+        const player = MaweCoreState.player;
+        player.src = 'data:audio/wav;base64,' + audio;
+        player.load();
+        window.retakesHeard = [];
+        player.addEventListener('seeking', () => window.retakesHeard.push(player.currentTime));
+      }, readFileSync(file).toString('base64'));
+      await page.waitForFunction(() => MaweCoreState.player.duration === 5);
+    }
+    if (when !== 'cut during review' && !when.startsWith('waveform')) await cutSecondTake();
     await page.locator('#spoken-run').click();
     await page.locator('#spoken-method').selectOption('gap');
     const summary = page.locator('#spoken-summary');
@@ -1395,6 +1408,47 @@ for (const when of ['already cut', 'cut during review', 'restored', 'silence onl
       await expect(page.locator('#spoken-list')).toContainText('下一遍录音有删减，请复听。');
     } else {
       await expect(summary).toHaveText('清理 1 · 标记 0 · 复核 0');
+    }
+    if (when.startsWith('waveform')) {
+      await page.locator('#spoken-local').click();
+      const dialog = page.locator('#ai-preview-dialog');
+      await expect(dialog.locator('.arl-band')).toBeVisible();
+      await expect(dialog.locator('.arl-tools input')).toBeChecked();
+      await expect(dialog.locator('.arl-listen')).toHaveText('听下一遍 F');
+      await expect(dialog.locator('.arl-time')).toHaveText('00:00:01.000 – 00:00:02.500');
+      if (when === 'waveform flag') {
+        await dialog.locator('.arl-tools input').uncheck();
+        await expect(dialog.locator('.arl-tag')).toHaveText('仅标记复核');
+      }
+      if (when === 'waveform') {
+        await dialog.screenshot({ path: info.outputPath('waveform-retake.png') });
+        await dialog.locator('.arl-listen').click();
+        await expect.poll(() => page.evaluate(() => window.retakesHeard.some(t => Math.abs(t - 3) < 0.1))).toBe(true);
+        await dialog.getByText('只听空隙').click();
+        await expect.poll(() => page.evaluate(() => window.retakesHeard.some(t => Math.abs(t - 1) < 0.1))).toBe(true);
+      }
+      await page.keyboard.press('g');
+      await expect(dialog.locator('.arl-yes')).toHaveCount(1);
+      const apply = page.locator('#ai-preview-apply');
+      await apply.click();
+      if (when !== 'waveform flag') {
+        await expect(page.locator('#ai-preview-status')).toContainText('空隙');
+        if (when === 'waveform stale') await cutSecondTake();
+        await apply.click();
+      }
+      const state = await page.evaluate(() => ({
+        ranges: (MaweBoot.DATA.gap_remove?.gaps || []).filter(g => g.removed).map(g => [g.start, g.end]),
+        flagged: (MaweBoot.DATA.markers || []).filter(m => m.review).length,
+        texts: AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments.map(s => s.text),
+      }));
+      expect(state.ranges).toEqual(when === 'waveform' ? [[1000, 2500]] : when === 'waveform stale' ? [[3500, 4100]] : []);
+      expect(state.flagged).toBe(when === 'waveform flag' ? 1 : 0);
+      expect(state.texts).toEqual([text, text]);
+      if (when === 'waveform') {
+        await page.keyboard.press('Control+z');
+        expect(await page.evaluate(() => MaweBoot.DATA.gap_remove?.gaps || [])).toEqual([]);
+      }
+      return;
     }
     await page.locator('#spoken-review').click();
     const review = page.locator('dialog.air-dialog:not(.air-confirm)');
@@ -1486,4 +1540,36 @@ test('spoken analysis batches with read-only neighbors and resumes the stopped b
   await expect(page.locator('#spoken-list')).toContainText('回顾');
   await page.locator('#spoken-list button').click();
   expect(await page.evaluate(() => Array.from(MaweState.selection.indices('main')))).toEqual([80]);
+});
+
+test('波形核验将口播和标记分开筛选，选用后一起撤销', async ({ page }, info) => {
+  await spokenFixture(page);
+  await page.locator('#spoken-run').click();
+  await expect(page.locator('#spoken-summary')).toContainText('清理 2');
+  await page.locator('#spoken-method').selectOption('gap');
+  await page.locator('#spoken-local').click();
+  const review = page.locator('#ai-preview-dialog');
+  await expect(review.locator('.arl-row')).toHaveCount(5);
+  await expect(review.locator('.arl-band')).toHaveCount(1);
+  await expect(review.locator('.arl-tools input')).toBeChecked();
+  expect(await review.locator('.arl-line del').evaluate(el => el.previousSibling?.textContent || '')).toBe('');
+  await review.screenshot({ path: info.outputPath('spoken-local.png') });
+  await review.locator('.arl-bar').getByText(/口播清理/).click();
+  await expect(review.locator('.arl-row')).toHaveCount(1);
+  await page.keyboard.press('g');
+  await review.locator('.arl-bar').getByText(/标记/).click();
+  await expect(review.locator('.arl-row')).toHaveCount(4);
+  await page.keyboard.press('g');
+  await review.locator('.arl-bar').getByText(/全部/).click();
+  await expect(review.locator('.arl-yes')).toHaveCount(2);
+  await page.locator('#ai-preview-apply').click();
+  await page.locator('#ai-preview-apply').click();
+  const first = () => page.evaluate(() => AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments[0].text);
+  await expect.poll(first).toBe('我们开始吧');
+  expect(await page.evaluate(() => AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments[0].items.map(w => w.start))).toEqual([1500, 1900]);
+  expect(await page.evaluate(() => MaweBoot.DATA.markers.some(m => m.name.includes('室内布光')))).toBe(true);
+  await page.locator('#ai-preview-discard').click();
+  await page.keyboard.press('Control+z');
+  expect(await first()).toBe('我们我们开始吧');
+  expect(await page.evaluate(() => MaweBoot.DATA.markers?.length || 0)).toBe(0);
 });

@@ -60,7 +60,7 @@ test.beforeAll(async () => {
   writeFileSync(config, Object.entries(prefs).filter(([k]) => k !== 'MAW_OPENAI_ASR_BASE_URL')
     .map(([k, value]) => k + '=' + value).join('\n') + '\n');
   editor = await startServer(file, media, await findFreePort(), {
-    readinessPath: '/api/startup-status',
+    readinessPath: '/api/startup-status', extractWaveform: true,
     env: { ...prefs, MAW_ENV_FILE: config, HTTP_PROXY: 'http://127.0.0.1:1', HTTPS_PROXY: 'http://127.0.0.1:1',
       NO_PROXY: '127.0.0.1,localhost', no_proxy: '127.0.0.1,localhost' },
   });
@@ -104,6 +104,14 @@ test('chat, proofread, shared preset and timed split via the local service', asy
   await page.locator('[data-moy-run="ai-proofread"]').click();
   await page.locator('#ai-preview-open').click();
   await expect(page.locator('.ai-preview-row textarea')).toHaveValue('试试达芬奇');
+  await page.locator('#ai-preview-local').click();
+  await page.locator('.arl-text').click();
+  await page.locator('.arl-input').fill('试试达分奇');
+  await page.locator('.arl-input').press('Enter');
+  await page.locator('.arl-wave').dblclick({ position: { x: 175, y: 32 } });
+  await expect(page.locator('.arl-text')).toHaveCount(2);
+  await page.keyboard.press('g');
+  await expect(page.locator('.arl-yes')).toHaveCount(1);
   await page.locator('#ai-preview-discard').click();
   expect(await projected(page)).toEqual(before);
   await page.locator('#moy-assistant').click();
@@ -154,4 +162,102 @@ test('selected two-second clip passes through FFmpeg and the ASR subprocess', as
   await expect.poll(() => projected(page)).toMatchObject([...before, { text: '临时识别', start: 5250, end: 6750 }]);
   await page.keyboard.press('Control+z');
   expect(await projected(page)).toEqual(before);
+});
+
+test('波形核验编辑、空隙、刷新和一次撤销', async ({ page }, info) => {
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.message));
+  const before = await projected(page);
+  const gap = () => page.evaluate(() => MaweBoot.DATA.gap_remove ?? null);
+  await page.evaluate(() => {
+    MaweBoot.DATA.gap_remove = AsrGapRemoveCore.normalizeGapRemoveData({
+      gaps: [{ start: 4200, end: 4530, removed: true, custom: 'keep' }],
+    });
+  });
+  const originalGap = await gap();
+  await page.evaluate(() => MaweSelection.selectRange(0, 0));
+  await page.locator('#moy-assistant').click();
+  await page.locator('[data-moy-mode="combo"]').click();
+  await page.locator('#moy-resegment').check();
+  await page.locator('#moy-submit').click();
+  const review = page.locator('#ai-preview-dialog');
+  const chip = review.locator('.arl-text');
+  await expect(chip).toHaveCount(2);
+  await expect(review.locator('.arl-noaudio')).toHaveCount(0);
+  await chip.last().click();
+  const field = review.locator('.arl-input');
+  await field.fill('**达芬奇**');
+  await expect(review.locator('.arl-line strong')).toHaveText('达芬奇');
+  await field.press('Escape');
+  await expect(chip.last().locator('strong')).toHaveCount(0);
+  await review.locator('.arl-handle').dblclick();
+  await expect(chip).toHaveCount(1);
+  await review.locator('.arl-wave').dblclick({ position: { x: 140, y: 32 } });
+  await expect(chip).toHaveCount(2);
+  await review.getByText('恢复 AI 建议').click();
+  await chip.last().click();
+  await field.fill('**达芬奇**');
+  await field.press('Enter');
+  await review.getByText('＋ 空隙').click();
+  await expect(review.locator('.arl-band')).toHaveCount(1);
+  const bandRatio = await review.locator('.arl-band').evaluate(el =>
+    el.getBoundingClientRect().width / el.parentElement.getBoundingClientRect().width);
+  expect(bandRatio).toBeCloseTo(0.15, 3);
+  const start = review.locator('.arl-edge.start');
+  await start.press('Alt+ArrowRight');
+  await expect(start).toHaveAttribute('aria-label', /01\.251$/);
+  await expect(start).toBeFocused();
+  await page.keyboard.press('Alt+ArrowLeft');
+  await expect(start).toHaveAttribute('aria-label', /01\.250$/);
+  for (const [lang, label, select] of [
+    ['ja', '音声を除去（ギャップを追加）', '選択して次へ'],
+    ['zh-TW', '移除聲音（新增空隙）', '選用並繼續'],
+    ['en', 'Remove audio (add gap)', 'Select & next'],
+    ['zh', '移除声音（添加空隙）', '选用并继续'],
+  ]) {
+    await page.evaluate(lang => MAWE_I18N.applyLanguage(lang, false), lang);
+    await expect(review.locator('.arl-tools label')).toHaveText(label);
+    await expect(review.locator('.arl-footer .primary')).toContainText(select);
+    await expect(chip.last().locator('strong')).toHaveText('达芬奇');
+  }
+  await review.locator('.arl-tools input').uncheck();
+  await expect(review.locator('.arl-band.inactive')).toHaveCount(1);
+  await review.locator('.arl-tools input').check();
+  await page.evaluate(() => {
+    const player = MaweCoreState.player;
+    window.__reviewSeeks = [];
+    player.addEventListener('seeking', () => window.__reviewSeeks.push(player.currentTime));
+  });
+  await review.locator('.arl-listen').click();
+  await expect.poll(() => page.evaluate(() => window.__reviewSeeks.some(t => t >= 1.54 && t < 1.7))).toBe(true);
+  await page.locator('#ai-preview-close').click();
+  await page.locator('#ai-preview-open').click();
+  await expect(chip.last().locator('strong')).toHaveText('达芬奇');
+  await page.keyboard.press('g');
+  await expect(review.locator('.arl-yes')).toHaveCount(1);
+  await expect(review.locator('.arl-chips')).toBeVisible();
+  const spacing = await review.evaluate(d => {
+    const rect = sel => d.querySelector(sel).getBoundingClientRect();
+    return [rect('.arl-deck').top - rect('.arl-chips').bottom, rect('.arl-tools:last-child').top - rect('.arl-deck').bottom];
+  });
+  expect(Math.min(...spacing)).toBeGreaterThanOrEqual(8);
+  await review.screenshot({ path: info.outputPath('local-review.png') });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.evaluate(() => { document.documentElement.dataset.theme = 'light'; });
+  await review.screenshot({ path: info.outputPath('local-mobile.png') });
+  expect(await review.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+  await page.setViewportSize({ width: 1366, height: 920 });
+  expect(await projected(page)).toEqual(before);
+  const apply = page.locator('#ai-preview-apply');
+  await apply.click();
+  await expect(page.locator('#ai-preview-status')).toContainText('空隙');
+  await apply.click();
+  await expect(review).not.toBeVisible();
+  expect(await page.evaluate(() => AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments[1].inline_bold?.ranges)).toEqual([[0, 3]]);
+  expect((await gap()).gaps).toContainEqual(expect.objectContaining({ start: 4200, custom: 'keep' }));
+  expect((await gap()).provenance.manual_overrides).toContainEqual(expect.objectContaining({ removed: true }));
+  await page.keyboard.press('Control+z');
+  expect(await projected(page)).toEqual(before);
+  expect(await gap()).toEqual(originalGap);
+  expect(errors).toEqual([]);
 });

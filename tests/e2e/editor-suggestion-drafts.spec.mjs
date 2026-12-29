@@ -58,6 +58,30 @@ test('reopen saved AI drafts, guard stale text, retain edits and remove after fi
     await expect.poll(() => writes.filter(row => row.action === 'ai-save').at(-1)?.draft.rows[0])
       .toMatchObject({ id: 'one', after: '人工修改建议', checked: false });
     await expect(page.locator('#ai-preview-save')).toHaveText('已存到本机');
+    // Temporary split edits must not overwrite the saved single-cue draft.
+    await page.locator('#ai-preview-open').click();
+    await page.locator('#ai-preview-local').click();
+    await page.locator('.arl-text').click();
+    await page.locator('.arl-input').fill('保留\n换行');
+    await page.locator('.arl-input').press('Enter');
+    await page.locator('.arl-text').click();
+    await expect(page.locator('.arl-input')).toHaveValue('保留\n换行');
+    await page.locator('.arl-input').fill('OpenAI');
+    await page.locator('.arl-input').press('Enter');
+    await page.locator('.arl-wave').dblclick({ position: { x: 350, y: 25 } });
+    await page.locator('.arl-handle').dblclick();
+    await expect(page.locator('.arl-text')).toHaveText('OpenAI');
+    await page.locator('.arl-text').click();
+    await page.locator('.arl-input').fill('人工修改建议');
+    await page.locator('.arl-input').press('Enter');
+    await page.locator('.arl-wave').dblclick({ position: { x: 350, y: 25 } });
+    await expect(page.locator('.arl-text')).toHaveCount(2);
+    await page.locator('.arl-text').first().click();
+    await page.locator('.arl-input').fill('临时拆分');
+    await page.locator('.arl-input').press('Enter');
+    await page.keyboard.press('g');
+    await expect(page.locator('#ai-preview-save')).toBeHidden();
+    await page.locator('#ai-preview-close').click();
     expect(JSON.stringify(writes)).not.toContain('THIS-MUST-NOT-BE-STORED');
     await page.reload();
     await expect(page.locator('#ai-saved-entry')).toBeVisible();
