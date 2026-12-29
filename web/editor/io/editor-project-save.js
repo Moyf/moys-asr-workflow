@@ -498,6 +498,7 @@ return markProjectSaved(handle.name, null, { silent, contentFingerprint, epoch: 
       });
       if (!current()) return false;
       MaweServerSave.projectFileHandle = handle;
+      MaweServerSave.projectCheckpointed = true;
       MaweServerSave.requiresMigrationSaveAs = false;
       markProjectSaved(handle.name, null, { contentFingerprint, epoch: contentEpoch });
       MaweServerSave.configureServerSaveControls();
