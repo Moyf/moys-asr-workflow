@@ -47,10 +47,8 @@ export function initMaweAiSettings() {
 
   // Server preferences survive new WebView profiles and changing localhost ports.
   const config = MaweBoot.SERVER_CONFIG;
-  for (const name of ['aiEnabled', 'aiAssistant']) {
-    if (typeof config?.aiPreferences?.[name] === 'boolean') {
-      MaweSettings.EDITOR_SETTINGS[name] = config.aiPreferences[name];
-    }
+  if (typeof config?.aiPreferences?.aiEnabled === 'boolean') {
+    MaweSettings.EDITOR_SETTINGS.aiEnabled = config.aiPreferences.aiEnabled;
   }
   let preferenceWrite = Promise.resolve();
   function savePreference(name, value) {

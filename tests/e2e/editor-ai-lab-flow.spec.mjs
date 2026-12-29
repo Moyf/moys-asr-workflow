@@ -75,7 +75,7 @@ test.beforeEach(async ({ page }) => {
   await disableOnboarding(page);
   await page.addInitScript(() => {
     localStorage.setItem('moy.asr.editor.settings.v1', JSON.stringify({
-      autoSaveProject: false, aiEnabled: true, aiAssistant: true,
+      autoSaveProject: false, aiEnabled: true,
     }));
     localStorage.setItem('moy.asr.waveform.settings.v1', JSON.stringify({ mode: 'basic', visibleSeconds: 12 }));
   });

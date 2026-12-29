@@ -1,7 +1,6 @@
 import { writeEditorPreference } from '../boot/editor-preferences.js';
 import { MaweBoot } from '../boot/editor-boot.js';
 import { MaweState } from '../state/editor-state.js';
-import { MaweSettings } from '../state/editor-settings.js';
 import { MaweSettingsPanels } from '../ui/editor-settings-panels.js';
 import { MaweHint } from '../ui/editor-hint.js';
 import { openAgentTask } from '../io/editor-agent-bridge.js';
@@ -25,15 +24,14 @@ const notify = error => text('status', error?.message || String(error));
 const modes = {
   check: [],
   chat: ['想了解 MAW 的什么功能？', '发送', '例如，如何导出双语字幕？'],
-  edit: ['也可以输入修改要求', '生成修改建议', '例如，去掉重复口头禅，保留数字和英文产品名'],
+  edit: ['也可以输入修改要求', '生成修改建议', '告诉小墨，想怎么改…'],
   combo: ['附加要求（可选）', '运行组合', '例如，只校对错别字，保留方言'],
 };
 
 export function wireMoyAssistant(openSettings) {
   const dialog = el('dialog');
-  const toggle = /** @type {HTMLInputElement} */ (document.getElementById('ai-assistant-toggle'));
   const master = /** @type {HTMLInputElement} */ (document.getElementById('ai-feature-toggle'));
-  if (!dialog || !toggle) return () => {};
+  if (!dialog) return () => {};
   const editor = /** @type {HTMLTextAreaElement} */ (el('input'));
   const preset = /** @type {HTMLSelectElement} */ (el('preset'));
   const tabs = /** @type {NodeListOf<HTMLButtonElement>} */ (dialog.querySelectorAll('[data-moy-mode]'));
@@ -47,18 +45,18 @@ export function wireMoyAssistant(openSettings) {
   } catch { /* Keep the in-memory tab when storage is unavailable. */ }
   let history = [], scopeKey = '', draft = { chat: '', edit: '', combo: '', check: '' };
   let pending = false, comparison = true, version = 0, presetRead = 0;
-  function syncToggle() {
-    toggle.checked = MaweSettings.EDITOR_SETTINGS.aiAssistant === true;
-    toggle.disabled = !MaweAiSettings.aiEnabled();
-    button('assistant').hidden = !toggle.checked || toggle.disabled;
+  function syncAssistant() {
+    const enabled = MaweAiSettings.aiEnabled();
+    if (master) master.checked = enabled;
+    button('assistant').hidden = !enabled;
     if (button('assistant').hidden) { check.reset(); close(); }
   }
-  toggle.addEventListener('change', () => {
-    MaweAiSettings.savePreference('aiAssistant', toggle.checked);
-    syncToggle();
-  });
-  master?.addEventListener('change', syncToggle);
-  syncToggle();
+  document.addEventListener('mawe:ai-enabled-changed', syncAssistant);
+  syncAssistant();
+  // Allow for a running task and pending reviews at the same time.
+  new ResizeObserver(([entry]) => {
+    document.body.style.setProperty('--moy-dock-height', Math.ceil(entry.contentRect.height) + 'px');
+  }).observe(el('dock'));
 
   function renderChat() {
     const list = el('messages');
@@ -103,10 +101,11 @@ export function wireMoyAssistant(openSettings) {
   function update() {
     const checking = mode === 'check';
     dialog.dataset.mode = mode;
-    for (const selector of ['.moy-input', '#moy-disclosure', '#moy-status', '.actions']) {
+    for (const selector of ['.moy-input', '#moy-disclosure', '#moy-status', '#moy-submit']) {
       dialog.querySelector(selector).toggleAttribute('hidden', checking);
     }
-    el('count').hidden = el('excerpt').hidden = button('context').hidden = mode === 'chat' || checking;
+    button('context').hidden = mode === 'chat' || checking;
+    dialog.querySelector('.moy-scope').toggleAttribute('hidden', mode === 'chat' || checking);
     const enabled = cues.length > 0 && cues.length <= 80;
     tabs.forEach(tab => tab.setAttribute('aria-pressed', String(tab.dataset.moyMode === mode)));
     for (const key of Object.keys(modes)) el(key).hidden = mode !== key;
@@ -120,7 +119,7 @@ export function wireMoyAssistant(openSettings) {
     const chat = mode === 'chat';
     button('submit').disabled = pending || (!enabled && !chat);
     button('clear-chat').disabled = pending;
-    text('submit', pending ? '等待回复…' : modes[mode][1]);
+    button('submit').setAttribute('aria-label', tr(pending ? '等待回复…' : modes[mode][1]));
     el('max-field').hidden = !input('resegment').checked;
     el('disclosure').textContent = chat
       ? tr('仅发送问题、最近四轮对话和相关指南，不发送字幕或工程上下文。')
@@ -210,7 +209,7 @@ export function wireMoyAssistant(openSettings) {
     };
   }
   button('context').onclick = () => { close(); MaweSettingsPanels.openEditorSettingsAtTab('editor-settings-tab-project-ai'); };
-  button('settings').onclick = () => { close(); openSettings(); };
+  button('model').onclick = button('settings').onclick = () => { close(); openSettings(); };
   button('clear-chat').onclick = () => { history = []; renderChat(); };
   button('close').onclick = () => close();
   function close() {
@@ -340,6 +339,7 @@ export function wireMoyAssistant(openSettings) {
   const selectionObserver = new MutationObserver(() => {
     if (dialog.hidden || MaweState.projectLoadPending) return;
     bindSelection(MaweState.selection.indices('main'), true);
+    if (mode === 'check') check.selectionChanged();
     update();
   });
   const open = (indices = MaweState.selection.indices('main'), initialMode = mode) => {

@@ -50,12 +50,12 @@ async function start(page, results, jev = { provider: 'typesafe', model: 'jev-la
     MaweSelection.selectRange(0, 1);
   });
   const prefs = await page.evaluate(() => MaweBoot.SERVER_CONFIG.aiPreferences);
-  if (!prefs.aiAssistant || !prefs.aiEnabled) await expect(page.locator('#moy-assistant')).toBeHidden();
+  if (!prefs.aiEnabled) await expect(page.locator('#moy-assistant')).toBeHidden();
   else await expect(page.locator('#moy-assistant')).toBeVisible();
   await page.locator('#editor-settings-toggle').click();
   await page.locator('#editor-settings-tab-ai').click();
   await page.locator('#ai-feature-toggle').check();
-  await page.locator('#ai-assistant-toggle').check();
+  await expect(page.locator('#ai-assistant-toggle')).toHaveCount(0);
   await page.locator('#editor-settings-close').click();
   await expect(page.locator('#moy-assistant')).toBeVisible();
   await expect.poll(() => page.locator('#moy-assistant img').evaluate(img => img.naturalWidth)).toBeGreaterThan(0);
@@ -590,6 +590,74 @@ test('AI correction maps 欧 and 卡 to one Orca block just like a manual edit, 
   expect(await words()).toEqual(expected);
 });
 
+async function captureDock(page, info, name) {
+  const { width, height } = page.viewportSize();
+  const dock = await page.locator('#moy-dock').boundingBox();
+  const w = Math.min(width, Math.ceil(dock.width + 40)), h = Math.min(height, Math.ceil(dock.height + 36));
+  await page.screenshot({ path: info.outputPath(name + '.png'), animations: 'disabled',
+    clip: { x: width - w, y: height - h, width: w, height: h } });
+}
+
+test('Moy dock shows live task controls, stacks pending work and respects reduced motion', async ({ page }, info) => {
+  await start(page);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  let running = true;
+  await page.route('**/api/ai/tasks', route => running ? route.fulfill({ json: {
+    ok: true, tasks: [{ id: '1', status: 'running', stage: 'waiting_provider', percent: 30 }],
+  } }) : route.fallback());
+  const dock = page.locator('#moy-dock'), panel = page.locator('#moy-dialog');
+  const moy = dock.locator('#moy-assistant'), task = dock.locator('#ai-task-progress');
+  await moy.click();
+  const spacing = await panel.evaluate(el => {
+    const boxes = ['.moy-tabs', '.moy-scope', '.moy-quick', '#moy-input', '.actions', '#moy-disclosure']
+      .map(selector => el.querySelector(selector).getBoundingClientRect());
+    return boxes.slice(1).map((box, i) => box.top - boxes[i].bottom);
+  });
+  expect(Math.min(...spacing)).toBeGreaterThanOrEqual(8);
+  await page.mouse.move(20, 20);
+  await page.screenshot({ path: info.outputPath('dock-panel.png'), animations: 'disabled',
+    clip: { x: 930, y: 100, width: 510, height: 800 } });
+  await page.locator('[data-moy-run=ai-proofread]').click();
+  await expect(task.locator('.moy-thinking i')).toHaveCount(3);
+  await expect(task.locator('.moy-thinking')).toBeVisible();
+  await expect(task.locator('progress')).toBeHidden();
+  await expect(task.locator('#ai-task-progress-cancel')).toBeVisible();
+  await expect(task.locator('#ai-task-progress-label')).toHaveText('正在校对字幕');
+  await captureDock(page, info, 'dock-waiting');
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  expect(await task.locator('i').first().evaluate(el => getComputedStyle(el).animationName)).toBe('none');
+  await page.setViewportSize({ width: 390, height: 720 });
+  await page.evaluate(() => {
+    MaweHint.applyHintPosition('bottom-right');
+    MaweHint.flashHint('已保存工程', 'success', { durationMs: 0 });
+  });
+  const checkGap = async () => {
+    const a = await task.boundingBox(), b = await moy.boundingBox(), toast = await page.locator('#hint-stack').boundingBox();
+    expect(a.x).toBeGreaterThanOrEqual(8);
+    expect(b.x - a.x - a.width).toBeGreaterThanOrEqual(8);
+    expect(a.y - toast.y - toast.height).toBeGreaterThanOrEqual(8);
+  };
+  await checkGap();
+  running = false;
+  await expect(dock.locator('#ai-preview-open')).toBeVisible();
+  await expect(task).toBeHidden();
+  await captureDock(page, info, 'dock-ready');
+  running = true;
+  await page.route('**/api/ai/tasks', route => route.fulfill({ json: {
+    ok: true, tasks: [{ id: '2', status: 'running', stage: 'waiting_provider' }],
+  } }));
+  await moy.click();
+  await page.locator('[data-moy-mode=chat]').click();
+  await page.locator('#moy-input').fill('怎么导出？');
+  await page.locator('#moy-submit').click();
+  await expect(task).toBeVisible();
+  await moy.click();
+  await checkGap();
+  const a = await task.boundingBox(), b = await dock.locator('#ai-preview-open').boundingBox();
+  expect(b.y - a.y - a.height).toBeGreaterThanOrEqual(8);
+  await captureDock(page, info, 'dock-stacked');
+});
+
 test('Moy floats above the review bubble and both bottom-right toast stacks without blocking editing', async ({ page }, info) => {
   await start(page);
   const moy = page.locator('#moy-assistant'), panel = page.locator('#moy-dialog');
@@ -663,7 +731,7 @@ test('Moy floats above the review bubble and both bottom-right toast stacks with
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.locator('#editor-settings-toggle').click();
   await page.locator('#editor-settings-tab-ai').click();
-  await page.locator('#ai-assistant-toggle').uncheck();
+  await page.locator('#ai-feature-toggle').uncheck();
   await page.locator('#editor-settings-close').click();
   await expect(moy).toBeHidden();
   await gap(action, bubble);
@@ -751,7 +819,7 @@ test('assistant uses the same split preview as the context menu and supports und
   await expect.poll(() => cues(page)).toEqual(['试试达分奇', '的剪辑工具']);
 });
 
-test('project context, optional sticker, software help and editable suggestions', async ({ page }, info) => {
+test('project context, Xiaomo, software help and editable suggestions', async ({ page }, info) => {
   const { calls } = await start(page);
   await page.locator('#project-settings-toggle').click();
   await page.locator('#editor-settings-tab-project-ai').click();
@@ -971,7 +1039,7 @@ test('WebView preferences and low reasoning survive a new editor process, origin
         await page.keyboard.press('Control+,');
         await page.locator('#editor-settings-tab-ai').click();
         await master.check();
-        await assistant.check();
+        await expect(assistant).toHaveCount(0);
         await page.locator('#jev-settings summary').click();
         await expect(page.locator('#jev-provider')).toHaveValue('deepseek');
         await expect(page.locator('#jev-reasoning')).toHaveValue('low');
@@ -1002,7 +1070,7 @@ test('WebView preferences and low reasoning survive a new editor process, origin
       } else {
         await expect(page.locator('#moy-assistant')).toBeVisible();
         await expect(master).toBeChecked();
-        await expect(assistant).toBeChecked();
+        await expect(assistant).toHaveCount(0);
         await page.locator('#moy-assistant').click();
         await expect(page.locator('[data-moy-mode="chat"]')).toHaveAttribute('aria-pressed', 'true');
         await expect(page.locator('#moy-submit')).toBeEnabled();
@@ -1025,7 +1093,6 @@ test('WebView preferences and low reasoning survive a new editor process, origin
         expect((await off).ok()).toBeTruthy();
         await page.reload();
         await expect(master).not.toBeChecked();
-        await expect(assistant).toBeDisabled();
         await expect(page.locator('#moy-assistant')).toBeHidden();
       }
     } finally {
@@ -1222,4 +1289,153 @@ test('full check stops pending work, keeps completed batches and clears the repo
   await page.locator('#moy-assistant').click();
   await expect(page.locator('#mc-progress')).toHaveText('错字与专名');
   expect(calls).toHaveLength(2);
+});
+
+async function spokenFixture(page, options = {}) {
+  const { calls } = await start(page);
+  await page.setViewportSize({ width: 1366, height: 960 });
+  await page.route('**/api/ai/tasks', route => route.fulfill({ json: { ok: true,
+    tasks: calls.map((call, i) => ({ id: String(i + 1), status: 'done',
+      result: { suggestions: options.results ?? [
+        { id: 'q0', kind: 'restart', quote: '我们', prefix: '', reason: '连续两次起头，保留后一次。' },
+        { id: 'q1', kind: 'chapter', quote: '布光', title: '室内布光', reason: '从相机参数转到灯光布置。' },
+        { id: 'q2', kind: 'review', quote: '一米', reason: '说话人把一米改成两米，请复听。' },
+        { id: 'q3', kind: 'highlight', quote: '光线', title: '先看光线，再选器材', reason: '适合作为开场的独立观点。' },
+        { id: 'q4', kind: 'filler', quote: '呃', prefix: '', reason: '转场前的犹豫声。' },
+      ] },
+    })),
+  } }));
+  await page.evaluate(() => {
+    MaweProjectLoad.applyCanonicalProject({ schema: 'moy.asr.project.v1', media: '', segments: [
+      { id: 'private-a', start: 1000, end: 3000, text: '我们我们开始吧', items: [
+        { text: '我们', start: 1000, end: 1440 }, { text: '我们', start: 1500, end: 1900 },
+        { text: '开始吧', start: 1900, end: 3000 },
+      ] },
+      { id: 'private-b', start: 3300, end: 4900, text: '接下来聊聊室内布光。' },
+      { id: 'private-c', start: 5000, end: 7000, text: '把灯移到一米，不对，两米。' },
+      { id: 'private-d', start: 7100, end: 9000, text: '决定画面质感的，是光线。' },
+      { id: 'private-e', start: 9200, end: 10200, text: '呃接下来' },
+      { id: 'private-f', start: 10300, end: 11400, text: '隐藏文本', disabled: true },
+    ] }, '虚构例子.mosp');
+    MaweSelection.selectRange(0, 1);
+  });
+  await page.locator('#moy-assistant').click();
+  await page.locator('[data-moy-mode="check"]').click();
+  await page.locator('#mc-spoken').click();
+  return calls;
+}
+
+test('spoken analysis confirms timed restart removal, marks highlights, and flags unreliable cuts for review', async ({ page }, info) => {
+  const calls = await spokenFixture(page);
+  await expect(page.locator('#spoken-count')).toHaveText('主字幕 5 条');
+  await page.locator('#moy-dialog').screenshot({ path: info.outputPath('spoken-options.png') });
+  await page.locator('#spoken-run').click();
+  await expect(page.locator('#spoken-summary')).toHaveText('清理 2 · 标记 2 · 复核 1');
+  expect(calls[0].kind).toBe('ai-spoken');
+  expect(JSON.stringify(calls[0].payload)).not.toMatch(/private-|projectContext|虚构例子|隐藏文本|items|start/);
+  await page.locator('#spoken-method').selectOption('gap');
+  await expect(page.locator('#spoken-summary')).toHaveText('清理 1 · 标记 2 · 复核 2');
+  await expect(page.locator('#spoken-list')).toContainText('无法安全定位声音区段');
+  await expect(page.locator('#spoken-run')).toBeHidden();
+  await expect(page.locator('#spoken-list del')).toHaveText('我们');
+  await expect(page.locator('#spoken-list .activity-change').first()).toContainText('我们我们开始吧');
+  await expect(page.locator('#spoken-config')).toBeVisible();
+  const panel = page.locator('#moy-dialog');
+  expect(await page.locator('#spoken-list').evaluate(el => el.getBoundingClientRect().top
+    - el.previousElementSibling.getBoundingClientRect().bottom)).toBeGreaterThanOrEqual(8);
+  await panel.screenshot({ path: info.outputPath('spoken.png') });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.evaluate(() => { document.documentElement.dataset.theme = 'light'; });
+  expect(await panel.evaluate(el => [el, el.querySelector('.moy-body')].every(n => n.scrollWidth <= n.clientWidth + 1))).toBe(true);
+  await page.evaluate(() => {
+    for (const card of document.querySelectorAll('#hint-stack .hint-card')) MaweHint.dismissHintCard(card, { animate: false });
+  });
+  await panel.screenshot({ path: info.outputPath('spoken-mobile.png') });
+  await page.setViewportSize({ width: 1366, height: 960 });
+  await page.locator('#spoken-review').click();
+  const review = page.locator('dialog.air-dialog:not(.air-confirm)');
+  await expect(review.locator('.air-card')).toHaveCount(5);
+  await review.locator('.air-footer .air-primary').click();
+  await page.locator('dialog.air-confirm .air-primary').click({ timeout: 4000 });
+  await expect.poll(() => page.evaluate(() => MaweBoot.DATA.gap_remove?.provenance?.sources.ai_cleanup))
+    .toEqual([expect.objectContaining({ start: 1000, end: 1440, cleanup_scope: expect.objectContaining({ text: '我们' }) })]);
+  const markers = await page.evaluate(() => MaweBoot.DATA.markers);
+  expect(markers.map(m => m.name)).toContain('章节 · 室内布光');
+  expect(markers.map(m => m.name)).toContain('精彩片段 · 先看光线，再选器材');
+  expect(markers.filter(m => m.review).map(m => m.start)).toEqual([5000, 9200]);
+  expect((await cues(page))[0]).toBe('我们我们开始吧');
+  await page.evaluate(() => MaweHistory.performUndo());
+  expect(await page.evaluate(() => MaweBoot.DATA.markers?.length || 0)).toBe(0);
+});
+
+test('spoken analysis sends only selected text and never applies an outdated suggestion', async ({ page }) => {
+  const calls = await spokenFixture(page, { results: [
+    { id: 'q0', kind: 'restart', quote: '我们', prefix: '', reason: '重复起头' },
+    { id: 'q1', kind: 'key', title: '布光', quote: '布光', reason: '关键步骤' },
+  ] });
+  await page.locator('#spoken-scope').selectOption('selection');
+  await page.locator('#spoken-modes input[value="highlight"]').uncheck();
+  await page.locator('#spoken-modes input[value="chapter"]').uncheck();
+  await page.locator('#spoken-run').click();
+  await expect(page.locator('#spoken-list article')).toHaveCount(2);
+  expect(calls[0].payload.modes).toEqual(['cleanup', 'key']);
+  expect(calls[0].payload.cues.map(c => c.text)).toEqual(['我们我们开始吧', '接下来聊聊室内布光。']);
+  await page.evaluate(() => { AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments[1].text = '新稿'; });
+  await page.locator('#spoken-review').click();
+  await expect(page.locator('#spoken-error')).toContainText('字幕或模型已变化');
+  await expect(page.locator('#spoken-list input').last()).toBeDisabled();
+  await page.locator('#spoken-review').click();
+  await page.locator('dialog.air-dialog .air-card input[type=checkbox]').check({ timeout: 4000 });
+  await page.locator('dialog.air-dialog .air-footer .air-primary').click({ timeout: 4000 });
+  await expect.poll(async () => (await cues(page)).slice(0, 2)).toEqual(['我们开始吧', '新稿']);
+  expect(await page.evaluate(() => MaweBoot.DATA.gap_remove?.provenance?.sources.ai_cleanup?.length || 0)).toBe(0);
+});
+
+test('spoken analysis batches with read-only neighbors and resumes the stopped batch without resending earlier targets', async ({ page }, info) => {
+  const { calls } = await start(page);
+  const cancelled = [];
+  await page.route('**/api/ai/task/cancel', route => {
+    cancelled.push(route.request().postDataJSON().id);
+    return route.fulfill({ json: { ok: true } });
+  });
+  await page.route('**/api/ai/tasks', route => route.fulfill({ json: { ok: true,
+    tasks: calls.map((call, i) => ({ id: String(i + 1), status: i === 1 ? 'running' : 'done',
+      result: { suggestions: i === 0 ? [] : [
+        { id: 'q2', kind: 'key', title: '只读', quote: '示例 79', reason: '不应展示' },
+        { id: 'q3', kind: 'key', title: '回顾', quote: '示例 80', reason: '总结' },
+      ] },
+    })),
+  } }));
+  await page.evaluate(() => {
+    const segments = Array.from({ length: 85 }, (_, i) => ({
+      id: 'private-' + i, start: i * 2000, end: i * 2000 + 1600, text: '示例 ' + i,
+    }));
+    MaweProjectLoad.applyCanonicalProject({ schema: 'moy.asr.project.v1', media: '', segments }, '讲解.mosp');
+  });
+  await page.locator('#moy-assistant').click();
+  await page.locator('[data-moy-mode="check"]').click();
+  await page.locator('#mc-spoken').click();
+  await page.locator('#spoken-run').click();
+  await expect.poll(() => calls.length).toBe(2);
+  await expect(page.locator('#ai-task-progress-percent')).toHaveText('80 / 85');
+  await expect(page.locator('#ai-task-progress-bar')).toBeVisible();
+  await expect(page.locator('#ai-task-progress-model')).toContainText('本机示例模型');
+  const panel = await page.locator('#moy-dialog').boundingBox();
+  const progress = await page.locator('#ai-task-progress').boundingBox();
+  expect(progress.y - panel.y - panel.height).toBeGreaterThanOrEqual(8);
+  await captureDock(page, info, 'dock-batch');
+  await page.locator('#spoken-run').click();
+  await expect.poll(() => cancelled).toEqual(['2']);
+  await expect(page.locator('#spoken-run')).toHaveText('继续分析');
+  expect(calls[0].payload.cues).toHaveLength(83);
+  expect(calls[0].payload.cues.filter(c => !c.contextOnly)).toHaveLength(80);
+  await page.locator('#spoken-run').click();
+  await expect(page.locator('#ai-task-progress-percent')).toHaveText('80 / 85');
+  await expect(page.locator('#spoken-progress')).toHaveText('已分析 85 / 85 条');
+  expect(calls[2].payload.cues.filter(c => c.contextOnly).map(c => c.text)).toEqual(['示例 77', '示例 78', '示例 79']);
+  expect(calls[2].payload.cues.filter(c => !c.contextOnly)).toHaveLength(5);
+  await expect(page.locator('#spoken-list article')).toHaveCount(1);
+  await expect(page.locator('#spoken-list')).toContainText('回顾');
+  await page.locator('#spoken-list button').click();
+  expect(await page.evaluate(() => Array.from(MaweState.selection.indices('main')))).toEqual([80]);
 });
