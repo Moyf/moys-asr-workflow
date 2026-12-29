@@ -1523,6 +1523,57 @@ test('cross-track Shift in the list borrows the main binding and falls back safe
   expect(await selectedIds()).toEqual(['M4', 'S1']);
 });
 
+test('cross-track list Shift respects filtered main rows', async ({ page }) => {
+  await openBoundRangeProject(page);
+  const cue = id => page.locator('#cues-container').getByText(id, { exact: true }).first();
+  await cue('S0').click();
+  await page.evaluate(() => {
+    MaweDom.searchEl.value = 'M3';
+    MaweSearch.applySearch('M3');
+  });
+  await expect(cue('M3')).toBeVisible();
+  await expect(cue('M2')).toBeHidden();
+  await cue('M3').click({ modifiers: ['Shift'] });
+  expect(await page.evaluate(() => MaweState.selection.getSelectedCueRefs()
+    .map(({ segment_id }) => segment_id).sort())).toEqual(['M3', 'S0', 'S3']);
+});
+
+test('filtered secondary Shift deletes only visible additions and undo restores exact IDs', async ({ page }) => {
+  await openBoundRangeProject(page, { selectBoundSubtitlePair: true });
+  await page.evaluate(() => {
+    const track = MaweMultiSubtitleCore.getActiveExtensionTrack();
+    for (const segment of track.segments) {
+      if (segment.id === 'S1' || segment.id === 'S3') segment.text = `keep ${segment.id}`;
+    }
+    MaweCuePanel.renderAll({ waveform: 'none' });
+  });
+  const secondary = index => page.locator(`.multi-dual-cue[data-ext-idx="${index}"] .multi-cue-column.extension .text`).first();
+  const selected = () => page.evaluate(() => MaweState.selection.getSelectedCueRefs().map(ref => ref.segment_id).sort());
+  const remaining = () => page.evaluate(() => MaweBoot.DATA.tracks.flatMap(track => track.segments.map(segment => segment.id)).sort());
+  const before = await remaining();
+  await secondary(0).click();
+  await secondary(1).click({ modifiers: ['ControlOrMeta'] }); // S0 is an explicit unbound selection.
+  await page.evaluate(() => { MaweDom.searchEl.value = 'keep'; MaweSearch.applySearch('keep'); });
+  await expect(secondary(0)).toBeVisible();
+  await expect(secondary(2)).toBeHidden();
+  await secondary(3).click({ modifiers: ['Shift'] });
+  expect(await selected()).toEqual(['M1', 'M3', 'S0', 'S1', 'S3']);
+  expect(await page.evaluate(() => MaweState.selection.getCurrentCueRef()?.segment_id)).toBe('S3');
+  await secondary(0).click({ modifiers: ['Shift'] });
+  expect(await page.evaluate(() => MaweState.selection.getCurrentCueRef()?.segment_id)).toBe('S1');
+  await secondary(3).click({ modifiers: ['Shift'] });
+  expect(await selected()).toEqual(['M1', 'M3', 'S0', 'S1', 'S3']);
+  await page.keyboard.press('Delete');
+  expect(await remaining()).toEqual(['M2', 'M4', 'O1', 'S2', 'S4']);
+  await page.keyboard.press('ControlOrMeta+z');
+  expect(await remaining()).toEqual(before);
+
+  // Waveform ranges are not filtered by the list search.
+  const wave = index => page.locator(`.waveform-cue-block[data-track="extension"][data-ext-idx="${index}"]`).first();
+  await wave(0).click();
+  await wave(3).click({ modifiers: ['Shift'] });
+  expect(await selected()).toEqual(['M1', 'M2', 'M3', 'S0', 'S1', 'S2', 'S3']);
+});
 async function openOffsetRangeProject(page, { includeSingleGap = false } = {}) {
   const clip = (id, start, end, disabled = false) => ({ id, text: id, start, end, disabled });
   const main = [
@@ -1714,6 +1765,26 @@ test('waveform same-track Shift uses the reactivated cue in a disjoint selection
   expect(await selectedIds()).toEqual(['M1', 'M3', 'S1', 'S3']);
   await secondary(9).click({ modifiers: ['Shift'] });
   expect(await selectedIds()).toEqual(['M1', 'M3', 'M4', 'MOffset', 'S1', 'S3', 'S4', 'SOffset']);
+});
+
+test('large secondary Shift range preserves a disjoint pair across list and waveform, then undoes exact deletion', async ({ page }) => {
+  const { cue, selectedIds, remainingIds } = await openOffsetRangeProject(page, { includeSingleGap: true });
+  await page.locator('[data-waveform-mode="multi"]').click();
+  await cue('S4').click();
+  await cue('S1').click({ modifiers: ['ControlOrMeta'] });
+  await page.locator('.waveform-cue-block[data-ext-idx="9"]').first().click({ modifiers: ['Shift'] });
+  // Nine secondary indices span S1…SOffset (one hidden); the disjoint S4/M4 must survive.
+  const expected = [
+    'M1', 'M2', 'M3', 'M4', 'MOffset', 'S1', 'S2', 'S3', 'S4', 'SOffset',
+    'inGap', 'outsideWindow', 'rightTouch', 'singleGap',
+  ].sort();
+  expect(await selectedIds()).toEqual(expected);
+  expect(await page.evaluate(() => MaweState.selection.getCurrentCueRef()?.segment_id)).toBe('SOffset');
+  const before = await remainingIds();
+  await page.keyboard.press('Delete');
+  expect(await remainingIds()).toEqual(before.filter((id) => !expected.includes(id)));
+  await page.keyboard.press('ControlOrMeta+z');
+  expect(await remainingIds()).toEqual(before);
 });
 
 for (const entry of ['keyboard', 'main context menu']) {
