@@ -23,9 +23,9 @@ export function initMaweMultiSubtitleCore() {
   const PROJECT_SEGMENT_OVERLAP_AUTO_FIX_MAX_MS = 2;
 
 
-  const MULTI_SUBTITLE_IMPORT_PROMPT = '是否导入第二条字幕？（后续也可以将字幕或工程拖入编辑器加载）';
+  const MULTI_SUBTITLE_IMPORT_PROMPT = '现在导入副字幕吗？稍后也可拖入字幕或工程文件。';
 
-  const MULTI_SUBTITLE_TOGGLE_TITLE = '开启后显示副字幕轨，可手动添加或导入第二条字幕。';
+  const MULTI_SUBTITLE_TOGGLE_TITLE = '显示副轨，可手动添加或导入副字幕。';
 
 
   const projectTracks = new AsrEditorUtils.LegacyProjectAdapter(() => MaweBoot.DATA);

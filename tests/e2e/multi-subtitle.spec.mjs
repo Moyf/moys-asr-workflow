@@ -208,7 +208,7 @@ test('creates an empty secondary track on enable and imports subtitles optionall
   await expect(page.locator('#multi-subtitle-empty-hint')).toBeHidden();
   await expect(page.locator('#multi-subtitle-swap')).toBeDisabled();
   await expect(page.locator('#multi-subtitle-toggle-label'))
-    .toHaveAttribute('data-title', '开启后显示副字幕轨，可手动添加或导入第二条字幕。');
+    .toHaveAttribute('data-title', '显示副轨，可手动添加或导入副字幕。');
   await setProjectTrackEnabled(page, 'multi-subtitle-toggle', true);
   await openMultiSubtitleSettings(page);
   await expect(page.locator('#multi-subtitle-empty-hint')).toBeVisible();
@@ -224,7 +224,7 @@ test('creates an empty secondary track on enable and imports subtitles optionall
   await setProjectTrackEnabled(page, 'multi-subtitle-toggle', false);
   await setProjectTrackEnabled(page, 'multi-subtitle-toggle', true);
   expect(await page.evaluate(() => AsrEditorUtils.getTracksByRole(MaweBoot.DATA, 'secondary').length)).toBe(1);
-  expect(dialogs).toEqual(Array(2).fill('是否导入第二条字幕？（后续也可以将字幕或工程拖入编辑器加载）'));
+  expect(dialogs).toEqual(Array(2).fill('现在导入副字幕吗？稍后也可拖入字幕或工程文件。'));
   await openMultiSubtitleSettings(page);
   const importGap = await page.locator('#multi-subtitle-import').evaluate((item) => {
     const previous = item.previousElementSibling;
@@ -269,7 +269,7 @@ test('keeps the quick-import prompt when enabling an empty secondary track', asy
   const chooserPromise = page.waitForEvent('filechooser');
   await setProjectTrackEnabled(page, 'multi-subtitle-toggle', true);
   const chooser = await chooserPromise;
-  expect(prompt).toBe('是否导入第二条字幕？（后续也可以将字幕或工程拖入编辑器加载）');
+  expect(prompt).toBe('现在导入副字幕吗？稍后也可拖入字幕或工程文件。');
   await expect(page.locator('#multi-subtitle-toggle')).toBeChecked();
   await openMultiSubtitleSettings(page);
   await expect(page.locator('#multi-subtitle-empty-hint')).toBeVisible();
@@ -5242,7 +5242,7 @@ test('confirms main replacement and makes both replacement paths undoable', asyn
   await closeSettingsPanels(page);
   await expect(page.locator('#multi-subtitle-toggle')).not.toBeDisabled();
   await expect(page.locator('#multi-subtitle-toggle-label'))
-    .toHaveAttribute('data-title', '开启后显示副字幕轨，可手动添加或导入第二条字幕。');
+    .toHaveAttribute('data-title', '显示副轨，可手动添加或导入副字幕。');
   await expect(page.locator('#cues-container .multi-dual-cue')).toHaveCount(0);
   await expect(page.locator('#cues-container .cue .text').first()).toHaveText('Hello world.');
 });

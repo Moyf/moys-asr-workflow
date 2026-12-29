@@ -552,11 +552,13 @@ productionTest('生产入口启动时 AI 设置读取失败，进入设置页后
   expect(errors).toEqual([]);
 });
 
-test('自定义提示词的中英文说明都披露请求发送范围', async ({ page }) => {
+test('自定义提示词在四种界面语言下都披露请求发送范围', async ({ page }) => {
   await disableOnboarding(page);
   for (const [lang, notice] of [
-    ['zh', '它会随请求发送给所配置的 AI 供应商'],
-    ['en', 'the prompt is sent to your configured AI provider with the request'],
+    ['zh', '执行对应文字任务时随请求发送给所选 AI 供应商'],
+    ['zh-TW', '執行對應文字任務時隨請求傳給所選 AI 供應商'],
+    ['ja', '該当するテキスト処理時に選択した AI プロバイダーへ送信'],
+    ['en', 'sent to your chosen AI provider with the relevant text requests'],
   ]) {
     await page.goto(`${server.url}?lang=${lang}`);
     await page.waitForFunction(() => Boolean(window.MaweAiTextTasks));

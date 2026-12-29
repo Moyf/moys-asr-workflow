@@ -140,7 +140,7 @@ __WAVEFORM_CSS__
         <div class="dropdown-submenu" role="none">
           <div class="dropdown-item dropdown-submenu-toggle" role="menuitem" tabindex="0" aria-haspopup="menu" aria-expanded="false" aria-controls="gap-removed-otio-menu">OTIO</div>
           <div class="dropdown-menu dropdown-submenu-menu" id="gap-removed-otio-menu" role="menu">
-            <div class="dropdown-item" id="download-gap-removed-otio" role="menuitem" tabindex="0" title="导出原视频/音频的去空隙 OTIO 时间线，供支持 OTIO 的剪辑工具或工作流使用">时间线 OTIO</div>
+            <div class="dropdown-item" id="download-gap-removed-otio" role="menuitem" tabindex="0" title="导出源媒体去空隙后的 OTIO 时间线，供兼容的剪辑软件使用">时间线 OTIO</div>
             <div class="dropdown-item" id="download-gap-removed-otioz" role="menuitem" tabindex="0" title="导出原视频/音频的去空隙 OTIOZ 时间线；服务器只打包当前工程媒体文件">时间线 OTIOZ</div>
             <div class="dropdown-item" id="download-gap-removed-sticker-otio" role="menuitem" tabindex="0" title="按移除静音空隙后的时间轴导出表情包图片轨道 OTIO；完全落在空隙内的表情包会被丢弃">表情包 OTIO</div>
             <div class="dropdown-item" id="download-gap-removed-sticker-otioz" role="menuitem" tabindex="0" title="按移除静音空隙后的时间轴导出表情包图片轨道 OTIOZ 打包工程（服务器打包图片进 zip，需校验表情包根目录）；完全落在空隙内的表情包会被丢弃">表情包 OTIOZ</div>
@@ -165,7 +165,7 @@ __WAVEFORM_CSS__
         <div class="dropdown-submenu" role="none">
           <div class="dropdown-item dropdown-submenu-toggle" role="menuitem" tabindex="0" aria-haspopup="menu" aria-expanded="false" aria-controls="extra-otio-menu">OTIO</div>
           <div class="dropdown-menu dropdown-submenu-menu" id="extra-otio-menu" role="menu">
-            <div class="dropdown-item" id="download-otio" role="menuitem" tabindex="0" title="导出原视频/音频的完整 OTIO 时间线，供支持 OTIO 的剪辑工具或工作流使用">时间线 OTIO</div>
+            <div class="dropdown-item" id="download-otio" role="menuitem" tabindex="0" title="导出源媒体的完整 OTIO 时间线，供兼容的剪辑软件使用">时间线 OTIO</div>
             <div class="dropdown-item" id="download-otioz" role="menuitem" tabindex="0" title="导出原视频/音频的完整 OTIOZ 时间线；服务器只打包当前工程媒体文件">时间线 OTIOZ</div>
             <div class="dropdown-item" id="download-sticker-otio" role="menuitem" tabindex="0" title="导出只包含表情包图片轨道的 OTIO 工程">表情包 OTIO</div>
             <div class="dropdown-item" id="download-sticker-otioz" role="menuitem" tabindex="0" title="导出表情包图片轨道 OTIOZ 打包工程（服务器打包图片进 zip，需校验表情包根目录）">表情包 OTIOZ</div>
@@ -1298,7 +1298,7 @@ __WAVEFORM_CSS__
         <textarea id="project-ai-notes" rows="2" maxlength="2000" placeholder="例如，片头引用的原话保持不变"></textarea>
       </label>
       <label class="toggle editor-settings-item"><input type="checkbox" id="project-ai-share"> 本次打开工程时，向内置 AI 提供这些资料</label>
-      <small class="editor-settings-hint">仅随内置 AI 文字请求发送。临时转写、字词对齐和外部 AI 不会自动收到。重新打开工程需再次勾选。</small>
+      <small class="editor-settings-hint">仅随内置 AI 文字请求发送，不自动发给临时转写、字词对齐或外部 AI。重开工程需重新勾选。</small>
     </div>
   </div>
 </div>
@@ -1339,7 +1339,7 @@ __WAVEFORM_CSS__
         <button type="button" class="split-join-mode-switch" id="merge-join-mode-switch"></button>
       </span>
     </div>
-    <small class="editor-settings-hint split-language-type-hint">语言类型会影响拆分面板的分隔判断（英文会按单词拆）、计数的规则，以及合并时是否插入空格等。</small>
+    <small class="editor-settings-hint split-language-type-hint">语言类型影响拆分位置、计数和合并时是否加空格。英语按单词拆分。</small>
   </div><div class="settings-panel-section multi-subtitle-settings-section" role="group" aria-labelledby="multi-settings-language-title"><span class="settings-panel-title" id="multi-settings-language-title">语言</span>
 <div class="multi-subtitle-setting-row">
           <span>主字幕语言</span>
@@ -1398,8 +1398,8 @@ __WAVEFORM_CSS__
 <div class="editor-settings-sub-group multi-subtitle-mode-controls">
   <div class="editor-settings-help-row">
   <label class="toggle editor-settings-item multi-subtitle-main-toggle project-track-toggle" id="multi-subtitle-toggle-label"
-         title="开启后显示副字幕轨，可手动添加或导入第二条字幕。">
-    <input type="checkbox" id="multi-subtitle-toggle" title="开启后显示副字幕轨，可手动添加或导入第二条字幕。">
+         title="显示副轨，可手动添加或导入副字幕。">
+    <input type="checkbox" id="multi-subtitle-toggle" title="显示副轨，可手动添加或导入副字幕。">
     双语字幕
   </label>
     <button type="button" id="multi-subtitle-settings-help" class="settings-help-button" data-help-tab-target="multi" aria-controls="help-tab-panel-multi">帮助</button>
@@ -2146,14 +2146,14 @@ __WAVEFORM_CSS__
 
   <div class="editor-settings-help-row"><span class="editor-settings-group-heading" id="export-srt-title">SRT 导出</span><button type="button" id="export-settings-help" class="settings-help-button" data-help-tab-target="export" aria-controls="help-tab-panel-export">帮助</button></div>
   <div class="editor-settings-group" role="group" aria-labelledby="export-srt-title"><div class="editor-settings-sub-group">
-<label class="toggle editor-settings-item" title="只把第一条导出字幕的起点拉到 00:00，保留其结束时间和后续字幕时间码；不改动工程或 OTIO 的时间轴">
+<label class="toggle editor-settings-item" title="仅将首条导出字幕的起点改为 00:00。其余时间码、工程和 OTIO 时间线不变">
       <input type="checkbox" id="export-start-at-zero"> 首条字幕时间从 0 开始
     </label>
     <div class="editor-settings-field">
-    <label class="toggle editor-settings-item" title="勾选后按颜色导出会先选择一个 SRT 文件名作为前缀，再下载「前缀_颜色.srt」；取消勾选则逐个颜色弹出保存对话框">
+    <label class="toggle editor-settings-item" title="只需指定一次 SRT 文件名前缀，各色字幕保存为「前缀_颜色.srt」">
       <input type="checkbox" id="export-color-unified" checked> 彩色字幕统一导出
     </label>
-    <small class="editor-settings-hint">选中时，会将所有不同颜色的字幕按「文件名_颜色」格式统一导出；否则每个颜色都会弹出单独的保存框。</small>
+    <small class="editor-settings-hint">按「文件名_颜色」批量导出。关闭后，每种颜色单独选择保存位置。</small>
     <label class="toggle editor-settings-item" title="勾选后按说话人名称生成彩色字幕文件名后缀；没有对应名称时回退为颜色">
       <input type="checkbox" id="export-speaker-names-as-suffix"> 用说话人作为后缀
     </label>
@@ -2172,7 +2172,7 @@ __WAVEFORM_CSS__
   </div><div class="editor-settings-page" id="editor-settings-page-export-more" role="tabpanel" aria-labelledby="editor-settings-tab-export-more" hidden><span class="editor-settings-group-heading" id="export-otio-options">OTIO 导出</span>
 <div class="editor-settings-group" role="group" aria-labelledby="export-otio-options"><div class="editor-settings-sub-group">
 <label class="toggle editor-settings-item" title="导出时间线 OTIO 的同时保存对应的 SRT 字幕文件"><input type="checkbox" data-otio-export-option="srt" checked> 同时导出 SRT</label>
-<label class="toggle editor-settings-item" title="把表情包作为一条叠加的视频轨道合并进同一个 OTIO 工程，无需再单独导出表情包 OTIO"><input type="checkbox" data-otio-export-option="stickers" checked> 时间线带上表情包</label>
+<label class="toggle editor-settings-item" title="表情包作为叠加视频轨随 OTIO 工程导出"><input type="checkbox" data-otio-export-option="stickers" checked> 时间线带上表情包</label>
 <label class="toggle editor-settings-item" title="把每条字幕的文本与时间作为标记写入时间线片段（备注标注为 MAW 字幕）"><input type="checkbox" data-otio-export-option="markers" checked> 将字幕写为标记</label>
 <label class="toggle editor-settings-item" title="把工程「标记与区段」（含名称与备注）作为标记写入时间线片段"><input type="checkbox" data-otio-export-option="markerRegions" checked> 将工程标记一并写入</label>
       <label class="editor-settings-item" title="选择表情包 OTIO 引用原始素材，或由服务器复制素材并生成便携文件夹">
@@ -2187,11 +2187,11 @@ __WAVEFORM_CSS__
   </div></div><span class="editor-settings-group-heading" id="export-green-screen-title">绿幕视频导出</span>
 <div class="editor-settings-group" role="group" aria-labelledby="export-green-screen-title"><div class="editor-settings-sub-group">
 <label class="toggle editor-settings-item"><input type="checkbox" id="green-screen-include-audio"> 附带音轨</label>
-<small class="editor-settings-hint">默认导出静音绿幕视频；勾选后附带当前源媒体的音轨。输出 1080P，时长为最后字幕结束后半秒。</small>
+<small class="editor-settings-hint">1080P，默认静音，可附带源音轨。末条字幕后留半秒，去空隙版按保留时长导出。</small>
 <button type="button" data-settings-export="download-green-screen-video">生成绿幕视频</button>
   </div></div><span class="editor-settings-group-heading" id="export-format-options-title">格式参数</span>
 <div class="editor-settings-group" role="group" aria-labelledby="export-format-options-title"><div class="editor-settings-sub-group">
-<small class="editor-settings-hint">轨道、尺寸与帧率在各格式的导出确认窗中配置；打开后仍需确认才会导出。</small>
+<small class="editor-settings-hint">选择格式，设置轨道、尺寸和帧率。确认后才会导出。</small>
 <button type="button" data-settings-export="download-lottie">Lottie 导出参数…</button>
 <button type="button" data-settings-export="download-ograf">OGraf 导出参数…</button>
 <button type="button" data-settings-export="download-fcp7-export">FCP 7 XML 导出参数…</button>
@@ -2235,8 +2235,8 @@ __WAVEFORM_CSS__
 </div>
   <div class="editor-settings-page" id="editor-settings-page-ai" role="tabpanel" aria-labelledby="editor-settings-tab-ai" hidden>
   <span class="editor-settings-group-heading" id="ai-feature-title">AI 辅助</span>
-  <div class="editor-settings-group" role="group" aria-labelledby="ai-feature-title"><div class="editor-settings-sub-group"><label class="toggle editor-settings-item" title="开启后显示内置 AI 处理入口；关闭不影响外部 AI 连接，停止外部访问请撤销授权"><input type="checkbox" id="ai-feature-toggle"> 启用内置 AI 功能</label>
-<small class="editor-settings-hint">开启后，点击右下角的小墨同学，可以改字幕、问用法或检查整个工程。</small>
+  <div class="editor-settings-group" role="group" aria-labelledby="ai-feature-title"><div class="editor-settings-sub-group"><label class="toggle editor-settings-item" title="仅控制内置 AI 入口。关闭后外部 AI 仍可连接，停止访问需撤销授权"><input type="checkbox" id="ai-feature-toggle"> 启用内置 AI 功能</label>
+<small class="editor-settings-hint">点击右下角的小墨同学，改字幕、问用法或检查整个工程。</small>
 </div>
     <div class="editor-settings-group agent-bridge-preferences"><label class="toggle editor-settings-item"><input type="checkbox" id="agent-bridge-review-internal"> <span data-agent-en="Review internal AI suggestions before applying" data-agent-zh="内置 AI 建议应用前核对">内置 AI 建议应用前核对</span></label><label class="toggle editor-settings-item"><input type="checkbox" id="agent-bridge-review-external"> <span data-agent-en="Review external AI suggestions before applying" data-agent-zh="外部 AI 建议应用前核对">外部 AI 建议应用前核对</span></label>
       <p class="editor-settings-hint" data-agent-en="Color and sticker changes still require preview, and gaps still require confirmation even when review is off. Internal review applies only to supported tasks." data-agent-zh="关闭核对后，颜色和表情包仍须预览，空隙仍须确认；内置 AI 核对仅对已支持的任务生效。">关闭核对后，颜色和表情包仍须预览，空隙仍须确认；内置 AI 核对仅对已支持的任务生效。</p>
@@ -2305,7 +2305,7 @@ __WAVEFORM_CSS__
           <span id="jev-error" hidden>未能保存，请检查模型、服务地址和密钥。</span>
         </span>
       </div>
-      <p class="jev-usage">手动预览时，选中相邻两句，右键选择「AI 处理 → 智能判断合并」。</p>
+      <p class="jev-usage">选中相邻两句，右键选「AI 处理 → 智能判断合并」预览。</p>
     </div>
   </details>
   <div class="editor-settings-group ai-provider-card" role="group" aria-labelledby="ai-provider-title">
@@ -3071,7 +3071,7 @@ __WAVEFORM_CSS__
 <div class="modal-mask" id="lottie-export-modal">
   <div class="modal" role="dialog" aria-modal="true" aria-labelledby="lottie-export-title" aria-describedby="lottie-export-description">
     <h3 id="lottie-export-title">Lottie 动态字幕</h3>
-    <p class="modal-desc" id="lottie-export-description">导出单个 .lottie 文件，可直接拖入 DaVinci Resolve 21 的 Media Pool 或时间线。当前版本使用逐字/逐词高亮，并沿用 MAW 的字幕预览字体、颜色和位置。</p>
+    <p class="modal-desc" id="lottie-export-description">将导出的 .lottie 拖入 DaVinci Resolve 21 的 Media Pool 或时间线。字幕逐字或逐词高亮，沿用 MAW 预览的字体、颜色和位置。</p>
     <p class="modal-hint">导出时间线由工具栏的「导出去空隙版本」统一控制；启用后会将字幕和字词映射到压缩后的时间线。</p>
     <label for="lottie-export-resolution">合成尺寸</label>
     <select id="lottie-export-resolution">
@@ -3120,7 +3120,7 @@ __WAVEFORM_CSS__
 <div class="modal-mask" id="ograf-export-modal">
   <div class="modal" role="dialog" aria-modal="true" aria-labelledby="ograf-export-title" aria-describedby="ograf-export-description">
     <h3 id="ograf-export-title">OGraf 动态字幕</h3>
-    <p class="modal-desc" id="ograf-export-description">导出符合 OGraf 规范的 .ograf.zip；解压后保持 .ograf.json 与 .mjs 同目录，再把 .ograf.json 拖入 DaVinci Resolve 21。字幕由 Canvas Web Component 渲染。</p>
+    <p class="modal-desc" id="ograf-export-description">解压 .ograf.zip，将 .ograf.json 和 .mjs 放在同一目录，再把 .ograf.json 拖入 DaVinci Resolve 21。字幕由 Canvas Web Component 渲染。</p>
     <p class="modal-hint">导出时间线由工具栏的「导出去空隙版本」统一控制；启用后会将字幕和字词映射到压缩后的时间线。</p>
     <label for="ograf-export-resolution">合成尺寸</label>
     <select id="ograf-export-resolution">
@@ -3308,7 +3308,7 @@ __WAVEFORM_CSS__
     <button type="button" id="ai-prompts-close" class="dialog-dismiss-button" aria-label="关闭" data-tooltip-focus data-dialog-close>×</button>
   </div>
   <p class="modal-desc" id="ai-prompts-description">
-    自定义提示词保存在本机浏览器。运行使用该提示词的 AI 文本任务时，它会随请求发送给所配置的 AI 供应商。留空时使用内置预设。
+    自定义提示词保存在本机浏览器，执行对应文字任务时随请求发送给所选 AI 供应商。留空使用内置预设。
   </p>
   <div class="ai-prompts-fields">
     <div class="ai-prompts-field">
@@ -3677,7 +3677,7 @@ __WAVEFORM_CSS__
             <strong id="mc-progress" role="status"></strong>
             <button type="button" id="mc-run" class="primary">AI 全文校对</button>
           </div>
-          <p class="moy-note" id="mc-privacy">点击后分批发送主轨字幕文字，检查错字和专名。可能计费，不发送媒体。</p>
+          <p class="moy-note" id="mc-privacy">分批发送主字幕文字，检查错字和专名。不发送媒体，可能计费。</p>
           <p id="mc-error" role="alert"></p>
         </div>
       </div>
@@ -3695,7 +3695,7 @@ __WAVEFORM_CSS__
             <label><input type="checkbox" value="key" checked>重点</label>
             <label><input type="checkbox" value="highlight" checked>精彩片段</label>
           </div>
-          <p class="moy-note">结合上下文找口癖、重复和重录，给重要内容拟定标记。只分批发送范围内启用的主字幕文字，可能计费。</p>
+          <p class="moy-note">查找口癖、重复和重录，建议重点标记。仅分批发送所选范围内启用的主字幕文字，可能计费。</p>
         </div>
         <div class="mc-head">
           <span id="spoken-progress" role="status"></span>
