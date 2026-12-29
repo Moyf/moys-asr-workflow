@@ -20,6 +20,32 @@ def _digest(value):
                                      allow_nan=False).encode("utf-8")).hexdigest()
 
 
+def draft_view(view):
+    """Keep every option in the view digest, replacing only per-session tokens."""
+    groups = []
+    for group in view["groups"]:
+        if group.get("alternatives"):
+            group = {**group, "alternatives": [
+                {**option, "id": str(index)} for index, option in enumerate(group["alternatives"])]}
+        groups.append(group)
+    return {**view, "groups": groups}
+
+
+def _rebind_state(state, source, target):
+    """Translate a validated choice between a live view and its exact draft copy."""
+    if not _valid_state(source, state):
+        raise ValueError
+    aliases = {(group["id"], option["id"]): other["alternatives"][index]["id"]
+               for group, other in zip(source["groups"], target["groups"], strict=True)
+               for index, option in enumerate(group.get("alternatives", []))}
+    changes = []
+    for item in state["changes"]:
+        if "alternativeId" in item:
+            item = {**item, "alternativeId": aliases[item["id"], item["alternativeId"]]}
+        changes.append(item)
+    return {**state, "changes": changes}
+
+
 def _valid_state(view, state):
     """Draft edits may be unfinished; final submission still requires _valid_answer."""
     if not isinstance(state, dict) or set(state) != {"focus", "changes"}:
@@ -160,7 +186,7 @@ class ReviewDraft:
         return result
 
     def attach(self, view):
-        self.view_key = _digest(view)
+        self.view_key = _digest(draft_view(view))
         if self.replay and (self.cursor != len(self.calls) or self.saved.get("view") != self.view_key):
             self._mismatch()
 
@@ -170,14 +196,15 @@ class ReviewDraft:
             raise ValueError
         if action == "load":
             state = self.saved.get("state") if self.saved and self.saved.get("view") == self.view_key else None
-            if state is not None and not _valid_state(view, state):
-                raise ValueError
+            if state is not None:
+                state = _rebind_state(state, draft_view(view), view)
             return {"ok": True, "state": state}
         if action == "delete":
             self.discard()
-        elif action == "save" and _valid_state(view, payload["state"]):
+        elif action == "save":
+            state = _rebind_state(payload["state"], view, draft_view(view))
             self._store("save", {"schema": 1, "key": self.path.stem, "view": self.view_key,
-                                 "state": payload["state"], "calls": self.calls})
+                                 "state": state, "calls": self.calls})
         else:
             raise ValueError
         return {"ok": True}

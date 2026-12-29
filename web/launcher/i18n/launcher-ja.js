@@ -1201,6 +1201,7 @@ STRINGS["ja"] = {
   "toolbox_chain_timestamps": "[タイムコード生成]",
   "toolbox_timestamp_model_not_ready": "先にアライメントモデルをダウンロードしてください。",
   "toolbox_resegment_max_chars": "最大文字数",
+  "combo_max_chars": "最大文字数（空欄なら文字起こしの上限を使用）",
   "toolbox_resegment_max_placeholder": "例：18",
   "toolbox_resegment_max_invalid": "1～500 の整数を入力してください。",
   "toolbox_ai_cleanup_task": "発話整理",

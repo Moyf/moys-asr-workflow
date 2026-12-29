@@ -58,7 +58,7 @@ def _digest(plan: Mapping[str, object]) -> str:
     return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
 
 
-def resume_plan(plan: Mapping[str, object], expected: object) -> dict:
+def resume_plan(plan: Mapping[str, object], expected: object, *, project: Path | None = None) -> dict:
     """Keep the exact execution settings captured by this version or the two prior lab formats."""
     from maw.postprocess_pipeline import normalize_plan
 
@@ -77,10 +77,21 @@ def resume_plan(plan: Mapping[str, object], expected: object) -> dict:
         del legacy["manualReview"], legacy["reviewBold"]
         matches = expected == _digest(legacy)
     compatible = segment["limitMode"] == legacy_mode or (legacy_mode == "unlimited" and segment["limitMode"] == "inherit")
-    if not matches or not compatible:
-        raise TaskUnavailable("Restore the original post-processing plan before resuming.")
-    segment["limitMode"] = legacy_mode
-    return current
+    if matches and compatible:
+        segment["limitMode"] = legacy_mode
+        return current
+
+    if project is not None and segment["enabled"] and segment["limitMode"] == "inherit":
+        # A single-file run captures live values even if the saved plan still
+        # has older defaults. The verified recognition project records both.
+        from maw.postprocess_io import read_project
+
+        limits = read_project(project).get("asr_limits")
+        if limits:
+            segment.update(asrMaxLen=limits["max_len"], asrMaxWords=limits["max_words"])
+            if _digest(current) == expected:
+                return current
+    raise TaskUnavailable("Restore the original post-processing plan before resuming.")
 
 
 @dataclass(frozen=True)

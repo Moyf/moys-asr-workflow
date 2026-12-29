@@ -1201,6 +1201,7 @@ STRINGS["zh-TW"] = {
   "toolbox_chain_timestamps": "[生成時間碼]",
   "toolbox_timestamp_model_not_ready": "對齊模型尚未就緒，請先下載。",
   "toolbox_resegment_max_chars": "最大字元數",
+  "combo_max_chars": "最大字元數（留空沿用轉寫上限）",
   "toolbox_resegment_max_placeholder": "例如 18",
   "toolbox_resegment_max_invalid": "請輸入 1–500 的整數。",
   "toolbox_ai_cleanup_task": "口播整理",

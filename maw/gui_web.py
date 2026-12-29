@@ -1968,7 +1968,7 @@ class LauncherApi:
             combo_raw = payload.get("comboOptions")
             use_maximum = operation == "resegment" or (operation == "combo" and isinstance(combo_raw, dict) and combo_raw.get("resegment") is True)
             max_chars = normalize_max_chars(payload.get("maxChars")) if use_maximum else 0
-            mode = limit_mode(payload.get("limitMode"), max_chars) if operation == "resegment" else ""
+            mode = limit_mode(payload.get("limitMode"), max_chars) if use_maximum else ""
         except ValueError as error:
             return _error_result("postprocessResegmentMaxChars", "invalid_max_chars", str(error))
         combo_options = None
@@ -2059,10 +2059,18 @@ class LauncherApi:
                 from maw.review_drafts import ReviewDraft
                 identity = [gate.inputs.fingerprint(), operation, combo_raw, max_chars, custom_prompt,
                             payload.get("taskPrompt"), payload.get("skipTargetLanguage", True)]
+                root = default_app_data_root()
+                current = identity
                 if operation == "resegment":
-                    identity.extend([mode, payload.get("asrMaxLen"), payload.get("asrMaxWords")])
-                journal = ReviewDraft(default_app_data_root(), identity)
-                if journal.load() and not restoring:
+                    current = [*identity, mode, payload.get("asrMaxLen"), payload.get("asrMaxWords")]
+                journal = ReviewDraft(root, current)
+                if not journal.load() and operation == "resegment":
+                    # Before length modes the key stopped at maxChars and the task options.
+                    # Keep the original checks on every batch and the reconstructed view.
+                    legacy = ReviewDraft(root, identity)
+                    if legacy.load():
+                        journal = legacy
+                if journal.saved is not None and not restoring:
                     return {"ok": False, "code": "review_draft_available"}
                 if "discardDraft" in payload:
                     if journal.revision is None or payload["discardDraft"] != journal.revision.hex():
@@ -4571,7 +4579,7 @@ class LauncherApi:
                     plan = load_postprocess_plan(self.paths.env_path)
                     if task.kind == "batch-item":
                         plan = _batch_postprocess_plan(plan)
-                    plan = resume_plan(plan, saved["planDigest"])
+                    plan = resume_plan(plan, saved["planDigest"], project=project)
                     checkpoint = Path(str(saved["runDirectory"])) if saved.get("runDirectory") else None
                     if checkpoint is not None and (checkpoint != output.work / "postprocess"
                                                    or not (checkpoint / "manifest.json").is_file()):

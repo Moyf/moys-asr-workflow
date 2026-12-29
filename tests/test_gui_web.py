@@ -5577,6 +5577,30 @@ class GuiWebBridgeTests(CompactContainerAssertions, unittest.TestCase):
         self.assertEqual((actual["limitMode"], actual["asrMaxLen"], actual["asrMaxWords"]), ("inherit", 22, 10))
         self.assertEqual(plan["steps"][0]["asrMaxLen"], 77)
 
+    def test_reopen_single_task_with_inherited_limits_uses_the_recognized_project(self) -> None:
+        from maw.launcher_task_workflow import plan_digest, resume_plan
+        from maw.task_ledger import TaskUnavailable
+
+        media = self.root / "preset.mp3"
+        media.write_bytes(b"media")
+        plan = {"enabled": True, "steps": [{"id": "resegment", "enabled": True,
+                                           "limitMode": "inherit", "asrMaxLen": 18, "asrMaxWords": 13}]}
+        with mock.patch("maw.gui_web.snapshot_postprocess_llm_settings", return_value={}), \
+             mock.patch("maw.postprocess_pipeline._llm_provider_error", return_value=None):
+            request = _request_from_payload({
+                "mediaPath": str(media), "srtPath": str(self.root / "out.srt"),
+                "apiKey": "sk-test", "maxLen": "24", "maxWords": "10", "autoPostprocess": plan,
+            }, self.env_path)
+        project = self.root / "recognized.mosp"
+        project.write_text(json.dumps({"asr_limits": {"max_len": 24, "max_words": 10},
+                            "segments": [{"text": "一句", "start": 0, "end": 1000}]}), encoding="utf-8")
+        expected = plan_digest(request.postprocess_plan)
+        self.assertNotEqual(plan_digest(plan), expected)
+        self.assertEqual(resume_plan(plan, expected, project=project), request.postprocess_plan)
+        self.assertEqual(plan["steps"][0]["asrMaxLen"], 18)
+        with self.assertRaises(TaskUnavailable):
+            resume_plan({**plan, "manualReview": True}, expected, project=project)
+
     def test_request_from_payload_rejects_invalid_segmentation_options(self) -> None:
         media = self.root / "clip.mp3"
         media.write_bytes(b"media")

@@ -14,6 +14,8 @@ test.beforeEach(async ({ page }) => {
 test('partial output offers retry against the original source and clears it on success', async ({ page }, info) => {
   await page.locator('#toolboxInputPath').fill('source.srt');
   await page.evaluate(() => {
+    document.querySelector('#maxLen').value = '24';
+    document.querySelector('#maxWords').value = '10';
     const runtime = window.MAWLauncher, original = runtime.callBackend;
     window.comboCalls = [];
     runtime.callBackend = async (method, payload) => {
@@ -25,6 +27,9 @@ test('partial output offers retry against the original source and clears it on s
   });
   await page.locator('#runLlmPostprocess').click();
   await expect(page.locator('#toolboxResult.partial')).toContainText('40/84');
+  expect(await page.evaluate(() => window.comboCalls[0])).toMatchObject({
+    operation: 'combo', limitMode: 'inherit', maxChars: 0, asrMaxLen: '24', asrMaxWords: '10',
+  });
   await expect(page.locator('#toolboxInputPath')).toHaveValue('partial.mosp');
   await expect(page.locator('#toolboxResult')).toHaveCSS('gap', '8px');
   await page.locator('#toolboxResult').screenshot({ path: info.outputPath('partial.png') });
@@ -123,7 +128,7 @@ test('visible navigation sends one combined call and preserves single-task setti
   await page.locator('#runLlmPostprocess').click();
   const calls = await page.evaluate(() => window.comboCalls);
   expect(calls).toHaveLength(1);
-  expect(calls[0]).toMatchObject({ operation: 'combo', maxChars: '18', comboOptions: { proofread: true, resegment: true, bold: true } });
+  expect(calls[0]).toMatchObject({ operation: 'combo', limitMode: 'custom', maxChars: '18', comboOptions: { proofread: true, resegment: true, bold: true } });
   await expect(page.locator('#toolboxResult')).toContainText('fixture warning');
   await expect(page.locator('#toolboxResult')).toContainText('1');
   await page.locator('#toolboxResegmentTab').click();

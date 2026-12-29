@@ -62,7 +62,10 @@ class ComboHttpTests(CompactContainerAssertions, unittest.TestCase):
                     row["text"] = row["text"].replace("欧卡", "Orca")
                 if owner.policy == "missing" and len(owner.seen) == 1:
                     rows.pop(1)
-                response = json.dumps({"atoms": rows}, ensure_ascii=False)
+                result = {"atoms": rows}
+                if data["options"]["resegment"]:
+                    result["end_ids"] = data["original_end_ids"]
+                response = json.dumps(result, ensure_ascii=False)
                 packet = json.dumps({"choices": [{"delta": {"content": response}}]}, ensure_ascii=False).encode("utf-8")
                 self.wfile.write(b"data: " + packet + b"\n\ndata: [DONE]\n\n")
                 self.wfile.flush()
@@ -136,6 +139,22 @@ class ComboHttpTests(CompactContainerAssertions, unittest.TestCase):
         self.assertNotEqual(result["projectPath"], done["projectPath"])
         self.assertFalse(self.api.run_llm_postprocess(payload)["ok"])
         self.assertEqual(len(self.seen), 2)
+
+    def test_retry_checks_the_effective_inherited_limit_before_sending(self):
+        self.policy = "later429"
+        payload = {**self.payload(), "maxChars": "", "asrMaxLen": 18, "asrMaxWords": 12,
+                   "comboOptions": {"proofread": True, "resegment": True, "bold": False}}
+        first = self.api.run_llm_postprocess(payload)
+        payload["retryId"] = first["comboPartial"]["retryId"]
+        self.seen.clear()
+        self.policy = "ok"
+        changed = self.api.run_llm_postprocess({**payload, "asrMaxLen": 9})
+        self.assertEqual(len(self.seen), 0)
+        self.assertFalse(changed["ok"])
+        # This continuous-text project does not use the word limit.
+        result = self.api.run_llm_postprocess({**payload, "asrMaxWords": 9})
+        self.assertTrue(result["ok"], result)
+        self.assertTrue(self.seen)
 
     def test_retry_rejects_changed_inputs_and_only_requests_missing_cue(self):
         self.policy = "missing"
@@ -248,6 +267,88 @@ class ComboHttpTests(CompactContainerAssertions, unittest.TestCase):
                 self.assertEqual(len(self.seen), 4)
             finally:
                 api._ai_review.close()
+
+    def test_legacy_resegment_draft_stops_before_requesting_the_new_protocol(self):
+        from maw.launcher_review import ReviewInputs
+        from maw.review_drafts import ReviewDraft
+
+        self.api._trusted_launcher_source = lambda: True
+        inputs = ReviewInputs()
+        inputs.bind(self.source)
+        with (patch("maw.gui_web.default_app_data_root", return_value=self.root),
+              patch("maw.postprocess_resegment.complete_boundaries", side_effect=AssertionError("paid call")) as send):
+            for maximum, mode in [(0, "inherit"), (16, "custom")]:
+                payload = {**self.payload(), "operation": "resegment", "manualReview": True,
+                           "limitMode": mode, "maxChars": maximum, "asrMaxLen": "24", "asrMaxWords": 10}
+                del payload["comboOptions"]
+                draft = ReviewDraft(self.root, [inputs.fingerprint(), "resegment", None, maximum, "", None, True])
+                draft.calls = [{"key": "old-boundary-request", "result": {"draft": "[c0001]"}}]
+                draft.attach({"groups": [{"id": "g1"}]})
+                draft.update({"groups": [{"id": "g1"}]}, {"action": "save", "reviewId": "old",
+                             "state": {"focus": "g1", "changes": []}})
+                self.assertEqual(self.api.run_llm_postprocess(payload)["code"], "review_draft_available")
+                result = self.api.run_llm_postprocess({**payload, "restoreDraft": True})
+                self.assertEqual(result["code"], "review_draft_incompatible")
+                self.assertTrue(draft.path.exists())
+            send.assert_not_called()
+
+    def test_combo_blank_limit_uses_project_then_live_limits_and_custom_still_counts_characters(self):
+        payload = {**self.payload(), "maxChars": "", "asrMaxLen": "21", "asrMaxWords": 12,
+                   "comboOptions": {"proofread": True, "resegment": True, "bold": False}}
+        for limits, maximum, expected in [({"max_len": 11, "max_words": 13}, "", "11 个正文字"), ({}, "", "21 个正文字"),
+                                          ({"max_len": 11, "max_words": 13}, "7", "最大字数为 7")]:
+            source = {"segments": [{"id": "id1", "text": "你好世界", "start": 0, "end": 900}]}
+            if limits:
+                source["asr_limits"] = limits
+            self.source.write_text(json.dumps(source), encoding="utf-8")
+            result = self.api.run_llm_postprocess({**payload, "maxChars": maximum})
+            self.assertTrue(result["ok"], result)
+            self.assertIn(expected, self.seen[-1]["messages"][0]["content"])
+
+    def test_resegment_draft_restores_edits_with_fresh_alternative_ids_without_resending(self):
+        self.api._trusted_launcher_source = lambda: True
+        items = [dict(text=t, start=i * 500, end=i * 500 + 250)
+                 for i, t in enumerate(("今天", "下雨，", "所以", "回家"))]
+        items[1]["end"] = 550
+        self.source.write_text(json.dumps({"segments": [
+            dict(id="a", text="今天下雨，所以回家", start=0, end=1750, items=items)]}), encoding="utf-8")
+        payload = {**self.payload(), "operation": "resegment", "manualReview": True}
+        del payload["comboOptions"]
+        with (patch("maw.gui_web.default_app_data_root", return_value=self.root),
+              patch("maw.postprocess_boundary_edits.default_app_data_root", return_value=self.root),
+              patch("maw.postprocess_resegment.complete_boundaries", return_value={"draft": '{"cuts":[]}'}) as send,
+              ThreadPoolExecutor(1) as workers):
+            try:
+                def begin(restore):
+                    job = workers.submit(self.api.run_llm_postprocess, {**payload, "restoreDraft": restore})
+                    snapshot = self.pending(self.api, job)
+                    group = snapshot["view"]["groups"][0]
+                    option = next(o for o in group["alternatives"] if o["type"] == "split" and o["rows"][0]["end"] == 550)
+                    return job, snapshot["reviewId"], option["id"]
+
+                job, token, old = begin(False)
+                change = {"id": "g1", "choice": "edit", "alternativeId": old, "rows": [
+                    {"text": "今天下雨，", "bold": [[0, 2]], "colors": []},
+                    {"text": "所以回家", "bold": [], "colors": []}]}
+                state = {"focus": "g1", "changes": [change]}
+                self.assertTrue(self.api.review_draft({"action": "save", "reviewId": token, "state": state})["ok"])
+                self.api.submit_ai_review({"reviewId": token, "answer": {"action": "cancel"}})
+                self.assertFalse(job.result(timeout=3)["ok"])
+                job, token, current = begin(True)
+                send.assert_called_once()
+                self.assertNotEqual(current, old)
+                restored = self.api.review_draft({"action": "load", "reviewId": token})["state"]
+                self.assertEqual(restored["changes"], [{**change, "alternativeId": current}])
+                stale = {"action": "apply", "decisions": [change]}
+                self.assertFalse(self.api.submit_ai_review({"reviewId": token, "answer": stale})["ok"])
+                answer = {"action": "apply", "decisions": restored["changes"]}
+                self.assertTrue(self.api.submit_ai_review({"reviewId": token, "answer": answer})["ok"])
+                result = job.result(timeout=3)
+                self.assertTrue(result["ok"], result)
+                rows = get_main_track(read_project(Path(result["projectPath"])))["segments"]
+                self.assertEqual([row["end"] for row in rows], [550, 1750])
+            finally:
+                self.api._ai_review.close()
 
     def test_single_task_review_replays_through_original_validation_without_model(self):
         self.api._trusted_launcher_source = lambda: True

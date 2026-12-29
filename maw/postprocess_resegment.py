@@ -774,24 +774,23 @@ def _final_groups(groups, maximum, measure, language, inherited, retain_pauses, 
     return result
 
 
-def _adjustment_counts(original, local, final):
+def _adjustment_sources(original, local, final):
     """A moved cut, merge or split counts once between shared source/output ends."""
     source_ends, local_ends, final_ends = ({g[-1].id for g in groups} for groups in (original, local, final))
     changed = source_ends ^ final_ends
+    rules, ai = set(), set()
     if not changed:
-        return 0, 0
+        return rules, ai
     anchors = source_ends & final_ends
     additional = local_ends ^ final_ends
-    rules = ai = 0
     modified = different = False
     for group in original:
         for unit in group:
             if unit.id in anchors:
                 if modified:
-                    if different:
-                        ai += 1
-                    else:
-                        rules += 1
+                    # A review decision covers this whole split/merge. Identify
+                    # it by its final source cue, even if output IDs changed.
+                    (ai if different else rules).add(f"c{unit.source + 1:04d}")
                 modified = different = False
             else:
                 modified |= unit.id in changed
@@ -1197,7 +1196,8 @@ def _run_resegment(
     resumed = set(checkpoint.edits)
     last_failure = ""
     stopped = False
-    local_changes = ai_changes = review_batches = 0
+    local_changes, ai_changes = set(), set()
+    review_batches = 0
     try:
         for number, batch in enumerate(batches, 1):
             _raise_if_cancelled(is_cancelled)
@@ -1270,9 +1270,9 @@ def _run_resegment(
             else:
                 final = _final_groups(groups, *settings, reviews=reviews)
             baseline = final if groups == original else _final_groups(original, *settings)
-            rules, ai = _adjustment_counts(original, baseline, final)
-            local_changes += rules
-            ai_changes += ai
+            rules, ai = _adjustment_sources(original, baseline, final)
+            local_changes.update(rules)
+            ai_changes.update(ai)
             output_groups.extend(final)
             for part, message in reviews:
                 annotations.append({"source_ids": [f"c{i + 1:04d}" for i in dict.fromkeys(u.source for u in part)],
@@ -1343,6 +1343,8 @@ def _run_resegment(
         processed, mode, review_warnings = _review_result(
             request, task, project, processed, source, before, is_cancelled,
         )
+        local_changes.intersection_update(task.resegmented)
+        ai_changes.intersection_update(task.resegmented)
         warnings.extend(review_warnings)
     else:
         warnings.append(
@@ -1378,5 +1380,5 @@ def _run_resegment(
         "requests": transport.calls, "fallbackBatches": failed, "localBatches": local,
         "restoredBatches": restored, "totalBatches": len(batches), "reviewBatches": review_batches,
         "sourceCues": len(sources), "outputCues": len(_segments(processed)),
-        "localChanges": local_changes, "aiChanges": ai_changes,
+        "localChanges": len(local_changes), "aiChanges": len(ai_changes),
     })

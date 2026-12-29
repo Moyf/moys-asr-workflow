@@ -163,15 +163,16 @@ export function initLauncherPostprocess(launcherRuntime) {
     return ["batches", "successful", "failed", "unattempted", "requests"].reduce((text, key) => text.replace(`{${key}}`, String(stats[key] ?? 0)), t("combo_stats"));
   }
 
-  function resegmentLimitPayload() {
-    const limitMode = $("postprocessResegmentLimitMode").value;
+  function resegmentLimitPayload(combo = false) {
+    const maximum = $(combo ? "comboMaxChars" : "postprocessResegmentMaxChars").value.trim();
+    const limitMode = combo ? (maximum ? "custom" : "inherit") : $("postprocessResegmentLimitMode").value;
     const limit = (field, fallback) => {
       const raw = $(field).value.trim();
       return /^\d{1,9}$/.test(raw) && Number(raw) > 0 ? String(Number(raw)) : fallback;
     };
     return {
       limitMode,
-      maxChars: limitMode === "custom" ? $("postprocessResegmentMaxChars").value.trim() : 0,
+      maxChars: limitMode === "custom" ? maximum : 0,
       asrMaxLen: limit("maxLen", 18),
       asrMaxWords: limit("maxWords", 13),
     };
@@ -3254,9 +3255,8 @@ export function initLauncherPostprocess(launcherRuntime) {
         operationId,
         operation,
         taskPrompt: taskPromptText(operation, true),
-        ...(operation === "resegment" ? resegmentLimitPayload() : {
-          maxChars: operation === "combo" && $("comboResegment").checked ? $("comboMaxChars").value.trim() : 0,
-        }),
+        ...(operation === "resegment" || (operation === "combo" && $("comboResegment").checked)
+          ? resegmentLimitPayload(operation === "combo") : { maxChars: 0 }),
         ...(operation === "combo" ? { comboOptions: { proofread: $("comboProofread").checked, resegment: $("comboResegment").checked, bold: $("comboBold").checked } } : {}),
         generateComparison: Boolean($("postprocessGenerateComparison")?.checked),
         customPrompt,

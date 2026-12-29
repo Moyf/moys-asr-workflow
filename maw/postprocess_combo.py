@@ -706,7 +706,19 @@ def run_file(request: object, options: Options, settings: LlmSettings, *, on_sta
     source_path = Path(request.project_path or request.srt_path).expanduser().resolve()
     _raise_if_cancelled(is_cancelled)
     before = _digest_file(source_path)
-    binding = (source_path, before, options, request.max_chars, request.custom_prompt, request.output_mode,
+    _notify_status(on_status, "toolbox_status_reading")
+    try:
+        project, source_project, source_srt = _load_input(request.project_path, request.srt_path)
+    finally:
+        verify_source(source_path, before)
+    # Resolve inherited limits against the original text, never the partly edited retry.
+    source_segments = _segments(project)
+    maximum, measure = request.max_chars, "chars"
+    if options.resegment and request.limit_mode == "inherit":
+        maximum, measure = _limit_for_project(request, project, source_segments)
+    elif request.limit_mode == "unlimited":
+        maximum = 0
+    binding = (source_path, before, options, maximum, measure, request.custom_prompt, request.output_mode,
                request.review is not None, request.media_path, settings.provider_id, settings.model,
                settings.base_url, settings.reasoning_mode)
     if retry is not None:
@@ -714,19 +726,8 @@ def run_file(request: object, options: Options, settings: LlmSettings, *, on_sta
             raise ValueError("源字幕或处理设置已变化，无法继续上次组合处理。")
         for path, digest in retry.artifacts:
             verify_source(path, digest)
-    _notify_status(on_status, "toolbox_status_reading")
-    try:
-        project, source_project, source_srt = _load_input(request.project_path, request.srt_path)
-    finally:
-        verify_source(source_path, before)
-    if retry is not None:
         project = copy.deepcopy(retry.project)
-    source_segments = _segments(project)
-    maximum, measure = request.max_chars, "chars"
-    if options.resegment and request.limit_mode == "inherit":
-        maximum, measure = _limit_for_project(request, project, source_segments)
-    elif request.limit_mode == "unlimited":
-        maximum = 0
+        source_segments = _segments(project)
     task = LauncherTask(source_segments, trigger=request.trigger, srt_only=not options.bold and request.output_mode == OutputMode.SRT)
     aliases = {id(row): key for key, row in task.sources.items()}
     actions: dict[str, str] = {}

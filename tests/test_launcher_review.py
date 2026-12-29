@@ -342,6 +342,28 @@ class LauncherReviewTests(unittest.TestCase):
             task.result(timeout=2)
             self.assertFalse(list(Path(directory).rglob("*.json")))
 
+    def test_local_draft_matches_option_content_but_uses_the_current_session_token(self):
+        data = view("resegment")
+        group = data["groups"][0]
+        group["suggested"][0]["text"] = "原文"
+        rows = [{"text": "原", "start": 0, "end": 200}, {"text": "文", "start": 300, "end": 500}]
+        group.update(start=0, end=500, alternatives=[{"id": "first", "type": "split", "rows": rows, "reason": "停顿"}])
+        with (tempfile.TemporaryDirectory() as directory,
+              patch("maw.gui_web.default_app_data_root", return_value=Path(directory))):
+            for option in ("first", "second", "changed"):
+                group["alternatives"][0]["id"] = option
+                if option == "changed":
+                    rows[0]["end"] = 250
+                job = self.workers.submit(self.api._ai_review.wait, data, cancel=Event())
+                token = self.pending()["reviewId"]
+                state = {"focus": "g1", "changes": [dict(id="g1", choice="alternative", alternativeId=option)]}
+                if option == "first":
+                    self.assertTrue(self.api.review_draft({"action": "save", "reviewId": token, "state": state})["ok"])
+                loaded = self.api.review_draft({"action": "load", "reviewId": token})
+                self.assertEqual(loaded["state"], None if option == "changed" else state)
+                self.submit(token, {"action": "cancel"})
+                job.result(timeout=2)
+
     def test_review_draft_preserves_recoverable_protocol_failure(self):
         from maw.review_drafts import ReviewDraft
         from maw.postprocess_llm import LlmClientError
