@@ -8,6 +8,14 @@ import { cleanupTempDir, disableOnboarding, findFreePort, generateWav, makeTempD
 
 const run = promisify(execFile);
 
+// A successful project open reloads even when the name and media are unchanged.
+async function confirmAndReload(page, dialog, name = '打开工程') {
+  await Promise.all([
+    page.waitForEvent('load'),
+    dialog.getByRole('button', { name }).click(),
+  ]);
+}
+
 async function dispatchLink(query, settings, server) {
   const { stdout } = await run(PYTHON_RUNNER.command, [...PYTHON_RUNNER.prefixArgs, '-B', '-c', [
     'from maw import editor_protocol',
@@ -326,7 +334,7 @@ test('local projects confirm time links and cancel without blocking the next req
     await dispatchLink(`file=${encodeURIComponent(target)}`, settings, server);
     const newerDialog = newer.getByRole('dialog', { name: 'MAW 工程链接' });
     await expect(newerDialog).toBeVisible();
-    await newerDialog.getByRole('button', { name: '打开工程' }).click();
+    await confirmAndReload(newer, newerDialog);
     await expect(newer.locator('#json-name')).toHaveText('server-target.mosp');
     await newer.evaluate(() => { document.hasFocus = () => false; window.dispatchEvent(new Event('blur')); });
     await page.bringToFront();
@@ -478,7 +486,7 @@ test('cold MAW link waits for confirmation before opening the project', async ({
     const dialog = page.getByRole('dialog', { name: 'MAW 工程链接' });
     await expect(dialog).toBeVisible();
     await expect(page.locator('#json-name')).toHaveClass(/empty/);
-    await dialog.getByRole('button', { name: '打开工程' }).click();
+    await confirmAndReload(page, dialog);
     await expect(page.locator('#json-name')).toHaveText('冷启动工程.mosp');
   } finally {
     await server?.stop();
@@ -528,7 +536,7 @@ test('MAW links confirm project switches, preserve edits on cancel and seek in m
     });
     expect(spacing).toBeGreaterThanOrEqual(8);
     await page.screenshot({ path: testInfo.outputPath('protocol-confirmation.png') });
-    await dialog.getByRole('button', { name: '打开工程' }).click();
+    await confirmAndReload(page, dialog);
     await expect(projectName).toHaveText('原工程 #1.mosp');
     await expect.poll(() => player.evaluate((media) => media.currentTime)).toBeCloseTo(0.625, 2);
 
@@ -583,7 +591,7 @@ test('MAW links confirm project switches, preserve edits on cancel and seek in m
       droppedOpen = true;
       await route.abort('failed');
     });
-    await dialog.getByRole('button', { name: '保存后打开' }).click();
+    await confirmAndReload(page, dialog, '保存后打开');
     await expect(projectName).toHaveText('新工程 & 2.mosp');
     expect(droppedOpen).toBe(true);
     expect(JSON.parse(readFileSync(original, 'utf8')).tracks[0].segments[0].text).toBe('保留这条修改');
@@ -591,11 +599,7 @@ test('MAW links confirm project switches, preserve edits on cancel and seek in m
     await dispatch('time=1250');
     await expect.poll(() => player.evaluate((media) => media.currentTime)).toBeCloseTo(1.25, 2);
     await dispatch('file=' + encodeURIComponent(target) + '&time=0');
-    // Reopening the same project keeps the title and the old player is already ready.
-    await Promise.all([
-      page.waitForEvent('load'),
-      dialog.getByRole('button', { name: '打开工程' }).click(),
-    ]);
+    await confirmAndReload(page, dialog);
     await page.waitForFunction(() => document.querySelector('#player')?.readyState >= 1);
     await expect.poll(() => player.evaluate(media => media.currentTime)).toBe(0);
     await expect(dialog).toBeHidden();
@@ -603,7 +607,7 @@ test('MAW links confirm project switches, preserve edits on cancel and seek in m
 
     await page.route('**/media', route => route.fulfill({ status: 404 }));
     await dispatch(linkFor(original));
-    await dialog.getByRole('button', { name: '打开工程' }).click();
+    await confirmAndReload(page, dialog);
     await expect(projectName).toHaveText('原工程 #1.mosp');
     expect(rejectedAfterOpen).toBe(true);
     await expect(page.getByText('媒体无法读取，未跳转到链接时间', { exact: true })).toBeVisible({ timeout: 12_000 });
@@ -613,7 +617,7 @@ test('MAW links confirm project switches, preserve edits on cancel and seek in m
     subtitleData.speakers = [];
     writeFileSync(subtitleOnly, JSON.stringify(subtitleData));
     await dispatch(`file=${encodeURIComponent(subtitleOnly)}&time=2500`);
-    await dialog.getByRole('button', { name: '打开工程' }).click();
+    await confirmAndReload(page, dialog);
     await expect(projectName).toHaveText('仅字幕.mosp');
     await expect(page.locator('#now')).toHaveText('00:02.500');
   } finally {
@@ -664,7 +668,7 @@ test('a link from a temporary sample requires confirmed Save As before switching
     await expect(dialog.getByRole('status')).toContainText('未切换工程');
     expect(await page.evaluate(() => window.picks)).toBe(1);
     expect(saved).toBeUndefined();
-    await open.click();
+    await confirmAndReload(page, dialog, '保存后打开');
     await expect(page.locator('#json-name')).toHaveText('next.mosp');
     expect(saved.tracks.find(track => track.role === 'main').segments[0].text).toBe('Unsaved practice');
     expect(readFileSync(project, 'utf8')).toBe(original);
