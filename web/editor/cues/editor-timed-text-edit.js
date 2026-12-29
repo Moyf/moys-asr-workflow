@@ -716,9 +716,10 @@ export function initMaweTimedTextEdit() {
     if (!timedTextEditSearchReplaceRow || !timedTextEditSearchReplaceToggle) return;
     timedTextEditSearchReplaceRow.hidden = !open;
     timedTextEditSearchReplaceToggle.setAttribute('aria-expanded', String(open));
-    timedTextEditSearchReplaceToggle.textContent = open ? '▾' : '▸';
-    timedTextEditSearchReplaceToggle.title = MAWE_I18N?.translateText?.(open ? '隐藏替换' : '显示替换')
-      || (open ? '隐藏替换' : '显示替换');
+    const key = open ? '隐藏替换' : '显示替换';
+    const label = MAWE_I18N?.translateText?.(key) || key;
+    timedTextEditSearchReplaceToggle.title = label;
+    timedTextEditSearchReplaceToggle.setAttribute('aria-label', label);
     if (focus) (open ? timedTextEditReplaceInput : timedTextEditFindInput)?.focus();
   }
 
@@ -1474,8 +1475,7 @@ export function initMaweTimedTextEdit() {
   document.addEventListener('mawe:languagechange', () => {
     if (timedTextEditSearchReplaceToggle) {
       const open = timedTextEditSearchReplaceToggle.getAttribute('aria-expanded') === 'true';
-      timedTextEditSearchReplaceToggle.title = MAWE_I18N?.translateText?.(open ? '隐藏替换' : '显示替换')
-        || (open ? '隐藏替换' : '显示替换');
+      setTimedTextEditReplaceExpanded(open);
     }
   });
 

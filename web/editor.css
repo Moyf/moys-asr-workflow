@@ -3531,11 +3531,9 @@ dialog .dialog-heading > h3 { margin: 0; overflow-wrap: anywhere; }
     border: 1px solid var(--border); border-radius: var(--radius-sm);
     font-size: 12px; line-height: 1.2; cursor: pointer; color-scheme: dark;
     appearance: none;
-    background-image:
-      linear-gradient(45deg, transparent 50%, var(--text-muted) 50%),
-      linear-gradient(135deg, var(--text-muted) 50%, transparent 50%);
-    background-position: calc(100% - 13px) 50%, calc(100% - 8px) 50%;
-    background-size: 5px 5px, 5px 5px; background-repeat: no-repeat;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='m4 6 4 4 4-4' fill='none' stroke='%23898990' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+    background-position: right 9px center;
+    background-size: 16px 16px; background-repeat: no-repeat;
     transition: border-color var(--t-fast), box-shadow var(--t-fast), background-color var(--t-fast);
   }
   [data-theme="light"] .modal select { color-scheme: light; }
@@ -3898,13 +3896,47 @@ dialog .dialog-heading > h3 { margin: 0; overflow-wrap: anywhere; }
   .text-process-preview-title { margin: 12px 0 0; font-size: 13px; color: var(--text-primary); }
   .text-process-menu { position: relative; }
   .text-process-menu[open] { z-index: 2; }
+  /* Collapsible rows share the same thin caret as shortcut settings.
+     Menus and the AI connection card already supply their own affordance. */
+  details > summary { list-style: none; cursor: pointer; }
+  details > summary::-webkit-details-marker { display: none; }
+  :where(details:not(#jev-settings, .ass-style-more-actions, .text-process-menu)) > summary::before,
+  .text-process-menu > summary::after,
+  .gap-remove-advanced-caret,
+  .timed-text-edit-search-expand::before {
+    content: "";
+    display: inline-block;
+    box-sizing: border-box;
+    flex: none;
+    width: 7px;
+    height: 7px;
+    vertical-align: middle;
+    border: solid var(--text-muted);
+    border-width: 0 1.5px 1.5px 0;
+    transform: rotate(-45deg);
+  }
+  details > summary::before { margin-inline-end: 8px; }
+  :is(.ai-preview-row, .shortcut-settings-group, .activity-batch) > summary::before {
+    margin-inline: 1px 2px;
+  }
+  details[open] > summary::before,
+  .gap-remove-advanced-toggle[aria-expanded="true"] .gap-remove-advanced-caret,
+  .timed-text-edit-search-expand[aria-expanded="true"]::before {
+    transform: translateY(-2px) rotate(45deg);
+  }
+  .text-process-menu > summary::after {
+    margin-inline-start: 8px;
+    transform: translateY(-2px) rotate(45deg);
+  }
+  .text-process-menu[open] > summary::after { transform: translateY(2px) rotate(225deg); }
+  @media (prefers-reduced-motion: no-preference) {
+    summary::before, .text-process-menu > summary::after, .gap-remove-advanced-caret,
+    .timed-text-edit-search-expand::before { transition: transform .15s ease; }
+  }
+
   .text-process-menu > summary {
     box-sizing: border-box; line-height: calc(var(--control-h) - 10px);
-    list-style: none; white-space: nowrap;
-  }
-  .text-process-menu > summary::-webkit-details-marker { display: none; }
-  .text-process-menu > summary::after {
-    content: '▾'; margin-left: 4px; color: var(--text-muted); font-size: 10px; line-height: 1;
+    white-space: nowrap;
   }
   .text-process-modal .text-process-steps-hint { color: var(--amber-hover); font-size: 13px; }
   .text-process-modal .text-process-preview-error {
@@ -4790,14 +4822,6 @@ dialog .dialog-heading > h3 { margin: 0; overflow-wrap: anywhere; }
   .gap-remove-advanced-toggle[aria-expanded="true"] {
     border-bottom-left-radius: 0; border-bottom-right-radius: 0;
   }
-  .gap-remove-advanced-caret {
-    display: inline-flex; align-items: center; justify-content: center;
-    width: 10px; color: var(--text-muted); font-size: 11px; line-height: 1;
-    transform: rotate(0deg); transition: transform .15s ease;
-  }
-  .gap-remove-advanced-toggle[aria-expanded="true"] .gap-remove-advanced-caret {
-    transform: rotate(90deg);
-  }
   .gap-remove-advanced-label { flex: 0 0 auto; letter-spacing: .03em; }
   .gap-remove-advanced-toggle > small {
     flex: 1 1 auto; min-width: 0; margin-left: auto; text-align: right;
@@ -5467,10 +5491,7 @@ dialog .dialog-heading > h3 { margin: 0; overflow-wrap: anywhere; }
   .ai-preview-row.is-conflict { border-color: var(--amber); }
   .ai-preview-row-header { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
   .ai-preview-row-header label { margin: 0 0 6px; font-weight: 600; }
-  summary.ai-preview-row-header { cursor: pointer; list-style: none; flex-wrap: wrap; justify-content: flex-start; }
-  summary.ai-preview-row-header::-webkit-details-marker { display: none; }
-  summary.ai-preview-row-header::before { content: '▸'; color: var(--text-muted); }
-  details.ai-preview-row[open] > summary::before { content: '▾'; }
+  summary.ai-preview-row-header { flex-wrap: wrap; justify-content: flex-start; }
   .ai-preview-row-body { min-width: 0; }
   details.ai-preview-row > .ai-preview-row-body { margin-top: 8px; }
   .ai-preview-row-snippet { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-muted); font-size: 12px; }
@@ -5527,12 +5548,6 @@ dialog .dialog-heading > h3 { margin: 0; overflow-wrap: anywhere; }
   .activity-batch summary {
     display: flex; align-items: center; gap: 9px; list-style: none; cursor: pointer; padding: 11px 14px;
   }
-  .activity-batch summary::-webkit-details-marker { display: none; }
-  .activity-batch summary::before {
-    content: ""; border: solid var(--text-muted); border-width: 0 1.5px 1.5px 0;
-    width: 6px; height: 6px; transform: rotate(-45deg); flex: none; margin-right: 3px;
-  }
-  .activity-batch[open] summary::before { transform: translateY(-2px) rotate(45deg); }
   .activity-batch summary strong { overflow-wrap: anywhere; }
   .activity-batch time, .activity-meta { font-size: 12px; color: var(--text-secondary); font-variant-numeric: tabular-nums; }
   .activity-batch summary time { margin-left: auto; }
@@ -6466,10 +6481,6 @@ dialog .dialog-heading > h3 { margin: 0; overflow-wrap: anywhere; }
 .shortcut-settings-group { border: 1px solid var(--border-subtle); border-radius: var(--radius-md); }
 .shortcut-settings-group > summary { display: flex; list-style: none; gap: 10px; align-items: center; padding: 9px 12px;
   border-radius: inherit; background: var(--bg-input); font-size: 13px; font-weight: 600; color: var(--text-primary); cursor: pointer; }
-.shortcut-settings-group > summary::-webkit-details-marker { display: none; }
-.shortcut-settings-group > summary::before { content: ''; width: 6px; height: 6px; border: solid var(--text-muted);
-  border-width: 0 1.5px 1.5px 0; transform: rotate(-45deg); margin: 0 2px; }
-.shortcut-settings-group[open] > summary::before { transform: translateY(-2px) rotate(45deg); }
 .shortcut-settings-group > summary:hover { background: var(--btn-bg-hover); }
 .shortcut-settings-group > summary:focus-visible { outline: 2px solid var(--accent-line); }
 .shortcut-settings-count { font-size: 11px; font-weight: 500; color: var(--text-muted); }

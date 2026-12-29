@@ -709,7 +709,11 @@ test('search clear, native focus order and row diff layout stay usable at narrow
   await page.addInitScript(() => localStorage.setItem('moy.asr.editor.onboarding.v1', 'completed'));
   await page.goto(server.url);
   await page.locator('#timed-text-edit-btn').click();
-  await page.locator('#timed-text-edit-replace-toggle').click();
+  const toggle = page.locator('#timed-text-edit-replace-toggle');
+  await expect(toggle).toHaveAccessibleName('显示替换');
+  await toggle.press('Enter');
+  await expect(toggle).toHaveAccessibleName('隐藏替换');
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
   const find = page.locator('#timed-text-edit-find');
   const replacement = page.locator('#timed-text-edit-replace');
   await find.fill('abc');

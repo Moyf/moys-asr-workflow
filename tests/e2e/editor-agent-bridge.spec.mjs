@@ -93,6 +93,19 @@ function request(pairing, command = 'editor.snapshot', requestId = 'synthetic-ch
   });
 }
 
+test('external AI connection details use a keyboard-accessible disclosure', async ({ page }, info) => {
+  await openEditor(page);
+  const dialog = await openPairing(page);
+  const summary = dialog.locator('#agent-bridge-form summary');
+  await expect(summary).toHaveCSS('list-style-type', 'none');
+  await summary.press('Enter');
+  await expect(dialog.locator('#agent-bridge-form details')).toHaveAttribute('open');
+  await dialog.screenshot({ path: info.outputPath('ai-connection-disclosure.png'), animations: 'disabled' });
+  await summary.press('Space');
+  await expect(dialog.locator('#agent-bridge-form details')).not.toHaveAttribute('open');
+  await expect(summary).toBeFocused();
+});
+
 test('production editor exposes unsaved subtitle state and the selected CueRef only to the paired window', async ({ page, context }) => {
   const second = await context.newPage();
   await Promise.all([openEditor(page), openEditor(second)]);
