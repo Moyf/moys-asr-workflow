@@ -51,7 +51,7 @@ export function wireSuggestionDrafts(preview) {
     return body;
   };
   function display() {
-    const canSave = Boolean(ready && valid() && active?.draft);
+    const canSave = Boolean(ready && valid() && active?.draft && !active.rows.some(row => row.textBeforeStructure != null));
     save.hidden = !canSave;
     save.disabled = saving || Boolean(active?.busy);
     save.textContent = tr(saving ? '正在存草稿…' : attached ? '已存到本机' : '存到本机');

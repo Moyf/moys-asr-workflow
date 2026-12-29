@@ -86,8 +86,8 @@ from maw.gui_config import (
 from maw.sample_project import SampleSession, render_sample_media
 from maw.window_frame import WindowFrame
 from maw.gui_platform import SUBPROCESS_LEASE, asset_path, creationflags, popen_process_tree, process_group_kwargs, release_process_tree, restore_host_library_path, startupinfo, terminate_process_tree
-from maw.gui_workflow import TEST_RUN_LENGTH_LIMIT, TranscriptionCancelledError, TranscriptionProcessError, TranscriptionRequest, TranscriptionResult, _child_environment, _ffmpeg_search_path, build_alignment_serve_command, build_output_paths, build_serve_command, default_srt_path, raw_response_path, run_transcription, unique_output_path, with_test_suffix
-from maw.launcher_batch import BatchItem, run_batch
+from maw.gui_workflow import TEST_RUN_LENGTH_LIMIT, TranscriptionCancelledError, TranscriptionProcessError, TranscriptionRequest, TranscriptionResult, _child_environment, _ffmpeg_search_path, build_alignment_serve_command, build_serve_command, default_srt_path, raw_response_path, run_transcription, unique_output_path, with_test_suffix
+from maw.launcher_batch import BatchItem, batch_artifact_paths, run_batch
 from maw.launcher_review import OPERATIONS as REVIEW_OPERATIONS, LauncherReview, ReviewGate, ReviewInputs
 from maw.launcher_task_workflow import ManagedOutput, may_bill, resume_plan
 from maw.task_ledger import TASK, TaskBusy, TaskLedger, TaskReviewBilling, TaskRun, TaskUnavailable
@@ -3906,7 +3906,7 @@ class LauncherApi:
                 request = _request_from_payload(merged, self.paths.env_path, batch=True)
                 selected = _batch_unique_output_path(request.srt_path, reserved, request.media_path)
                 items.append(BatchItem(str(raw_item.get("id") or index), replace(request, srt_path=selected)))
-                reserved.update(_artifact_paths(selected, request.media_path))
+                reserved.update(batch_artifact_paths(selected, request.media_path))
             except PreflightError as error:
                 items.append(BatchItem(item_id, None, error.message, error.code))
             except (OSError, ValueError) as error:
@@ -6486,15 +6486,10 @@ def _dialog_result(selected: tuple[str, ...] | None, *, include_paths: bool = Fa
     return result
 
 
-def _artifact_paths(path: Path, media_path: Path | None = None) -> set[Path]:
-    srt = Path(path)
-    return {srt, srt.with_suffix(".mosp"), build_output_paths(srt, media_path).html}
-
-
 def _batch_unique_output_path(path: Path, reserved: set[Path], media_path: Path | None = None) -> Path:
     candidate = unique_output_path(path, media_path)
     counter = 1
-    while _artifact_paths(candidate, media_path) & reserved:
+    while batch_artifact_paths(candidate, media_path) & reserved:
         candidate = path.with_name(f"{path.stem}-{counter}{path.suffix}")
         counter += 1
     return candidate

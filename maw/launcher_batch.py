@@ -143,7 +143,7 @@ def run_batch(
         aligning = False
         try:
             request = replace(item.request, srt_path=_batch_unique_output_path(item.request.srt_path, reserved, item.request.media_path))
-            reserved.update(_artifact_paths(request.srt_path, item.request.media_path))
+            reserved.update(batch_artifact_paths(request.srt_path, item.request.media_path))
             item_t0 = time.perf_counter()
             sanitized_plan = _batch_postprocess_plan(request.postprocess_plan or {})
             active = enabled_steps(sanitized_plan)
@@ -356,7 +356,7 @@ def _batch_postprocess_plan(plan: Mapping[str, object]) -> dict[str, object]:
     }
 
 
-def _artifact_paths(path: Path, media_path: Path | None = None) -> set[Path]:
+def batch_artifact_paths(path: Path, media_path: Path | None = None) -> set[Path]:
     srt = Path(path)
     return {srt, srt.with_suffix(".mosp"), build_output_paths(srt, media_path).html}
 
@@ -364,10 +364,12 @@ def _artifact_paths(path: Path, media_path: Path | None = None) -> set[Path]:
 def _batch_unique_output_path(path: Path, reserved: set[Path], media_path: Path | None = None) -> Path:
     candidate = path
     counter = 1
-    while _artifact_paths(candidate, media_path) & reserved or any(item.exists() for item in _artifact_paths(candidate, media_path)):
+    while True:
+        paths = batch_artifact_paths(candidate, media_path)
+        if paths.isdisjoint(reserved) and not any(item.exists() for item in paths):
+            return candidate
         candidate = path.with_name(f"{path.stem}-{counter}{path.suffix}")
         counter += 1
-    return candidate
 
 
 def _update_manifest(manifest: dict[str, object], index: int, outcome: Mapping[str, object], path: Path | None) -> None:

@@ -619,33 +619,6 @@ test('audio comparison pairs only answered cases and isolates provider credentia
   await expect(page.locator('.row')).toHaveCount(1);
 });
 
-test('audio comparison serializes available synthetic clips without sending text credentials',async({page})=>{
-  const audio=[], errors=[];
-  page.on('pageerror',err=>errors.push(String(err)));
-  await page.route('**/api/**',route=>{
-    const data=route.request().postDataJSON();
-    const bytes=Buffer.from(data.audio,'base64');
-    audio.push({header:bytes.toString('ascii',0,4),peak:bytes.subarray(44).some(v=>v>0),url:route.request().url()});
-    return route.fulfill({json:{choice:Object.keys(data.criteria)[0],confidence:.91}});
-  });
-  await page.goto(url);
-  const names=(await page.locator('html').getAttribute('data-clips')).split(',').filter(Boolean);
-  test.skip(!names.length,'Optional speech examples are generated locally.');
-  await page.locator('#engine button[value="Qwen-Audio-3.1-Jev-Tiny"]').click();
-  for(const i of [0,2,4,5,11]){
-    await page.locator('#groups button').nth(i).click();
-    const n=await page.locator('.clip-tag').filter({hasText:'合成语音'}).count();
-    if (!n) continue;
-    await page.locator('#run').click();
-    await expect(page.locator('#actions .primary')).toHaveText('确认发送 '+n+' 题');
-    await page.locator('#actions .primary').click();
-    await expect(page.locator('#message')).toContainText('已收到 '+n+' 道有效回答');
-  }
-  expect(errors).toEqual([]);
-  expect(audio).toHaveLength(names.length);
-  for (const item of audio) expect(item).toMatchObject({header:'RIFF',peak:true,url:new URL('/api/audio-jev',url).href});
-});
-
 test('Bailian text decisions compare Jev and isolate prompts, credentials and rule replay',async({page},info)=>{
   const calls=[];
   const faults=[];

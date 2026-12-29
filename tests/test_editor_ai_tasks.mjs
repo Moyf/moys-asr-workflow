@@ -863,6 +863,7 @@ test('旧核对窗编辑建议后仅应用选中项，其余建议可继续应�
 
 function openSuggestionDialog(preview) {
   class Element {
+    removeAttribute() {}
     children = [];
     classList = { toggle() {} };
     setAttribute() {}
@@ -886,7 +887,7 @@ function openSuggestionDialog(preview) {
     createTextNode: () => new Element(), addEventListener() {},
   };
   const context = { window: {}, document, hasAiReview: () => false, HTMLDetailsElement: class {},
-    addReviewAudio() {}, stopReviewAudio() {},
+    addReviewAudio() {}, stopReviewAudio() {}, prepareLocalReview() {},
     reviewTools: { visible: () => true, risk: () => '', attach() {} },
     MAWE_I18N: { language: 'en' }, MaweSplitCore: {}, MaweCueElements: {}, AsrEditorUtils: {} };
   vm.runInNewContext(invokedInitModuleSource('editor/ai/editor-ai-preview.js', 'initMaweAiPreview'), context);
