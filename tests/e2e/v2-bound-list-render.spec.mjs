@@ -185,6 +185,13 @@ test('large bilingual lists keep filtered rows, range selection and edits across
   await expect.poll(() => list.evaluate(el => el.scrollHeight - el.clientHeight)).toBeLessThan(5);
   await search.fill('');
   const mainText = index => mainRows.nth(index).locator('.main .text');
+  await search.fill('main line 1');
+  await expect(mainRows.nth(20)).toHaveClass(/hidden/);
+  await mainText(13).click();
+  await mainText(153).click({ modifiers: ['Shift'] });
+  await expect(list.locator('.cue[data-idx].selected')).toHaveCount(61);
+  await expect(mainRows.nth(20)).not.toHaveClass(/selected/);
+  await search.fill('');
   await mainText(12).click();
   await mainText(152).click({ modifiers: ['Shift'] });
   await expect(list.locator('.cue[data-idx].selected')).toHaveCount(141);
