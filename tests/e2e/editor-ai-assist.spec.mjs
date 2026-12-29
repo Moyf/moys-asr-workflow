@@ -165,8 +165,8 @@ test('后台拆句保留行内编辑焦点，显式应用后保留后方字幕�
   const gaps = await page.evaluate(() => {
     const banner = document.querySelector('#recovery-draft-banner').getBoundingClientRect();
     const progress = document.querySelector('#ai-task-progress').getBoundingClientRect();
-    const toolbar = document.querySelector('.main-toolbar').getBoundingClientRect();
-    return [Math.max(progress.left - banner.right, progress.top - banner.bottom), toolbar.top - progress.bottom];
+    const moy = document.querySelector('#moy-assistant').getBoundingClientRect();
+    return [Math.max(progress.left - banner.right, progress.top - banner.bottom), moy.left - progress.right];
   });
   expect(Math.min(...gaps)).toBeGreaterThanOrEqual(8);
   await page.screenshot({ path: testInfo.outputPath('unbound-ai-progress.png'), animations: 'disabled' });

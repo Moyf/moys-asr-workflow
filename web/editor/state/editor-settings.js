@@ -186,7 +186,6 @@ export function initMaweSettings() {
   stickersEnabled: true,
   // AI 功能总开关：默认关闭；开启后右键菜单出现「AI 处理」分组（本地偏好）。
   aiEnabled: false,
-  aiAssistant: false,
   // 表情包烧录显示模式：fixed = 出现在预览层固定位置（方案一）；
   // cue-left = 贴在当前字幕第一个字左侧（方案二，主轨优先、叠加轨兜底；
   // 句间空隙/legacy 句回退 fixed）。
@@ -407,7 +406,9 @@ export function initMaweSettings() {
 
 
   function updateEditorSettings(patch) {
+    const aiEnabled = EDITOR_SETTINGS.aiEnabled;
     Object.assign(EDITOR_SETTINGS, patch);
+    if (aiEnabled !== EDITOR_SETTINGS.aiEnabled) document.dispatchEvent(new Event('mawe:ai-enabled-changed'));
     if ('assMode' in patch || 'exportSpeakerLabels' in patch) MaweState.changes.previewGeometryDirty = true;
     saveEditorSettings(EDITOR_SETTINGS);
   }

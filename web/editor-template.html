@@ -206,17 +206,6 @@ __WAVEFORM_CSS__
     </div>
   </aside>
   <div class="ai-task-tray">
-    <div class="ai-task-progress" id="ai-task-progress" hidden role="status" aria-live="polite">
-      <div class="ai-task-progress-header">
-        <span class="ai-task-progress-label" id="ai-task-progress-label">AI 任务…</span>
-        <button type="button" class="ai-task-progress-retry" id="ai-task-progress-retry" hidden>重新连接</button>
-        <button type="button" class="ai-task-progress-cancel" id="ai-task-progress-cancel" title="取消此 AI 任务" aria-label="取消此 AI 任务">✕</button>
-      </div>
-      <div class="ai-task-progress-row">
-        <progress id="ai-task-progress-bar" max="100" value="0"></progress>
-        <span id="ai-task-progress-percent">0%</span>
-      </div>
-    </div>
     <div class="ai-preview-entry" id="ai-saved-entry" hidden>
       <span id="ai-saved-status" role="status"></span>
       <button type="button" id="ai-saved-open" aria-haspopup="dialog">恢复核对</button>
@@ -2247,8 +2236,7 @@ __WAVEFORM_CSS__
   <div class="editor-settings-page" id="editor-settings-page-ai" role="tabpanel" aria-labelledby="editor-settings-tab-ai" hidden>
   <span class="editor-settings-group-heading" id="ai-feature-title">AI 辅助</span>
   <div class="editor-settings-group" role="group" aria-labelledby="ai-feature-title"><div class="editor-settings-sub-group"><label class="toggle editor-settings-item" title="开启后显示内置 AI 处理入口；关闭不影响外部 AI 连接，停止外部访问请撤销授权"><input type="checkbox" id="ai-feature-toggle"> 启用内置 AI 功能</label>
-<label class="toggle editor-settings-item"><input type="checkbox" id="ai-assistant-toggle"> 在编辑器角落显示小墨同学</label>
-<small class="editor-settings-hint">选中字幕后可修改或组合处理。使用「问一问」了解 MAW 的操作方法。</small>
+<small class="editor-settings-hint">开启后，点击右下角的小墨同学，可以改字幕、问用法或检查整个工程。</small>
 </div>
     <div class="editor-settings-group agent-bridge-preferences"><label class="toggle editor-settings-item"><input type="checkbox" id="agent-bridge-review-internal"> <span data-agent-en="Review internal AI suggestions before applying" data-agent-zh="内置 AI 建议应用前核对">内置 AI 建议应用前核对</span></label><label class="toggle editor-settings-item"><input type="checkbox" id="agent-bridge-review-external"> <span data-agent-en="Review external AI suggestions before applying" data-agent-zh="外部 AI 建议应用前核对">外部 AI 建议应用前核对</span></label>
       <p class="editor-settings-hint" data-agent-en="Color and sticker changes still require preview, and gaps still require confirmation even when review is off. Internal review applies only to supported tasks." data-agent-zh="关闭核对后，颜色和表情包仍须预览，空隙仍须确认；内置 AI 核对仅对已支持的任务生效。">关闭核对后，颜色和表情包仍须预览，空隙仍须确认；内置 AI 核对仅对已支持的任务生效。</p>
@@ -3613,58 +3601,124 @@ __WAVEFORM_CSS__
   <div id="ai-activity-list" data-ai-preview-content></div>
 </dialog>
 <div id="moy-dock">
-  <div id="ai-preview-entry" hidden>
-    <button type="button" id="ai-preview-open" aria-haspopup="dialog" aria-controls="ai-preview-dialog">
-      <span id="ai-preview-ready" role="status" aria-live="polite"></span>
-    </button>
+  <div id="moy-bubbles">
+    <div id="ai-task-progress" class="ai-task-progress" hidden role="status" aria-live="polite">
+      <span class="moy-thinking" aria-hidden="true"><i></i><i></i><i></i></span>
+      <span id="ai-task-progress-label">AI 任务…</span>
+      <span id="ai-task-progress-percent"></span>
+      <progress id="ai-task-progress-bar" aria-labelledby="ai-task-progress-label" max="100"></progress>
+      <span id="ai-task-progress-model" data-ai-preview-content></span>
+      <button type="button" id="ai-task-progress-retry" hidden>重新连接</button>
+      <button type="button" id="ai-task-progress-cancel" title="取消此 AI 任务" aria-label="取消此 AI 任务"></button>
+    </div>
+    <div id="ai-preview-entry" hidden>
+      <button type="button" id="ai-preview-open" aria-haspopup="dialog" aria-controls="ai-preview-dialog">
+        <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="10"/><path d="m5 10 3 3 7-7"/></svg>
+        <span id="ai-preview-ready" role="status" aria-live="polite"></span>
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m6 3 5 5-5 5"/></svg>
+      </button>
+    </div>
   </div>
   <button type="button" id="moy-assistant" hidden aria-label="AI 助手 小墨同学" aria-expanded="false" aria-haspopup="dialog" aria-controls="moy-dialog">
     <img width="60" height="60" src="assets/moy-idea.webp" alt="" draggable="false">
   </button>
 </div>
 <div class="modal" id="moy-dialog" hidden role="dialog" aria-modal="false" aria-labelledby="moy-title">
-  <header class="moy-top"><h3 id="moy-title">AI 助手 小墨同学</h3>
+  <header class="moy-top">
+    <svg class="moy-spark" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 2Q11 9 18 10Q11 11 10 18Q9 11 2 10Q9 9 10 2ZM18 14Q18.5 17.5 22 18Q18.5 18.5 18 22Q17.5 18.5 14 18Q17.5 17.5 18 14Z"/></svg>
+    <h3 id="moy-title">AI 助手 小墨同学</h3>
     <button type="button" id="moy-activity" aria-label="AI 处理记录" data-tooltip-focus aria-controls="ai-activity" aria-haspopup="dialog">
       <svg class="toolbar-button-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 2v4h4M2 6a6 6 0 1 1 .7 5M8 5v3l2 1.5"/></svg>
     </button>
-    <button type="button" id="moy-context" title="工程设置中的 AI 上下文">AI 上下文</button>
-    <button type="button" id="moy-close" aria-label="关闭">×</button>
+    <button type="button" id="moy-context" aria-label="工程设置中的 AI 上下文" data-tooltip-focus>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/></svg>
+    </button>
+    <button type="button" id="moy-settings" aria-label="AI 设置" data-tooltip-focus>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m10 2-.7 2.8-2 .9L4.5 5 2.5 8.5 4.6 11v2L2.5 15.5l2 3.5 2.8-.7 2 .9L10 22h4l.7-2.8 2-.9 2.8.7 2-3.5-2.1-2.5v-2l2.1-2.5-2-3.5-2.8.7-2-.9L14 2Z"/><circle cx="12" cy="12" r="3.4"/></svg>
+    </button>
+    <button type="button" id="moy-close" aria-label="关闭" data-tooltip-focus>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>
+    </button>
   </header>
   <div class="moy-body">
-    <div class="moy-scope">
-      <strong id="moy-count"></strong>
-      <span id="moy-model" data-ai-preview-content></span>
-      <p id="moy-excerpt" data-ai-preview-content></p>
-    </div>
     <div class="moy-tabs" role="group" aria-label="助手模式">
       <button type="button" data-moy-mode="edit" aria-pressed="true">改字幕</button>
       <button type="button" data-moy-mode="chat" aria-pressed="false">问一问</button>
       <button type="button" data-moy-mode="combo" aria-pressed="false">组合处理</button>
       <button type="button" data-moy-mode="check" aria-pressed="false">全盘检查</button>
     </div>
+    <div class="moy-scope">
+      <strong id="moy-count"></strong>
+      <p id="moy-excerpt" data-ai-preview-content></p>
+    </div>
     <section id="moy-check" hidden>
-      <div class="mc-head">
-        <div><strong id="mc-summary"></strong><p class="moy-note" id="mc-count"></p></div>
-        <button type="button" id="mc-rescan">重新检查</button>
+      <div class="spoken-tabs">
+        <button type="button" id="mc-general" aria-pressed="true">字幕检查</button>
+        <button type="button" id="mc-spoken" aria-pressed="false">口播整理与打标</button>
       </div>
-      <div id="mc-filters" role="group" aria-label="按问题筛选"></div>
-      <p id="mc-advice" class="moy-note"></p>
-      <div id="mc-results" data-ai-preview-content></div>
-      <div class="mc-actions">
-        <button type="button" id="mc-more" hidden>显示更多</button>
-        <button type="button" id="mc-clean" hidden>预览空格修正</button>
-        <button type="button" id="mc-filler" hidden>只删口癖文字</button>
-        <button type="button" id="mc-gap" hidden>连同声音移除</button>
-        <button type="button" id="mc-mark" hidden>批量标记</button>
-        <button type="button" id="mc-review" hidden>查看 AI 建议</button>
-      </div>
-      <div class="mc-proof">
+      <div id="mc-inspect">
         <div class="mc-head">
-          <strong id="mc-progress" role="status"></strong>
-          <button type="button" id="mc-run" class="primary">AI 全文校对</button>
+          <div><strong id="mc-summary"></strong><p class="moy-note" id="mc-count"></p></div>
+          <button type="button" id="mc-rescan">重新检查</button>
         </div>
-        <p class="moy-note" id="mc-privacy">点击后分批发送主轨字幕文字，检查错字和专名。可能计费，不发送媒体。</p>
-        <p id="mc-error" role="alert"></p>
+        <div id="mc-filters" role="group" aria-label="按问题筛选"></div>
+        <p id="mc-advice" class="moy-note"></p>
+        <div id="mc-results" data-ai-preview-content></div>
+        <div class="mc-actions">
+          <button type="button" id="mc-more" hidden>显示更多</button>
+          <button type="button" id="mc-clean" hidden>预览空格修正</button>
+          <button type="button" id="mc-filler" hidden>只删口癖文字</button>
+          <button type="button" id="mc-gap" hidden>连同声音移除</button>
+          <button type="button" id="mc-mark" hidden>批量标记</button>
+          <button type="button" id="mc-review" hidden>查看 AI 建议</button>
+        </div>
+        <div class="mc-proof">
+          <div class="mc-head">
+            <strong id="mc-progress" role="status"></strong>
+            <button type="button" id="mc-run" class="primary">AI 全文校对</button>
+          </div>
+          <p class="moy-note" id="mc-privacy">点击后分批发送主轨字幕文字，检查错字和专名。可能计费，不发送媒体。</p>
+          <p id="mc-error" role="alert"></p>
+        </div>
+      </div>
+      <div id="spoken-panel" hidden>
+        <div id="spoken-options">
+          <div class="mc-head">
+            <strong id="spoken-count"></strong>
+            <select id="spoken-scope" aria-label="分析范围">
+              <option value="all">全部主字幕</option><option value="selection">当前选区</option>
+            </select>
+          </div>
+          <div id="spoken-modes">
+            <label><input type="checkbox" value="cleanup" checked>口播整理</label>
+            <label><input type="checkbox" value="chapter" checked>章节</label>
+            <label><input type="checkbox" value="key" checked>重点</label>
+            <label><input type="checkbox" value="highlight" checked>精彩片段</label>
+          </div>
+          <p class="moy-note">结合上下文找口癖、重复和重录，给重要内容拟定标记。只分批发送范围内启用的主字幕文字，可能计费。</p>
+        </div>
+        <div class="mc-head">
+          <span id="spoken-progress" role="status"></span>
+          <div class="spoken-controls">
+            <button type="button" id="spoken-config" hidden aria-controls="spoken-options">调整范围</button>
+            <button type="button" id="spoken-run">开始分析</button>
+          </div>
+        </div>
+        <p id="spoken-error" role="alert"></p>
+        <div id="spoken-report" hidden>
+          <div class="mc-head">
+            <strong id="spoken-summary"></strong>
+            <select id="spoken-method" aria-label="口播清理方式">
+              <option value="text">只删文字</option><option value="gap">连同声音移除</option>
+            </select>
+          </div>
+          <p class="moy-note" id="spoken-note"></p>
+          <div id="spoken-list" data-ai-preview-content></div>
+          <div class="mc-head">
+            <label><input type="checkbox" id="spoken-all">全选建议</label>
+            <button type="button" id="spoken-review">核对选中建议</button>
+          </div>
+        </div>
       </div>
     </section>
     <section id="moy-chat" hidden>
@@ -3678,13 +3732,13 @@ __WAVEFORM_CSS__
     </section>
     <section id="moy-edit">
       <div class="moy-quick">
-        <button type="button" data-moy-run="ai-proofread">校对错字</button>
-        <button type="button" data-moy-run="ai-suggest-split">拆分字幕</button>
-        <button type="button" data-moy-run="ai-terms">专名统一（本地）</button>
-        <button type="button" data-moy-run="ai-bold">加粗关键词</button>
-        <button type="button" data-moy-run="ai-translate">翻译到副轨</button>
-        <button type="button" data-moy-run="align">补字词时间码</button>
-        <button type="button" data-moy-run="external">交给外部 AI…</button>
+        <button type="button" data-moy-run="ai-proofread"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 18 9 3l6 13M5 12h8"/><path class="moy-accent" d="m13 19 3 3 6-7"/></svg>校对错字</button>
+        <button type="button" data-moy-run="ai-suggest-split"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5H3v6h6zM15 5h6v6h-6zM9 15H3v5h6zM15 15h6v5h-6z"/><path class="moy-accent" d="M12 2v3m0 3v3m0 3v3m0 3v2"/></svg>拆分字幕</button>
+        <button type="button" data-moy-run="ai-terms"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 13 13 3h8v8L11 21a2 2 0 0 1-3 0l-5-5a2 2 0 0 1 0-3Z"/><path class="moy-accent" d="M18 8a2 2 0 1 1-4 0 2 2 0 1 1 4 0Z"/></svg>专名统一（本地）</button>
+        <button type="button" data-moy-run="ai-bold"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4h7a3.5 3.5 0 0 1 0 7H6zm0 7h8a3.5 3.5 0 0 1 0 7H6z"/><path class="moy-accent" d="M4 22h16"/></svg>加粗关键词</button>
+        <button type="button" data-moy-run="ai-translate"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 5h12M8 2v3m3 0q0 7-8 11M5 9l6 6"/><path class="moy-accent" d="M12 21l5-12 5 12m-8-4h6"/></svg>翻译到副轨</button>
+        <button type="button" data-moy-run="align"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6v12M7 9v6m10-6v6m4-9v12"/><path class="moy-accent" d="M12 3v18"/></svg>补字词时间码</button>
+        <button type="button" data-moy-run="external"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 4H4v16h16v-6"/><path class="moy-accent" d="M13 3h8v8M21 3 10 14"/></svg>交给外部 AI…</button>
       </div>
     </section>
     <section id="moy-combo" hidden>
@@ -3706,10 +3760,14 @@ __WAVEFORM_CSS__
     <label class="moy-input"><span id="moy-question-label">也可以输入修改要求</span>
       <textarea id="moy-input" rows="3" maxlength="2000" aria-labelledby="moy-question-label"></textarea>
     </label>
-    <p class="moy-note" id="moy-disclosure"></p>
     <p id="moy-status" role="status"></p>
-    <div class="actions"><button type="button" id="moy-settings">AI 设置</button>
-      <button type="button" id="moy-submit" class="primary">发送</button></div>
+    <div class="actions">
+      <button type="button" id="moy-model" title="AI 设置" data-ai-preview-content></button>
+      <button type="button" id="moy-submit" class="primary" aria-label="发送" data-tooltip-focus>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" stroke="none" d="M21.8 2.2a1 1 0 0 0-1.08-.16L2.5 10a1 1 0 0 0 .08 1.88l6.12 2.04 8.57-7.2-7.15 8.64 2.05 6.06a1 1 0 0 0 1.87.08l7.94-18.24a1 1 0 0 0-.18-1.06Z"/></svg>
+      </button>
+    </div>
+    <p class="moy-note" id="moy-disclosure"></p>
   </div>
 </div>
 <dialog class="modal" id="speech-range-dialog" aria-labelledby="speech-range-title">

@@ -12,6 +12,7 @@ import { MaweAiPreview } from './editor-ai-preview.js';
 import { hasAiReview } from './editor-ai-review.js';
 import { jumpToAiCue } from './editor-ai-activity.js';
 import { clock, paintAiChanges } from './editor-ai-manuscript.js';
+import { wireSpoken } from './editor-spoken.js';
 import { proofreadBatches, scanMainCues } from './editor-check-rules.js';
 
 const tr = (source, ...args) => MAWE_I18N.formatText(source, args);
@@ -133,6 +134,7 @@ export function wireFullCheck(close, modelKey) {
       ? tr('AI 已校对 {0} / {1} 条', answers.size, total) : tr('错字与专名');
     el('run').textContent = tr(running ? '停止校对' : answers.size === total && total
       ? '重新校对' : answers.size ? '继续校对' : 'AI 全文校对');
+    el('spoken').toggleAttribute('disabled', Boolean(running));
     el('run').toggleAttribute('disabled', !total);
   }
 
@@ -141,13 +143,14 @@ export function wireFullCheck(close, modelKey) {
     scan();
     render();
   }
-  function busy() {
+  function busy(errorId = 'mc-error') {
+    const output = document.getElementById(errorId);
     if (MaweAiTasks.active) {
-      el('error').textContent = tr('已有 AI 任务进行中，请等它完成或取消后再试');
+      output.textContent = tr('已有 AI 任务进行中，请等它完成或取消后再试');
       return true;
     }
     if (!MaweAiPreview.hasPending() && !hasAiReview()) return false;
-    el('error').textContent = tr('请先处理或丢弃已有的 AI 建议');
+    output.textContent = tr('请先处理或丢弃已有的 AI 建议');
     return true;
   }
   async function preview(key) {
@@ -235,7 +238,10 @@ export function wireFullCheck(close, modelKey) {
         // Temporary IDs keep project identifiers and paths out of the request.
         const cues = batch.map((row, index) => ({ id: 'q' + index, text: row.text }));
         const task = MaweAiTasks.begin('ai-proofread', { cues, lang: MaweAiTextTasks.detectTaskLang(cues) },
-          tr('全盘检查'), { includeContext: false });
+          tr('全盘检查'), {
+            includeContext: false,
+            batchProgress: batch.length < active.length ? { completed: answers.size, total: active.length } : null,
+          });
         job.active = MaweAiTasks.active;
         const result = await task;
         if (running !== job) return;
@@ -261,6 +267,7 @@ export function wireFullCheck(close, modelKey) {
       }
     }
   }
+  const spoken = wireSpoken(close, modelKey, busy);
   el('rescan').onclick = refresh;
   el('more').onclick = () => { limit += 30; renderList(); };
   el('clean').onclick = () => preview('clean');
@@ -270,8 +277,10 @@ export function wireFullCheck(close, modelKey) {
   el('mark').onclick = () => propose(false);
   el('run').onclick = proofread;
   return {
-    open() { if (!running) { scan(); render(); } },
+    open() { if (!running) { scan(); render(); } spoken.open(); },
+    selectionChanged: spoken.selectionChanged,
     reset() {
+      spoken.reset();
       stop();
       answers.clear();
       endpoint = '';

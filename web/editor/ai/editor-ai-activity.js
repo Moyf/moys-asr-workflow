@@ -18,7 +18,7 @@ const states = {
   cancelled: '已取消', pending: '待核对', rejected: '已拒绝',
 };
 const callLabels = {
-  'ai-proofread': 'AI 校对', 'ai-chat': '问一问', 'ai-combo': '组合处理', 'ai-instruct': '选区指令',
+  'ai-spoken': '口播整理与打标', 'ai-proofread': 'AI 校对', 'ai-chat': '问一问', 'ai-combo': '组合处理', 'ai-instruct': '选区指令',
   'ai-translate': 'AI 翻译为副字幕', 'ai-bold': 'AI 加粗关键词', 'ai-emoji': 'AI Emoji 点缀',
   'ai-suggest-split': 'AI 拆分字幕', 'ai-smart-merge': 'AI 智能合并', 'jev-spacing': '判断合并空格',
 };

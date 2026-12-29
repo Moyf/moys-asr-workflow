@@ -5336,39 +5336,11 @@ dialog .dialog-heading > h3 { margin: 0; overflow-wrap: anywhere; }
     width: min(360px, calc(100vw - 32px)); display: grid; gap: 8px;
     pointer-events: none;
   }
-  /* 未绑定工程的提示会压缩字幕列表，进度浮条改与提示并排，避免盖住行内编辑。 */
+  /* 未绑定工程的提示会压缩字幕列表，草稿入口改与提示并排，避免盖住行内编辑。 */
   .recovery-draft-banner:not([hidden]) + .ai-task-tray {
     position: static; z-index: auto; margin-block: 8px;
   }
   .ai-task-tray:not(:has(> :not([hidden]))) { display: none; }
-  .ai-task-progress {
-    pointer-events: auto; padding: 10px 12px;
-    background: var(--bg-overlay); border: 1px solid var(--border-subtle);
-    border-radius: var(--radius-md); box-shadow: var(--shadow-3);
-  }
-  .ai-task-progress[hidden] { display: none; }
-  .ai-task-progress-header { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
-  .ai-task-progress-label {
-    flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-    color: var(--text-primary); font-size: 12px;
-  }
-  .ai-task-progress.is-error .ai-task-progress-label { color: var(--danger, #e5484d); }
-  .ai-task-progress.is-connection-issue .ai-task-progress-label { white-space: normal; overflow-wrap: anywhere; }
-  .ai-task-progress-retry {
-    flex: 0 0 auto; padding: 3px 7px; border: 1px solid var(--border-subtle);
-    border-radius: var(--radius-sm); background: transparent; color: var(--text-primary); font-size: 12px;
-  }
-  .ai-task-progress-retry[hidden] { display: none; }
-  .ai-task-progress-cancel {
-    flex: 0 0 auto; min-width: 20px; height: 20px; padding: 0 5px; line-height: 1;
-    background: transparent; border: 1px solid var(--border-subtle); border-radius: var(--radius-sm);
-    color: var(--text-muted); font-size: 12px; cursor: pointer;
-  }
-  .ai-task-progress-cancel:hover { color: var(--text-primary); border-color: var(--accent); }
-  .ai-task-progress-row { display: flex; align-items: center; gap: 8px; }
-  .ai-task-progress-row progress { flex: 1 1 auto; min-width: 0; height: 6px; accent-color: var(--accent); }
-  .ai-task-progress-row span { flex: 0 0 3em; color: var(--text-muted); font-size: 11px; text-align: right; font-variant-numeric: tabular-nums; }
-
   .ai-preview-entry {
     pointer-events: auto; display: flex; align-items: center; gap: 10px; padding: 10px 12px;
     background: var(--bg-overlay); border: 1px solid var(--accent); border-radius: var(--radius-md);
@@ -5575,21 +5547,86 @@ dialog .dialog-heading > h3 { margin: 0; overflow-wrap: anywhere; }
   :is(.aim-text, .activity-change) .aim-space::after {
     content: "·"; position: absolute; inset: 0; text-align: center;
   }
-  #moy-dialog #moy-activity { display: grid; place-items: center; width: 30px; height: 30px; flex: none; padding: 0; }
-
-  /* 小墨助手与工程上下文 */
-  body { --moy-size: clamp(44px, 6vw, 128px); --moy-clearance: 16px; }
-  body:has(> #moy-dock > #ai-preview-entry:not([hidden])) { --moy-clearance: 68px; }
-  body:has(> #moy-dock > #moy-assistant:not([hidden])) {
-    --moy-clearance: calc(var(--moy-size) + 40px);
+  /* 小墨、进行中的任务和待核验建议共用右下角，面板和通知按实测高度避让。 */
+  body {
+    --moy-size: clamp(44px, 6vw, 128px);
+    --moy-clearance: 16px;
+  }
+  body:has(#moy-assistant:not([hidden]), #moy-bubbles > :not([hidden])) {
+    --moy-clearance: calc(var(--moy-dock-height, var(--moy-size)) + 36px);
   }
   #moy-dock {
     position: fixed; right: 18px; bottom: 18px; z-index: 449;
-    display: flex; align-items: flex-start; gap: 22px; max-width: calc(100vw - 36px);
+    display: flex; align-items: center; gap: 26px; max-width: calc(100vw - 36px);
     pointer-events: none;
   }
   #moy-dock button { pointer-events: auto; touch-action: manipulation; cursor: pointer; }
-  #moy-dialog[hidden], #moy-dock > [hidden] { display: none; }
+  #moy-dialog[hidden], #moy-dock [hidden], #moy-bubbles:not(:has(> :not([hidden]))) { display: none; }
+  #moy-bubbles {
+    position: relative; display: grid; justify-items: end; gap: 10px; min-width: 0;
+    grid-template-columns: minmax(0, 1fr);
+  }
+  #moy-bubbles:has(+ #moy-assistant:not([hidden]))::before,
+  #moy-bubbles:has(+ #moy-assistant:not([hidden]))::after {
+    content: ""; position: absolute; border-radius: 50%; border: 1px solid var(--accent);
+    background: var(--bg-overlay); box-shadow: var(--shadow-2);
+  }
+  #moy-bubbles::before { width: 8px; height: 8px; bottom: 3px; right: -12px; }
+  #moy-bubbles::after { width: 5px; height: 5px; bottom: -4px; right: -22px; }
+  #ai-task-progress, #ai-preview-open {
+    pointer-events: auto; box-sizing: border-box; max-width: 100%; min-height: 40px;
+    font: inherit; font-size: 13px; font-weight: 600; line-height: 1.45;
+    color: var(--text-primary); background: var(--bg-overlay); box-shadow: var(--shadow-3);
+    border-radius: 22px; border: 1px solid var(--accent); transform-origin: right bottom;
+  }
+  #ai-task-progress {
+    display: flex; align-items: center; padding: 5px 8px 5px 14px; gap: 10px; max-width: min(100%, 380px);
+  }
+  #ai-task-progress-label { overflow-wrap: anywhere; min-width: 0; }
+  #ai-task-progress.is-finished { padding-inline: 14px; }
+  #ai-task-progress.is-connection-issue {
+    display: grid; grid-template-columns: 1fr auto; border-radius: 14px; padding: 12px;
+  }
+  #ai-task-progress.is-connection-issue #ai-task-progress-label { grid-column: 1 / -1; }
+  #ai-task-progress.is-connection-issue #ai-task-progress-cancel { grid-column: 2; }
+  #ai-task-progress.is-error { border-color: var(--danger, #e5484d); }
+  #ai-task-progress.is-error #ai-task-progress-label { max-height: 6em; overflow: auto; user-select: text; }
+  #ai-task-progress:is(.is-finished, .is-connection-issue) .moy-thinking,
+  #ai-task-progress.is-finished #ai-task-progress-cancel,
+  #ai-task-progress-bar, #ai-task-progress-percent, #ai-task-progress-model { display: none; }
+  #ai-task-progress-retry, #ai-task-progress-cancel {
+    flex: none; display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+    color: inherit; font: inherit; font-size: 12px; background: transparent;
+    border: 0; border-radius: 8px; padding: 4px; min-height: 28px;
+  }
+  #ai-task-progress-retry { color: var(--accent); }
+  #ai-task-progress-cancel::before { content: ""; width: 1px; height: 15px; margin-right: 8px; background: var(--border); }
+  #ai-task-progress-cancel::after {
+    content: ""; width: 16px; height: 16px; border-radius: 50%; border: 1.5px solid;
+    background: linear-gradient(currentColor, currentColor) center / 7px 7px no-repeat;
+  }
+  #ai-task-progress-cancel:hover, #ai-task-progress-retry:hover { background: var(--btn-bg-hover); color: var(--accent); }
+  #ai-task-progress:not(.is-connection-issue, .is-finished, :has(progress[value])) #ai-task-progress-cancel { font-size: 0; gap: 0; }
+  .moy-thinking { display: flex; gap: 4px; }
+  .moy-thinking i { width: 6px; height: 6px; background: var(--accent); border-radius: 50%; }
+  #ai-task-progress:not(.is-finished):has(progress[value]) {
+    display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center;
+    gap: 8px; width: 242px; padding: 12px 14px 8px; border-radius: 16px;
+    .moy-thinking { display: none; }
+    #ai-task-progress-percent { display: block; justify-self: end; font-variant-numeric: tabular-nums; }
+    #ai-task-progress-bar {
+      display: block; grid-column: 1 / -1; width: 100%; height: 7px; border: none; appearance: none;
+      border-radius: 6px; overflow: hidden; background: var(--border); accent-color: var(--accent);
+    }
+    progress::-webkit-progress-bar { background: var(--border); }
+    progress::-webkit-progress-value { background: var(--accent); border-radius: 6px; }
+    #ai-task-progress-model {
+      display: block; font-size: 12px; font-weight: 400; color: var(--text-secondary);
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    }
+    #ai-task-progress-cancel { justify-self: end; }
+  }
+  #moy-bubbles:has(#ai-preview-entry:not([hidden])) #ai-task-progress.is-complete { display: none; }
   #moy-assistant {
     flex: none; padding: 2px; border: 0; border-radius: 50%; background: transparent;
   }
@@ -5599,33 +5636,19 @@ dialog .dialog-heading > h3 { margin: 0; overflow-wrap: anywhere; }
       drop-shadow(0 -1px #fff) drop-shadow(0 1px #fff) drop-shadow(0 3px 5px #09090e88);
   }
   #moy-dock button:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }
-  #ai-preview-open {
-    position: relative; display: flex; align-items: center; gap: 8px; min-height: 36px;
-    padding: 7px 14px; border: 1px solid var(--accent); border-radius: 22px;
-    color: var(--text-primary); background: var(--bg-overlay); box-shadow: var(--shadow-3);
-    font: inherit; font-size: 13px; line-height: 1.4; font-weight: 600;
-    transform-origin: bottom right;
-  }
-  #ai-preview-open::before {
-    content: ""; width: 7px; height: 7px; flex: none; background: var(--accent); border-radius: 50%;
-  }
+  #ai-preview-open { position: relative; display: flex; align-items: center; gap: 10px; padding: 8px 14px; }
+  #ai-preview-open svg { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.6; }
+  #ai-preview-open svg:first-child { width: 18px; height: 18px; fill: var(--accent); stroke: none; }
+  #ai-preview-open svg:first-child path { fill: none; stroke: var(--accent-active-fg); stroke-width: 2; }
   #ai-preview-open:hover { background: var(--accent); color: var(--accent-active-fg); }
-  #ai-preview-open:hover::before { background: currentColor; }
-  #ai-preview-entry:has(+ #moy-assistant:not([hidden])) {
-    position: relative; margin-top: clamp(0px, calc(var(--moy-size) * .3 - 16px), 18px);
-  }
-  #ai-preview-entry:has(+ #moy-assistant:not([hidden]))::before,
-  #ai-preview-entry:has(+ #moy-assistant:not([hidden]))::after {
-    content: ""; position: absolute; border-radius: 50%; border: 1px solid var(--accent);
-    background: var(--bg-overlay); box-shadow: var(--shadow-2);
-  }
-  #ai-preview-entry::before { width: 9px; height: 9px; bottom: -11px; right: 4px; }
-  #ai-preview-entry::after { width: 5px; height: 5px; bottom: -17px; right: -7px; }
+  #ai-preview-open:hover svg:first-child { fill: currentColor; }
+  #ai-preview-open:hover svg:first-child path { stroke: var(--accent); }
   #moy-dialog {
     position: fixed; right: 18px; bottom: var(--moy-clearance); z-index: 451;
     width: min(434px, calc(100vw - 36px)); min-width: 0; max-width: none;
     max-height: min(840px, calc(100dvh - var(--moy-clearance) - var(--hint-inset-top) - var(--moy-top-space, 0px)));
     margin: 0; padding: 16px; box-sizing: border-box; color: var(--text-primary);
+    border-radius: 12px; box-shadow: var(--shadow-3), inset 0 0 0 1px var(--border);
     transform-origin: calc(100% - var(--moy-size) / 2) bottom;
   }
   #moy-dock:has(> #moy-assistant:not([hidden])) + #moy-dialog::after {
@@ -5639,8 +5662,15 @@ dialog .dialog-heading > h3 { margin: 0; overflow-wrap: anywhere; }
     #ai-preview-open:hover { transform: translateY(-2px); }
     #moy-dialog:not([hidden]) { animation: moy-rise .18s ease-out; }
     #ai-preview-open { animation: moy-rise .32s cubic-bezier(.18,.82,.28,1.22); }
-    #ai-preview-entry::before { animation: moy-rise .2s .06s ease-out backwards; }
-    #ai-preview-entry::after { animation: moy-rise .16s ease-out; }
+    .moy-thinking i { animation: moy-think 1.15s ease-in-out infinite; }
+    .moy-thinking i:nth-child(2) { animation-delay: .14s; }
+    .moy-thinking i:nth-child(3) { animation-delay: .28s; }
+    @keyframes moy-think {
+      0%, 60%, 100% { transform: translateY(1px); opacity: .65; }
+      30% { transform: translateY(-3px); opacity: 1; }
+    }
+    #moy-bubbles::before { animation: moy-rise .2s .06s ease-out backwards; }
+    #moy-bubbles::after { animation: moy-rise .16s ease-out; }
     @keyframes moy-rise {
       from { opacity: 0; transform: translateY(6px) scale(.95); }
       to { opacity: 1; transform: none; }
@@ -5652,7 +5682,6 @@ dialog .dialog-heading > h3 { margin: 0; overflow-wrap: anywhere; }
   #moy-dialog .moy-top h3 { margin-right: auto; font-size: 15px; }
   @media (max-width: 440px) {
     #moy-dialog .moy-top h3 { font-size: 13px; word-break: keep-all; text-wrap: balance; }
-    #moy-dialog #moy-context { padding-inline: 6px; flex: none; }
   }
   #moy-dialog button, .ai-term-library button, .ai-review-tools button, .ai-preview-dialog .aim-listen {
     color: var(--text-primary); font: inherit; font-size: 12px; border-radius: var(--radius-sm);
@@ -5673,6 +5702,18 @@ dialog .dialog-heading > h3 { margin: 0; overflow-wrap: anywhere; }
     grid-auto-rows: max-content;
   }
   #moy-dialog .moy-top { flex: none; }
+  #moy-dialog :is(.moy-top, .moy-quick, #moy-submit) svg {
+    flex: none; width: 18px; height: 18px; stroke: currentColor; stroke-width: 1.7;
+    stroke-linecap: round; stroke-linejoin: round; fill: none;
+  }
+  #moy-dialog .moy-top .moy-spark { width: 22px; height: 22px; color: var(--accent); }
+  #moy-dialog .moy-top button:not([hidden]) {
+    display: grid; place-items: center; width: 30px; height: 30px; flex: none; padding: 0;
+    background: transparent; border-color: transparent;
+  }
+  #moy-dialog .moy-top button:hover { background: var(--btn-bg-hover); color: var(--accent); }
+  #moy-dialog #moy-close { position: relative; margin-left: 8px; }
+  #moy-close::before { content: ""; position: absolute; left: -9px; height: 16px; width: 1px; background: var(--border); }
   #moy-dialog .moy-input, #project-settings-panel .project-ai-fields label:not(.toggle) { gap: 8px; }
   #project-settings-panel .project-ai-fields .editor-settings-hint { margin: 0; line-height: 1.6; color: var(--text-secondary); }
   #project-settings-panel .project-ai-fields { padding: 6px; }
@@ -5690,20 +5731,48 @@ dialog .dialog-heading > h3 { margin: 0; overflow-wrap: anywhere; }
   }
   #moy-dialog .moy-scope { background: var(--bg-input); padding: 12px; border-radius: var(--radius-md); font-size: 13px; }
   #moy-dialog .moy-scope strong { color: var(--accent); margin-right: 10px; }
-  #moy-model { color: var(--text-muted); overflow-wrap: anywhere; }
-  #moy-dialog #moy-excerpt:not(:empty) { margin-top: 8px; line-height: 1.55; max-height: 4.65em; overflow: auto; overflow-wrap: anywhere; white-space: pre-wrap; }
+  #moy-dialog #moy-model {
+    display: flex; align-items: center; gap: 12px; min-width: 0; min-height: 34px; overflow-wrap: anywhere;
+    text-align: left; color: var(--text-primary); background: var(--bg-input);
+  }
+  #moy-dialog #moy-model::after {
+    content: ""; flex: none; width: 6px; height: 6px; margin: 0 2px 4px 0;
+    border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: rotate(45deg);
+  }
+  #moy-dialog #moy-model:hover { border-color: var(--accent); }
+  #moy-dialog #moy-excerpt:not(:empty) {
+    margin-top: 8px; padding-left: 10px; border-left: 3px solid var(--accent);
+    line-height: 1.55; max-height: 4.65em; overflow: auto; overflow-wrap: anywhere; white-space: pre-wrap;
+  }
   .moy-tabs button, .moy-presets :is(select, input) { flex: 1; min-width: 0; }
-  #moy-dialog .moy-tabs { background: var(--bg-input); padding: 4px; border-radius: var(--radius-md); }
-  #moy-dialog .moy-tabs button { border-color: transparent; background: transparent; color: var(--text-secondary); }
-  #moy-dialog .moy-tabs button:hover { background: var(--btn-bg-hover); }
-  #moy-dialog .moy-tabs button[aria-pressed="true"] { background: var(--accent-tint-strong); color: var(--accent); font-weight: 600; }
-  #moy-dialog #moy-submit { background: var(--accent); color: var(--accent-active-fg); font-weight: 600; padding-inline: 18px; }
+  #moy-dialog .moy-tabs { border-bottom: 1px solid var(--border); align-items: stretch; }
+  #moy-dialog .moy-tabs button {
+    padding: 6px 4px 10px; border: 0; border-bottom: 2px solid transparent; border-radius: 0;
+    font-size: 13px; background: transparent; color: var(--text-secondary);
+  }
+  #moy-dialog .moy-tabs button:hover { color: var(--text-primary); }
+  #moy-dialog .moy-tabs button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); font-weight: 600; }
+  #moy-dialog[data-mode="edit"] #moy-question-label { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
+  #moy-dialog #moy-input { font-size: 14px; line-height: 1.5; padding: 10px 12px; border-radius: 8px; }
+  #moy-dialog #moy-input:focus { outline: none; border-color: var(--accent); box-shadow: var(--focus-ring); }
+  #moy-dialog #moy-submit:not([hidden]) {
+    display: grid; place-items: center; flex: none; min-width: 62px; min-height: 34px;
+    background: var(--accent); color: var(--accent-active-fg); border: none;
+  }
   #moy-dialog #moy-submit:hover:not(:disabled) { background: var(--accent-hover); }
   #moy-dialog .moy-presets button { flex-shrink: 0; }
   .moy-options { flex-wrap: wrap; }
   #moy-dialog .moy-quick { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  #moy-dialog .moy-quick button { min-height: 32px; }
-  #moy-dialog .moy-quick :last-child:nth-child(odd) { grid-column: 1 / -1; }
+  #moy-dialog .moy-quick button {
+    display: flex; align-items: center; gap: 12px; min-height: 40px; height: 100%;
+    padding: 8px 14px; border-radius: 7px; background: var(--bg-input); font-size: 13px; text-align: left;
+  }
+  #moy-dialog .moy-quick .moy-accent { stroke: var(--accent); }
+  #moy-dialog .moy-quick button:hover:not(:disabled) { background: var(--accent-tint); border-color: var(--accent); }
+  #moy-dialog .moy-quick button:last-child:nth-child(odd) {
+    grid-column: 1 / -1; justify-content: center; min-height: 32px; padding: 5px; background: transparent;
+    border-style: dashed; font-size: 12px; color: var(--text-secondary);
+  }
   #moy-examples { display: flex; flex-wrap: wrap; gap: 8px; }
   #moy-messages details { font-size: 12px; line-height: 1.6; color: var(--text-secondary); overflow-wrap: anywhere; }
   #moy-messages summary { cursor: pointer; color: var(--accent); }
@@ -5718,9 +5787,47 @@ dialog .dialog-heading > h3 { margin: 0; overflow-wrap: anywhere; }
   #moy-messages > p { justify-self: start; max-width: 90%; padding: 9px 12px; border-radius: var(--radius-md); background: var(--bg-input); font-size: 14px; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
   #moy-dialog #moy-messages > p[data-role="user"] { justify-self: end; background: var(--accent-tint-strong); }
   #moy-clear-chat { justify-self: end; }
-  #moy-dialog .moy-tabs button { padding-inline: 4px; }
-  #moy-dialog[data-mode="check"] .moy-scope { background: none; padding: 0; font-size: 12px; }
   #moy-dialog #moy-check { gap: 10px; font-size: 13px; }
+  #mc-inspect:not([hidden]), #spoken-panel:not([hidden]), #spoken-options:not([hidden]), #spoken-report:not([hidden]) {
+    display: grid; min-width: 0; gap: 10px;
+  }
+  #moy-check .spoken-tabs { display: flex; gap: 8px; border-bottom: 1px solid var(--border); }
+  #moy-dialog .spoken-tabs button {
+    border: none; border-radius: 0; background: transparent; padding: 6px 8px 10px; color: var(--text-secondary);
+  }
+  #moy-dialog .spoken-tabs button[aria-pressed="true"] {
+    color: var(--accent); box-shadow: inset 0 -2px var(--accent); font-weight: 600;
+  }
+  #moy-dialog .spoken-tabs button:hover { color: var(--accent); }
+  #spoken-modes { display: flex; flex-wrap: wrap; gap: 10px 16px; }
+  #spoken-panel label { display: inline-flex; gap: 6px; align-items: center; cursor: pointer; }
+  #spoken-panel input { margin: 0; accent-color: var(--accent); }
+  #spoken-panel .spoken-controls { display: flex; flex-wrap: wrap; gap: 8px; }
+  #spoken-panel select { width: auto; max-width: 100%; }
+  #spoken-panel #spoken-error:empty { display: none; }
+  #spoken-error { color: var(--accent); overflow-wrap: anywhere; }
+  #moy-dialog :is(#spoken-run, #spoken-review) {
+    background: var(--accent); color: var(--accent-active-fg); font-weight: 600;
+  }
+  #moy-dialog :is(#spoken-run, #spoken-review):hover:not(:disabled) { background: var(--accent-hover); }
+  #spoken-report { border-top: 1px solid var(--border); padding-top: 12px; }
+  #spoken-list {
+    overflow: auto; max-height: min(31dvh, 300px); overscroll-behavior: contain;
+    background: var(--bg-input); border: 1px solid var(--border); border-radius: var(--radius-md);
+  }
+  #spoken-list article { display: flex; align-items: flex-start; padding: 0 0 0 11px; gap: 8px; }
+  #spoken-list article + article { border-top: 1px solid var(--border-subtle); }
+  #spoken-list article:hover { background: var(--accent-tint); }
+  #spoken-list input { margin-top: 14px; cursor: pointer; }
+  #moy-dialog #spoken-list button {
+    flex: 1; min-width: 0; display: grid; gap: 8px; border: none; background: transparent;
+    text-align: start; padding: 10px 10px 10px 0; overflow-wrap: anywhere; white-space: normal;
+  }
+  #spoken-list b { color: var(--accent); margin-right: 10px; }
+  #spoken-list time, #spoken-list small { color: var(--text-secondary); font-size: 12px; }
+  #spoken-list del { color: var(--red); background: var(--red-soft); }
+  #spoken-list .activity-change small { margin-left: 8px; }
+  #spoken-list .activity-change { font-size: 14px; }
   #moy-check .mc-head, #moy-check .mc-actions, #mc-filters {
     display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
   }
@@ -5760,7 +5867,9 @@ dialog .dialog-heading > h3 { margin: 0; overflow-wrap: anywhere; }
   #moy-dialog #mc-run:hover:not(:disabled) { background: var(--accent-hover); }
   #moy-dialog #mc-error { font-size: 12px; color: var(--accent); overflow-wrap: anywhere; }
   @media (max-width: 460px) {
-    #moy-dialog .moy-tabs { display: grid; grid-template-columns: 1fr 1fr; }
+    #moy-dialog .moy-quick button { padding-inline: 8px; gap: 8px; font-size: 12px; }
+    #moy-dialog .moy-tabs button { padding-inline: 0; font-size: 12px; }
+    #moy-dialog:lang(en) .moy-tabs, #moy-dialog:lang(ja) .moy-tabs { display: grid; grid-template-columns: 1fr 1fr; }
   }
   #moy-dialog .actions { justify-content: space-between; gap: 10px; }
   /* === 编辑器 AI 设置动作行 === */

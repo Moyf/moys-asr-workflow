@@ -29,6 +29,7 @@ from typing import Any
 from maw import jev
 from maw.editor_assistant import context_block, run_chat, run_combo
 from maw.editor_speech import run_speech_range
+from maw.editor_spoken import run_spoken
 from maw.gui_config import load_env, save_env
 from maw.postprocess_llm import (
     PRESETS,
@@ -708,6 +709,7 @@ TASK_RUNNERS: dict[str, TaskRunner] = {
     "ai-proofread": lambda env_path, payload, report, cancel: run_ai_text_task(
         "ai-proofread", env_path, payload, report, cancel),
     "ai-chat": run_chat,
+    "ai-spoken": run_spoken,
     "ai-combo": run_combo,
     "test-connection": run_test_connection,
     "ai-bold": lambda env_path, payload, report, cancel: run_ai_text_task(
