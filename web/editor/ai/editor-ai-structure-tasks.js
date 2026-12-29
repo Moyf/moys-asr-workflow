@@ -153,7 +153,10 @@ export function initMaweAiStructureTasks() {
       else if (isSplit && splitBindingSnapshot(cue) !== cue.bindingSnapshot) reason = '副字幕或绑定已修改';
       else if (isSplit && splitBindingState(cue) === 'unsupported') reason = '此绑定暂不能联动拆分';
       else if (!row.after.trim()) reason = '模型未返回有效结果';
-      else if (isSplit && parseSplitMarker(cue.text, row.after) == null) reason = '拆分断点不可用';
+      else if (isSplit && parseSplitMarker(cue.text, row.after) == null) {
+        if (row.after !== row.before || !row.local) reason = '拆分断点不可用';
+        else if (row.local.draft === row.local.initial) reason = '没有变化';
+      }
       else if (!isTiming && !isSplit && row.before === row.after) reason = '没有变化';
       const conflict = Boolean(reason);
       if (!conflict && isSplit && splitBindingState(cue) === 'linked') reason = '需逐条联动拆分';
@@ -179,7 +182,8 @@ export function initMaweAiStructureTasks() {
       return [];
     };
     const label = STRUCT_TASK_LABELS[kind];
-    if (!MaweAiPreview?.present({ label, rows, refresh, apply })) throw new Error('无法保存 AI 建议，请先处理已有结果');
+    if (!MaweAiPreview?.present({ label, rows, refresh, apply,
+      local: isSplit ? { kind: 'split', context, cues, offset: parseSplitMarker } : null })) throw new Error('无法保存 AI 建议，请先处理已有结果');
   }
 
 
@@ -322,7 +326,8 @@ export function initMaweAiStructureTasks() {
         return [id];
       };
       const label = spacingOnly ? MaweAiSettings.decisionLabel(jev) + ' · ' + decision : 'AI 智能合并 · ' + parts.length + ' → 1';
-      if (!MaweAiPreview.present({ label, rows, refresh, apply })) {
+      if (!MaweAiPreview.present({ label, rows, refresh, apply,
+        local: !spacingOnly && !secondary ? { kind: 'merge', context, cues, merged: plan.merged } : null })) {
         throw new Error('无法保存 AI 建议，请先处理已有结果');
       }
     }).catch(error => MaweHint.flashHint(error.message || 'AI 任务失败', 'invalid'));

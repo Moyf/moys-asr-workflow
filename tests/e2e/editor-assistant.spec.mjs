@@ -1487,3 +1487,35 @@ test('spoken analysis batches with read-only neighbors and resumes the stopped b
   await page.locator('#spoken-list button').click();
   expect(await page.evaluate(() => Array.from(MaweState.selection.indices('main')))).toEqual([80]);
 });
+
+test('波形核验将口播和标记分开筛选，选用后一起撤销', async ({ page }, info) => {
+  await spokenFixture(page);
+  await page.locator('#spoken-run').click();
+  await expect(page.locator('#spoken-summary')).toContainText('清理 2');
+  await page.locator('#spoken-method').selectOption('gap');
+  await page.locator('#spoken-local').click();
+  const review = page.locator('#ai-preview-dialog');
+  await expect(review.locator('.arl-row')).toHaveCount(5);
+  await expect(review.locator('.arl-band')).toHaveCount(1);
+  await expect(review.locator('.arl-tools input')).toBeChecked();
+  expect(await review.locator('.arl-line del').evaluate(el => el.previousSibling?.textContent || '')).toBe('');
+  await review.screenshot({ path: info.outputPath('spoken-local.png') });
+  await review.locator('.arl-bar').getByText(/口播清理/).click();
+  await expect(review.locator('.arl-row')).toHaveCount(1);
+  await page.keyboard.press('g');
+  await review.locator('.arl-bar').getByText(/标记/).click();
+  await expect(review.locator('.arl-row')).toHaveCount(4);
+  await page.keyboard.press('g');
+  await review.locator('.arl-bar').getByText(/全部/).click();
+  await expect(review.locator('.arl-yes')).toHaveCount(2);
+  await page.locator('#ai-preview-apply').click();
+  await page.locator('#ai-preview-apply').click();
+  const first = () => page.evaluate(() => AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments[0].text);
+  await expect.poll(first).toBe('我们开始吧');
+  expect(await page.evaluate(() => AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments[0].items.map(w => w.start))).toEqual([1500, 1900]);
+  expect(await page.evaluate(() => MaweBoot.DATA.markers.some(m => m.name.includes('室内布光')))).toBe(true);
+  await page.locator('#ai-preview-discard').click();
+  await page.keyboard.press('Control+z');
+  expect(await first()).toBe('我们我们开始吧');
+  expect(await page.evaluate(() => MaweBoot.DATA.markers?.length || 0)).toBe(0);
+});

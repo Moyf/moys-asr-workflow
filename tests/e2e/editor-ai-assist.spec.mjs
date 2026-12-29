@@ -637,3 +637,56 @@ test('submitting cancellation failure keeps the original task recoverable', asyn
   expect(submitCount).toBe(1);
   expect(cancelCount).toBe(2);
 });
+
+test('波形核验拖动断点、手改并跳过过期字幕', async ({ page }, info) => {
+  await disableOnboarding(page);
+  await page.goto(server.url);
+  await page.waitForFunction(() => !!window.MaweCoreState?.waveformEditor);
+  const current = () => page.evaluate(() => AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments.map(s => [s.text, s.start, s.end]));
+  await page.evaluate(() => {
+    MaweProjectLoad.applyCanonicalProject({ schema: 'moy.asr.project.v1', media: '', segments: [
+      { id: 'a', start: 0, end: 3000, text: '我在上海', items: [
+        { text: '我', start: 0, end: 500 }, { text: '在', start: 500, end: 1200 },
+        { text: '上海', start: 1200, end: 3000 },
+      ] },
+      { id: 'b', start: 3100, end: 5600, text: '明天出发' },
+    ] }, 'review.mosp');
+    MaweSettings.updateEditorSettings({ aiEnabled: true, autoSaveProject: false });
+    MaweSelection.selectRange(0, 1);
+  });
+  await page.route('**/api/ai/task', route => route.fulfill({ json: { ok: true, task: { id: 'split-edit', status: 'queued' } } }));
+  await page.route('**/api/ai/tasks', route => route.fulfill({ json: { ok: true, tasks: [
+    { id: 'split-edit', status: 'done', result: { texts: { a: '我⎪在上海', b: '明天⎪出发' } } },
+  ] } }));
+  await page.evaluate(() => MaweAiStructureTasks.runSuggestSplit([0, 1]));
+  await page.locator('#ai-preview-open').click();
+  const modal = page.locator('#ai-preview-dialog');
+  await expect(modal.locator('.arl-text')).toHaveText(['我', '在上海']);
+  await modal.locator('.arl-text').last().click();
+  await modal.locator('.arl-input').fill('在深圳');
+  await modal.locator('.arl-input').press('Enter');
+  const drag = async (fraction, free = false) => {
+    const h = await modal.locator('.arl-handle').boundingBox(), wave = await modal.locator('.arl-wave').boundingBox();
+    if (free) await page.keyboard.down('Alt');
+    await page.mouse.move(h.x + h.width / 2, h.y + 8);
+    await page.mouse.down();
+    await page.mouse.move(wave.x + fraction * wave.width, h.y + 10, { steps: 7 });
+    await page.mouse.up();
+    if (free) await page.keyboard.up('Alt');
+  };
+  await drag(.44);
+  await expect(modal.locator('.arl-text')).toHaveText(['我在', '深圳']);
+  await drag(.49, true);
+  await expect(modal.locator('.arl-duration').first()).toHaveText(/1\.4[67] s/);
+  await modal.locator('.arl-footer button').nth(2).click();
+  await expect(modal.locator('.arl-duration').first()).toHaveText('1.20 s');
+  await page.keyboard.press('g');
+  await expect(modal.locator('.arl-text')).toHaveText(['明天', '出发']);
+  await page.keyboard.press('w');
+  await expect(modal.locator('.arl-text')).toHaveText(['我在', '深圳']);
+  await modal.screenshot({ path: info.outputPath('split-edit.png') });
+  await page.evaluate(() => { AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments[1].text = '另有安排'; });
+  await page.locator('#ai-preview-apply').click();
+  await expect.poll(current).toEqual([['我在', 0, 1200], ['深圳', 1200, 3000], ['另有安排', 3100, 5600]]);
+  expect(await page.evaluate(() => AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments[1].items[0].text)).toBe('深圳');
+});

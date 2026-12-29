@@ -576,18 +576,30 @@ function seekMediaTo(timeSeconds, { preserveAudition = false } = {}) {
 
   // 试听：从 startMs 播放到 endMs 自动暂停一次；任何手动 seek/暂停都会取消。
   // timeupdate 最长 ~250ms 才触发一次，只做兜底；边界主要靠精确定时暂停。
+let auditionResume = null;
 let auditionStopSeconds = null;
 let auditionSeekPending = false;
 let auditionStopTimer = 0;
 function clearAuditionStopTimer() {
   if (auditionStopTimer) { clearTimeout(auditionStopTimer); auditionStopTimer = 0; }
 }
-function stopAtAuditionBoundary(mediaElement) {
+function stopAtAuditionBoundary(mediaElement, cancelled = false) {
+  const tail = auditionResume;
+  auditionResume = null;
+  if (tail && !cancelled && mediaElement === MaweCoreState.player && auditionRange(tail.start, tail.end)) return;
   auditionStopSeconds = null;
   clearAuditionStopTimer();
   if (!mediaElement.paused) mediaElement.pause();
 }
-function auditionRange(startMs, endMs) {
+function auditionRange(startMs, endMs, skip = null) {
+  auditionResume = null;
+  if (skip && skip.end > startMs && skip.start < endMs && skip.end > skip.start) {
+    if (skip.start <= startMs) startMs = skip.end;
+    else {
+      if (skip.end < endMs) auditionResume = { start: skip.end, end: endMs };
+      endMs = skip.start;
+    }
+  }
   if (!hasLoadedMedia()) {
     MaweHint.flashHint('请先导入媒体，然后才能试听', 'invalid');
     return false;
@@ -657,6 +669,6 @@ export const MaweMediaPlayback = Object.freeze({
     if (auditionStopSeconds === null) return;
     auditionSeekPending = false;
     MaweGapPlayback?.cancelPendingPlayback();
-    stopAtAuditionBoundary(MaweCoreState.player);
+    stopAtAuditionBoundary(MaweCoreState.player, true);
   },
 });

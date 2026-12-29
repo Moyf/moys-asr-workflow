@@ -1,10 +1,10 @@
+import { referencedIds } from './editor-ai-local-apply.js';
 import { recordLocalAiChange } from './editor-ai-batch.js';
 // Reuse the Launcher's atom planner on the local server. Only commit complete
 // groups whose original and proposed timing meet again at the same boundary.
 import { MaweBoot } from '../boot/editor-boot.js';
 import { MaweCommands } from '../state/editor-commands.js';
 import { MaweSelection } from '../cues/editor-selection.js';
-import { detachCuePanelFromTrackEdits } from '../cues/overlay-track.js';
 import { AsrEditorUtils } from '../../shared/editor-utils.js';
 import { MaweAiTasks } from './editor-ai-tasks.js';
 import { MaweAiTextTasks } from './editor-ai-text-tasks.js';
@@ -12,20 +12,6 @@ import { MaweAiPreview } from './editor-ai-preview.js';
 
 const currentSegments = () => AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments;
 const fields = ['id', 'start', 'end', 'text', 'items', 'start_frame', 'end_frame'];
-
-function referencedIds(data) {
-  const refs = new Set();
-  const scan = value => {
-    if (!value || typeof value !== 'object') return;
-    if (typeof value.segment_id === 'string') refs.add(value.segment_id);
-    if (Array.isArray(value)) value.forEach(scan);
-    else Object.values(value).forEach(scan);
-  };
-  for (const [key, value] of Object.entries(data)) {
-    if (!['waveform', 'waveform_reapeaks', 'spectral', 'loudness'].includes(key)) scan(value);
-  }
-  return refs;
-}
 
 function protectedCue(cue, refs, parameters) {
   return refs.has(cue.id) || Boolean(cue.disabled || cue.inline_bold || cue.inline_color)
@@ -95,7 +81,7 @@ export async function runCombo(selection, parameters) {
   const data = MaweBoot.DATA;
   const cues = selection.map(({ id, segment, index }) => ({ id, index, segment: structuredClone(segment) }));
   const payload = { cues: sample(cues, parameters), parameters, timebase: data.timebase, gapRemove: data.gap_remove };
-  const boundary = JSON.stringify([data.timebase, data.gap_remove]);
+  let boundary = JSON.stringify([data.timebase, data.gap_remove]);
   await MaweAiTasks.begin('ai-combo', payload, '组合处理', { beforeComplete(_live, result) {
     if (!MaweAiTextTasks.taskContextCurrent(context)) return false;
     const groups = groupResults(cues, result);
@@ -119,13 +105,13 @@ export async function runCombo(selection, parameters) {
         const stale = index < 0 || before.some((cue, n) => JSON.stringify(segments[index + n]) !== JSON.stringify(cue.segment)
           || protectedCue(cue.segment, refs, parameters));
         const reason = blocked ? '受绑定、样式或时间码保护，或模型未能处理，已保留原句'
-          : !valid || stale ? '工程、字幕或绑定已修改' : !row.structuralChange && row.before === row.after ? '没有变化' : '';
+          : !valid || stale ? '工程、字幕或绑定已修改' : !row.structuralChange && row.before === row.after && row.local?.draft === row.local?.initial ? '没有变化' : '';
         return { ...row, index, reason, conflict: Boolean(reason) };
       });
     };
     const apply = async selected => {
       if (!await MaweAiTextTasks.waitForTaskApply(context)) return [];
-      detachCuePanelFromTrackEdits();
+
       const valid = inspect(selected).filter(row => !row.conflict).sort((a, b) => b.index - a.index);
       if (!valid.length) return [];
       return MaweCommands.run('AI 组合处理', command => {
@@ -147,13 +133,17 @@ export async function runCombo(selection, parameters) {
           currentSegments().splice(row.index, before.length, ...output);
         }
         AsrEditorUtils.refreshSubtitleGroupViews(data);
-        MaweSelection.clearSelection({ silent: true });
+        // waitForTaskApply already committed live input. Never replay a stale panel value.
+        MaweSelection.clearSelection({ silent: true, commitCuePanel: false });
         command.commit({ cueList: true, waveform: 'full', preview: 'update' });
         if (command.record) recordLocalAiChange(command.record, 'AI 组合处理', AsrEditorUtils.getMainTrack(data).id, changes.reverse());
         return valid.map(row => row.id);
       });
     };
-    if (!MaweAiPreview.present({ label: 'AI 组合处理', rows: inspect(rows), refresh: inspect, apply })) {
+    if (!MaweAiPreview.present({ label: 'AI 组合处理', rows: inspect(rows), refresh: inspect, apply,
+      local: { kind: 'combo', context, groups, done(ids) {
+        if (ids.length) boundary = JSON.stringify([data.timebase, data.gap_remove]);
+      } } })) {
       throw new Error('无法保存 AI 建议，请先处理已有结果');
     }
     MaweAiPreview.open();
