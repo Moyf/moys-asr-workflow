@@ -148,6 +148,118 @@ test('AI settings distinguish saved verification, edits, fetched models and a fa
   await expect(badge).toHaveAttribute('data-state', 'verified');
 });
 
+test('LLM diagnostics reveal only the redacted response for the current draft', async ({ page }, info) => {
+  await openLauncherStorageFixture(page, launcherFixtureUrl());
+  await page.locator('#settingsButton').click();
+  await page.locator('#settingsLlmTab').click();
+  const toggle = page.locator('#llmResponseToggle');
+  const panel = page.locator('#llmResponse');
+  const body = page.locator('#llmResponseBody');
+  const candidate = page.locator('#llmApiKey');
+  const message = '{"error":{"message":"<b>Unsupported parameter</b>","code":"invalid_request"}}';
+  await candidate.fill('fixture-only');
+  await page.evaluate(text => {
+    const original = window.MAWLauncher.callBackend;
+    window.MAWLauncher.callBackend = async (method, payload) => {
+      if (method === 'test_postprocess_connection') return {
+        ok: false, field: 'postprocessProvider', code: 'postprocess_connection_failed',
+        httpStatus: 400, connectionService: 'openai', connectionHint: 'parameters',
+        providerResponse: text, requestId: 'request-42', detail: 'never show this',
+      };
+      if (method === 'get_postprocess_models') return new Promise(resolve => { window.resolveModels = resolve; });
+      return original(method, payload);
+    };
+  }, message);
+  await page.locator('#testLlmConnection').click();
+  await expect(page.locator('#llmSettingsSaveStatus strong')).toHaveText('HTTP 400');
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  await expect(body).toBeEmpty();
+  await toggle.press('Enter');
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+  await expect(panel).toBeVisible();
+  await expect(body).toHaveText(message);
+  await expect(body.locator('b')).toHaveCount(0);
+  await expect(panel).toContainText('request-42');
+  await expect(page.locator('#llmFeedback')).not.toContainText(/never show this|fixture-only/);
+  await toggle.press('Space');
+  await expect(panel).toBeHidden();
+  await expect(body).toBeEmpty();
+  await toggle.click();
+  await candidate.fill('new-draft');
+  await expect(page.locator('#llmFeedback')).toBeHidden();
+  await expect(body).toBeEmpty();
+
+  const fetch = page.locator('#getLlmModels');
+  await fetch.click();
+  await page.waitForFunction(() => typeof window.resolveModels === 'function');
+  await candidate.fill('later-draft');
+  await page.evaluate(() => {
+    window.resolveModels({ ok: false, httpStatus: 401, providerResponse: 'old key' });
+    delete window.resolveModels;
+  });
+  await expect(fetch).toBeEnabled();
+  await expect(toggle).toBeHidden();
+  await expect(page.locator('#llmFeedback')).toBeHidden();
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await fetch.click();
+  await page.waitForFunction(() => typeof window.resolveModels === 'function');
+  await page.evaluate(() => window.resolveModels({
+    ok: false, field: 'postprocessModel', code: 'postprocess_models_failed', httpStatus: 404,
+    connectionService: 'deepseek', providerResponse: 'x'.repeat(32768), providerResponseTruncated: true,
+  }));
+  await expect(page.locator('#llmModelError')).toContainText('HTTP 404');
+  await toggle.click();
+  await expect(page.locator('#llmRequestId')).toBeHidden();
+  await expect(page.locator('#llmResponseNote')).toContainText('32,768');
+  expect(await body.evaluate(el => el.scrollWidth <= el.clientWidth + 1 && el.scrollHeight > el.clientHeight)).toBe(true);
+  await page.screenshot({ path: info.outputPath('llm-diagnostics-narrow.png') });
+  await page.locator('#llmProvider').selectOption('qwen');
+  await expect(body).toBeEmpty();
+  await expect(page.locator('#llmFeedback')).toBeHidden();
+});
+
+for (const action of ['getLlmModels', 'testLlmConnection']) {
+  test('LLM saved key arriving during ' + action + ' keeps the result on refocus', async ({ page }) => {
+    await openLauncherStorageFixture(page, launcherFixtureUrl());
+    await page.locator('#settingsButton').click();
+    await page.locator('#settingsLlmTab').click();
+    await page.evaluate(() => {
+      const original = window.MAWLauncher.callBackend;
+      window.MAWLauncher.callBackend = async (method, payload) => {
+        if (method === 'get_postprocess_settings' && payload.providerId === 'qwen') {
+          return new Promise(resolve => { window.finishKey = resolve; });
+        }
+        if (method === 'get_postprocess_models' || method === 'test_postprocess_connection') {
+          return new Promise(resolve => { window.finishProbe = resolve; });
+        }
+        const response = await original(method, payload);
+        if (method === 'get_config' && payload?.postprocessOnly) window.refreshed = true;
+        return response;
+      };
+    });
+    await page.locator('#llmProvider').selectOption('qwen');
+    await page.waitForFunction(() => !!window.finishKey);
+    const button = page.locator('#' + action);
+    await button.click();
+    await page.waitForFunction(() => !!window.finishProbe);
+    await page.evaluate(() => window.finishKey({ ok: true, apiKey: 'saved-fixture' }));
+    await expect(page.locator('#llmApiKey')).toHaveValue('saved-fixture');
+    const list = action === 'getLlmModels';
+    await page.evaluate(models => window.finishProbe({
+      ok: false, httpStatus: 403, connectionService: 'qwen', providerResponse: 'No access',
+      code: models ? 'postprocess_models_failed' : 'postprocess_connection_failed',
+      field: models ? 'postprocessModel' : 'postprocessProvider',
+    }), list);
+    await expect(button).toBeEnabled();
+    await page.locator('#llmResponseToggle').click();
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+    await page.waitForFunction(() => window.refreshed);
+    await expect(page.locator('#llmResponseBody')).toHaveText('No access');
+    await expect(page.locator('#llmFeedback')).toContainText('HTTP 403');
+  });
+}
+
 test('reset saves all five default segmentation values while preserving custom punctuation', async ({ page }) => {
   await openLauncherStorageFixture(page, launcherFixtureUrl());
   await page.locator('#settingsButton').click();

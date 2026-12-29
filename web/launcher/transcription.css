@@ -132,20 +132,6 @@
 :root #postprocessSheet .check-field:has(input:disabled) {cursor:not-allowed}
 :root #postprocessSheet .check-field input:focus-visible {outline:2px solid var(--accent);outline-offset:3px}
 :root #backgroundTaskHistory > summary {padding-right:4px;border-radius:4px}
-:root #postprocessSheetBody #toolboxLlmPanel details > summary {background:var(--bg-raised);padding:9px 14px;border-radius:9px}
-:root :is(#backgroundTaskHistory,#postprocessSheetBody #toolboxLlmPanel details) {
-  & > summary {display:flex;align-items:center;justify-content:space-between;gap:12px;list-style:none}
-  & > summary::-webkit-details-marker {display:none}
-  & > summary::after {
-    content:"";flex:none;width:7px;height:7px;border:solid currentColor;border-width:0 1.5px 1.5px 0;
-    color:var(--text-muted);transform:translateY(-2px) rotate(45deg)
-  }
-  &[open] > summary::after {transform:translateY(2px) rotate(225deg)}
-  & > summary:is(:hover,:focus-visible)::after {color:var(--text-primary)}
-  @media(prefers-reduced-motion:no-preference){
-    & > summary::after {transition:transform .16s ease}
-  }
-}
 .asr-pipeline {font-size:13px;overflow-wrap:anywhere}
 :root #pageTranscribe:has(#transcriptionResult:not(.hidden)) .actions .split-wrap,
 :root #pageTranscribe:has(#taskProgressLive:not(.hidden)) .actions .split-wrap {display:none}
@@ -473,25 +459,8 @@
 #asrApiSheet .postprocess-sheet-foot {justify-content:space-between;gap:12px;flex-wrap:nowrap}
 #asrApiSheet .postprocess-sheet-foot button {flex:none}
 #asrApiSheet #llmSettingsSection {padding:0;border:0;box-shadow:none;margin:0;min-width:0}
-#asrApiSheet #llmSettingsSection > :is(h3,.hint) {display:none}
-#asrApiSheet .settings-grid {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
-#asrApiSheet .field {margin:0;min-width:0;grid-template-columns:minmax(0,1fr);gap:8px}
-#asrApiSheet #llmSettingsSection > .field {margin-top:18px}
-#asrApiSheet .field :is(label,.hint,.field-error) {margin:0}
-#asrApiSheet .field>label {line-height:1.5}
-#asrApiSheet .field :is(input,select) {width:100%;min-width:0}
-#asrApiSheet .llm-key-row {grid-template-columns:minmax(0,1fr) auto;gap:8px}
-#asrApiSheet .settings-actions {display:flex;align-items:center;flex-wrap:wrap;gap:8px}
-#asrApiSheet .settings-actions {margin:0}
-#asrApiSheet .settings-actions button {height:36px;white-space:nowrap}
-#asrApiSheet #getLlmModels {background:var(--bg-panel);color:var(--text-primary);border:1px solid var(--border);box-shadow:none}
-#asrApiSheet #getLlmModels:hover {background:var(--bg-raised)}
-#asrApiSheet #llmTestCostHint {margin-top:10px}
-#asrApiSheet .settings-save-status:empty {display:none}
+#asrApiSheet .llm-heading :is(.llm-heading-icon,h3) {display:none}
 #asrApiSheet input:focus-visible {outline-offset:2px}
-@media(max-width:680px) {
-  #asrApiSheet .settings-grid,#asrApiSheet .llm-key-row {grid-template-columns:minmax(0,1fr)}
-}
 
 /* Match the two neighbouring editor/generate actions across idle, retry and batch. */
 :root :is(#pageTranscribe,#pageBatch) > .actions:not(.asr-task-finished,.asr-task-merged) {
@@ -805,8 +774,7 @@
 #asrModelSheet :is(.key-row,#modelField) {min-width:0}
 #asrModelSheet #asrProviders button {overflow-wrap:anywhere}
 #asrModelSheet .postprocess-sheet-foot {gap:12px}
-#asrApiSheet .llm-key-row,#settingsLlmPanel .llm-key-row {align-items:center}
-:is(#asrApiSheet,#settingsLlmPanel) .llm-key-row button:not(.asr-key-visibility) {min-height:36px;height:36px;padding-block:0;white-space:nowrap}
+
 #asrPresetMenu button.hidden,.asr-preset-controls .asr-dirty.hidden {display:none}
 #asrPresetMenu [aria-pressed=true] {font-weight:600}
 #asrOptionsSummary:empty,#mediaProperties:empty {display:none}

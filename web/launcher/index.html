@@ -1477,7 +1477,7 @@
           <label for="postprocessCleanupScriptPath" data-i18n="toolbox_cleanup_reference">参考文稿（可选）</label>
           <div class="input-action-row" style="margin-top: 8px; display: flex; gap: 8px;">
             <input id="postprocessCleanupScriptPath" type="text" style="flex: 1; min-width: 0;" autocomplete="off" data-i18n-placeholder="toolbox_cleanup_reference_placeholder">
-            <button id="pickPostprocessCleanupScript" type="button" data-i18n="choose">选择</button>
+            <button id="pickPostprocessCleanupScript" class="ghost" type="button" data-i18n="choose">选择</button>
           </div>
           <p id="postprocessCleanupScriptPathError" class="field-error"></p>
           <p class="hint" style="margin-top: 8px;" data-i18n="toolbox_cleanup_task_hint">清理重录、重复和磕巴。删除处记为空隙，存疑处标为待核查，可恢复原始转写。</p>
@@ -1834,55 +1834,55 @@
       </section>
       <section id="settingsLlmPanel" class="settings-panel hidden" role="tabpanel" aria-labelledby="settingsLlmTab" data-settings-panel="llm" aria-hidden="true">
       <div class="settings-section" id="llmSettingsSection">
-        <h3 class="settings-heading">
-          <span data-i18n="settings_llm">AI 后处理模型</span>
+        <div class="llm-heading">
+          <span class="llm-heading-icon" aria-hidden="true"><svg class="i"><use href="#i-brain"/></svg></span>
+          <div>
+            <h3 data-i18n="settings_llm">AI 后处理模型</h3>
+            <p class="hint" data-i18n="settings_llm_hint">用于校对、断句、翻译和口播整理。密钥仅存本机。</p>
+          </div>
           <span id="llmVerification" class="settings-badge" role="status" hidden></span>
-        </h3>
-        <p class="hint" data-i18n="settings_llm_hint">校对、断句、翻译和口播整理等任务使用这里的配置。密钥只保存在本机。</p>
-        <div class="toolbox-grid settings-grid">
+        </div>
+        <div class="llm-connection">
           <div class="field">
             <label for="llmProvider" data-i18n="toolbox_provider">供应商</label>
             <select id="llmProvider"></select>
           </div>
           <div class="field">
+            <label for="llmBaseUrl" data-i18n="llm_base_url">API URL</label>
+            <input id="llmBaseUrl" type="url" spellcheck="false" autocomplete="off" aria-describedby="llmEndpointHint llmBaseUrlError" data-i18n-placeholder="llm_base_url_placeholder" placeholder="https://api.openai.com/v1">
+            <p id="llmBaseUrlError" class="field-error"></p>
+          </div>
+          <p class="hint" id="llmEndpointHint" hidden><span data-i18n="llm_base_url_hint">远程服务需用 HTTPS。</span> <span data-i18n="llm_local_model_hint">仅回环地址（如 http://127.0.0.1:1234/v1）可用 HTTP、免填密钥。</span></p>
+        </div>
+        <div class="llm-credentials">
+          <div class="field">
+            <label for="llmApiKey" data-i18n="llm_api_key">API Key</label>
+            <input id="llmApiKey" type="password" aria-describedby="llmApiKeyError llmKeyStatus" autocomplete="off" data-i18n-placeholder="llm_api_key_placeholder" placeholder="填写你的 API KEY">
+            <p id="llmKeyStatus" class="hint"></p>
+            <p id="llmApiKeyError" class="field-error"></p>
+          </div>
+          <div id="llmCustomDisplayNameField" class="field hidden">
+            <label for="llmCustomDisplayName" data-i18n="llm_custom_display_name">自定义显示名称（可选）</label>
+            <input id="llmCustomDisplayName" aria-describedby="llmCustomDisplayNameError" type="text" autocomplete="off" data-i18n-placeholder="llm_custom_display_name_placeholder" placeholder="自定义显示名称">
+            <p id="llmCustomDisplayNameError" class="field-error"></p>
+          </div>
+        </div>
+        <div class="toolbox-grid settings-grid">
+          <div class="field">
             <label for="llmModel" data-i18n="llm_model">模型</label>
             <div class="llm-model-row">
               <div class="llm-model-picker">
-                <input id="llmModel" type="text" autocomplete="off" role="combobox" aria-autocomplete="list" aria-haspopup="listbox" aria-expanded="false" aria-controls="llmModelOptions">
-                <button id="llmModelChoicesToggle" class="llm-model-toggle" type="button" aria-label="展开已获取模型列表" data-i18n-title="llm_model_choices_title" title="展开已获取模型列表"></button>
+                <input id="llmModel" type="text" aria-describedby="llmModelStatus llmModelError" autocomplete="off" role="combobox" aria-autocomplete="list" aria-haspopup="listbox" aria-expanded="false" aria-controls="llmModelOptions">
+                <button id="llmModelChoicesToggle" class="llm-model-toggle" type="button" aria-label="展开已获取模型列表" data-i18n-aria-label="llm_model_choices_title" data-i18n-title="llm_model_choices_title" title="展开已获取模型列表"></button>
                 <div id="llmModelOptions" class="llm-model-options hidden" role="listbox"></div>
               </div>
               <button id="getLlmModels" class="ghost" type="button" data-i18n="llm_get_models" data-i18n-title="llm_get_models_title" title="使用当前填写的 API Key 获取可用模型列表">获取列表</button>
             </div>
-            <p id="llmModelError" class="field-error"></p>
+            <p id="llmModelStatus" class="hint llm-model-status hidden" aria-live="polite"></p>
           </div>
-          <p id="llmModelStatus" class="hint llm-model-status hidden" aria-live="polite"></p>
-        </div>
-        <div class="field">
-          <label for="llmApiKey" data-i18n="llm_api_key">API Key</label>
-          <div class="path-row llm-key-row">
-            <input id="llmApiKey" type="password" autocomplete="off" data-i18n-placeholder="llm_api_key_placeholder" placeholder="填写你的 API KEY">
-            <div class="settings-actions">
-              <button id="saveLlmSettings" class="ghost" type="button" data-i18n="save_key">保存</button>
-              <button id="testLlmConnection" class="primary" type="button" data-i18n="llm_test_connection" data-i18n-title="llm_test_connection_title" title="使用当前填写的 API Key、URL 和模型发送最小测试请求，成功后保存" aria-describedby="llmTestCostHint">测试并保存</button>
-            </div>
-          </div>
-          <p id="llmTestCostHint" class="hint" data-i18n="llm_test_cost">测试会向所选模型发送一句固定文本，不含字幕。云端服务可能计费或消耗套餐额度。</p>
-          <p id="llmSettingsSaveStatus" class="settings-save-status hint" aria-live="polite"></p>
-          <button id="llmTestDocs" class="inline-link hidden" type="button" data-i18n="llm_test_docs">查看供应商错误码文档</button>
-          <p id="llmKeyStatus" class="hint"></p>
-          <p id="llmApiKeyError" class="field-error"></p>
-        </div>
-        <div class="field">
-          <label for="llmBaseUrl" data-i18n="llm_base_url">API URL</label>
-          <input id="llmBaseUrl" type="url" autocomplete="off" data-i18n-placeholder="llm_base_url_placeholder" placeholder="填写你的 Base URL，如 https://api.openai.com/v1">
-          <p id="llmBaseUrlError" class="field-error"></p>
-          <p class="hint llm-endpoint-hint"><span data-i18n="llm_base_url_hint">远程服务需用 HTTPS。</span> <span data-i18n="llm_local_model_hint">仅本机回环可用 HTTP。自定义接口如 http://127.0.0.1:1234/v1 可不填密钥。</span></p>
-        </div>
-        <div class="toolbox-grid settings-grid">
           <div class="field">
             <label for="llmReasoningMode" data-i18n="llm_reasoning_mode">思考强度</label>
-            <select id="llmReasoningMode">
+            <select id="llmReasoningMode" aria-describedby="llmReasoningHint llmReasoningModeError">
               <option value="off" data-i18n="llm_reasoning_off" selected>关闭</option>
               <option value="auto" data-i18n="llm_reasoning_auto">自动</option>
               <option value="on" data-i18n="llm_reasoning_on">开启</option>
@@ -1894,13 +1894,30 @@
               <option value="xhigh" data-i18n="llm_reasoning_xhigh">超高 (xhigh)</option>
               <option value="max" data-i18n="llm_reasoning_max">最高 (max)</option>
             </select>
-            <p id="llmReasoningHint" class="hint" data-i18n="llm_reasoning_model">按模型匹配可用档位。自动跟随模型默认值。</p>
             <p id="llmReasoningModeError" class="field-error"></p>
           </div>
-          <div id="llmCustomDisplayNameField" class="field hidden">
-            <label for="llmCustomDisplayName" data-i18n="llm_custom_display_name">自定义显示名称（可选）</label>
-            <input id="llmCustomDisplayName" type="text" autocomplete="off" data-i18n-placeholder="llm_custom_display_name_placeholder" placeholder="自定义显示名称">
-            <p id="llmCustomDisplayNameError" class="field-error"></p>
+          <p id="llmReasoningHint" class="hint" data-i18n="llm_reasoning_model">按模型匹配可用档位。自动跟随模型默认值。</p>
+        </div>
+        <div class="llm-footer">
+          <p id="llmTestCostHint" class="hint" data-i18n="llm_test_cost">仅测固定短句，不含字幕。云端服务可能计费或扣减额度。</p>
+          <div class="settings-actions">
+            <button id="saveLlmSettings" class="ghost" type="button" data-i18n="save_key">保存</button>
+            <button id="testLlmConnection" class="primary" type="button" data-i18n="llm_test_connection" data-i18n-title="llm_test_connection_title" title="使用当前填写的 API Key、URL 和模型发送最小测试请求，成功后保存" aria-describedby="llmTestCostHint">测试并保存</button>
+          </div>
+        </div>
+        <div id="llmFeedback" class="llm-feedback">
+          <p id="llmModelError" class="field-error" role="alert"></p>
+          <p id="llmSettingsSaveStatus" class="settings-save-status hint" role="status"></p>
+          <div class="llm-feedback-actions">
+            <button id="llmResponseToggle" class="inline-link" type="button" aria-controls="llmResponse" aria-expanded="false" hidden>
+              <svg class="i" aria-hidden="true"><use href="#i-chev"/></svg><span data-i18n="llm_response_view">查看返回详情</span>
+            </button>
+            <button id="llmTestDocs" class="inline-link hidden" type="button"><span data-i18n="llm_test_docs">错误码文档</span><svg class="i" aria-hidden="true"><use href="#i-external"/></svg></button>
+          </div>
+          <div id="llmResponse" hidden>
+            <p id="llmRequestId" class="hint" hidden></p>
+            <pre id="llmResponseBody" tabindex="0" aria-label="供应商返回内容" data-i18n-aria-label="llm_response_body"></pre>
+            <p id="llmResponseNote" class="hint"></p>
           </div>
         </div>
       </div>
@@ -1981,9 +1998,16 @@
   </div>
 </details>
       <div id="dashscopeRegionPanel" class="settings-section hidden">
-        <h3 data-i18n="settings_dashscope_region">阿里云百炼 地域设置</h3>
-        <details id="dashscopeRegionOptions" class="field">
-          <summary data-i18n="region_advanced">地域与工作空间</summary>
+        <details id="dashscopeRegionOptions">
+          <summary>
+            <span class="llm-heading-icon" aria-hidden="true">
+              <svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18"/></svg>
+            </span>
+            <span>
+              <strong data-i18n="settings_dashscope_region">阿里云百炼 地域设置</strong>
+              <span class="hint" data-i18n="region_advanced">地域与工作空间</span>
+            </span>
+          </summary>
           <p class="hint" data-i18n="region_warning">切换地域后，现有密钥可能无法使用。中国大陆服务请选择北京（默认），再保存。</p>
           <div id="regionField" class="field">
             <label for="region" data-i18n="region">地域</label>

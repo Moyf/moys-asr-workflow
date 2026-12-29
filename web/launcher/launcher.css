@@ -988,7 +988,48 @@ fieldset.output-formats { grid-column: 1/-1; min-width: 0; border: 0; padding: 0
   margin: 0;
 }
 
-#dashscopeRegionOptions > summary { cursor: pointer; }
+/* Shared disclosures use the same open/closed motion in pages and drawers.
+   Rows with bespoke icons (steps, components and tuning) keep their own marker. */
+:where(details:not(#jev-settings,.asr-step-run,.tune)) > summary:where(:not(.component-row)) {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  list-style: none;
+  cursor: pointer;
+}
+summary::-webkit-details-marker { display: none; }
+:where(details:not(#jev-settings,.asr-step-run,.tune)) > summary:where(:not(.component-row))::after {
+  content: "";
+  flex: none;
+  width: 7px;
+  height: 7px;
+  margin-inline: auto 4px;
+  border: solid currentColor;
+  border-width: 0 1.5px 1.5px 0;
+  color: var(--text-muted);
+  transform: translateY(-2px) rotate(45deg);
+}
+details[open] > summary::after { transform: translateY(2px) rotate(225deg); }
+summary:is(:hover,:focus-visible)::after { color: var(--text-primary); }
+@media (prefers-reduced-motion: no-preference) {
+  details > summary::after, #llmResponseToggle .i { transition: transform .16s ease; }
+}
+#toolboxLlmPanel details:not(.toolbox-stream-panel) > summary {
+  padding: 9px 12px;
+  border-radius: var(--radius-md);
+  background: var(--bg-raised);
+  font-weight: 550;
+}
+#toolboxLlmPanel details > summary:is(:hover,:focus-visible),
+#dashscopeRegionOptions > summary:is(:hover,:focus-visible) {
+  background: var(--accent-tint);
+  color: var(--text-primary);
+}
+#dashscopeRegionPanel { padding: 0; }
+#dashscopeRegionOptions { padding: 14px 16px; border-radius: inherit; }
+#dashscopeRegionOptions > summary { padding: 14px 16px; margin: -14px -16px; border-radius: inherit; }
+#dashscopeRegionOptions[open] > summary { margin-bottom: 0; }
+#dashscopeRegionOptions > summary::after { margin-inline-end: 5px; }
 #dashscopeRegionOptions > .hint,
 #dashscopeRegionOptions > button { margin-top: 10px; }
 
@@ -1717,14 +1758,6 @@ fieldset.output-formats { grid-column: 1/-1; min-width: 0; border: 0; padding: 0
   grid-template-columns: minmax(0, 1fr) auto auto;
 }
 
-.path-row.llm-key-row {
-  grid-template-columns: minmax(0, 1fr) auto;
-}
-
-.llm-key-row .settings-actions {
-  flex-wrap: nowrap;
-}
-
 .llm-model-picker {
   position: relative;
 }
@@ -1815,9 +1848,9 @@ textarea {
 select {
   appearance: none;
   background-color: var(--bg-input);
-  background-image: linear-gradient(45deg, transparent 50%, var(--text-muted) 50%), linear-gradient(135deg, var(--text-muted) 50%, transparent 50%);
-  background-position: calc(100% - 15px) 14px, calc(100% - 10px) 14px;
-  background-size: 5px 5px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='m4 6 4 4 4-4' fill='none' stroke='%23898990' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  background-position: right 9px center;
+  background-size: 16px 16px;
   background-repeat: no-repeat;
   padding-right: 28px;
 }
@@ -1829,9 +1862,6 @@ select option:disabled {
 
 select:hover, select:focus {
   background-color: var(--bg-raised);
-  background-position: calc(100% - 15px) 14px, calc(100% - 10px) 14px;
-  background-size: 5px 5px;
-  background-repeat: no-repeat;
 }
 
 input:hover {
@@ -3979,8 +4009,6 @@ select[multiple] option {
 }
 
 /* The AI model form moves between the settings tab and the left drawer. */
-#llmSettingsSection { container-type: inline-size; }
-#llmSettingsSection .settings-heading { flex-wrap: wrap; justify-content: space-between; }
 .settings-badge {
   display: inline-flex;
   align-items: center;
@@ -3998,41 +4026,185 @@ select[multiple] option {
 .settings-badge:is([data-state="verified"], [data-state="ready"]) { color: var(--green); background: color-mix(in srgb, var(--green) 12%, transparent); }
 .settings-badge[data-state="failed"] { color: var(--red); background: var(--red-soft); }
 .settings-badge[data-state="edited"] { color: var(--amber-hover); background: var(--amber-soft); }
-#llmSettingsSection .settings-grid {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 14px;
-  margin-top: 14px;
+#llmSettingsSection {
+  container: llm / inline-size;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 18px;
 }
-#llmSettingsSection .settings-grid .field { margin: 0; min-width: 0; }
-#llmSettingsSection > .field { margin-top: 14px; min-width: 0; }
-#llmSettingsSection .settings-grid:has(#llmCustomDisplayNameField.hidden) { grid-template-columns: minmax(0, 1fr); }
+#llmSettingsSection [hidden] { display: none; }
+.llm-heading, #dashscopeRegionOptions > summary {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.llm-heading-icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  color: var(--accent);
+  background: var(--accent-tint);
+  border-radius: var(--radius-md);
+}
+.llm-heading-icon .i { width: 21px; height: 21px; }
+#llmSettingsSection .llm-heading h3, #dashscopeRegionOptions > summary strong {
+  display: block;
+  font-size: 15px;
+  font-weight: 650;
+  color: var(--text-primary);
+  margin: 0 0 4px;
+}
+.llm-heading .settings-badge { margin-inline-start: auto; }
+#llmSettingsSection .hint { margin: 0; line-height: 1.5; text-wrap: pretty; }
+#llmSettingsSection :is(.llm-connection, .llm-credentials, .settings-grid) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr);
+  align-items: start;
+  gap: 8px 16px;
+  margin: 0;
+}
+#llmSettingsSection .llm-credentials,
+#llmSettingsSection .settings-grid { grid-template-columns: minmax(0, 1.65fr) minmax(0, 1fr); }
+.llm-credentials:has(> #llmCustomDisplayNameField.hidden) > :first-child,
+#llmEndpointHint, #llmReasoningHint { grid-column: 1 / -1; }
+#llmSettingsSection .field {
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  margin: 0;
+}
+#llmSettingsSection .field > label { margin: 0; line-height: 1.4; }
 #llmSettingsSection :is(input,select,button) { min-width: 0; }
-#llmSettingsSection .settings-actions button, #llmSettingsSection #getLlmModels { min-height: 36px; height: auto; }
+#llmSettingsSection :is(input,select), #llmSettingsSection #llmApiKey {
+  height: 36px;
+  font-size: 14px;
+  border-radius: var(--radius-md);
+  background-color: var(--bg-input);
+}
+#llmSettingsSection .settings-actions button, #getLlmModels {
+  min-height: 36px;
+  height: auto;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
 .llm-model-row {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   gap: 8px;
-  align-items: start;
 }
 #llmSettingsSection .llm-model-picker { min-width: 0; }
-#llmSettingsSection .llm-model-options { width: max-content; min-width: 100%; max-width: min(100cqw, 320px); right: 0; left: auto; }
-#llmSettingsSection .llm-endpoint-hint { line-height: 1.55; }
-#llmSettingsSection .llm-model-status { grid-column: 1 / -1; margin: 0; }
-#llmSettingsSection .settings-save-status:empty { display: none; }
-#llmSettingsSection :is(.llm-key-row, .llm-model-row) { gap: 8px; }
-#llmSettingsSection .llm-key-row { display: flex; flex-wrap: wrap; }
-#llmSettingsSection .llm-key-row > :first-child { flex: 1 1 110px; min-width: 0; }
-#llmSettingsSection .llm-key-row .settings-actions {
-  margin-inline-start: auto; max-width: 100%; justify-content: end; flex-wrap: wrap;
+#llmSettingsSection .llm-model-options {
+  width: max-content;
+  min-width: 100%;
+  max-width: min(100cqw, 320px);
+  right: auto;
 }
-@container (max-width: 470px) {
-  #llmSettingsSection .settings-grid { grid-template-columns: minmax(0, 1fr); }
-  #llmSettingsSection .llm-model-options { max-width: 100cqw; right: auto; left: 0; }
+.llm-footer {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px 16px;
+  border-top: 1px solid var(--border-subtle);
+  padding-top: 16px;
 }
-@container (max-width: 265px) {
-  #llmSettingsSection .llm-model-row { grid-template-columns: minmax(0, 1fr); }
-  #llmSettingsSection #getLlmModels { justify-self: end; }
-  #llmSettingsSection .settings-actions button { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
+#llmTestCostHint { flex: 1 1 220px; text-wrap: balance; }
+.llm-footer .settings-actions { margin-inline-start: auto; justify-content: end; }
+.llm-feedback {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  overflow-wrap: anywhere;
+}
+.llm-feedback:not(:has(.field-error.visible, .settings-save-status:not(:empty))),
+.llm-feedback-actions:not(:has(button:not([hidden],.hidden))) { display: none; }
+.llm-feedback:has(.field-error.visible, .settings-save-status.error) {
+  padding: 12px 14px;
+  border-radius: var(--radius-md);
+  background: color-mix(in srgb, var(--red) 7%, var(--bg-panel));
+  border: 1px solid color-mix(in srgb, var(--red) 30%, var(--bg-panel));
+}
+#llmFeedback :is(.field-error, .settings-save-status.error) {
+  color: var(--text-primary);
+  font-size: 14px;
+  line-height: 1.55;
+}
+#llmFeedback .settings-save-status.success { color: var(--green); }
+.llm-feedback-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  align-items: center;
+}
+.llm-feedback-actions button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 28px;
+  font-weight: 550;
+  text-underline-offset: 3px;
+}
+.llm-feedback-actions .i { width: 15px; height: 15px; flex: none; }
+#llmResponseToggle {
+  min-height: 30px;
+  padding: 4px 9px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  color: var(--text-primary);
+  background: var(--bg-panel);
+}
+#llmResponseToggle:is(:hover,:focus-visible) {
+  text-decoration: none;
+  border-color: var(--border-strong);
+  background: var(--bg-raised);
+}
+#llmResponseToggle[aria-expanded="true"] .i { transform: rotate(180deg); }
+#llmTestDocs { color: var(--text-secondary); margin-inline-start: auto; }
+#llmFeedback strong { color: var(--red); font-weight: 650; }
+#llmResponse {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  user-select: text;
+}
+#llmResponseBody {
+  margin: 0;
+  max-height: min(280px, 36vh);
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 12px;
+  background: var(--bg-input);
+  color: var(--text-primary);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  font: 13px/1.55 var(--font-mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+#llmRequestId { font-family: var(--font-mono); }
+@container llm (max-width: 470px) {
+  #llmSettingsSection :is(.llm-connection, .llm-credentials, .settings-grid) {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 14px;
+  }
+  .llm-heading { flex-wrap: wrap; }
+  .llm-heading > div { flex: 1 1 150px; }
+}
+@container llm (max-width: 350px) {
+  .llm-heading .llm-heading-icon { display: none; }
+  #settingsLlmPanel .llm-heading { display: grid; grid-template-columns: 1fr auto; gap: 8px; }
+  #settingsLlmPanel .llm-heading > div { display: contents; }
+  #llmSettingsSection .llm-heading h3 { margin: 0; }
+  .llm-heading .hint { grid-area: 2 / 1 / auto / -1; }
+  .llm-heading .settings-badge { white-space: normal; }
+}
+@container llm (max-width: 240px) {
+  #settingsLlmPanel .llm-heading { grid-template-columns: 1fr; }
+  .llm-heading .settings-badge { margin-inline-start: 0; justify-self: start; }
+  .llm-model-row { grid-template-columns: minmax(0, 1fr); }
+  #getLlmModels { justify-self: end; }
 }
 
 /* Split rules and runtime management use the available panel width, including at high zoom. */
@@ -4175,7 +4347,7 @@ summary.component-row:is(:hover,:focus-visible) .component-action { background: 
   #settingsProcessingPanel .segmentation-row { grid-template-columns: minmax(0, 1fr); }
   #settingsModelsPanel .local-model-list-item { flex-direction: column; align-items: stretch; gap: 8px; }
   #settingsModelsPanel .local-model-list-status { text-align: start; }
-  #settingsModelsPanel :is(.path-row:not(.llm-key-row),.port-row),
+  #settingsModelsPanel :is(.path-row,.port-row),
   #settingsRuntimePanel .path-row { grid-template-columns: minmax(0, 1fr); }
   #settingsRuntimePanel .path-row button, #settingsModelsPanel .path-row > button { justify-self: end; }
   #settingsModelsPanel .local-status-row > button { max-width: 100%; height: auto; white-space: normal; }

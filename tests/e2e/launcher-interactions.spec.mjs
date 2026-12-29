@@ -2282,7 +2282,7 @@ test('Qwen regional settings use a narrow advanced link and live at the bottom o
   await expect(page.locator('#settingsLlmTab')).toHaveAttribute('aria-selected', 'true');
   await expect(page.locator('#settingsRuntimeTab')).toHaveAttribute('aria-selected', 'false');
   await expect(page.locator('#dashscopeRegionPanel')).toBeVisible();
-  await expect(page.locator('#dashscopeRegionPanel h3')).toHaveText('阿里云百炼 地域设置');
+  await expect(page.locator('#dashscopeRegionOptions summary [data-i18n=settings_dashscope_region]')).toHaveText('阿里云百炼 地域设置');
   await expect(page.locator('#region')).toHaveValue('beijing');
   await expect(page.locator('#dashscopeRegionOptions')).toContainText('现有密钥可能无法使用');
   await page.locator('#region').selectOption('singapore');
@@ -2734,7 +2734,7 @@ test('adaptive reasoning ignores a late model catalog after editing the URL', as
   await expect(page.locator('#llmModelChoicesToggle')).toBeHidden();
 });
 
-test('LLM tests beside the key explain provider failures and open only official docs', async ({ page }, testInfo) => {
+test('LLM tests after model selection explain provider failures and open only official docs', async ({ page }, testInfo) => {
   await gotoLauncher(page);
   await page.locator('#settingsButton').click();
   await page.locator('#settingsLlmTab').click();
@@ -2745,10 +2745,13 @@ test('LLM tests beside the key explain provider failures and open only official 
   await key.scrollIntoViewIfNeeded();
   for (const width of [1280, 420]) {
     await page.setViewportSize({ width, height: 800 });
-    const [inputBox, testBox, saveBox] = await Promise.all([key, testButton, page.locator('#saveLlmSettings')].map(el => el.boundingBox()));
-    expect(saveBox.x - (inputBox.x + inputBox.width)).toBeGreaterThanOrEqual(8);
+    const [keyBox, modelBox, hintBox, testBox, saveBox] = await Promise.all(
+      [key, page.locator('#llmModel'), page.locator('#llmReasoningHint'), testButton, page.locator('#saveLlmSettings')]
+        .map(el => el.boundingBox()));
+    expect(modelBox.y - (keyBox.y + keyBox.height)).toBeGreaterThanOrEqual(8);
+    expect(saveBox.y - (hintBox.y + hintBox.height)).toBeGreaterThanOrEqual(8);
     expect(testBox.x - (saveBox.x + saveBox.width)).toBeGreaterThanOrEqual(8);
-    expect(Math.abs(inputBox.y - testBox.y)).toBeLessThan(12);
+    expect(Math.abs(saveBox.y - testBox.y)).toBeLessThan(1);
   }
   await key.fill('demo-only-candidate');
   await testButton.click();

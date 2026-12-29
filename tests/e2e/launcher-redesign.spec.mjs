@@ -446,7 +446,7 @@ test('manuscript options link to punctuation settings and preserve the selected 
   await expect(page.locator('[data-match-mode=text]')).toHaveAttribute('aria-pressed', 'true');
 });
 
-test('production translation drawer keeps the live bilingual checkbox and its change behavior', async ({ page }) => {
+async function openVerifiedAi(page) {
   // Only a desktop bridge can verify a provider. Keep the production bundle
   // and exercise the actual test-and-save button before opening the drawer.
   await open(page);
@@ -470,6 +470,10 @@ test('production translation drawer keeps the live bilingual checkbox and its ch
   await page.locator('#llmApiKey').fill('demo-key');
   await page.locator('#testLlmConnection').click();
   await expect(page.locator('#llmSettingsSaveStatus')).toContainText('连接成功');
+}
+
+test('production translation drawer keeps the live bilingual checkbox and its change behavior', async ({ page }) => {
+  await openVerifiedAi(page);
   await toolbox(page, 'toolboxLlmTab');
   await page.locator('#postprocessBackfill').check();
   const original = await page.locator('#postprocessMergeBilingual').elementHandle();
@@ -581,6 +585,26 @@ test('hiding an automatic step disables execution and survives reload', async ({
   await page.waitForFunction(() => document.body.dataset.workflowReady === 'true');
   await page.locator('#autoPostprocessEnabled').check();
   await expect(page.locator('[data-auto-step-row="replace"]')).toBeHidden();
+});
+
+test('built-in prompts use one keyboard-accessible disclosure in the drawer and AI tools', async ({ page }) => {
+  await openVerifiedAi(page);
+  await page.locator('#navTranscribe').click();
+  await page.locator('#autoPostprocessEnabled').check();
+  await page.locator('#configureAutoProofread').click();
+  for (const host of ['#postprocessSheetBody', '#toolboxPanelSlot']) {
+    if (host === '#toolboxPanelSlot') await page.locator('#postprocessSheetToolbox').click();
+    const summary = page.locator(host + ' summary[data-i18n=redesign_builtin_prompt]');
+    await expect(summary).toBeVisible();
+    await expect(summary).toHaveCSS('list-style-type', 'none');
+    const marker = await summary.evaluate(el => getComputedStyle(el, '::after').content);
+    expect(marker).toBe('""');
+    await summary.press('Enter');
+    await expect(page.locator('#postprocessTaskPrompt')).toBeVisible();
+    await summary.press('Space');
+    await expect(page.locator('#postprocessTaskPrompt')).toBeHidden();
+    await expect(summary).toBeFocused();
+  }
 });
 
 test('AI tools have independent navigation and prompts without a task dropdown', async ({ page }) => {

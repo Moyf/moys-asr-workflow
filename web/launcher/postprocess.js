@@ -728,12 +728,67 @@ export function initLauncherPostprocess(launcherRuntime) {
     const field = postprocessFieldId(result?.field);
     const message = postprocessErrorText(result);
     if (field) {
+      setSettingsSaveStatus("");
       setFieldError(field, message);
-      setSettingsSaveStatus("", "", 0);
     } else {
       setSettingsSaveStatus(message, "error", 0);
     }
+    const status = `HTTP ${result.httpStatus}`;
+    if (Number.isInteger(result.httpStatus) && message.startsWith(status)) {
+      const summary = $(field ? `${field}Error` : "llmSettingsSaveStatus");
+      const code = document.createElement("strong");
+      code.textContent = status;
+      summary.replaceChildren(code, message.slice(status.length));
+    }
+    renderProviderResponse(result);
     return message;
+  }
+
+  function renderProviderResponse({ connectionService, providerResponse, providerResponseTruncated, requestId } = {}) {
+    const docs = {
+      deepseek: "https://api-docs.deepseek.com/quick_start/error_codes/",
+      qwen: "https://help.aliyun.com/zh/model-studio/error-code",
+      zhipu: "https://docs.bigmodel.cn/cn/api/api-code",
+      openai: "https://developers.openai.com/api/docs/guides/error-codes",
+      openrouter: "https://learn.openrouter.ai/courses/first-request/when-a-request-fails",
+    };
+    const button = $("llmTestDocs");
+    const known = Object.hasOwn(docs, connectionService);
+    const custom = connectionService === "" && isCustomSlot(provider($("llmProvider").value));
+    button.classList.toggle("hidden", !known && !custom);
+    if (known || custom) {
+      const label = button.querySelector("span");
+      label.dataset.i18n = known ? "llm_test_docs" : "key_probe_protocol_docs";
+      label.textContent = t(label.dataset.i18n);
+      const url = known ? docs[connectionService] : docs.openai;
+      button.onclick = () => void bridge("open_url", { url });
+    }
+
+    // Only the bridge's redacted probe fields are eligible. Never render an
+    // exception, request payload, or HTML from the provider as diagnostic UI.
+    const toggle = $("llmResponseToggle");
+    const panel = $("llmResponse");
+    const body = $("llmResponseBody");
+    const id = $("llmRequestId");
+    const note = $("llmResponseNote");
+    toggle.hidden = !providerResponse && !requestId;
+    const show = (open) => {
+      const label = toggle.querySelector("span");
+      label.dataset.i18n = open ? "llm_response_hide" : "llm_response_view";
+      label.textContent = t(label.dataset.i18n);
+      toggle.setAttribute("aria-expanded", String(open));
+      panel.hidden = !open;
+      body.hidden = !providerResponse;
+      body.textContent = open && providerResponse ? providerResponse : "";
+      id.hidden = !requestId;
+      id.textContent = open && requestId ? `Request ID · ${requestId}` : "";
+      note.hidden = !providerResponse;
+      note.dataset.i18n = providerResponseTruncated ? "llm_response_truncated" : "llm_response_redacted";
+      note.textContent = t(note.dataset.i18n);
+      if (open) panel.scrollIntoView({ block: "nearest" });
+    };
+    show(false);
+    toggle.onclick = toggle.hidden ? null : () => show(panel.hidden);
   }
 
   function syncProviderOptionLabels() {
@@ -761,6 +816,7 @@ export function initLauncherPostprocess(launcherRuntime) {
 
   // The badge describes the current form. A saved key alone cannot establish verification.
   function renderLlmVerification(action) {
+    if (action === "edited") setSettingsSaveStatus("");
     const badge = $("llmVerification");
     const selected = $("llmProvider").value;
     badge.hidden = !selected;
@@ -1125,6 +1181,7 @@ export function initLauncherPostprocess(launcherRuntime) {
     $("llmApiKey").value = "";
     $("llmApiKey").placeholder = "";
     $("llmCustomDisplayNameField").classList.toggle("hidden", !isCustomSlot(item));
+    $("llmEndpointHint").hidden = !isCustomSlot(item);
     $("llmCustomDisplayName").value = isCustomSlot(item) ? item.displayName || "" : "";
     clearSettingsErrors();
     setSettingsSaveStatus("");
@@ -1460,7 +1517,8 @@ export function initLauncherPostprocess(launcherRuntime) {
   function setSettingsSaveStatus(message, kind = "", timeoutMs = 2400) {
     const status = $("llmSettingsSaveStatus");
     if (!status) return;
-    $("llmTestDocs").classList.add("hidden");
+    if (!$("llmResponseToggle").hidden || !$("llmTestDocs").classList.contains("hidden")) renderProviderResponse();
+    if ($("llmModelError").textContent) setFieldError("llmModel", "");
     window.clearTimeout(saveStatusTimer);
     status.textContent = message;
     status.classList.toggle("success", kind === "success");
@@ -2327,12 +2385,14 @@ export function initLauncherPostprocess(launcherRuntime) {
       if (typeof next.maskedApiKey === "string") item.maskedApiKey = next.maskedApiKey;
     });
     const selected = providers.find(item => item.selected);
-    const followDefault = refreshForm && selected && selected.id !== previous && !hasLlmDraft();
+    // Opening the provider docs and returning should not dismiss the list error.
+    const reloadForm = refreshForm && !llmActionPending && !hasLlmDraft() && !$("llmModelError").textContent;
+    const followDefault = reloadForm && selected && selected.id !== previous;
     const current = $("postprocessProvider").value;
     fillProviderSelects(current);
     if (followDefault && current === previous && !providerIdForTask(activeLlmOperation || $("postprocessOperation").value)
         && customSlotVisibleInToolbox(selected)) $("postprocessProvider").value = selected.id;
-    if (refreshForm && !llmActionPending && !hasLlmDraft()) {
+    if (reloadForm) {
       const formId = $("llmProvider").value;
       renderProvider(followDefault && formId === previous ? selected.id : formId, { syncToolbox: false });
     } else {
@@ -2992,8 +3052,11 @@ export function initLauncherPostprocess(launcherRuntime) {
   }
 
   function llmSettingsState() {
+    // The saved key may finish loading while a request already using that
+    // same key is in flight. User edits leave the loaded state on input.
+    const storedKey = $("llmVerification").dataset?.form === "loaded";
     return JSON.stringify(["llmProvider", "llmApiKey", "llmBaseUrl", "llmModel", "llmReasoningMode", "llmCustomDisplayName"]
-      .map((id) => $(id).value));
+      .map((id) => id === "llmApiKey" && storedKey ? null : $(id).value));
   }
 
   function cacheLlmSettings(item, result, submitted) {
@@ -3034,6 +3097,7 @@ export function initLauncherPostprocess(launcherRuntime) {
     if (llmActionPending || busy) return;
     llmActionPending = true;
     syncLlmActionButtons();
+    clearSettingsErrors();
     try {
       await action();
     } finally {
@@ -3127,21 +3191,6 @@ export function initLauncherPostprocess(launcherRuntime) {
       else {
         renderLlmVerification("failed");
         renderSettingsError(result);
-        const docs = {
-          deepseek: "https://api-docs.deepseek.com/quick_start/error_codes/",
-          qwen: "https://help.aliyun.com/zh/model-studio/error-code",
-          zhipu: "https://docs.bigmodel.cn/cn/api/api-code",
-          openai: "https://developers.openai.com/api/docs/guides/error-codes",
-          openrouter: "https://learn.openrouter.ai/courses/first-request/when-a-request-fails",
-        };
-        if (Object.hasOwn(docs, result.connectionService) || (result.connectionService === "" && isCustomSlot(item))) {
-          const button = $("llmTestDocs");
-          const known = Object.hasOwn(docs, result.connectionService);
-          button.textContent = t(known ? "llm_test_docs" : "key_probe_protocol_docs");
-          const url = known ? docs[result.connectionService] : docs.openai;
-          button.onclick = () => void bridge("open_url", { url });
-          button.classList.remove("hidden");
-        }
       }
       return result;
     } catch {
@@ -3161,7 +3210,9 @@ export function initLauncherPostprocess(launcherRuntime) {
     $("getLlmModels").disabled = true;
     const item = provider($("llmProvider").value);
     const url = $("llmBaseUrl").value.trim();
-    const current = () => $("llmProvider").value === item.id && $("llmBaseUrl").value.trim() === url;
+    const request = ++llmSettingsRequest;
+    const settingsState = llmSettingsState();
+    const current = () => request === llmSettingsRequest && settingsState === llmSettingsState();
     try {
       const result = await bridge("get_postprocess_models", {
         providerId: item.id,
@@ -3190,10 +3241,9 @@ export function initLauncherPostprocess(launcherRuntime) {
       item.availableModels = models;
       renderModelChoices(models);
       setSettingsSaveStatus("");
-    } catch (error) {
-      if (current()) setSettingsSaveStatus(String(error?.message || error || t("failed")), "error", 0);
+    } catch {
+      if (current()) setSettingsSaveStatus(t("llm_test_hint_models_bridge"), "error", 0);
     } finally {
-      if (!current()) setSettingsSaveStatus("");
       $("testLlmConnection").disabled = busy;
       $("getLlmModels").disabled = busy;
     }
@@ -3685,6 +3735,7 @@ export function initLauncherPostprocess(launcherRuntime) {
       if(event.newState!=="closed")return;
       // A delayed validation response must not validate a cancelled or reopened drawer.
       llmSettingsRequest++;
+      setSettingsSaveStatus("");
       if(step && sheet.returnValue!=="verified")abandon();
     });
     sheet.addEventListener("close",async ()=>{
