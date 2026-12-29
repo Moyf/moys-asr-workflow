@@ -1196,9 +1196,8 @@ test('assigns colors and disabled state to overlay cues with main-track parity',
   await expect(page.locator('#ctxmenu .item', { hasText: '分配表情包…' })).toBeVisible();
   await expect(page.locator('#ctxmenu .item', { hasText: '转为主字幕' })).toBeVisible();
   await expect(page.locator('#ctxmenu .item', { hasText: '转为主字幕' })).toHaveClass(/disabled/);
-  // 色块在颜色行第二个子容器中；选择器不依赖 tooltip 转存/翻译的属性。
   await page.locator('#ctxmenu .item', { hasText: '标记颜色' })
-    .locator(':scope > div').nth(1).locator(':scope > span').first().click();
+    .locator('.speaker-context-swatches button').first().click();
   const firstPalette = await page.evaluate(() => MaweColors.COLOR_PALETTE[0].name);
   await expect.poll(() => page.evaluate(() => AsrEditorUtils.getSubtitleGroupValue(MaweBoot.DATA, AsrEditorUtils.getOverlayTrack(MaweBoot.DATA).segments[0], 'color')?.name)).toBe(firstPalette);
   await page.locator('.overlay-track-cue').click();

@@ -386,8 +386,8 @@ function batchDirtyIndicatorUpdates(edit, editedMainCueIndex) {
     }
     const bindingEpoch = MaweProjectLoad.projectBindingEpoch;
     const generation = MaweState.projectLoadGeneration;
-    const current = () => bindingEpoch === MaweProjectLoad.projectBindingEpoch
-      && contentEpoch === MaweState.projectEpoch && generation === MaweState.projectLoadGeneration;
+    const sameProject = () => bindingEpoch === MaweProjectLoad.projectBindingEpoch && contentEpoch === MaweState.projectEpoch;
+    const current = () => sameProject() && generation === MaweState.projectLoadGeneration;
     if (MaweState.projectLoadPending) return false;
     if (backupOnly && (MaweServerSave.projectFileHandle || !MaweSettings.EDITOR_SETTINGS.projectBackupEnabled)) return false;
     if (!draft && !MaweServerSave.serverProjectSavingEnabled()) {
@@ -423,7 +423,12 @@ try {
         ? await MaweServerSave.queueDraftSave({ ...request, contentRevision: null,
           draftSaveTicket: draft.ticket, requestToken: config.requestToken }, current, requestServerSave)
         : await requestServerSave(request, current);
-      if (!current() || !result) return false;
+      if (!result || !sameProject()) return false;
+      // A failed open also advances the load generation. Keep an acknowledged
+      // in-place write's revision and media binding, without clearing newer edits.
+      if (!current() && (!result.ok || filename || backupOnly || MaweServerSave.projectFileHandle
+          || config.contentRevision !== request.contentRevision || config.bindingGeneration !== request.bindingGeneration
+          || config.sourceMediaId !== request.sourceMediaId)) return false;
       if (result.code === 'revision_conflict') {
         showSaveBlock('工程文件已更改');
         // Another tab may have advanced even the server binding. A local download
@@ -476,6 +481,7 @@ try {
           MaweServerSave.scheduleAutoSave();
         }
         config.contentRevision = result.contentRevision;
+        if (!current()) return false;
         const warnings = result.warnings || [];
         markProjectSaved(result.filename, result.backup, { silent: silent || warnings.length > 0, contentFingerprint, epoch: contentEpoch });
         if (warnings.includes('backup_failed')) MaweHint.flashHint(translatedEditorText('工程已保存，但版本备份未完成。'), 'warning', { durationMs: 8000 });
@@ -820,6 +826,7 @@ return markProjectSaved(handle.name, null, { silent, contentFingerprint, epoch: 
       if (!current()) return false;
       clearSaveBlock();
       MaweServerSave.projectFileHandle = handle;
+      MaweServerSave.projectCheckpointed = true;
       MaweServerSave.requiresMigrationSaveAs = false;
       markProjectSaved(handle.name, null, { contentFingerprint, epoch: contentEpoch });
       MaweServerSave.configureServerSaveControls();

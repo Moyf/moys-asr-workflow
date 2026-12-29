@@ -311,13 +311,17 @@ fontSearchTest('ASS font search leaves style and linked cue untouched until expl
     if (req.url().endsWith('/api/ass-styles') && req.method() === 'POST') postRequests.push(req);
   });
   await page.evaluate(() => {
-    AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments[0].assStyle = JSON.parse(JSON.stringify(
-      ASS_STYLE_LIBRARY.styles.find(style => style.id === 'ass'),
-    ));
+    const cue = AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments[0];
+    cue.cue_style_id = 'cs-font';
+    MaweBoot.DATA.cue_styles = [{
+      id: cue.cue_style_id, library_id: 'ass',
+      style: JSON.parse(JSON.stringify(ASS_STYLE_LIBRARY.styles.find(style => style.id === 'ass'))),
+    }];
   });
   const fonts = () => page.evaluate(() => [
     ASS_STYLE_LIBRARY.styles.find(style => style.id === 'ass').fontName,
-    AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments[0].assStyle.fontName,
+    MaweBoot.DATA.cue_styles.find(entry =>
+      entry.id === AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments[0].cue_style_id).style.fontName,
   ]);
   await input.fill('Micr');
   await expect(list).toBeVisible();
