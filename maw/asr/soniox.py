@@ -289,6 +289,9 @@ def main():
         print(f"[解析] 云端结果已返回，包含 {len(result.get('items', []))} 个时间戳项。")
         print(f"[info] 检测语言: {result.get('language', 'unknown')}")
 
+        from maw.transcript import capture_transcript
+
+        capture_transcript(result)
         items = result["items"]
         if args.debug:
             print("\n--- debug ---")

@@ -275,6 +275,9 @@ def main() -> int:
 
         print(f"[解析] 云端结果已返回，包含 {len(result.get('items', []))} 个时间戳项。")
 
+        from maw.transcript import capture_transcript
+
+        capture_transcript(result)
         items = result["items"]
         if args.debug:
             print("\n--- debug ---")

@@ -104,6 +104,8 @@ class ManagedOutput:
     work_id: tuple[int, int]
     raw: Path | None = None
     include_project: bool = True
+    omit_srt: bool = False
+    output_names: dict[str, str] = field(default_factory=dict)
     intermediate_ids: set[str] = field(default_factory=set, compare=False, repr=False)
     variants: dict[str, Path] = field(default_factory=dict, compare=False, repr=False)
     variant_digests: dict[str, str] = field(default_factory=dict, compare=False, repr=False)
@@ -115,14 +117,18 @@ class ManagedOutput:
         work.mkdir(parents=True, mode=0o700, exist_ok=False)
         target = request.srt_path.expanduser().resolve()
         identity = directory_identity(work)
-        output = cls(task, target, request.srt_only, work, result_directory(target, task.id), identity)
+        output = cls(task, target, request.srt_only, work, result_directory(target, task.id), identity,
+                     omit_srt=request.omit_srt, output_names=request.output_names or {})
         media = request.media_path.resolve(strict=True)
         info = media.stat()
         details = {"mediaPath": str(media), "mediaSize": info.st_size, "mediaMtime": info.st_mtime_ns,
                    "mediaDigest": _media_digest(media, info, task.cancel),
                    "workDirectory": str(work), "outputPath": str(target), "srtOnly": request.srt_only,
+                   "omitSrt": request.omit_srt, "burnOutput": request.burn_output,
                    "publishPath": str(output.base), "batchItem": task.kind == "batch-item",
                    "workIdentity": f"{identity[0]}:{identity[1]}"}
+        if output.output_names:
+            details["outputNames"] = output.output_names
         if request.postprocess_plan:
             details["planDigest"] = plan_digest(request.postprocess_plan)
         if request.alignment_model and request.engine.strip().casefold() == "moss":
@@ -144,6 +150,14 @@ class ManagedOutput:
                                 resumable=False, starting=True):
             raise TranscriptionCancelledError
         result = transcribe(self.staged_request(request), cancel_event=self.task.cancel, managed_workspace=self.work, **kwargs)
+        if request.transcript:
+            from maw.transcript import apply_fixed_edits
+
+            transcript = (result.variants or {}).get("txtPath")
+            if transcript is None:
+                raise ValueError("TXT 文稿未生成")
+            self._owned_file(transcript)
+            apply_fixed_edits(transcript, request.transcript_edits or {})
         checkpoint = replace(self, raw=result.raw_path, incomplete=result.incomplete)
         checkpoint.save_recognition(result)
         return checkpoint, result
@@ -177,6 +191,9 @@ class ManagedOutput:
         for key, path in (result.variants or {}).items():
             if key not in ASR_FILES:
                 raise ValueError("Unknown recognition output")
+            if ((self.omit_srt and ASR_FILES[key].endswith(".srt"))
+                    or (self.srt_only and ASR_FILES[key].endswith(".mosp"))):
+                continue
             self._owned_file(path)
             self.variants[key] = path
             self.variant_digests[key] = file_digest(path)
@@ -209,6 +226,7 @@ class ManagedOutput:
             raise TaskUnavailable("Task checkpoint is no longer available.")
         raw = Path(data["rawPath"]) if data.get("rawPath") else None
         return cls(task, requested, bool(data.get("srtOnly")), work, destination, identity, raw,
+                   omit_srt=bool(data.get("omitSrt")), output_names=data.get("outputNames", {}),
                    variants={k: Path(data[k]) for k in ASR_FILES if data.get(k)},
                    variant_digests={k: v for k, v in data.get("artifactDigests", {}).items() if k in ASR_FILES},
                    incomplete=bool(data.get("partialResult")),
@@ -281,14 +299,28 @@ class ManagedOutput:
                hashes=None, receipt_digest=None, review_project=False) -> dict[str, str]:
         stem = artifact_stem(self.requested)
         deliver_project = self.include_project and (not self.srt_only or review_project)
-        candidates = {"srtPath": srt, "jsonPath": project if deliver_project else None,
-                      "translatedSrtPath": translated, "videoPath": video, "rawPath": self.raw}
+        candidates = {"srtPath": None if self.omit_srt else srt, "jsonPath": project if deliver_project else None,
+                      "translatedSrtPath": None if self.omit_srt else translated, "videoPath": video, "rawPath": self.raw}
         names = {"srtPath": stem + ".srt", "jsonPath": stem + ".mosp", "translatedSrtPath": stem + ".translated.srt",
                  "videoPath": stem + ".rendered" + (video.suffix if video else ""),
                  "rawPath": raw_filename(self.requested, local=bool(self.raw and self.raw.name.endswith(".local-debug.json")))}
         partial = partial or self.incomplete
         candidates.update(self.variants)
         names.update({k: stem + ASR_FILES[k] for k in self.variants})
+        names.update(self.output_names)
+        # A custom primary filename can match an automatic translation or ASR variant.
+        # Keep the chosen name and disambiguate only the auxiliary file.
+        used = {name.casefold() for role, name in self.output_names.items() if candidates.get(role)}
+        for role, name in names.items():
+            if role in self.output_names or not candidates.get(role):
+                continue
+            if name.casefold() in used:
+                path = Path(name)
+                index = 1
+                while names[role].casefold() in used:
+                    names[role] = f"{path.stem}-{index}{path.suffix}"
+                    index += 1
+            used.add(names[role].casefold())
         for index, (role, report) in enumerate(zip(COMPARISON_ROLES[:len(comparisons)], comparisons, strict=True), 1):
             candidates[role] = report
             names[role] = stem + (".comparison.html" if len(comparisons) == 1 else f".comparison-{index:02}.html")
@@ -332,6 +364,6 @@ class ManagedOutput:
             ("translated", "translatedSrtPath"), ("video", "videoPath"),
         ) if data.get(key)}
         reports = [Path(str(data[key])) for key in COMPARISON_ROLES if data.get(key)]
-        return self.commit(Path(str(data.get("jsonPath") or data["sourceProjectPath"])), Path(str(data["srtPath"])),
+        return self.commit(Path(str(data.get("jsonPath") or data["sourceProjectPath"])), Path(str(data.get("srtPath") or data["sourceSrtPath"])),
                            **optional, comparisons=reports, partial=bool(data.get("partialResult")),
                            hashes=data["artifactDigests"], receipt_digest=data.get("receiptDigest"))

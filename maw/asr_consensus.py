@@ -263,7 +263,7 @@ def run_multiple(request, plan, *, transcribe, cancel_event, emit, managed_works
             if cancel_event.is_set():
                 raise TranscriptionCancelledError
             emit(f"[ASR {i+1}] {labels[i]} 开始转写")
-            staged = replace(source, srt_path=directory / f"asr-{i+1}.srt", generate_html=False,
+            staged = replace(source, transcript=request.transcript, srt_path=directory / f"asr-{i+1}.srt", generate_html=False,
                              postprocess_plan=None, postprocess_llm_settings=None,
                              generate_keyframes=i == 0 and request.generate_keyframes,
                              generate_thumbnails=i == 0 and request.generate_thumbnails,
@@ -301,7 +301,7 @@ def run_multiple(request, plan, *, transcribe, cancel_event, emit, managed_works
     report_path = directory / "asr-differences.html"
     with report_path.open("x", encoding="utf-8", newline="\n") as stream:
         stream.write(report)
-    extras = {"asrReportPath": report_path}
+    extras = {"asrReportPath": report_path, **(base.variants or {})}
     for j, i in enumerate(active, 1):
         raw = results[i][0]
         extras[f"asrSource{j}Path"] = raw.json_path

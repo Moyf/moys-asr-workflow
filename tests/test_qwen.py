@@ -223,6 +223,31 @@ class QwenCliOutputNamingTests(unittest.TestCase):
         self.assertEqual(len(names), 1)
         self.assertIsNotNone(_re.fullmatch(r"\[\d{10}\]20-走廊\.srt", names[0]))
 
+    def test_txt_precedes_caption_splitting_and_punctuation_trimming(self):
+        import os
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            media = root / self.MEDIA_NAME
+            media.write_bytes(b"media")
+            output = root / "out.srt"
+            result = {"text": "大家好，欢迎回来。", "language": "zh", "items": [
+                {"text": "大家好，", "start": 0, "end": 800},
+                {"text": "欢迎回来。", "start": 980, "end": 2010},
+            ]}
+            with mock.patch.dict(os.environ, {"MAW_INTERNAL_RECOGNITION_STAGE": directory,
+                                              "MAW_INTERNAL_TRANSCRIPT": "out.txt"}), \
+                 mock.patch("sys.argv", ["maw.asr.qwen", str(media), "--model", self.MODEL,
+                                         "-o", str(output), "--max-len", "5", "--strip-tail-punct", "，。"]), \
+                 mock.patch("maw.asr.qwen.get_duration_sec", return_value=3), \
+                 mock.patch("maw.asr.qwen.transcribe", return_value=result), redirect_stdout(io.StringIO()):
+                main()
+            self.assertEqual(output.with_suffix(".txt").read_text(encoding="utf-8"), result["text"] + "\n")
+            subtitles = output.read_text(encoding="utf-8")
+            self.assertNotIn("。", subtitles)
+            self.assertGreaterEqual(subtitles.count("-->"), 2)
+
     def test_explicit_output_keeps_exact_name_and_stat(self) -> None:
         import tempfile
 

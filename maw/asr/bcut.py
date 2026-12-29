@@ -233,6 +233,9 @@ def main():
 
         print(f"[info] 检测语言: {result.get('language') or 'unknown'}")
 
+        from maw.transcript import capture_transcript
+
+        capture_transcript(result)
         items = result["items"]
         if args.debug:
             print("\n--- debug ---")

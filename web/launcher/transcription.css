@@ -56,13 +56,13 @@
   top:1px;right:1px;width:38px;height:34px;display:grid;place-items:center;color:var(--text-muted);pointer-events:auto
 }
 .asr-media-control > button:hover {color:var(--accent)}
-.asr-media-control :is(#audioTrack,#srtPath) {
+.asr-media-control :is(#audioTrack,#outputFolder) {
   height:36px;font-size:13.5px;padding:0 36px 0 11px;text-overflow:ellipsis;
   background:var(--bg-panel);border:1px solid var(--control-border);border-radius:9px
 }
-.asr-media-control #srtPath {font:13px/1.55 ui-monospace,"Cascadia Mono",Consolas,monospace;padding-bottom:2px}
-.asr-media-control :is(#audioTrack,#srtPath):is(:hover,:focus) {border-color:var(--accent);box-shadow:0 0 0 3px var(--control-ring)}
-.asr-media-control #srtPath.invalid {border-color:var(--red)}
+.asr-media-control #outputFolder {font:13px/1.55 ui-monospace,"Cascadia Mono",Consolas,monospace;padding-bottom:2px}
+.asr-media-control :is(#audioTrack,#outputFolder):is(:hover,:focus) {border-color:var(--accent);box-shadow:0 0 0 3px var(--control-ring)}
+.asr-media-control #outputFolder.invalid {border-color:var(--red)}
 /* 让步骤名称、配置按钮和开关对齐。摘要长时单独占一行。 */
 :root #autoPostprocessCard {container-type:inline-size}
 #autoPostprocessCard .auto-card-head {

@@ -58,6 +58,7 @@ function createBatchSettings() {
 
   // The provider owns its endpoint and key. Only the active provider may use a
   // key typed into the single-file form. A preset never supplies either value.
+  let outputError = "";
   function resolve() {
     if (source.value && (loading || !preset)) {
       return { error: t(loading ? "batch_preset_loading" : "batch_preset_missing") };
@@ -77,7 +78,7 @@ function createBatchSettings() {
     const error = providerId === "deepseek" ? t("asr_no_timing")
       : providerId === "openai" && !openaiModel ? t("asr_custom_empty")
       : preset?.missingHotwords && model.supportsHotwords ? t("preset_missing")
-      : keyError;
+      : keyError || outputError;
     const { mediaPath, srtPath, audioTrack, defaultAudioTrack, audioTrackCount, ...settings } = formPayload();
     if (options) {
       // Copy only fields covered by the portable recognition preset format.
@@ -102,10 +103,11 @@ function createBatchSettings() {
       const codes = options.language.split(",").filter(code => code && languages.some(item => item.id === code));
       settings.language = service.multiLanguage ? codes.join(",") : codes[0] || "";
     }
-    Object.assign(settings, { providerId, modelId, openaiModel, apiKey: key, generateHtml: false, batchSrtOnly: $("batchSrtOnly").checked });
+    Object.assign(settings, { providerId, modelId, openaiModel, apiKey: key, generateHtml: false, batchSrtOnly: !selectedOutputs("batch").includes("mosp") });
     if (service.supportsLanguage === false) settings.language = "";
     if (!model.supportsSpeaker) settings.speakerColors = false;
-    if (settings.batchSrtOnly) {
+    applyOutputs(settings, "batch");
+    if (settings.batchSrtOnly && !settings.outputFormats.includes("txt")) {
       settings.generateKeyframes = settings.generateThumbnails = settings.generateSpectral = settings.speakerColors = false;
     }
     const plan = settings.autoPostprocess;
@@ -137,11 +139,12 @@ function createBatchSettings() {
     return parts.join(" · ") || t("audio_track_default");
   }
 
-  function refresh(count, locked) {
-    source.disabled = $("batchSrtOnly").disabled = $("batchEditSettings").disabled = locked;
+  function refresh(count, locked, videos) {
+    outputError = refreshOutputs("batch", locked, !count || videos > 0, videos > 0 && videos < count);
+    source.disabled = $("batchEditSettings").disabled = locked;
     const key = $("batchKeyStatus"), start = $("startBatch");
     const total = t(count === 1 ? "batch_one_file" : "batch_file_count").replace("{count}", count);
-    const ready = [total, label(source.value), $("batchSrtOnly").checked ? t("batch_srt_only") : ""].filter(Boolean).join(" · ");
+    const ready = [total, label(source.value), selectedOutputs("batch").map(id => t("outputs_" + id)).join(" + ")].filter(Boolean).join(" · ");
     if (locked) {
       key.disabled = start.disabled = true;
       return ready;

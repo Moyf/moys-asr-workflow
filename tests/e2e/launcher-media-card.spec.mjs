@@ -103,7 +103,7 @@ test('Launcher artwork follows transcription state, frame order and reduced moti
     const runtime = window.MAWLauncher;
     const original = runtime.onBackendEvent;
     runtime.onBackendEvent = event => {
-      if (event.type !== 'done' || event.result?.jsonPath !== 'D:\\Demo\\clip.json') original(event);
+      if (event.type !== 'done' || !event.demo) original(event);
     };
   });
   await send({ type: 'dropMedia', path: 'D:\\Demo\\voice.wav' });
@@ -163,7 +163,7 @@ test('new transcription resets only media and output, including after closing th
     const runtime = window.MAWLauncher;
     const dispatch = runtime.onBackendEvent;
     runtime.onBackendEvent = event => {
-      if (event.type !== 'done' || event.result?.jsonPath !== 'D:\\Demo\\clip.json') dispatch(event);
+      if (event.type !== 'done' || !event.demo) dispatch(event);
     };
   });
   await page.setViewportSize({ width: 1080, height: 900 });
@@ -190,7 +190,7 @@ test('new transcription resets only media and output, including after closing th
   await page.locator('#asrConfigure').click();
   await page.locator('#apiKey').fill('test-key');
   await page.locator('#asrModelDone').click();
-  await page.locator('#srtPath').fill('D:\\Output\\manual.srt');
+  await page.locator('#outputFolder').fill('D:\\Output');
   const model = await page.locator('#model').inputValue();
   const finish = async () => {
     await page.locator('#start').click();
@@ -208,6 +208,7 @@ test('new transcription resets only media and output, including after closing th
   await expect(page.locator('#dropZone')).toBeInViewport();
   await expect(page.locator('#singleMediaFields')).toBeHidden();
   await expect(page.locator('#mediaPath')).toHaveValue('');
+  await expect(page.locator('#outputFolder')).toHaveValue('');
   await expect(page.locator('#srtPath')).toHaveValue('');
   await expect(page.locator('#jsonPath')).toHaveValue('D:\\Output\\manual.mosp');
   await expect(page.locator('#taskProgress')).toBeHidden();

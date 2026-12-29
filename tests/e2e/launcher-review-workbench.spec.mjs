@@ -1005,14 +1005,14 @@ test('batch SRT hints follow explicit manual review before starting and in the l
   await page.locator('#navBatch').click();
   const hint = page.locator('#batchReviewSrtHint');
   await expect(hint).toBeHidden();
-  await page.locator('#batchSrtOnly').check();
+  await page.locator('#batchMosp').uncheck();
   await expect(hint).toBeVisible();
   await expect(hint).toContainText('仅改文字时只生成 SRT');
   const gap = await hint.evaluate(el => el.getBoundingClientRect().top - el.previousElementSibling.getBoundingClientRect().bottom);
   expect(gap).toBeGreaterThanOrEqual(8);
-  await page.locator('#batchSrtOnly').uncheck();
+  await page.locator('#batchMosp').check();
   await expect(hint).toBeHidden();
-  await page.locator('#batchSrtOnly').check();
+  await page.locator('#batchMosp').uncheck();
   await page.locator('#navTranscribe').click();
   await page.locator('#autoManualReview').uncheck();
   await page.locator('#navBatch').click();

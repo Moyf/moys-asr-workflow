@@ -187,7 +187,7 @@ test('automatic resegmentation keeps the correct comparison through later steps 
     const api = window.MAWLauncher;
     const dispatch = api.onBackendEvent;
     api.onBackendEvent = event => {
-      if (event.type !== 'done' || event.result?.jsonPath !== 'D:\\Demo\\clip.json') dispatch(event);
+      if (event.type !== 'done' || !event.demo) dispatch(event);
     };
     const call = api.callBackend;
     api.callBackend = async (method, payload) => {

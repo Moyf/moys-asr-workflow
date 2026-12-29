@@ -246,14 +246,32 @@
         <p id="audioTrackHint" class="hint" data-i18n="audio_track_hint">这个文件有多条音轨，请选择一条。</p>
       </div>
       <div class="field">
-        <label for="srtPath" data-i18n="srt_output">SRT 输出</label>
+        <label for="outputFolder" data-i18n="outputs_folder">输出文件夹</label>
         <div class="asr-media-control">
-          <input id="srtPath" type="text" autocomplete="off">
+          <input id="outputFolder" type="text" autocomplete="off" aria-describedby="srtPathError srtPathNotice">
+          <input id="srtPath" type="hidden">
           <button id="editOutputDirectory" class="inline-link" type="button" data-i18n-aria-label="asr_choose_output" data-i18n-title="asr_choose_output"><svg class="i" aria-hidden="true"><use href="#i-folder"></use></svg></button>
         </div>
         <p id="srtPathError" class="field-error"></p>
         <p id="srtPathNotice" class="hint warn hidden" aria-live="polite"></p>
       </div>
+      <fieldset id="singleFormats" class="output-formats">
+        <legend data-i18n="outputs_title">生成内容</legend>
+        <div>
+          <label><input id="singleMosp" type="checkbox" value="mosp" checked><span data-i18n="outputs_mosp">MOSP 工程</span></label>
+          <label><input id="singleSrt" type="checkbox" value="srt" checked><span data-i18n="outputs_srt">SRT 字幕</span></label>
+          <label><input id="singleVideo" type="checkbox" value="video"><span data-i18n="outputs_video">带字幕视频</span></label>
+          <label><input id="singleTxt" type="checkbox" value="txt"><span data-i18n="outputs_txt">TXT 文稿</span></label>
+          <div class="output-names-actions">
+            <button type="button" class="inline-link names-reset" data-i18n="outputs_reset" hidden>恢复默认</button>
+            <button type="button" id="singleNamesToggle" class="inline-link names-toggle" aria-expanded="false" aria-controls="singleNames" data-i18n="outputs_names">自定义文件名</button>
+          </div>
+        </div>
+        <section id="singleNames" class="output-names" hidden>
+          <div class="output-names-grid"></div>
+        </section>
+        <p class="hint" role="status" hidden></p>
+      </fieldset>
       <!-- 当前以 Server 版编辑器为主；单文件 HTML 入口保留兼容，但暂不在 Launcher 中开放。 -->
       <label class="check-field generate-html hidden" for="generateHtml" data-i18n-title="generate_html_title" hidden>
         <input id="generateHtml" type="checkbox">
@@ -661,10 +679,24 @@
               <button id="batchEditSettings" class="inline-link" type="button" data-i18n="batch_edit">在转写页修改</button>
             </div>
           </div>
-          <label class="check-field batch-srt-only" for="batchSrtOnly">
-            <span><strong data-i18n="batch_srt_only">只生成字幕</strong><small data-i18n="batch_srt_description">仅输出 SRT，跳过工程和波形。</small></span>
-            <input id="batchSrtOnly" type="checkbox" class="auto-head-switch">
-          </label>
+      <fieldset id="batchFormats" class="output-formats">
+        <legend data-i18n="outputs_title">生成内容</legend>
+        <div>
+          <label><input id="batchMosp" type="checkbox" value="mosp" checked><span data-i18n="outputs_mosp">MOSP 工程</span></label>
+          <label><input id="batchSrt" type="checkbox" value="srt" checked><span data-i18n="outputs_srt">SRT 字幕</span></label>
+          <label><input id="batchVideo" type="checkbox" value="video"><span data-i18n="outputs_video">带字幕视频</span></label>
+          <label><input id="batchTxt" type="checkbox" value="txt"><span data-i18n="outputs_txt">TXT 文稿</span></label>
+          <div class="output-names-actions">
+            <button type="button" class="inline-link names-reset" data-i18n="outputs_reset" hidden>恢复默认</button>
+            <button type="button" id="batchNamesToggle" class="inline-link names-toggle" aria-expanded="false" aria-controls="batchNames" data-i18n="outputs_names">自定义文件名</button>
+          </div>
+        </div>
+        <section id="batchNames" class="output-names" hidden>
+          <div class="output-names-grid"></div>
+          <span class="hint" data-i18n="outputs_template">{name} 代表每个素材的自动文件名</span>
+        </section>
+        <p class="hint" role="status" hidden></p>
+      </fieldset>
           <p id="batchReviewSrtHint" class="hint hidden" role="status" data-i18n="review_srt_hint">仅改文字时只生成 SRT。核验中若添加标记、调整局部样式或剪辑，还会另存工程。</p>
           <p id="batchManuscriptNotice" class="toolbox-notice hidden" role="note"><svg class="i" aria-hidden="true"><use href="#i-doc"></use></svg><span data-i18n="batch_manuscript_disabled">批量转写会跳过文稿匹配和口播整理，单文件设置不受影响。</span></p>
         </section>

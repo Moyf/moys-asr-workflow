@@ -761,6 +761,9 @@ def main() -> None:
         if not result.get("text"):
             print("错误: 未识别到任何内容", file=sys.stderr)
             raise SystemExit(2)
+        from maw.transcript import capture_transcript
+
+        capture_transcript(result)
         segments = _segments_from_result(
             result,
             max_len=args.max_len,

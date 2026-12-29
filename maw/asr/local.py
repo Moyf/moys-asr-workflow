@@ -299,6 +299,9 @@ def main(argv: Sequence[str] | None = None) -> int:
             print(f"转写结束: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}")
             rtf = (elapsed / duration_sec) if duration_sec > 0 else 0.0
             interpolated_boundary_indices: set[int] = set()
+            from maw.transcript import capture_transcript
+
+            capture_transcript(result)
             segments = build_local_segments(
                 result,
                 duration_ms=duration_ms,

@@ -24,10 +24,16 @@ $("saveSettings").addEventListener("click", async () => {
     setStatus(t("saved"));
   });
 });
-// The visible SRT is also an input to the toolbox. On a repeat submission
-// use the original destination, never nest a fresh group inside the last one.
-let lastDelivery = null;
-$("srtPath").addEventListener("input", () => { lastDelivery = null; });
+for (const mode of ["single", "batch"]) {
+  initOutputNames(mode);
+  $(mode + "Formats").addEventListener("change", event => {
+    if (event.target === $("singleVideo") && $("autoPostprocessEnabled").checked
+        && $("autoStepBurn").checked !== $("singleVideo").checked) {
+      $("autoStepBurn").click();
+    }
+    launcherWorkflow.refresh();
+  });
+}
 $("start").addEventListener("click", async () => {
   if (!validateLocal()) return;
   const payload = formPayload();
@@ -36,16 +42,11 @@ $("start").addEventListener("click", async () => {
   hideErrorNotice();
   $("retryPostprocess").classList.add("hidden");
   $("log").textContent = "";
+  applyOutputs(payload, "single");
   if (multiAsr) payload.multiAsr = multiAsr;
-  if (lastDelivery?.media === payload.mediaPath && payload.srtPath === lastDelivery.output) {
-    payload.srtPath = lastDelivery.requested;
-  }
   const result = await submitLauncherTask(payload.mediaPath, () => startBackgroundTask("start_transcription", payload), payload);
   if (!result.ok && result.code === "multi_asr_invalid") multiRecognition.error(result.detail || result.error);
-  if (result.ok && result.taskId && result.outputPath) {
-    lastDelivery = { media: payload.mediaPath, requested: payload.srtPath, output: result.outputPath };
-  }
-  if (result.ok && state.running && result.outputPath && $("mediaPath").value.trim() === payload.mediaPath) {
+  if (result.ok && state.running && payload.outputFormats.includes("srt") && result.outputPath && $("mediaPath").value.trim() === payload.mediaPath) {
     $("srtPath").value = result.outputPath;
     if (result.outputRenamed) setOutputNotice(t("output_collision"));
   }
@@ -134,3 +135,6 @@ initLauncherBatch(launcherRuntime, {
   batchSettings: createBatchSettings(), transcriptionStages, detailStage,
 });
 initLauncherPostprocess(launcherRuntime);
+for (const id of ["autoPostprocessEnabled", "autoStepBurn"]) {
+  $(id).addEventListener("change", () => launcherWorkflow?.refresh());
+}

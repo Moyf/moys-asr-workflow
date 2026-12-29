@@ -46,7 +46,7 @@ test('batch queue sorts by grip and keyboard, submits stable IDs in order and lo
     id: 'batch-' + (index + 1), mediaPath: files[index],
   })));
   await expect(grips.first()).toBeDisabled();
-  await expect(page.locator('#batchSrtOnly')).toBeDisabled();
+  await expect(page.locator('#batchMosp')).toBeDisabled();
   await expect(page.locator('#batchClear')).toBeDisabled();
   await expect(page.locator('#batchDropZone')).toBeHidden();
   await add(page, ['D:\\Extra.mp3']);
@@ -100,11 +100,11 @@ test('batch queue, append target and settings fit light and dark widths', async 
       return {
         gaps: [box('#batchSource').top - box('.batch-shared-settings').top,
           box('.batch-summary').top - box('#batchSource').bottom,
-          box('.batch-srt-only').top - box('.batch-summary').bottom,
+          box('#batchFormats').top - box('.batch-summary').bottom,
           box('#batchQueue').top - box('.batch-toolbar').bottom,
           box('#batchDropZone').top - box('#batchQueue').bottom,
           box('.batch-shared-settings').top - box('#batchQueueCard').bottom,
-          box('#batchManuscriptNotice').top - box('.batch-srt-only').bottom],
+          box('#batchManuscriptNotice').top - box('#batchFormats').bottom],
         overflows: [...root.querySelectorAll('.page-scroll, .card, .batch-queue, .batch-row, .batch-toolbar, .batch-row-actions')]
           .filter(node => node.scrollWidth > node.clientWidth + 1).map(node => node.className),
         aligned: box('#batchSource').left > box('#batchSettingsHeading').right + 7 &&
@@ -173,10 +173,10 @@ test('batch preset uses its options without applying them to the single-file for
   await expect(page.locator('#batchPostprocessSummary')).toHaveText('固定替换');
   await expect(page.locator('#batchSource')).toHaveValue('访谈（预览）');
   await page.screenshot({ path: info.outputPath('batch-preset.png'), animations: 'disabled' });
-  await page.locator('#batchSrtOnly').check();
+  await page.locator('#batchMosp').uncheck();
   await expect(page.locator('#batchOptions')).not.toContainText('缩略图');
   await expect(page.locator('#batchOptions')).not.toContainText('频谱');
-  await expect(page.locator('#workflowReadiness')).toHaveText('3 个文件 · 预设 · 访谈（预览） · 只生成字幕');
+  await expect(page.locator('#workflowReadiness')).toHaveText('3 个文件 · 预设 · 访谈（预览） · SRT 字幕');
   await page.locator('#startBatch').click();
   await expect(page.locator('#batchSource')).toBeDisabled();
   const settings = await page.evaluate(() => window.batchSubmission);
@@ -460,7 +460,7 @@ test('batch offline preview stops the previous run and honours SRT-only output o
   await expect(page.locator('.batch-row.running progress')).toHaveAttribute('max', '5');
   await page.locator('#stopBatch').click();
   await expect(page.locator('.batch-row.cancelled')).toHaveCount(3);
-  await page.locator('#batchSrtOnly').check();
+  await page.locator('#batchMosp').uncheck();
   await page.locator('#startBatch').click();
   await expect(page.locator('.batch-row.running progress')).toHaveAttribute('max', '4');
   await expect(page.locator('.batch-row.done button.batch-path')).toHaveCount(3);
@@ -487,7 +487,7 @@ test('batch receipts and settings fit when switching languages on small windows'
     for (const width of [660, 390, 320]) {
       await page.setViewportSize({ width, height: 950 });
       const overflow = await page.locator('#pageBatch').evaluate(el =>
-        [...el.querySelectorAll('.card, .batch-toolbar, .batch-queue, .batch-row, .batch-row-actions, .batch-summary, .batch-srt-only')]
+        [...el.querySelectorAll('.card, .batch-toolbar, .batch-queue, .batch-row, .batch-row-actions, .batch-summary, #batchFormats')]
           .filter(n => n.scrollWidth > n.clientWidth + 1).map(n => [n.id || n.className, n.scrollWidth - n.clientWidth]));
       expect.soft(overflow, lang + '/' + width).toEqual([]);
       expect.soft(await page.locator('#status').evaluate(el => el.scrollHeight - el.clientHeight),
@@ -495,4 +495,139 @@ test('batch receipts and settings fit when switching languages on small windows'
       if (lang === 'en' && width === 320) await page.screenshot({ path: info.outputPath('receipt-en-320.png'), animations: 'disabled' });
     }
   }
+});
+
+test('output formats support TXT alone and mixed batch media', async ({ page }, info) => {
+  await configure(page);
+  await page.locator('#dropZone').click();
+  await expect(page.locator('#singleMosp')).toBeChecked();
+  await expect(page.locator('#singleSrt')).toBeChecked();
+  await page.locator('#singleMosp').uncheck();
+  await page.locator('#singleSrt').uncheck();
+  await expect(page.locator('#start')).toBeDisabled();
+  await page.locator('#singleTxt').check();
+  await expect(page.locator('#start')).toBeEnabled();
+  const inspect = async mode => {
+    const group = page.locator('#' + mode + 'Formats');
+    await group.scrollIntoViewIfNeeded();
+    const gaps = await group.evaluate(node => {
+      const rect = el => el.getBoundingClientRect();
+      const labels = Array.from(node.querySelectorAll(':scope > div > label'), rect);
+      return [
+        rect(node.querySelector('div')).top - rect(node.querySelector('legend')).bottom,
+        ...labels.slice(1).map((b, i) => b.top === labels[i].top ? b.left - labels[i].right : b.top - labels[i].bottom),
+        rect(node.querySelector('p')).top - rect(node.querySelector('div')).bottom,
+      ];
+    });
+    await page.screenshot({ path: info.outputPath(mode + '-formats.png'), animations: 'disabled' });
+
+    expect(Math.min(...gaps)).toBeGreaterThanOrEqual(8);
+  };
+  const folder = page.getByRole('textbox', { name: '输出文件夹' });
+  await expect(folder).toHaveValue('D:\\Demo\\_maw');
+  await page.locator('#editOutputDirectory').click();
+  await expect(folder).toHaveValue('D:\\Exports');
+  await page.locator('#singleSrt').check();
+  await expect(folder).toHaveValue('D:\\Exports');
+  await page.locator('#singleSrt').uncheck();
+  await inspect('single');
+  await page.locator('#start').click();
+  await expect(page.locator('#transcriptionResultFiles .result-file')).toHaveCount(1);
+  await expect(page.locator('#transcriptionResultFiles')).toContainText('.txt');
+  await expect(page.locator('#transcriptionResultFiles .result-file')).toHaveAttribute('data-title', /^D:\\Exports\\clip.*\.txt$/u);
+  await expect(folder).toHaveValue('D:\\Exports');
+  await expect(page.locator('#reviewTranscription')).toBeHidden();
+  await add(page, [files[2]]);
+  await expect(page.locator('#batchVideo')).toBeDisabled();
+  await add(page, [files[0]]);
+  await page.locator('#batchVideo').check();
+  await page.locator('#batchMosp').uncheck();
+  await page.locator('#batchSrt').uncheck();
+  await expect(page.locator('#startBatch')).toBeDisabled();
+  await page.locator('#batchTxt').check();
+  await inspect('batch');
+  await page.evaluate(() => {
+    window.MAWLauncher.startBackgroundTask = async (_, payload) => {
+      window.sentFormats = payload.settings.outputFormats;
+      return { ok: true, taskId: 'a'.repeat(32) };
+    };
+  });
+  await page.locator('#startBatch').click();
+  expect(await page.evaluate(() => window.sentFormats)).toEqual(['video', 'txt']);
+});
+
+test('custom filenames follow selected outputs and keep separate batch templates', async ({ page }, info) => {
+  await configure(page);
+  await page.locator('#dropZone').click();
+  const names = page.locator('#singleNames');
+  await expect(names).toBeHidden();
+  await page.locator('#singleNamesToggle').click();
+  const visible = names.locator('input:visible');
+  await expect(visible).toHaveCount(2);
+  const stem = await page.locator('#singleName-srt').inputValue();
+  expect(stem).toMatch(/^clip(?!.*\.srt$)/u);
+  await expect(page.locator('#singleName-mosp')).toHaveValue(stem);
+  await page.locator('#singleVideo').check();
+  await page.locator('#singleTxt').check();
+  await expect(page.locator('#singleName-video')).toHaveValue(stem + '.rendered');
+  await expect(visible).toHaveCount(4);
+  await page.locator('#singleName-srt').fill('../invalid');
+  await expect(page.locator('#start')).toBeDisabled();
+  await page.locator('#singleSrt').uncheck();
+  await expect(visible).toHaveCount(3);
+  await expect(page.locator('#start')).toBeEnabled();
+  await page.locator('#singleSrt').check();
+  await expect(page.locator('#singleName-srt')).toHaveValue('../invalid');
+  await page.locator('#singleFormats').getByText('恢复默认').click();
+  await expect(page.locator('#singleName-srt')).toHaveValue(stem);
+  for (const [key, value] of Object.entries({mosp: '访谈工程', srt: '访谈字幕.SRT', video: '访谈成片', txt: '访谈文稿'})) {
+    await page.locator('#singleName-' + key).fill(value);
+  }
+  await expect(page.locator('#singleName-srt')).toHaveValue('访谈字幕');
+  async function inspect(mode) {
+    const panel = page.locator('#' + mode + 'Formats');
+    await panel.scrollIntoViewIfNeeded();
+    const metrics = await panel.evaluate(node => {
+      const rect = selector => node.querySelector(selector).getBoundingClientRect();
+      const [a, b, c, d] = Array.from(node.querySelectorAll('.output-names-grid label'), el => el.getBoundingClientRect());
+      return [rect('.names-toggle').left - rect('div > label:nth-of-type(4)').right,
+        a.top - rect('.names-toggle').bottom, b.left - a.right, c.top - a.bottom, d.left - c.right];
+    });
+    expect(Math.min(...metrics)).toBeGreaterThanOrEqual(8);
+    await panel.screenshot({path: info.outputPath(mode + '-names.png'), animations: 'disabled'});
+  }
+  await inspect('single');
+  await page.locator('#singleNamesToggle').click();
+  await page.locator('#start').click();
+  const files = page.locator('#transcriptionResultFiles');
+  for (const name of ['访谈工程.mosp', '访谈字幕.srt', '访谈成片.mp4', '访谈文稿.txt']) {
+    await expect(files).toContainText(name);
+  }
+  await add(page, ['D:\\Demo\\first.mp4', 'D:\\Demo\\second.mp4']);
+  await page.locator('#batchNamesToggle').click();
+  await expect(page.locator('#batchName-srt')).toHaveValue('{name}');
+  await page.locator('#batchTxt').check();
+  await page.locator('#batchVideo').check();
+  await page.locator('#batchName-txt').fill('{name}-文稿');
+  await inspect('batch');
+  await page.setViewportSize({ width: 390, height: 860 });
+  await expect(page.locator('#batchNames input:visible')).toHaveCount(4);
+  const compact = await page.locator('#batchNames').evaluate(panel => ({
+    overflow: panel.scrollWidth - panel.clientWidth,
+    rows: new Set(Array.from(panel.querySelectorAll('input'), el => el.getBoundingClientRect().top)).size,
+  }));
+  expect(compact).toEqual({ overflow: 0, rows: 2 });
+  await page.locator('#batchFormats').screenshot({ path: info.outputPath('narrow-names.png'), animations: 'disabled' });
+  await page.locator('#batchMosp').uncheck();
+  await page.locator('#batchSrt').uncheck();
+  await page.locator('#batchVideo').uncheck();
+  await expect(page.locator('#batchNames input:visible')).toHaveCount(1);
+  await page.evaluate(() => {
+    window.MAWLauncher.startBackgroundTask = async (_, payload) => {
+      window.sentNames = payload.settings.outputNames;
+      return { ok: true, taskId: 'a'.repeat(32) };
+    };
+  });
+  await page.locator('#startBatch').click();
+  expect(await page.evaluate(() => window.sentNames)).toEqual({txt: '{name}-文稿'});
 });

@@ -26,7 +26,12 @@ _VALID_TASK = re.compile("[0-9a-f]{32}")
 # One report per normalized step (eight distinct operations). Keep the
 # original single-report receipt compatible and forbid arbitrary role names.
 COMPARISON_ROLES = ("comparisonPath", *(f"comparisonPath{i}" for i in range(2, 9)))
-ASR_FILES = {"asrReportPath": ".asr-differences.html", "asrSmartPath": ".smart.mosp",
+OUTPUT_FILES = {
+    "mosp": ("jsonPath", ".mosp"), "srt": ("srtPath", ".srt"),
+    "video": ("videoPath", ".mp4"), "txt": ("txtPath", ".txt"),
+}
+PRIMARY_ROLES = {role for role, _ in OUTPUT_FILES.values()}
+ASR_FILES = {"txtPath": ".txt", "asrReportPath": ".asr-differences.html", "asrSmartPath": ".smart.mosp",
              "asrSmartSrtPath": ".smart.srt",
              **{f"asrSource{i}Path": f".asr-{i}.mosp" for i in range(1, 7)},
              **{f"asrSubtitle{i}Path": f".asr-{i}.srt" for i in range(1, 7)}}
@@ -60,6 +65,26 @@ def raw_filename(output: Path, *, local: bool) -> str:
 
 def _safe_name(name: object) -> bool:
     return isinstance(name, str) and bool(name) and name not in (".", "..") and sanitize_component(name, "") == name
+
+
+def output_filenames(raw: object, formats: list[str], base: Path, *, batch: bool) -> dict[str, str]:
+    """Resolve only file names. User input never sets the task directory or extension."""
+    if not isinstance(raw, Mapping):
+        raise ValueError("文件名设置无效。")
+    names = {}
+    for key, value in raw.items():
+        if key not in formats or key not in OUTPUT_FILES or not isinstance(value, str):
+            raise ValueError("文件名设置无效。")
+        role, suffix = OUTPUT_FILES[key]
+        stem = value.strip()
+        if stem.lower().endswith(suffix):
+            stem = stem[:-len(suffix)].rstrip()
+        if batch:
+            stem = stem.replace("{name}", artifact_stem(base))
+        if not _safe_name(stem) or not _safe_name(stem + suffix):
+            raise ValueError("请输入有效的文件名，不要包含路径或特殊字符。")
+        names[role] = stem + suffix
+    return names
 
 
 def _source_file(path: Path):
@@ -206,7 +231,7 @@ def committed_result(directory: Path, task_id: str, *, receipt_digest: str | Non
         if target.stat().st_size != artifact.get("bytes") or file_digest(target) != artifact.get("sha256"):
             raise ValueError("Published artifact is missing or changed")
         result[role] = str(target)
-    if "srtPath" not in result or set(p.name.casefold() for p in directory.iterdir()) != filenames:
+    if PRIMARY_ROLES.isdisjoint(result) or set(p.name.casefold() for p in directory.iterdir()) != filenames:
         raise ValueError("Incomplete publication")
     return result
 
@@ -257,8 +282,8 @@ def publish(
         staged = pending / name
         checksum = _write_artifact(artifact, staged, destination / name, cancel)
         records.append({"role": role, "file": name, "bytes": staged.stat().st_size, "sha256": checksum})
-    if "srtPath" not in roles:
-        raise ValueError("A committed subtitle delivery needs an SRT")
+    if PRIMARY_ROLES.isdisjoint(roles):
+        raise ValueError("A delivery needs at least one primary output")
     _assert_identity(destination.parent, parent_id)
     _assert_identity(pending, pending_id)
     receipt = pending / MANIFEST

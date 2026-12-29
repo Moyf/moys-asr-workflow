@@ -15,7 +15,8 @@ from maw.task_ledger import TASK
 class RecordingPreparation:
     def __init__(self, request: TranscriptionRequest, script: Path | None):
         self.request = replace(request, srt_path=unique_output_path(request.srt_path, request.media_path),
-                               generate_html=False, srt_only=False, postprocess_plan=None,
+                               generate_html=False, srt_only=False, omit_srt=False, transcript=False,
+                               transcript_edits=None, burn_output=False, output_names=None, postprocess_plan=None,
                                length_limit="", alignment_model="", alignment_model_path="")
         self.script = script
         self.cancel = Event()

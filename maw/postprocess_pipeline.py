@@ -1314,7 +1314,7 @@ def run_postprocess_pipeline(
                                        video=final_media, comparisons=comparisons, partial=partial,
                                        **({"review_project": True} if review_project else {}))
             final_project = Path(delivered["jsonPath"]) if "jsonPath" in delivered else current_project
-            final_srt = Path(delivered["srtPath"])
+            final_srt = Path(delivered["srtPath"]) if "srtPath" in delivered else current_srt
             final_translated_srt = Path(delivered["translatedSrtPath"]) if "translatedSrtPath" in delivered else None
             final_media = Path(delivered["videoPath"]) if "videoPath" in delivered else None
             delivered_comparisons = [delivered[key] for key in COMPARISON_ROLES if key in delivered]

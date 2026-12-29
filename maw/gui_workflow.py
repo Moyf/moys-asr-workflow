@@ -102,6 +102,11 @@ class TranscriptionRequest:
     max_words: str = ""
     min_words: str = ""
     audio_track_count: int | None = None
+    omit_srt: bool = False
+    transcript: bool = False
+    transcript_edits: dict | None = None
+    burn_output: bool = False
+    output_names: dict[str, str] | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -350,7 +355,9 @@ def build_transcribe_command(
     else:
         command = [exe, "-m", module_name]
     command.append(str(request.media_path))
-    command.extend(["--output", str(build_output_paths(request.srt_path).srt), "--json", "--no-html", "--with-waveform"])
+    command.extend(["--output", str(build_output_paths(request.srt_path).srt), "--json", "--no-html"])
+    if not request.srt_only or request.generate_spectral:
+        command.append("--with-waveform")
     command.extend(["--audio-track", str(request.audio_track)])
     if request.default_audio_track is not None:
         command.extend(["--default-audio-track", str(request.default_audio_track)])
@@ -538,10 +545,15 @@ def run_transcription(
         test_run=request.test_run,
     )
     env.pop("MAW_INTERNAL_RECOGNITION_STAGE", None)
+    env.pop("MAW_INTERNAL_TRANSCRIPT", None)
+    transcript = None
     if managed_workspace is not None:
         if managed_workspace.resolve(strict=True) != paths.srt.parent:
             raise ValueError("Invalid recognition workspace")
         env["MAW_INTERNAL_RECOGNITION_STAGE"] = str(paths.srt.parent)
+        if request.transcript:
+            transcript = paths.srt.with_suffix(".txt")
+            env["MAW_INTERNAL_TRANSCRIPT"] = transcript.name
     if request.test_run and request.generate_keyframes and on_event is not None:
         # 快速测试的画面缓存与音频截断同范围，提前一句说明，避免用户把
         # 「画面带只有前几分钟的帧」当成缺陷。
@@ -623,7 +635,10 @@ def run_transcription(
             html_path = render_editor_html(paths.json, request.media_path, paths.html, request.ui_language)
         except Exception as error:  # HTML is optional; preserve successful SRT/JSON outputs.
             (on_event or _ignore)(f"[warning] 编辑器 HTML 生成失败，SRT/JSON 已保留：{error}")
+    if transcript:
+        _require_output(transcript, "TXT")
     return TranscriptionResult(
+        variants={"txtPath": transcript} if transcript else None,
         srt_path=paths.srt,
         json_path=paths.json,
         html_path=html_path,

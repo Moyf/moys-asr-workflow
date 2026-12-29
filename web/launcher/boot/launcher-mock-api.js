@@ -1,3 +1,17 @@
+function mockOutputs(base, formats = ["mosp", "srt"], names = {}, batch = false) {
+  const result = {};
+  if (formats.includes("srt")) result.srtPath = base + ".srt";
+  if (formats.includes("mosp")) result.jsonPath = base + ".mosp";
+  if (formats.includes("txt")) result.txtPath = base + ".txt";
+  if (formats.includes("video")) result.videoPath = base + ".rendered.mp4";
+  const split = Math.max(base.lastIndexOf("/"), base.lastIndexOf("\\")) + 1;
+  for (const [key, role] of Object.entries({ mosp: "jsonPath", srt: "srtPath", video: "videoPath", txt: "txtPath" })) {
+    if (!names[key] || !result[role]) continue;
+    const stem = batch ? names[key].replaceAll("{name}", () => base.slice(split)) : names[key];
+    result[role] = base.slice(0, split) + stem + result[role].slice(result[role].lastIndexOf("."));
+  }
+  return result;
+}
 // 无 pywebview 后端时的 mock API（浏览器直接打开页面用）。
 
 // 与浏览器演示的设置一样，预设仅在当前页面内有效。
@@ -478,7 +492,7 @@ save_local_settings: async ({ runtimePath }) => { state.config.localRuntime = { 
     open_blank_html: async () => ({ ok: true }),
     check_ffmpeg: async () => ({ ok: true, found: true, directory: "D:\\FFmpeg\\bin", ffmpeg: "D:\\FFmpeg\\bin\\ffmpeg.exe", ffprobe: "D:\\FFmpeg\\bin\\ffprobe.exe" }),
     save_ffmpeg_path: async ({ path }) => ({ ok: Boolean(path), found: Boolean(path), directory: path || "", ffmpeg: path || "", ffprobe: path || "" }),
-    choose_folder: async ({ kind } = {}) => ({ ok: true, path: kind === "model-cache" ? "D:\\Models\\MAW" : (kind === "ocr-runtime" ? "D:\\Models\\MAW\\ocr-runtime" : (kind === "runtime" ? "D:\\Users\\Demo\\AppData\\Local\\MAW\\local-runtime" : "D:\\Stickers")) }),
+    choose_folder: async ({ kind } = {}) => ({ ok: true, path: kind === "transcription-output" ? "D:\\Exports" : kind === "model-cache" ? "D:\\Models\\MAW" : (kind === "ocr-runtime" ? "D:\\Models\\MAW\\ocr-runtime" : (kind === "runtime" ? "D:\\Users\\Demo\\AppData\\Local\\MAW\\local-runtime" : "D:\\Stickers")) }),
     save_sticker_dir: async ({ path }) => { saved.stickerDir = path || ""; return { ok: Boolean(path), stickerDir: saved.stickerDir, field: path ? "" : "stickerDir", error: path ? "" : "missing" }; },
     open_sticker_folder: async () => saved.stickerDir ? { ok: true } : { ok: false, code: "sticker_dir_invalid" },
     get_postprocess_settings: async ({ providerId }) => { const apiKey = saved.postprocessApiKeys[providerId] || ""; return { ok: true, providerId, apiKey, maskedApiKey: apiKey ? "sk-…mock" : "" }; },
@@ -603,14 +617,18 @@ save_local_settings: async ({ runtimePath }) => { state.config.localRuntime = { 
       { path: "D:\\Demo\\archived\\old-project.mosp", name: "old-project.mosp", exists: false },
     ] }),
     stop_server: async () => ({ ok: true }),
-    start_transcription: async ({ autoPostprocess } = {}) => {
+    start_transcription: async ({ autoPostprocess, outputFormats, outputNames, srtPath } = {}) => {
+      const result = mockOutputs((srtPath || "D:\\Demo\\clip.srt").replace(/\.srt$/iu, ""), outputFormats, outputNames);
       if (autoPostprocess?.enabled && autoPostprocess.manualReview) {
         void mockPlan(autoPostprocess, "single").then(ok => launcherRuntime.onBackendEvent(ok
-          ? { type: "done", result: { srtPath: "demo.srt", jsonPath: "demo.mosp" } }
+          ? { type: "done", result }
           : { type: "error", code: "transcription_cancelled" }));
         return { ok: true };
       }
-      setTimeout(() => launcherRuntime.onBackendEvent({ type: "log", message: "[mock] 上传完成" }), 250); setTimeout(() => launcherRuntime.onBackendEvent({ type: "done", result: { srtPath: "D:\\Demo\\clip.srt", jsonPath: "D:\\Demo\\clip.json", htmlPath: "D:\\Demo\\clip.edit.html" } }), 900); return { ok: true }; },
+      setTimeout(() => launcherRuntime.onBackendEvent({ type: "log", message: "[mock] 上传完成" }), 250);
+      setTimeout(() => launcherRuntime.onBackendEvent({ type: "done", demo: true, result }), 900);
+      return { ok: true };
+    },
     cancel_transcription: async () => {
       if (stopReview("single")) return { ok: true };
       setTimeout(() => launcherRuntime.onBackendEvent({ type: "error", code: "transcription_cancelled", detail: "Transcription cancelled" }), 120); return { ok: true }; },
@@ -638,8 +656,8 @@ save_local_settings: async ({ runtimePath }) => { state.config.localRuntime = { 
             if (current !== batchRun) return;
           }
           const base = item.mediaPath.replace(/\.[^.\\/]+$/u, "");
-          const result = { srtPath: base + ".srt" };
-          if (!srtOnly) result.jsonPath = base + ".mosp";
+          const result = mockOutputs(base, settings.outputFormats || (srtOnly ? ["srt"] : undefined), settings.outputNames, true);
+          if (!VIDEO_EXTS.has(ext(item.mediaPath))) delete result.videoPath;
           emit({ type: "batchItem", ...identity, status: "done", result });
         }
         emit({ type: "batchDone", total: items.length, manifestPath: "D:\\Demo\\batch.json" });

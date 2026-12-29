@@ -92,7 +92,7 @@ const ERROR_TEXT = {
     audio_extraction_failed: "未能提取所选音轨。视频可能没有音轨、所选音轨可能不存在，或媒体无法解码。请检查文件和音轨设置，详细原因见日志。",
     audio_tracks_unavailable: (detail) => `无法读取音轨：${detail || "请检查 FFprobe 和媒体文件。"}`,
     hotwords_file_missing: "请选择存在且为 UTF-8 编码的 .txt 热词文件。",
-    output_missing: "请填写 SRT 输出路径。",
+    output_missing: "请选择输出文件夹。",
     segmentation_invalid: "断句参数无效：请输入整数，并确保单句上限不小于短句合并值。",
     ffmpeg_missing: "未找到 FFmpeg / FFprobe，无法读取媒体。请下载不带 lite 的完整 MAW；或在“配置 → FFmpeg”选择同时包含 ffmpeg.exe 和 ffprobe.exe 的 bin 目录。",
     ffmpeg_start_failed: "FFmpeg 被 Windows 阻止启动。请退出 MAW，对下载的 ZIP 解除锁定后重新完整解压，并检查 Windows 安全中心的拦截记录。",
@@ -203,7 +203,7 @@ const ERROR_TEXT = {
     postprocess_cancelled: "Automatic post-processing was cancelled; the original transcription remains available.",
     soniox_context_invalid: "Soniox context format is invalid. Check the Advanced options format.",
     hotwords_file_missing: "Choose an existing UTF-8 .txt hotword file.",
-    output_missing: "Enter an SRT output path.",
+    output_missing: "Choose an output folder.",
     segmentation_invalid: "Invalid segmentation settings: enter integers and ensure max characters is at least the merge threshold.",
     ffmpeg_missing: "FFmpeg / FFprobe was not found, so the media cannot be read. Download the full MAW package (not lite), or choose a bin folder containing both tools in Settings → FFmpeg.",
     ffmpeg_start_failed: "Windows blocked FFmpeg from starting. Close MAW, unblock the downloaded ZIP, extract the complete package again, and check Windows Security protection history.",
@@ -360,7 +360,7 @@ const OPENAI_ASR_CUSTOM_MODEL_ID = "custom-asr";
 const OPENAI_ASR_OFFICIAL_MODEL_IDS = new Set(["whisper-1", "gpt-transcribe", "gpt-4o-transcribe", "gpt-4o-mini-transcribe", "gpt-4o-transcribe-diarize", "whisper-large-v3-turbo", "whisper-large-v3"]);
 const SERVER_STATUS_MONITOR_INTERVAL_MS = 2000;
 const SERVER_STATUS_MONITOR_FAILURE_THRESHOLD = 2;
-const state = { lang: "zh", langPreference: "system", serverRunning: false, serverStarting: false, serverStopping: false, webviewEditorRequestId: "", serverProjectPath: "", running: false, localPreparing: false, localProgressMessage: "", localProgress: null, localModelId: "", localModelPaths: {}, alignmentPreparing: "", alignmentProgressMessage: "", alignmentModelSelection: "", alignmentModelManagementId: "", localRuntimeInstalling: false, localRuntimeProgress: null, localRuntimeProgressMessage: "", localRuntimeInventoryOpen: false, localRuntimeInventory: null, localRuntimeInventoryError: "", ocrRuntimeInstalling: false, ocrRuntimeProgress: null, ocrRuntimeProgressMessage: "", result: null, errorReport: null, errorCopyTimer: 0, config: null, srtAuto: true, testSuffixAdded: false, serverMediaOk: false, detectedServerUrl: "", dropTarget: "", theme: "system", toolboxBusy: false, toolboxOpen: false, audioTracks: [], audioTrackCount: null, audioTrack: null, audioTrackPath: "", audioTrackProbeToken: 0, audioTrackProbeTimer: 0, batchNotification: null };
+const state = { lang: "zh", langPreference: "system", serverRunning: false, serverStarting: false, serverStopping: false, webviewEditorRequestId: "", serverProjectPath: "", running: false, localPreparing: false, localProgressMessage: "", localProgress: null, localModelId: "", localModelPaths: {}, alignmentPreparing: "", alignmentProgressMessage: "", alignmentModelSelection: "", alignmentModelManagementId: "", localRuntimeInstalling: false, localRuntimeProgress: null, localRuntimeProgressMessage: "", localRuntimeInventoryOpen: false, localRuntimeInventory: null, localRuntimeInventoryError: "", ocrRuntimeInstalling: false, ocrRuntimeProgress: null, ocrRuntimeProgressMessage: "", result: null, errorReport: null, errorCopyTimer: 0, config: null, outputFolderAuto: true, outputName: "", outputStem: "", serverMediaOk: false, detectedServerUrl: "", dropTarget: "", theme: "system", toolboxBusy: false, toolboxOpen: false, audioTracks: [], audioTrackCount: null, audioTrack: null, audioTrackPath: "", audioTrackProbeToken: 0, audioTrackProbeTimer: 0, batchNotification: null };
 const dragState = { depth: 0 };
 let api = null;
 let prefsTimer = 0;

@@ -910,7 +910,7 @@ async function prepareFooterTask(page) {
     const runtime = window.MAWLauncher;
     const dispatch = runtime.onBackendEvent;
     runtime.onBackendEvent = event => {
-      if (event.type !== 'done' || event.result?.jsonPath !== 'D:\\Demo\\clip.json') dispatch(event);
+      if (event.type !== 'done' || !event.demo) dispatch(event);
     };
     runtime.onBackendEvent({ type: 'dropMedia', path: 'D:\\Demo\\one.wav' });
   });

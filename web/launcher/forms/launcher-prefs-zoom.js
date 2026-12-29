@@ -21,7 +21,26 @@ function handleZoomKeydown(event) {
   event.preventDefault();
   persistZoomPercent(event.key === "0" ? ZOOM_DEFAULT : state.config.zoomPercent + direction * ZOOM_STEP);
 }
-async function syncDefaultOutput() { const requestId = ++defaultOutputRequest; const result = await bridge("default_output", { mediaPath: $("mediaPath").value.trim(), providerId: $("provider").value, modelId: $("model").value, testRun: $("testRun").checked }); if (requestId !== defaultOutputRequest) return result; const path = result.ok ? result.path : ""; $("srtPath").placeholder = path; if (state.srtAuto) { $("srtPath").value = path; if (path) setError("srtPath", ""); setOutputNotice(result.renamed ? t("output_collision") : ""); } else setOutputNotice(""); launcherWorkflow?.refresh(); return result; }
+async function syncDefaultOutput() {
+  const requestId = ++defaultOutputRequest;
+  const mediaPath = $("mediaPath").value.trim();
+  state.outputName = "";
+  const result = await bridge("default_output", {
+    mediaPath, providerId: $("provider").value, modelId: $("model").value, testRun: $("testRun").checked,
+  });
+  if (requestId !== defaultOutputRequest) return result;
+  const path = mediaPath && result.ok ? result.path || mediaPath.replace(/\.[^./\\]+$/u, ".srt") : "";
+  const folder = $("outputFolder");
+  folder.placeholder = outputDirectory(path);
+  if (state.outputFolderAuto) folder.value = folder.placeholder;
+  state.outputName = path && (result.filename || baseName(path));
+  state.outputStem = state.outputFolderAuto && result.outputStem ? result.outputStem : state.outputName.replace(/\.srt$/iu, "");
+  $("srtPath").value = state.outputFolderAuto ? path : selectedOutputPath();
+  if (folder.value.trim()) setError("srtPath", "");
+  setOutputNotice(state.outputFolderAuto && result.renamed ? t("output_collision") : "");
+  launcherWorkflow?.refresh();
+  return result;
+}
 function syncFlvHints() {
   $("mediaPathFlvHint")?.classList.toggle("hidden", ext($("mediaPath").value.trim()) !== ".flv");
   $("serverMediaFlvHint")?.classList.toggle("hidden", ext($("serverMediaPath").value.trim()) !== ".flv");

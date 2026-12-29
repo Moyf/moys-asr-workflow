@@ -50,7 +50,8 @@ export function initLauncherBatch(launcherRuntime, options) {
     const jsonPath = event.jsonPath || event.json_path || event.projectPath || event.project_path ||
       result.jsonPath || result.json_path || result.projectPath || result.project_path;
     const videoPath = event.videoPath || event.video_path || result.videoPath || result.video_path;
-    return srtPath || jsonPath || videoPath ? { srtPath, jsonPath, videoPath } : null;
+    const txtPath = event.txtPath || result.txtPath;
+    return srtPath || jsonPath || videoPath || txtPath ? { srtPath, jsonPath, videoPath, txtPath } : null;
   }
 
   function normalizeEvent(event) {
@@ -210,7 +211,7 @@ export function initLauncherBatch(launcherRuntime, options) {
   }
 
   function itemSummary(item) {
-    const result = item.result?.srtPath || item.result?.jsonPath || item.result?.videoPath;
+    const result = item.result?.srtPath || item.result?.jsonPath || item.result?.videoPath || item.result?.txtPath;
     let detail = item.mediaPath;
     if (result) detail = "→ " + fileName(result);
     else if (item.status === "queued") detail = t("batch_waiting");
@@ -219,7 +220,7 @@ export function initLauncherBatch(launcherRuntime, options) {
       detail = t("batch_status_running");
       if (progress) {
         const key = progress.detail === "server" && progress.local ? "local" : progress.detail;
-        const label = progress.srtOnly && key === "write" ? t("batch_write_srt") : t("task_progress_" + key);
+        const label = progress.srtOnly && key === "write" ? t(progress.omitSrt ? "outputs_writing" : "batch_write_srt") : t("task_progress_" + key);
         detail = label + " · " + progress.number + "/" + progress.total;
       }
     }
@@ -232,7 +233,7 @@ export function initLauncherBatch(launcherRuntime, options) {
     const stages = transcriptionStages(progress);
     const number = stages.indexOf(detailStage[event.stage] || event.stage) + 1;
     if (!number || number < (progress.number || 0)) return;
-    item.stage = { local: progress.local, align: progress.align, srtOnly: progress.srtOnly,
+    item.stage = { local: progress.local, align: progress.align, srtOnly: progress.srtOnly, omitSrt: progress.omitSrt,
       postprocess: progress.postprocess, detail: event.stage, number, total: stages.length };
     const row = $("batchQueue").children[item.index];
     row.querySelector(".batch-path").textContent = itemSummary(item);
@@ -342,9 +343,10 @@ export function initLauncherBatch(launcherRuntime, options) {
       launcherRuntime.setJsonPath(item.result.jsonPath);
       void launcherRuntime.openServerEditor();
     }));
+    if (item.result?.txtPath) actions.append(actionButton("outputs_txt", () => openResult(item.result.txtPath)));
     if (item.result?.videoPath) actions.append(actionButton("batch_open_video", () => openResult(item.result.videoPath)));
-    if (item.result?.srtPath || item.result?.jsonPath || item.result?.videoPath) {
-      const resultPath = item.result.videoPath || item.result.jsonPath || item.result.srtPath;
+    if (item.result?.srtPath || item.result?.jsonPath || item.result?.videoPath || item.result?.txtPath) {
+      const resultPath = item.result.videoPath || item.result.jsonPath || item.result.srtPath || item.result.txtPath;
       actions.append(actionButton("batch_open_folder", () => openResult(resultPath, true), "folder"));
     }
     if (!state.running) {
@@ -696,7 +698,9 @@ export function initLauncherBatch(launcherRuntime, options) {
     $("mediaCard").addEventListener("drop", handleDrop, true);
     $("batchQueueCard").addEventListener("drop", handleDrop, true);
     launcherRuntime.refreshBatchSettings = () => {
-      const label = batchSettings.refresh(state.running ? runItems.length : state.items.length, state.running);
+      const items = state.running ? runItems : state.items;
+      const videos = items.filter(item => videoExtensions.has(extension(item.mediaPath))).length;
+      const label = batchSettings.refresh(items.length, state.running, videos);
       $("batchRetryFailed").disabled = $("startBatch").disabled;
       return label;
     };

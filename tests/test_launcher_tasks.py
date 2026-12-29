@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 from contextlib import closing
+from dataclasses import replace
 import json
 import os
 from pathlib import Path
@@ -19,11 +20,12 @@ from maw import gui_platform
 from maw import postprocess_llm as llm
 from maw import postprocess_pipeline as pipeline
 from maw import task_publication as publication
-from maw.gui_web import LauncherApi, LauncherPaths
+from maw.gui_web import LauncherApi, LauncherPaths, _request_from_payload, PreflightError
 from maw.gui_workflow import TranscriptionCancelledError, TranscriptionRequest, TranscriptionResult
 from maw.launcher_batch import BatchItem, run_batch
 from maw.launcher_task_workflow import ManagedOutput, may_bill
 from maw import task_batch_receipt
+from maw.transcript import capture_transcript, format_transcript
 from maw.project_io import rebase_project_media
 from maw.task_ledger import TaskBusy, TaskLedger, TaskReviewBilling, TaskUnavailable
 from tests.compact_assertions import CompactContainerAssertions
@@ -534,6 +536,134 @@ os._exit(9)
             api._background_worker(task, spawn, (), "install")
             spawn()
         self.assertEqual([call.kwargs["pass_fds"] for call in popen.call_args_list], [(99,), (99, fd), (99,)])
+
+    def output_request(self, formats, **kwargs):
+        return _request_from_payload({
+            "mediaPath": str(self.media), "srtPath": str(self.request.srt_path),
+            "apiKey": "fixture", "audioTrackCount": 1, "outputFormats": formats, **kwargs,
+        }, self.root / "unused")
+
+    def emit_transcript(self, request, **kwargs):
+        result = emit_result(request.srt_path, request.media_path)
+        path = request.srt_path.with_suffix(".txt")
+        with mock.patch.dict(os.environ, {"MAW_INTERNAL_RECOGNITION_STAGE": str(path.parent),
+                                         "MAW_INTERNAL_TRANSCRIPT": path.name}):
+            capture_transcript({"items": [{"text": "小明"}, {"text": "你好"}], "text": "小明，你好。"})
+        return replace(result, variants={"txtPath": path})
+
+    def test_output_names_are_validated_and_expanded_before_transcription(self):
+        for value in ("", ".txt", "../evil", r"C:\bad", "CON", "LPT1.test", "a:b", "a\x00b", "bad|name"):
+            with self.subTest(value=value), self.assertRaises(PreflightError):
+                self.output_request(["txt"], outputNames={"txt": value})
+        with self.assertRaises(PreflightError):
+            self.output_request(["srt"], outputNames={"txt": "not-selected"})
+        request = _request_from_payload({
+            "mediaPath": str(self.media), "srtPath": str(self.request.srt_path),
+            "apiKey": "fixture", "audioTrackCount": 1, "outputFormats": ["mosp", "txt"],
+            "outputNames": {"mosp": "{name}-工程", "txt": "文稿-{name}.TXT"},
+        }, self.root / "unused", batch=True)
+        self.assertEqual(request.output_names, {"jsonPath": "output-工程.mosp", "txtPath": "文稿-output.txt"})
+
+    def test_custom_names_survive_publication_retry_without_touching_intermediates(self):
+        task = self.claim()
+        video = self.media.with_suffix(".mp4")
+        video.write_bytes(b"fixture")
+        with mock.patch("maw.gui_web._postprocess_ffmpeg", return_value=self.media):
+            request = self.output_request(["mosp", "txt", "video", "srt"], mediaPath=str(video), outputNames={
+                "mosp": "访谈 初稿", "txt": "访谈.txt", "video": "最终成片", "srt": "output.translated",
+            })
+        output, original = ManagedOutput.create(task, request).recognize(request, self.emit_transcript)
+        rendered = output.work / "burned.mp4"
+        rendered.write_bytes(b"fixture")
+        with mock.patch.object(publication, "_write_artifact", side_effect=PermissionError):
+            with self.assertRaises(PermissionError):
+                output.commit(original.json_path, original.srt_path, video=rendered, translated=original.srt_path)
+        task.close()
+        self.ledger.recover()
+        recovered, stage, saved = ManagedOutput.reopen(self.claim(resume_id=task.id))
+        self.assertEqual(stage, "publish")
+        result = recovered.resume_publication(saved)
+        for role, name in {"jsonPath": "访谈 初稿.mosp", "txtPath": "访谈.txt", "videoPath": "最终成片.mp4",
+                           "srtPath": "output.translated.srt", "translatedSrtPath": "output.translated-1.srt"}.items():
+            self.assertEqual(Path(result[role]), output.base / name)
+            self.assertTrue(Path(result[role]).is_file())
+        self.assertTrue(original.srt_path.exists())
+        self.assertEqual(publication.committed_result(output.base, task.id), result)
+
+    def test_transcript_uses_speaker_and_pause_without_caption_breaks(self):
+        cues = [{"text": "你好，", "speaker": 0, "end": 123},
+                {"text": "世界！", "speaker": 0, "end": 1000},
+                {"text": "Hello", "speaker": 0, "start": 1800},
+                {"text": "there.", "speaker": 0},
+                {"text": "好。", "speaker": 1}]
+        self.assertEqual(format_transcript(cues), "你好，世界！\n\nHello there.\n\n好。\n")
+
+    def test_local_transcript_preserves_unsplit_text_and_breaks_at_sentence_end(self):
+        from maw.local_asr import LocalTranscription
+
+        sentence = "这是一个完整的句子。"
+        raw = LocalTranscription(text=sentence * 19, language="zh", model="fixture", items=[], segments=[])
+        with mock.patch.dict(os.environ, {"MAW_INTERNAL_RECOGNITION_STAGE": str(self.root),
+                                         "MAW_INTERNAL_TRANSCRIPT": "local.txt"}):
+            capture_transcript(raw)
+        self.assertEqual((self.root / "local.txt").read_text(encoding="utf-8"), sentence * 18 + "\n\n" + sentence + "\n")
+
+    def test_output_plan_validates_before_recognition_and_burns_only_video(self):
+        for formats in ([], ["unknown"], ["video"], "txt"):
+            with self.assertRaises(PreflightError):
+                self.output_request(formats)
+        audio = self.output_request(["txt", "video"])
+        self.assertTrue(audio.transcript and audio.omit_srt and audio.srt_only)
+        self.assertIsNone(audio.postprocess_plan)
+        video = self.media.with_suffix(".mp4")
+        video.write_bytes(b"placeholder")
+        with mock.patch("maw.gui_web._postprocess_ffmpeg", return_value=self.media):
+            for enabled in (True, False):
+                job = self.output_request(["video"], mediaPath=str(video), autoPostprocess={
+                    "enabled": enabled, "steps": [{"id": "burn", "enabled": True}],
+                })
+                self.assertEqual([step["id"] for step in pipeline.enabled_steps(job.postprocess_plan)], ["burn"])
+                self.assertTrue(job.omit_srt and job.srt_only)
+        default = self.output_request(["srt", "mosp"])
+        self.assertFalse(default.omit_srt or default.srt_only or default.transcript)
+        only = self.output_request(["mosp"])
+        task = self.claim()
+        output, original = ManagedOutput.create(task, only).recognize(only, self.transcribe)
+        result = output.commit(original.json_path, original.srt_path)
+        self.assertEqual(set(result), {"jsonPath", "completionManifestPath"})
+
+    def test_txt_only_batch_shares_fixed_edits_and_skips_subtitle_processing(self):
+        request = self.output_request(["txt"], autoPostprocess={"enabled": True, "steps": [
+            {"id": "replace", "enabled": True, "replacements": [{"source": "小明", "target": "明明"}]},
+            {"id": "proofread", "enabled": True},
+        ]})
+        self.assertIsNone(request.postprocess_plan)
+        task = self.claim("batch")
+        result = run_batch([BatchItem("a", request), BatchItem("b", request)], settings={},
+                           manifest_path=self.root / "batch.json", task=task, transcribe=self.emit_transcript,
+                           cancel_event=task.cancel, env_path=self.root / "unused")
+        self.assertEqual(len(result["outcomes"]), 2)
+        for row in result["outcomes"]:
+            self.assertEqual(row["status"], "done")
+            self.assertNotIn("jsonPath", row)
+            self.assertNotIn("srtPath", row)
+            self.assertEqual(Path(row["txtPath"]).read_text(encoding="utf-8"), "明明，你好。\n")
+        self.assertNotEqual(result["outcomes"][0]["txtPath"], result["outcomes"][1]["txtPath"])
+
+    def test_txt_only_checkpoint_reopens_without_srt(self):
+        request = self.output_request(["txt"])
+        task = self.claim()
+        output, original = ManagedOutput.create(task, request).recognize(request, self.emit_transcript)
+        with mock.patch.object(publication, "_write_artifact", side_effect=PermissionError):
+            with self.assertRaises(PermissionError):
+                output.commit(original.json_path, original.srt_path)
+        task.close()
+        self.ledger.recover()
+        recovered, stage, saved = ManagedOutput.reopen(self.claim(resume_id=task.id))
+        self.assertEqual(stage, "publish")
+        result = recovered.resume_publication(saved)
+        self.assertEqual(set(result), {"txtPath", "completionManifestPath"})
+        self.assertEqual(publication.committed_result(output.base, task.id), result)
 
     def test_second_output_failure_hides_the_entire_group_and_resume_publishes_without_recognition(self):
         task = self.claim()

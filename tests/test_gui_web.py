@@ -5351,6 +5351,7 @@ class GuiWebBridgeTests(CompactContainerAssertions, unittest.TestCase):
 
         self.assertTrue(result["renamed"])
         self.assertEqual(result["path"], str(self.root / "clip.qwen-audio-1.srt"))
+        self.assertEqual(result["filename"], "clip.qwen-audio.srt")
 
     def test_default_output_honours_output_subfolder_setting(self) -> None:
         """Given subfolder enabled, When previewing, Then the SRT preview lands in _maw."""
@@ -7424,7 +7425,7 @@ class LauncherAssetContractTests(CompactContainerAssertions, unittest.TestCase):
 
         self.assertIn('id="stop" class="ghost server-stop hidden"', page)
         self.assertIn('data-i18n="batch_start">开始批量生成', page)
-        self.assertIn('id="batchSrtOnly" type="checkbox"', page)
+        self.assertIn('id="batchMosp" type="checkbox"', page)
         self.assertIn('bridge("cancel_transcription", taskPayload("transcription"))', script)
         self.assertIn('const taskId = state.taskId;', batch_script)
         self.assertIn('callBackend("cancel_batch_transcription", { taskId })', batch_script)

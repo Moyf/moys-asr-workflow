@@ -91,7 +91,9 @@ from maw.launcher_batch import BatchItem, batch_artifact_paths, run_batch
 from maw.launcher_review import OPERATIONS as REVIEW_OPERATIONS, LauncherReview, ReviewGate, ReviewInputs
 from maw.launcher_task_workflow import ManagedOutput, may_bill, resume_plan
 from maw.task_ledger import TASK, TaskBusy, TaskLedger, TaskReviewBilling, TaskRun, TaskUnavailable
-from maw.task_publication import PublicationCancelled, artifact_stem, directory_identity, raw_filename, result_directory
+from maw.task_publication import (
+    PublicationCancelled, artifact_stem, directory_identity, output_filenames, raw_filename, result_directory,
+)
 from maw.launcher_release_feed import fetch_release_json
 from maw.gui_workflow import TEST_RUN_KEYFRAME_LIMIT_SEC
 from maw.thumbnail_jobs import LauncherThumbnailQueue
@@ -160,6 +162,8 @@ from maw.postprocess_pipeline import (
     default_postprocess_plan,
     enabled_steps,
     invalidate_llm_verification_if_changed,
+    normalize_plan,
+    VIDEO_EXTENSIONS,
     is_llm_verified,
     load_postprocess_plan,
     record_llm_verification,
@@ -1105,6 +1109,8 @@ class LauncherApi:
         return {
             "ok": bool(media_text),
             "path": str(selected) if media_text else "",
+            "filename": requested.name if media_text else "",
+            "outputStem": artifact_stem(selected) if media_text else "",
             "renamed": bool(media_text and selected != requested),
         }
 
@@ -3865,7 +3871,8 @@ class LauncherApi:
             self._last_postprocess_progress_at = 0.0
             worker = partial(self._worker_main, multi=multi) if multi else self._worker_main
             task_info = self._start_background(task, "worker", "cancel_event", worker, (request,), stage="admitted")
-            predicted = (result_directory(request.srt_path, task.id) / (artifact_stem(request.srt_path) + ".srt")
+            srt_name = (request.output_names or {}).get("srtPath", artifact_stem(request.srt_path) + ".srt")
+            predicted = (result_directory(request.srt_path, task.id) / srt_name
                          if task is not None else request.srt_path)
         raw = None
         if request.debug_raw:
@@ -4621,6 +4628,8 @@ class LauncherApi:
                     plan = load_postprocess_plan(self.paths.env_path)
                     if task.kind == "batch-item":
                         plan = _batch_postprocess_plan(plan)
+                    if "burnOutput" in saved:
+                        plan = _output_plan(plan, saved["burnOutput"])
                     plan = resume_plan(plan, saved["planDigest"], project=project)
                     checkpoint = Path(str(saved["runDirectory"])) if saved.get("runDirectory") else None
                     if checkpoint is not None and (checkpoint != output.work / "postprocess"
@@ -4659,7 +4668,9 @@ class LauncherApi:
     def _managed_done(self, output: ManagedOutput, delivered: Mapping[str, str], state: str) -> None:
         self._managed_result = delivered
         if delivered.get("jsonPath"):
-            self.result = TranscriptionResult(Path(delivered["srtPath"]), Path(delivered["jsonPath"]), None)
+            project = Path(delivered["jsonPath"])
+            self.result = TranscriptionResult(Path(delivered["srtPath"]) if "srtPath" in delivered else project.with_suffix(".srt"),
+                                              project, None)
         result = dict(delivered)
         if state == "succeeded" and output.intermediate_ids:
             self.postprocess_workspace_directory = None
@@ -4888,7 +4899,7 @@ class LauncherApi:
             stage("prepare", local=request.provider == "local", align=align,
                   frames=request.generate_keyframes and os.environ.get("MAW_MEDIA_KEYFRAMES", "1") != "0",
                   exact=request.generate_thumbnails and os.environ.get("MAW_MEDIA_THUMBNAILS", "1") != "0",
-                  postprocess=bool(request.postprocess_plan))
+                  srtOnly=request.srt_only, omitSrt=request.omit_srt, postprocess=bool(request.postprocess_plan))
             recognize = self._transcribe_with_background_thumbnails
             if multi:
                 from maw.asr_consensus import run_multiple
@@ -6088,6 +6099,18 @@ def _recognition_plan(payload, request, env_path):
     return RecognitionPlan(tuple(others), referee, words)
 
 
+def _output_plan(raw: object, burn: bool) -> dict:
+    """One final burn, even when automatic post-processing was off."""
+    plan = normalize_plan(raw)
+    if not plan["enabled"]:
+        plan = normalize_plan(None)
+    for step in plan["steps"]:
+        if step["id"] == "burn":
+            step["enabled"] = burn
+    plan["enabled"] = bool(enabled_steps(plan))
+    return plan
+
+
 def _request_from_payload(payload: Mapping[str, object], env_path: Path, *, batch: bool = False) -> TranscriptionRequest:
     media_text = str(payload.get("mediaPath") or "").strip()
     srt_text = str(payload.get("srtPath") or "").strip()
@@ -6348,6 +6371,36 @@ def _request_from_payload(payload: Mapping[str, object], env_path: Path, *, batc
     auto_plan: dict[str, object] | None = None
     auto_llm_settings: dict[str, dict[str, str]] | None = None
     raw_auto_plan = payload.get("autoPostprocess")
+    formats = payload.get("outputFormats")
+    no_project = bool(payload.get("batchSrtOnly"))
+    omit_srt = transcript = burn = False
+    transcript_edits = None
+    output_names = None
+    if formats is not None:
+        if not isinstance(formats, list) or not formats or any(
+            not isinstance(item, str) or item not in {"mosp", "srt", "txt", "video"} for item in formats
+        ):
+            raise PreflightError("outputFormats", "outputs_invalid", "请至少选择一种有效的输出格式。")
+        try:
+            output_names = output_filenames(payload.get("outputNames", {}), formats, srt, batch=batch)
+        except ValueError as error:
+            raise PreflightError("outputFormats", "output_name_invalid", str(error)) from error
+        no_project, omit_srt = "mosp" not in formats, "srt" not in formats
+        transcript = "txt" in formats
+        burn = "video" in formats and media.suffix.lower() in VIDEO_EXTENSIONS
+        if no_project and omit_srt and not transcript and not burn:
+            raise PreflightError("outputFormats", "video_required", "音频无法生成带字幕视频，请选择其他输出格式。")
+        try:
+            raw_auto_plan = _output_plan(raw_auto_plan, burn)
+        except ValueError as error:
+            raise PreflightError("autoPostprocess", "postprocess_config_invalid", str(error)) from error
+        if transcript:
+            transcript_edits = {"steps": [step for step in enabled_steps(raw_auto_plan) if step["id"] == "replace"]}
+            if omit_srt and no_project and not burn:
+                raw_auto_plan = None
+    else:
+        burn = bool(isinstance(raw_auto_plan, Mapping) and raw_auto_plan.get("enabled")
+                    and any(step["id"] == "burn" for step in enabled_steps(raw_auto_plan)))
     if isinstance(raw_auto_plan, Mapping):
         candidate_plan, plan_errors = validate_plan(
             raw_auto_plan,
@@ -6382,7 +6435,7 @@ def _request_from_payload(payload: Mapping[str, object], env_path: Path, *, batc
     alignment_model = ""
     alignment_model_path = str(payload.get("alignmentModelPath") or "").strip()
     # Plain MOSS SRT has no word timings. Decide after batch-only steps have been filtered.
-    if provider.kind == "local" and not (model.engine == "moss" and payload.get("batchSrtOnly") and not auto_plan):
+    if provider.kind == "local" and not (model.engine == "moss" and no_project and not auto_plan):
         alignment_model = normalize_alignment_model_id(str(payload.get("alignmentModel") or ""))
         if alignment_model:
             # MOSS has a deliberately isolated runtime.  Alignment status must
@@ -6441,12 +6494,13 @@ def _request_from_payload(payload: Mapping[str, object], env_path: Path, *, batc
         workspace_id=workspace_id,
         provider=provider.id,
         speaker_colors=bool(payload.get("speakerColors")) and model.supports_speaker,
-        generate_spectral=bool(payload.get("generateSpectral")),
-        generate_keyframes=bool(payload.get("generateKeyframes", True)),
-        generate_thumbnails=bool(payload.get("generateThumbnails")),
+        generate_spectral=not no_project and bool(payload.get("generateSpectral")),
+        generate_keyframes=not no_project and bool(payload.get("generateKeyframes", True)),
+        generate_thumbnails=not no_project and bool(payload.get("generateThumbnails")),
         ui_language=_gui_lang(payload),
-        generate_html=bool(payload.get("generateHtml")) and not bool(payload.get("batchSrtOnly")),
-        srt_only=bool(payload.get("batchSrtOnly")),
+        generate_html=bool(payload.get("generateHtml")) and not no_project,
+        srt_only=no_project, omit_srt=omit_srt, transcript=transcript,
+        transcript_edits=transcript_edits, burn_output=burn, output_names=output_names,
         debug_raw=bool(payload.get("debugRaw")),
         engine=model.engine if provider.kind == "local" else "",
         firered_punc=firered_punc,

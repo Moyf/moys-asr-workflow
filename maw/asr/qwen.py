@@ -1425,6 +1425,9 @@ def main():
             print(f"first 5 items: {result['items'][:5]}")
             print("--- end debug ---\n")
 
+        from maw.transcript import capture_transcript
+
+        capture_transcript(result)
         items = result["items"]
         api_sentences = result.get("sentences") if uses_file_urls(args.model) else None
         if api_sentences:

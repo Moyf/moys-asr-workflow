@@ -222,10 +222,12 @@ function setupSelectedMedia({ make }) {
       toggle.focus();
     }
   });
-  $("editOutputDirectory").onclick = () => {
-    const output = $("srtPath");
-    output.focus();
-    output.setSelectionRange(0, Math.max(0, output.value.lastIndexOf("\\"), output.value.lastIndexOf("/")));
+  $("editOutputDirectory").onclick = async () => {
+    const media = $("mediaPath").value;
+    const result = await bridge("choose_folder", { kind: "transcription-output" });
+    if (!result.ok || !result.path || media !== $("mediaPath").value) return;
+    $("outputFolder").value = result.path;
+    $("outputFolder").dispatchEvent(new Event("input", { bubbles: true }));
   };
   const pipeline = make("div");
   pipeline.className = "asr-pipeline";

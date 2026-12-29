@@ -184,7 +184,7 @@ for (const language of ['zh', 'en']) {
     const networkRequests = [];
     page.on('request', request => { if (/^https?:/u.test(request.url())) networkRequests.push(request.url()); });
     await page.evaluate(() => window.MAWLauncher.onBackendEvent({ type: 'dropMedia', path: 'C:/media/clip.mp3' }));
-    await page.locator('#srtPath').fill('C:/media/clip.srt');
+    await page.locator('#outputFolder').fill('C:/media');
     for (const [key, expected] of [
       ['', language === 'zh' ? 'API Key' : 'API key'],
       ['Bearer sk-test-only-private-1234', language === 'zh' ? '检查 API Key 格式' : 'Check the API key format'],

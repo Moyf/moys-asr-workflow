@@ -11,7 +11,7 @@ function sendSystemNotification(title, message) {
 }
 function notifySingleComplete(result, taskState) {
   if (!state.running) return;
-  const name = baseName(result?.srtPath || result?.jsonPath || "");
+  const name = baseName(result?.srtPath || result?.jsonPath || result?.txtPath || result?.videoPath || "");
   if (taskState === "partial") sendSystemNotification(t("background_status_partial"), name || "-");
   else sendSystemNotification(t("notify_single_title"), t("notify_single_body").replace("{name}", name || "-"));
 }
@@ -421,7 +421,7 @@ function handleBackendEvent(event) {
       state.result = event.result;
       if (event.result?.srtPath) $("srtPath").value = event.result.srtPath;
       setJsonPath(event.result?.jsonPath || "");
-      $("openMawe").classList.add("attention");
+      $("openMawe").classList.toggle("attention", Boolean(event.result?.jsonPath));
       $("openFolder").classList.add("hidden");
       syncHtmlMenu();
     }
@@ -531,7 +531,14 @@ $("testRun").addEventListener("change", syncTestRun);
 $("openaiModel").addEventListener("input", () => { if (isCustomOpenAiModel()) state.config.openaiCustomModel = $("openaiModel").value.trim(); });
 $("generateHtml").addEventListener("change", syncHtmlMenu);
 $("generateKeyframes").addEventListener("change", syncThumbnailFields);
-$("mediaPath").addEventListener("input", () => { setError("mediaPath", ""); setOutputNotice(""); syncFlvHints(); syncDefaultOutput(); syncThumbnailFields(); scheduleAudioTrackProbe($("mediaPath").value); }); $("srtPath").addEventListener("input", () => { state.srtAuto = false; state.testSuffixAdded = false; setError("srtPath", ""); setOutputNotice(""); });
+$("mediaPath").addEventListener("input", () => { setError("mediaPath", ""); setOutputNotice(""); syncFlvHints(); syncDefaultOutput(); syncThumbnailFields(); scheduleAudioTrackProbe($("mediaPath").value); });
+$("outputFolder").addEventListener("input", () => {
+  state.outputFolderAuto = false;
+  state.outputStem = state.outputName.replace(/\.srt$/iu, "");
+  setError("srtPath", "");
+  setOutputNotice("");
+  launcherWorkflow?.refresh();
+});
 $("pickMedia").addEventListener("click", async () => { const result = await bridge("choose_file", { kind: "media" }); if (!result.ok) return; if (!MEDIA_EXTS.has(ext(result.path))) { setError("mediaPath", mediaDropError()); return; } setMedia(result.path); });
 $("qwenAudioHotwordsModeText").addEventListener("click", () => { setHotwordsMode("text"); setError("qwenAudioHotwordsFile", ""); }); $("qwenAudioHotwordsModeFile").addEventListener("click", () => { setHotwordsMode("file"); setError("qwenAudioHotwordsFile", ""); }); $("pickQwenAudioHotwordsFile").addEventListener("click", async () => { const result = await bridge("choose_file", { kind: "hotwords" }); if (result.ok) await loadHotwordFile(result.path || "", false); });
 $("pickJson").addEventListener("click", async () => { const result = await bridge("choose_file", { kind: "json" }); if (result.ok) setJsonPath(result.path); });

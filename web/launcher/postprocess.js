@@ -2258,7 +2258,7 @@ export function initLauncherPostprocess(launcherRuntime) {
     if (stepId === "burn") {
       const video = $("mediaPath").value.trim();
       if (!video) return t("auto_step_hint_burn_original");
-      if (!VIDEO_EXTS.has(extension(video))) return t("toolbox_green_screen");
+      if (!VIDEO_EXTS.has(extension(video))) return t("auto_step_hint_burn_original");
       return fileName(video);
     }
     return "";
@@ -2445,7 +2445,7 @@ export function initLauncherPostprocess(launcherRuntime) {
     }
     if (stepId === "burn") {
       // 媒体文件不必预先填写：自动流程执行时直接使用转写的原始媒体；
-      // 原媒体是音频时后端按「绿幕视频」处理（见 postprocess_pipeline.py）。
+      // 仅对视频文件生效，音频可通过工具箱生成绿幕。
       return true;
     }
     return false;
@@ -2460,7 +2460,7 @@ export function initLauncherPostprocess(launcherRuntime) {
   }
 
   function renderBatchReviewHint() {
-    const reviewSrt = batchMode && $("autoPostprocessEnabled").checked && $("autoManualReview").checked && $("batchSrtOnly")?.checked;
+    const reviewSrt = batchMode && $("autoPostprocessEnabled").checked && $("autoManualReview").checked && !$("batchMosp").checked && $("batchSrt").checked;
     $("batchReviewSrtHint")?.classList.toggle("hidden", !reviewSrt);
   }
 
@@ -2497,7 +2497,10 @@ export function initLauncherPostprocess(launcherRuntime) {
       const status = $(`autoStep${stepId[0].toUpperCase()}${stepId.slice(1)}Status`);
       const row = document.querySelector(`[data-auto-step-row="${stepId}"]`);
       const enabled = Boolean(checkbox?.checked);
-      const available = !["match", "cleanup"].includes(stepId) || !batchMode;
+      const audioOnly = stepId === "burn" && !batchMode && $("mediaPath").value.trim()
+        && !VIDEO_EXTS.has(extension($("mediaPath").value.trim()));
+      const available = !audioOnly && (!["match", "cleanup"].includes(stepId) || !batchMode);
+      if (stepId === "burn") checkbox.disabled = Boolean(audioOnly);
       if (["match", "cleanup"].includes(stepId) && batchMode && checkbox) {
         checkbox.disabled = true;
       } else if (["match", "cleanup"].includes(stepId) && checkbox) {
@@ -4037,7 +4040,7 @@ export function initLauncherPostprocess(launcherRuntime) {
     $(id).addEventListener("input", () => { renderAutoPostprocessState(); maybeEnablePendingAutoStep(); persistAutoPlanSoon(); });
     $(id).addEventListener("change", () => { renderAutoPostprocessState(); maybeEnablePendingAutoStep(); persistAutoPlanSoon(); });
   });
-  $("batchSrtOnly")?.addEventListener("change", renderBatchReviewHint);
+  $("batchFormats")?.addEventListener("change", renderBatchReviewHint);
   $("autoPostprocessEnabled").addEventListener("change", () => {
     if ($("autoPostprocessEnabled").checked) setAutoStepsExpanded(true);
     renderAutoPostprocessState();

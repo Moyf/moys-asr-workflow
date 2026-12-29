@@ -155,6 +155,9 @@ def main() -> int:
         if not result.get("text"):
             print("错误: 未识别到任何内容", file=sys.stderr)
             return 2
+        from maw.transcript import capture_transcript
+
+        capture_transcript(result)
         sentences = result.get("sentences", [])
         split_mode = split_mode_for_text(
             str(result.get("text") or ""),

@@ -72,7 +72,9 @@ function initializeLauncherWorkflow() {
     updateElapsed();
     if (timer === null) timer = setInterval(updateElapsed, 1000);
     const { current, detail, local, frames, exact, frameState } = progress;
-    const label = key => stageLabel(key === "server" && local ? "local" : key);
+    const label = key => key === "write" && progress.srtOnly
+      ? t(progress.omitSrt ? "outputs_writing" : "batch_write_srt")
+      : stageLabel(key === "server" && local ? "local" : key);
     const steps = $("taskProgressSteps");
     const fragment = document.createDocumentFragment();
     function add(key, title, status) {
@@ -119,6 +121,8 @@ function initializeLauncherWorkflow() {
         progress.local = event.local;
         progress.align = event.align;
         progress.postprocess = event.postprocess;
+        progress.srtOnly = event.srtOnly;
+        progress.omitSrt = event.omitSrt;
         progress.frames = event.frames && VIDEO_EXTS.has(ext(taskMedia || ""));
         progress.exact = event.exact;
       }
@@ -171,10 +175,11 @@ function initializeLauncherWorkflow() {
     activeStep = "";
     artifacts.length = 0;
     state.result = null;
-    state.srtAuto = true;
-    state.testSuffixAdded = false;
+    state.outputFolderAuto = true;
+    state.outputName = "";
+    $("outputFolder").value = "";
     $("srtPath").value = "";
-    $("srtPath").placeholder = "";
+    $("outputFolder").placeholder = "";
     setError("srtPath", "");
     $("mediaCard").classList.remove("media-fields-visible");
     $("openFolder").classList.add("hidden");
@@ -197,7 +202,7 @@ function initializeLauncherWorkflow() {
     renderProgress();
     ($("start").disabled ? $("openMawe") : $("start")).focus({ preventScroll: true });
   });
-  const outputPath = () => lastResult?.srtPath || lastResult?.jsonPath || lastResult?.translatedSrtPath || lastResult?.videoPath;
+  const outputPath = () => lastResult?.srtPath || lastResult?.jsonPath || lastResult?.translatedSrtPath || lastResult?.videoPath || lastResult?.txtPath;
   async function openResultFolder(path) {
     if (!path || !taskMatchesSelection()) return;
     const result = lastResult;
@@ -273,9 +278,11 @@ function initializeLauncherWorkflow() {
     // 本地运行时 / 模型的瞬态（检查中、部分安装）不禁用开始：
     // validateLocal 会给出精确原因并定位设置项；这里只挡便宜的硬缺口。
     if (!missing && keyRequired && apiKeyFormatInvalid($("apiKey").value.trim())) missing = t("redesign_need_valid_key");
-    if (!missing && !$("srtPath").value.trim()) missing = t("redesign_need_output");
+    if (!missing && !selectedOutputPath()) missing = t("redesign_need_output");
     if (!missing && state.audioTrackCount === 0) missing = errText("audio_tracks_missing", "");
     if (isDeepSeekProvider()) missing = t("redesign_choose_asr_provider");
+    const outputError = refreshOutputs("single", state.running, !media || VIDEO_EXTS.has(ext(media)));
+    if (!missing) missing = outputError;
     $("start").disabled = state.running || Boolean(missing);
     const batchPage = launcherRuntime.getActivePage() === "batch";
     let readiness = missing || t("redesign_ready");
@@ -378,12 +385,12 @@ function initializeLauncherWorkflow() {
     const files = $("transcriptionResultFiles"); files.replaceChildren($("multiAsrDelivery"));
     const labels = multiRecognition.delivery(lastResult, phase);
     const reports = Object.keys(lastResult).filter(key => /^comparisonPath(?:[2-9])?$/.test(key)).sort();
-    ["jsonPath", "srtPath", "asrSmartPath", "asrReportPath", "translatedSrtPath", "videoPath", "rawPath", ...reports].forEach((key) => {
+    ["jsonPath", "srtPath", "asrSmartPath", "asrReportPath", "translatedSrtPath", "videoPath", "txtPath", "rawPath", ...reports].forEach((key) => {
       const path = lastResult[key]; if (!path) return;
       const button = document.createElement("button"); button.type = "button"; button.className = "inline-link result-file";
       // Keep the extension visible when output files share the same long stem.
       const name = baseName(path);
-      const type = labels[key] || t(key === "jsonPath" ? "asr_final_project" : key === "srtPath" ? "asr_final_srt" : "asr_result_other");
+      const type = labels[key] || t(key === "txtPath" ? "outputs_txt" : key === "videoPath" ? "outputs_video" : key === "jsonPath" ? "asr_final_project" : key === "srtPath" ? "asr_final_srt" : "asr_result_other");
       button.setAttribute("aria-label", type + " " + name);
       button.append(controls.icon("i-check"), controls.make("small", type));
       const dot = name.lastIndexOf(".");

@@ -593,7 +593,7 @@ for (const code of ['ocr_runtime_install_failed', 'ocr_runtime_cancelled']) {
     await mockLocalRuntimeBackend(page);
     await page.evaluate(() => { window.MAWLauncher.config.notifyOnComplete = true; });
     await page.evaluate(path => window.MAWLauncher.onBackendEvent({ type: 'dropMedia', path }), 'D:\\Demo\\clip.mp4');
-    await page.locator('#srtPath').fill('D:\\Demo\\clip.srt');
+    await page.locator('#outputFolder').fill('D:\\Demo');
     await page.locator('#asrConfigure').click();
     await page.locator('#apiKey').fill('sk-mock-key');
     await page.locator('#asrModelDone').click();
@@ -1391,6 +1391,11 @@ test('automatic subtitle burning follows the selected video', async ({ page }) =
 
   await expect(page.locator('#autoStepBurnStatus')).toHaveClass(/ready/);
   await expect(page.locator('#autoStepBurnHint')).toContainText('clip.mp4');
+  await page.locator('#postprocessSheetDone').click();
+  await expect(page.locator('#singleVideo')).toBeChecked();
+  await page.locator('#singleVideo').uncheck();
+  await expect(page.locator('#autoStepBurn')).not.toBeChecked();
+  await page.locator('#singleVideo').check();
   await expect(page.locator('#configureAutoBurn')).toBeVisible();
   await expect.poll(() => page.evaluate(() => (
     window.MAWLauncher.getAutoPostprocessPayload().steps.find((step) => step.id === 'burn')
@@ -1709,7 +1714,7 @@ test('single transcription notifications report completion and failure', async (
   });
 
   await page.evaluate(path => window.MAWLauncher.onBackendEvent({ type: 'dropMedia', path }), 'D:\\Demo\\clip.mp4');
-  await page.locator('#srtPath').fill('D:\\Demo\\clip.srt');
+  await page.locator('#outputFolder').fill('D:\\Demo');
   await page.locator('#asrConfigure').click();
   await page.locator('#apiKey').fill('sk-mock-key');
   await page.locator('#asrModelDone').click();
@@ -1819,7 +1824,7 @@ async function openManagedTranscription(page, predictDelivery = false) {
   }, { config: initial, predictDelivery });
   await gotoLauncher(page, { reload: true });
   await page.evaluate(() => window.MAWLauncher.onBackendEvent({ type: 'dropMedia', path: 'D:\\Demo\\one.wav' }));
-  await page.locator('#srtPath').fill('D:\\Demo\\one.srt');
+  await page.locator('#outputFolder').fill('D:\\Demo');
   await page.locator('#asrConfigure').click();
   await page.locator('#apiKey').fill('sk-mock-key');
   await page.locator('#asrModelDone').click();
@@ -1838,11 +1843,12 @@ test('generating again keeps sibling delivery folders and honours an edited outp
       });
     }, letter);
     await expect(page.locator('#srtPath')).toHaveValue('D:\\Demo\\one-MAW-' + letter.repeat(32) + '\\one.srt');
-    if (letter === 'e') await page.locator('#srtPath').fill('D:\\Demo\\edited.srt');
+    await expect(page.locator('#outputFolder')).toHaveValue('D:\\Demo');
+    if (letter === 'e') await page.locator('#outputFolder').fill('D:\\Edited');
     await page.locator('#start').click();
   }
   expect(await page.evaluate(() => window.__requestedOutputs)).toEqual([
-    'D:\\Demo\\one.srt', 'D:\\Demo\\one.srt', 'D:\\Demo\\edited.srt',
+    'D:\\Demo\\one.srt', 'D:\\Demo\\one.srt', 'D:\\Edited\\one.srt',
   ]);
 });
 
@@ -2041,7 +2047,7 @@ test('cancelling a transcription stays quiet', async ({ page }) => {
   });
 
   await page.evaluate(path => window.MAWLauncher.onBackendEvent({ type: 'dropMedia', path }), 'D:\\Demo\\cancelled.mp4');
-  await page.locator('#srtPath').fill('D:\\Demo\\cancelled.srt');
+  await page.locator('#outputFolder').fill('D:\\Demo');
   await page.locator('#asrConfigure').click();
   await page.locator('#apiKey').fill('sk-mock-key');
   await page.locator('#asrModelDone').click();
@@ -2288,7 +2294,7 @@ test('segmentation settings live under Processing and validation opens that tab'
   await page.locator('#navTranscribe').click();
 
   await page.evaluate(path => window.MAWLauncher.onBackendEvent({ type: 'dropMedia', path }), 'D:\\Demo\\clip.mp4');
-  await page.locator('#srtPath').fill('D:\\Demo\\clip.srt');
+  await page.locator('#outputFolder').fill('D:\\Demo');
   await page.locator('#asrConfigure').click();
   await page.locator('#apiKey').fill('sk-mock-key');
   await page.locator('#asrModelDone').click();
@@ -2307,7 +2313,7 @@ test('does not start local transcription while model status is still checking', 
   await expect(page.locator('#localModelSettingsEntry')).toBeVisible();
   await page.locator('#asrModelDone').click();
   await page.evaluate(path => window.MAWLauncher.onBackendEvent({ type: 'dropMedia', path }), 'D:\\Demo\\clip.mp4');
-  await page.locator('#srtPath').fill('D:\\Demo\\clip.local.srt');
+  await page.locator('#outputFolder').fill('D:\\Demo');
 
   await page.evaluate(() => {
     const config = window.MAWLauncher.config;

@@ -340,6 +340,9 @@ def main() -> int:
 
         print(f"[解析] 云端结果已返回，包含 {len(result.get('segments', []))} 个说话人分段。")
 
+        from maw.transcript import capture_transcript
+
+        capture_transcript(result)
         segments = [dict(segment) for segment in result["segments"]]
         if args.debug:
             print("\n--- debug ---")

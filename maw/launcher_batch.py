@@ -412,7 +412,7 @@ def _item_progress(
     if request.alignment_model:
         align = "after_write" if str(request.engine or "").strip().casefold() == "moss" else "before_cache"
     emit({**event, "stage": "prepare", "local": request.provider == "local", "align": align,
-          "srtOnly": request.srt_only, "postprocess": bool(request.postprocess_plan)})
+          "srtOnly": request.srt_only, "omitSrt": request.omit_srt, "postprocess": bool(request.postprocess_plan)})
     previous = "prepare"
 
     def report(line: str) -> None:

@@ -33,7 +33,7 @@ async function startBackgroundTask(method, payload) {
   }
   if (plan?.enabled && plan.manualReview) {
     const batch = method === "start_batch_transcription";
-    launcherRuntime.reviewWorkbench?.watch(batch ? "batch" : "single", true, batch && payload.settings?.batchSrtOnly ? "srt" : undefined);
+    launcherRuntime.reviewWorkbench?.watch(batch ? "batch" : "single", true, (payload.settings || payload).outputFormats?.includes("mosp") === false || payload.settings?.batchSrtOnly ? "srt" : undefined);
   }
   const result = await launcherRuntime.callBackend(method, payload);
   if (result?.code !== "background_billing_unknown") return result;

@@ -22,7 +22,7 @@ from contextlib import closing, contextmanager
 from contextvars import ContextVar
 from pathlib import Path
 
-from maw.task_publication import ARTIFACT_ROLES
+from maw.task_publication import ARTIFACT_ROLES, OUTPUT_FILES, _safe_name
 
 ID = re.compile(r"[0-9a-f]{32}")
 ACTIVE = ("queued", "running", "cancelling", "committing")
@@ -38,7 +38,7 @@ _PATHS = {"mediaPath", *ARTIFACT_ROLES,
           "sourceSrtPath", "outputPath", "publishPath", "workDirectory", "alignmentModelPath", "batchTarget"}
 _NUMBERS = {"index", "total", "done", "failed", "cancelled", "partial", "mediaSize", "mediaMtime", "nextStage"}
 _HASHES = {"mediaDigest", "planDigest", "sourceProjectDigest", "sourceSrtDigest", "receiptDigest"}
-_FLAGS = {"srtOnly", "partialResult", "batchItem", "pendingAlignment", "skippedBillingUnknown"}
+_FLAGS = {"omitSrt", "burnOutput", "srtOnly", "partialResult", "batchItem", "pendingAlignment", "skippedBillingUnknown"}
 
 
 class TaskBusy(RuntimeError):
@@ -69,6 +69,9 @@ def _metadata(data: Mapping[str, object] | None) -> dict[str, object]:
         elif field == "intermediateIds" and isinstance(value, list):
             # Opaque identities of generated files, never paths supplied for deletion.
             safe[field] = [item for item in value if isinstance(item, str) and re.fullmatch("[a-f0-9]{64}", item)]
+        elif field == "outputNames" and isinstance(value, dict):
+            safe[field] = {role: value[role] for role, suffix in OUTPUT_FILES.values()
+                           if _safe_name(value.get(role)) and value[role].endswith(suffix)}
         elif field == "artifactDigests" and isinstance(value, dict):
             safe[field] = {role: digest for role, digest in value.items() if role in ARTIFACT_ROLES
                            and isinstance(digest, str) and re.fullmatch("[a-f0-9]{64}", digest)}

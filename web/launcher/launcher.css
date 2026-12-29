@@ -870,19 +870,34 @@ body:not(.launcher-ready) .shell {
   white-space: normal;
 }
 #pageBatch .asr-pipeline { display: none; }
-#pageBatch .batch-srt-only {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 12px;
-  padding: 0;
-  margin: 14px 0 0;
-  height: auto;
-  border: 0;
-  white-space: normal;
+fieldset.output-formats { grid-column: 1/-1; min-width: 0; border: 0; padding: 0; margin: 0; }
+#pageBatch .output-formats { margin-top: 14px; }
+.output-formats legend { padding: 0; font-size: 14px; font-weight: 600; margin-bottom: 8px; }
+.output-formats > div { display: flex; flex-wrap: wrap; gap: 8px 18px; }
+.output-formats label { display: inline-flex; align-items: center; gap: 8px; min-height: 26px; cursor: pointer; font-size: 14px; }
+.output-formats label:has(input:disabled) { opacity: .55; cursor: default; }
+.output-formats input[type=checkbox] { flex: none; width: 16px; height: 16px; margin: 0; padding: 0; cursor: inherit; accent-color: var(--accent); }
+.output-formats p.hint { margin: 8px 0 0; }
+.output-formats [hidden] { display: none; }
+.output-names-actions { display: flex; align-items: center; margin-left: auto; gap: 12px; }
+.output-names-actions .names-reset { color: var(--text-muted); }
+.output-formats .names-toggle { display: inline-flex; align-items: center; gap: 8px; }
+.names-toggle::after { content: ""; width: 6px; height: 6px; border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: translateY(-2px) rotate(45deg); }
+.names-toggle[aria-expanded=true]::after { transform: translateY(2px) rotate(225deg); }
+.names-toggle.has-edits::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+.output-names { margin-top: 10px; }
+.output-names-grid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 8px 12px; }
+.output-names-grid label { min-width: 0; color: var(--text-muted); cursor: text; }
+.output-names-grid input { min-width: 0; font-size: 13px; }
+.output-names-grid input[aria-invalid=true] { border-color: var(--red); }
+.output-names-grid span { font: 13px ui-monospace, "Cascadia Mono", Consolas, monospace; }
+.output-names > .hint { display: block; margin-top: 8px; }
+@media (max-width: 540px) {
+  .output-names-grid { column-gap: 8px; }
+  .output-names-grid label { gap: 4px; }
+  .output-names-grid input { padding-inline: 6px; }
+  .output-names-grid span { font-size: 12px; }
 }
-.batch-srt-only strong { font-size: 14px; font-weight: 600; color: var(--text-primary); }
-.batch-srt-only small { display: block; font-size: 13px; font-weight: 400; color: var(--text-muted); }
 #batchManuscriptNotice {
   display: flex;
   align-items: center;

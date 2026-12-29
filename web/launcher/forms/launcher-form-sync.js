@@ -20,11 +20,11 @@ function refillSelectLabels() {
   renderProviderNote(current);
   renderModelNote();
 }
-function setError(field, message) { const input = $(field); const hint = $(`${field}Error`); if (input) input.classList.toggle("invalid", Boolean(message)); if (hint) { renderMessage(hint, message); hint.classList.toggle("visible", Boolean(message)); launcherRuntime?.revealFeedback?.(hint, message); } }
+function setError(field, message) { const input = $(field === "srtPath" ? "outputFolder" : field); const hint = $(`${field}Error`); if (input) input.classList.toggle("invalid", Boolean(message)); if (hint) { renderMessage(hint, message); hint.classList.toggle("visible", Boolean(message)); launcherRuntime?.revealFeedback?.(hint, message); } }
 function setOutputNotice(message) { const notice = $("srtPathNotice"); if (!notice) return; renderMessage(notice, message); notice.classList.toggle("hidden", !message); }
 function mediaDropError() { const separator = state.lang !== "en" ? "、" : ", "; return t("drop_reject_media").replace("{extensions}", Array.from(MEDIA_EXTS).join(separator)); }
  function clearErrors() { ["mediaPath", "srtPath", "apiKey", "openaiBaseUrl", "openaiModel", "openaiPrompt", "openaiKeywords", "mossKeyterms", "workspaceId", "localModelPath", "localModelCachePath", "recognitionAlignmentModel", "maxLen", "minLen", "maxWords", "minWords", "gapSplit", "qwenAudioContext", "qwenAudioHotwords", "qwenAudioHotwordsFile", "sonioxContextGeneral", "sonioxContextText", "sonioxContextTerms", "sonioxContextTranslationTerms", "jsonPath", "serverMediaPath", "port", "ffmpegPath", "stickerDir", "toolboxUtilityMediaPath", "toolboxBurnSubtitlePath", "toolboxBurnCrf", "toolboxAudioTrack", "toolboxAlignmentProjectPath", "toolboxAlignmentScriptPath"].forEach((field) => setError(field, "")); hideErrorNotice(); }
- function formPayload() { const modelId = $("model").value; const openaiModel = isOpenAiProvider() ? (isCustomOpenAiModel() ? $("openaiModel").value.trim() : modelId) : ""; const mediaPath = $("mediaPath").value.trim(); return { providerId: $("provider").value, modelId, mediaPath, audioTrack: getAudioTrackForMedia(mediaPath), audioTrackCount: getAudioTrackCountForMedia(mediaPath), defaultAudioTrack: getDefaultAudioTrackForMedia(mediaPath), srtPath: $("srtPath").value.trim(), apiKey: $("apiKey").value.trim(), openaiBaseUrl: $("openaiBaseUrl").value.trim(), openaiModel, openaiPrompt: $("openaiPrompt").value.trim(), openaiKeywords: $("openaiKeywords").value.trim(), mossKeyterms: $("mossKeyterms").value.trim(), region: $("region").value, workspaceId: $("workspaceId").value.trim(), localModelPath: isLocalProvider() ? state.localModelPaths[modelId] || "" : "", alignmentModel: isLocalProvider() ? $("recognitionAlignmentModel").value : "", alignmentModelPath: "", device: $("localDevice").value, fireredPunc: isFireRedModel() ? $("fireRedPunc").value : "ct-punc", language: languageValue(), lengthLimit: $("lengthLimit")?.value.trim() || "", maxLen: $("maxLen").value.trim(), minLen: $("minLen").value.trim(), maxWords: $("maxWords").value.trim(), minWords: $("minWords").value.trim(), gapSplit: $("gapSplit").value.trim(), qwenAudioContext: $("qwenAudioContext").value.trim(), qwenAudioHotwordsMode: $("qwenAudioHotwordsMode").value, qwenAudioHotwords: $("qwenAudioHotwords").value.trim(), qwenAudioHotwordsFile: $("qwenAudioHotwordsFile").value.trim(), qwenAudioHotwordWeight: $("qwenAudioHotwordWeight").value, qwenKeepDialect: $("qwenAudioKeepDialect").checked, sonioxContextGeneral: $("sonioxContextGeneral").value.trim(), sonioxContextText: $("sonioxContextText").value.trim(), sonioxContextTerms: $("sonioxContextTerms").value.trim(), sonioxContextTranslationTerms: $("sonioxContextTranslationTerms").value.trim(), testRun: $("testRun").checked, debugRaw: $("debugRaw").checked, speakerColors: Boolean(selectedModel().supportsSpeaker && $("speakerColors").checked), generateSpectral: $("generateSpectral").checked, generateKeyframes: $("generateKeyframes").checked, generateThumbnails: $("generateThumbnails").checked, generateHtml: $("generateHtml").checked, autoPostprocess: launcherRuntime?.getAutoPostprocessPayload?.() || null, ...languagePayload() }; }
+ function formPayload() { const modelId = $("model").value; const openaiModel = isOpenAiProvider() ? (isCustomOpenAiModel() ? $("openaiModel").value.trim() : modelId) : ""; const mediaPath = $("mediaPath").value.trim(); return { providerId: $("provider").value, modelId, mediaPath, audioTrack: getAudioTrackForMedia(mediaPath), audioTrackCount: getAudioTrackCountForMedia(mediaPath), defaultAudioTrack: getDefaultAudioTrackForMedia(mediaPath), srtPath: selectedOutputPath(), apiKey: $("apiKey").value.trim(), openaiBaseUrl: $("openaiBaseUrl").value.trim(), openaiModel, openaiPrompt: $("openaiPrompt").value.trim(), openaiKeywords: $("openaiKeywords").value.trim(), mossKeyterms: $("mossKeyterms").value.trim(), region: $("region").value, workspaceId: $("workspaceId").value.trim(), localModelPath: isLocalProvider() ? state.localModelPaths[modelId] || "" : "", alignmentModel: isLocalProvider() ? $("recognitionAlignmentModel").value : "", alignmentModelPath: "", device: $("localDevice").value, fireredPunc: isFireRedModel() ? $("fireRedPunc").value : "ct-punc", language: languageValue(), lengthLimit: $("lengthLimit")?.value.trim() || "", maxLen: $("maxLen").value.trim(), minLen: $("minLen").value.trim(), maxWords: $("maxWords").value.trim(), minWords: $("minWords").value.trim(), gapSplit: $("gapSplit").value.trim(), qwenAudioContext: $("qwenAudioContext").value.trim(), qwenAudioHotwordsMode: $("qwenAudioHotwordsMode").value, qwenAudioHotwords: $("qwenAudioHotwords").value.trim(), qwenAudioHotwordsFile: $("qwenAudioHotwordsFile").value.trim(), qwenAudioHotwordWeight: $("qwenAudioHotwordWeight").value, qwenKeepDialect: $("qwenAudioKeepDialect").checked, sonioxContextGeneral: $("sonioxContextGeneral").value.trim(), sonioxContextText: $("sonioxContextText").value.trim(), sonioxContextTerms: $("sonioxContextTerms").value.trim(), sonioxContextTranslationTerms: $("sonioxContextTranslationTerms").value.trim(), testRun: $("testRun").checked, debugRaw: $("debugRaw").checked, speakerColors: Boolean(selectedModel().supportsSpeaker && $("speakerColors").checked), generateSpectral: $("generateSpectral").checked, generateKeyframes: $("generateKeyframes").checked, generateThumbnails: $("generateThumbnails").checked, generateHtml: $("generateHtml").checked, autoPostprocess: launcherRuntime?.getAutoPostprocessPayload?.() || null, ...languagePayload() }; }
 function serverPayload() { return { jsonPath: $("jsonPath").value.trim(), mediaPath: $("serverMediaPath").value.trim(), rememberMedia: $("serverRememberMedia").checked, port: $("port").value || "8350", ...languagePayload() }; }
 function renderServerButton() {
   const button = $("openMawe");
@@ -140,3 +140,154 @@ function setHotwordsMode(mode) { $("qwenAudioHotwordsMode").value = mode; syncQw
 function clearDropState() { dragState.depth = 0; state.dropTarget = ""; setDropHighlight(false); ["mediaPath", "qwenAudioHotwords", "qwenAudioHotwordsFile", "jsonPath", "serverMediaPath", "localModelCachePath", "localModelPath", "localRuntimePath", "ocrRuntimePath", "ffmpegPath", "stickerDir", "toolboxInputDropZone", "toolboxUtilityMediaDropZone", "toolboxTimestampMediaDropZone", "toolboxTimestampScriptDropZone", "toolboxBurnSubtitleDropZone", "toolboxFfconcatDropZone", "toolboxAlignmentProjectDropZone", "toolboxAlignmentScriptDropZone", "ocrVideoPathField", "postprocessScriptPath"].forEach((id) => $(id)?.classList.remove("drag-over")); }
 function setQwenAudioHotwordsFile(path) { if (ext(path) !== ".txt") { setError("qwenAudioHotwordsFile", errText("hotwords_file_missing", "")); return false; } $("qwenAudioHotwordsFile").value = path; setHotwordsMode("file"); setError("qwenAudioHotwordsFile", ""); return true; }
 async function loadHotwordFile(path, appendToText = false) { if (ext(path) !== ".txt") { setError("qwenAudioHotwordsFile", errText("hotwords_file_missing", "")); clearDropState(); return; } const result = await bridge("read_hotword_file", { path }); if (!result.ok) { applyErrorResult(result, false); clearDropState(); return; } if (appendToText) { const incoming = String(result.text || "").trim(); if (incoming) { const current = $("qwenAudioHotwords").value.trimEnd(); $("qwenAudioHotwords").value = current ? `${current}\n${incoming}` : incoming; } setHotwordsMode("text"); renderHotwordWarnings($("qwenAudioHotwords").value); setStatus(t("qwen_audio_hotwords_loaded")); } else { setQwenAudioHotwordsFile(result.path || path); renderHotwordWarnings(String(result.text || ""), Number($("qwenAudioHotwordWeight").value), true); } clearDropState(); }
+
+// The toolbox follows delivered files. New jobs always start in the chosen parent folder.
+function outputDirectory(path) {
+  const separator = Math.max(path.lastIndexOf("/"), path.lastIndexOf("\\"));
+  if (separator < 0) return path ? "." : "";
+  const root = separator === 0 || (separator === 2 && path[1] === ":");
+  return path.slice(0, separator + (root ? 1 : 0));
+}
+
+function selectedOutputPath() {
+  const folder = $("outputFolder").value.trim();
+  if (!folder || !state.outputName) return "";
+  if (folder === ".") return state.outputName;
+  const sep = /[\\/]$/u.test(folder) ? "" : folder.includes("\\") || /^[a-z]:$/iu.test(folder) ? "\\" : "/";
+  return folder + sep + state.outputName;
+}
+
+function selectedOutputs(mode) {
+  return Array.from($(mode + "Formats").querySelectorAll("input:checked"))
+    .filter(input => !input.disabled).map(input => input.value);
+}
+
+const outputSuffixes = { mosp: ".mosp", srt: ".srt", video: ".mp4", txt: ".txt" };
+
+function initOutputNames(mode) {
+  const panel = $(mode + "Names");
+  const toggle = $(mode + "NamesToggle");
+  const grid = panel.querySelector(".output-names-grid");
+  for (const [format, suffix] of Object.entries(outputSuffixes)) {
+    const label = document.createElement("label");
+    const input = document.createElement("input");
+    input.type = "text";
+    input.autocomplete = "off";
+    input.spellcheck = false;
+    input.dataset.format = format;
+    input.id = mode + "Name-" + format;
+    const extension = document.createElement("span");
+    extension.textContent = suffix;
+    label.append(input, extension);
+    grid.append(label);
+    input.addEventListener("input", () => {
+      input.dataset.edited = String(input.value !== input.defaultValue);
+      launcherWorkflow.refresh();
+    });
+    input.addEventListener("blur", () => {
+      if (input.dataset.edited !== "true") return;
+      const value = input.value.trim();
+      input.value = value.toLowerCase().endsWith(suffix) ? value.slice(0, -suffix.length).trim() : value;
+      input.dataset.edited = String(input.value !== input.defaultValue);
+      launcherWorkflow.refresh();
+    });
+  }
+  toggle.addEventListener("click", () => {
+    panel.hidden = !panel.hidden;
+    toggle.setAttribute("aria-expanded", String(!panel.hidden));
+    launcherWorkflow.refresh();
+  });
+  $(mode + "Formats").querySelector(".names-reset").addEventListener("click", () => {
+    for (const input of grid.querySelectorAll("input")) input.dataset.edited = "false";
+    launcherWorkflow.refresh();
+    grid.querySelector("label:not([hidden]) input")?.focus();
+  });
+}
+
+function refreshOutputNames(mode, formats) {
+  const panel = $(mode + "Names");
+  const toggle = $(mode + "NamesToggle");
+  const batch = mode === "batch";
+  const media = $("mediaPath").value.trim();
+  const stem = batch ? "{name}" : state.outputStem;
+  const changedMedia = !batch && panel.dataset.media !== media;
+  if (!batch) panel.dataset.media = media;
+  toggle.disabled = !formats.length;
+  if (!formats.length || changedMedia) {
+    toggle.setAttribute("aria-expanded", "false");
+    panel.hidden = true;
+  }
+  let edited = false;
+  let invalid = false;
+  for (const input of panel.querySelectorAll("input")) {
+    const key = input.dataset.format;
+    const selected = formats.includes(key);
+    input.parentElement.hidden = !selected;
+    input.setAttribute("aria-label", t("outputs_" + key) + " " + outputSuffixes[key]);
+    const preset = (stem || "") + (key === "video" ? ".rendered" : "");
+    if (changedMedia) input.dataset.edited = "false";
+    if (input.defaultValue !== preset) input.defaultValue = preset;
+    const custom = input.dataset.edited === "true";
+    if (!custom && input.value !== preset) input.value = preset;
+    const name = input.value.trim();
+    const bad = selected && custom && (!name || /[\\/:*?"<>|\x00-\x1f]|^\.|\.$/u.test(name)
+      || /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/iu.test(name)
+      || Array.from(name + outputSuffixes[key]).length > 160);
+    input.setAttribute("aria-invalid", String(bad));
+    if (bad) invalid = true;
+    if (selected && custom) edited = true;
+  }
+  $(mode + "Formats").querySelector(".names-reset").hidden = !edited || panel.hidden;
+  toggle.classList.toggle("has-edits", edited);
+  return invalid ? t("outputs_invalid_name") : "";
+}
+
+function refreshOutputs(mode, locked, video, mixed = false) {
+  const group = $(mode + "Formats");
+  group.disabled = locked;
+  const burn = $(mode + "Video");
+  const automatic = $("autoPostprocessEnabled").checked && $("autoStepBurn").checked;
+  if (burn.dataset.automatic !== String(automatic)) {
+    burn.dataset.automatic = String(automatic);
+    burn.dataset.wanted = String(automatic);
+    burn.checked = automatic;
+  }
+  if (!burn.disabled) burn.dataset.wanted = String(burn.checked);
+  burn.disabled = !video;
+  burn.checked = video && burn.dataset.wanted === "true";
+  const formats = selectedOutputs(mode);
+  const mixedBurn = mixed && formats.includes("video");
+  const nameError = refreshOutputNames(mode, formats);
+  const error = !formats.length ? t("outputs_empty") : mixedBurn && formats.length === 1 ? t("outputs_mixed_hint") : nameError;
+  const hint = group.querySelector("p");
+  hint.textContent = error || [
+    formats.includes("video") ? t(mixedBurn ? "outputs_mixed_hint" : "outputs_video_hint") : "",
+    formats.includes("txt") ? t("outputs_text_hint") : "",
+  ].filter(Boolean).join(" ");
+  hint.hidden = !hint.textContent;
+  hint.classList.toggle("warn", Boolean(error));
+  return error;
+}
+
+function applyOutputs(payload, mode) {
+  const formats = selectedOutputs(mode);
+  payload.outputFormats = formats;
+  const names = {};
+  for (const key of formats) {
+    const field = $(mode + "Name-" + key);
+    if (field.dataset.edited === "true") names[key] = field.value.trim();
+  }
+  if (Object.keys(names).length) payload.outputNames = names;
+  if (!formats.includes("mosp")) {
+    payload.generateKeyframes = payload.generateThumbnails = payload.generateSpectral = false;
+  }
+  const plan = payload.autoPostprocess;
+  if (plan?.enabled) {
+    for (const step of plan.steps) {
+      if (step.id === "burn") step.enabled = formats.includes("video");
+      if (formats.length === 1 && formats[0] === "txt" && step.id !== "replace") step.enabled = false;
+    }
+    if (!plan.steps.some(step => step.enabled)) plan.enabled = false;
+    if (formats.length === 1 && formats[0] === "txt") plan.manualReview = plan.reviewBold = false;
+  }
+}
