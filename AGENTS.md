@@ -16,6 +16,7 @@
 | 找功能源码与首批测试 | [代码入口](docs/engineering/DEVELOPMENT.md#代码入口)中与操作对应的行。 |
 | 修改指南或官网文档 | [文档约定与提交验证](docs/README.md#提交与验证) |
 | 预览 PR 跟踪和归档 | [只读 PR 跟踪工具](.agents/skills/pr-tracker/SKILL.md)；编辑看板和合并 PR 分别授权。 |
+| 记录需求未指定的设计取舍、复核过度设计 | [设计取舍技能](.agents/skills/maw-design-decisions/SKILL.md) |
 | 准备 PR 自审 | [PR 自审](docs/engineering/DEVELOPMENT.md#pr-自审)，核对完整待交付范围并报告结果。 |
 
 - 从本次任务对应的章节开始。涉及新的数据、构建或发布边界时补读对应约定。其他专题查[文档索引](docs/INDEX.md)，接续已有任务按需查 [CURRENT](docs/logs/CURRENT.md) 和相关日志。
