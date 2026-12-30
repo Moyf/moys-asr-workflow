@@ -119,6 +119,7 @@ datas = [
     (str(ROOT / "maw" / "asr" / "common.py"), "local-runtime/maw/asr"),
     (str(ROOT / "maw" / "asr" / "segmentation.py"), "local-runtime/maw/asr"),
     (str(ROOT / "maw" / "asr" / "local.py"), "local-runtime/maw/asr"),
+    (str(ROOT / "maw" / "transcript.py"), "local-runtime/maw"),
     (str(ROOT / "edit.py"), "local-runtime"),
     (str(ROOT / "maw" / "waveform.py"), "local-runtime/maw"),
     (str(ROOT / "maw" / "quapeaks.py"), "local-runtime/maw"),

@@ -85,19 +85,3 @@ def capture_transcript(result: dict | LocalTranscription) -> None:
         source = result.text
     with (Path(stage) / name).open("x", encoding="utf-8", newline="\n") as stream:
         stream.write(format_transcript(rows, source))
-
-
-def apply_fixed_edits(path: Path, plan: dict) -> None:
-    from maw.postprocess_pipeline import enabled_steps
-    from maw.text_conversion import apply_text_conversion, normalize_text_conversion_mode
-
-    for step in enabled_steps(plan):
-        if step["id"] != "replace":
-            continue
-        text = path.read_text(encoding="utf-8")
-        for entry in step["replacements"]:
-            if entry["source"]:
-                text = text.replace(entry["source"], entry["target"])
-        holder = {"text": text}
-        apply_text_conversion([holder], normalize_text_conversion_mode(step["conversion"]))
-        path.write_text(holder["text"], encoding="utf-8", newline="\n")

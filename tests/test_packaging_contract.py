@@ -634,6 +634,7 @@ class PackagingContractTests(CompactContainerAssertions, unittest.TestCase):
         self.assertNotIn("edit", graph)
         self.assertNotIn("maw.asr.qwen", graph)
         self.assertNotIn("maw.asr.openai", graph)
+        self.assertNotIn("maw.postprocess_pipeline", graph)
         self.assertIn("maw.asr.common", graph)
 
     def test_rust_quapeaks_kernel_is_imported_only_at_the_call_site(self) -> None:

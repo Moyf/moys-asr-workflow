@@ -47,6 +47,23 @@ def may_bill(request: TranscriptionRequest) -> bool:
     )
 
 
+def _apply_transcript_edits(path: Path, plan: dict) -> None:
+    """Run fixed edits in the Launcher so local ASR only needs transcript capture."""
+    from maw.postprocess_pipeline import enabled_steps
+    from maw.text_conversion import apply_text_conversion, normalize_text_conversion_mode
+
+    for step in enabled_steps(plan):
+        if step["id"] != "replace":
+            continue
+        text = path.read_text(encoding="utf-8")
+        for entry in step["replacements"]:
+            if entry["source"]:
+                text = text.replace(entry["source"], entry["target"])
+        holder = {"text": text}
+        apply_text_conversion([holder], normalize_text_conversion_mode(step["conversion"]))
+        path.write_text(holder["text"], encoding="utf-8", newline="\n")
+
+
 def plan_digest(plan: Mapping[str, object]) -> str:
     from maw.postprocess_pipeline import normalize_plan
 
@@ -151,13 +168,11 @@ class ManagedOutput:
             raise TranscriptionCancelledError
         result = transcribe(self.staged_request(request), cancel_event=self.task.cancel, managed_workspace=self.work, **kwargs)
         if request.transcript:
-            from maw.transcript import apply_fixed_edits
-
             transcript = (result.variants or {}).get("txtPath")
             if transcript is None:
                 raise ValueError("TXT 文稿未生成")
             self._owned_file(transcript)
-            apply_fixed_edits(transcript, request.transcript_edits or {})
+            _apply_transcript_edits(transcript, request.transcript_edits or {})
         checkpoint = replace(self, raw=result.raw_path, incomplete=result.incomplete)
         checkpoint.save_recognition(result)
         return checkpoint, result
