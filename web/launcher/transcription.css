@@ -192,24 +192,38 @@
 }
 .multi-asr-header {padding-bottom:12px}
 .multi-asr-header label {margin:0;font:inherit;cursor:pointer}
-#multiAsrOptions:not([hidden]), #multiAsrSources {
-  display:grid;gap:12px;min-width:0;
-}
+#multiAsrOptions:not([hidden]) {display:grid;gap:12px;min-width:0}
 #multiAsrOptions {border:0;margin:0 0 14px;padding:0}
 #multiAsrOptions legend {position:absolute;clip-path:inset(100%);width:1px;height:1px;overflow:hidden}
 #multiAsrOptions :is(p,label,select,textarea,button) {margin:0;min-width:0}
 #multiAsrOptions .hint {line-height:1.55}
 #multiAsrOptions .multi-asr-field {display:grid;grid-template-columns:96px minmax(0,1fr);align-items:center;gap:8px 16px}
-#multiAsrSources .multi-asr-field {grid-template-columns:96px minmax(0,1fr) auto}
-#multiAsrSources strong {overflow-wrap:anywhere}
+#multiAsrSources {
+  display:grid;grid-template-columns:100px minmax(0,1fr) minmax(0,2.1fr) auto;
+  align-items:center;gap:10px 12px;min-width:0;font-size:14px;
+}
+.multi-asr-columns,.multi-asr-source {display:contents}
+.multi-asr-columns {color:var(--text-secondary);font-size:13px}
+.multi-asr-columns span:first-child {grid-column:2}
+.multi-asr-source span {grid-column:1}
+#multiAsrSources strong {font-weight:550;overflow-wrap:anywhere}
+#multiAsrSources select {text-overflow:ellipsis}
 #multiAsrOptions textarea {resize:vertical;min-height:54px}
 #multiAsrOptions button {justify-self:start}
 #multiAsrWarning:empty {display:none}
 #multiAsrWarning {color:var(--accent)}
 #multiAsrDelivery:not([hidden]) {margin:0;color:var(--text-secondary);font-size:13px;line-height:1.55}
-@media (max-width:520px) {
-  #multiAsrOptions .multi-asr-field, #multiAsrSources .multi-asr-field {grid-template-columns:minmax(0,1fr) auto}
-  #multiAsrOptions .multi-asr-field > label {grid-column:1/-1}
+@container (max-width:580px) {
+  #multiAsrSources {grid-template-columns:64px minmax(0,1fr) minmax(0,1.8fr) auto;column-gap:8px}
+  #multiAsrOptions .multi-asr-field {grid-template-columns:64px minmax(0,1fr);column-gap:8px}
+}
+@container (max-width:440px) {
+  #multiAsrSources,#multiAsrOptions .multi-asr-field {grid-template-columns:minmax(0,1fr)}
+  .multi-asr-columns {display:none}
+  .multi-asr-source {display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:center}
+  .multi-asr-source :is(select,strong) {grid-column:1/-1}
+  .multi-asr-source button {grid-area:1/2}
+  .multi-asr-source + .multi-asr-source {border-top:1px solid var(--border-subtle);padding-top:10px}
 }
 #recognitionCard :is(.recognition-summary-row,.asr-task-row)>strong {font-weight:600}
 .asr-task-overview {display:flex;flex-wrap:wrap;gap:2px 12px;color:var(--text-muted);font-size:13px}
@@ -295,6 +309,16 @@
 #asrSaveDialog h2 {margin:0 0 8px;font-size:16px}
 #asrSaveDialog label {display:grid;gap:6px;font-size:13px;margin-top:16px}
 #asrSaveDialog footer {display:flex;justify-content:flex-end;gap:8px;margin-top:18px}
+#asrModelSheet [data-global-words] {margin:10px 0 4px;justify-self:start}
+#globalWordsDialog[open] {display:grid;gap:14px;max-height:90vh;overflow:auto}
+#globalWordsDialog :is(h2,p) {margin:0}
+#globalWordsDialog h2 {font-size:17px}
+#globalWordsDialog .hint {line-height:1.6}
+#globalWordsDialog textarea {min-width:0;height:clamp(100px,25vh,180px);resize:vertical;line-height:1.6}
+#globalWordsAdd {justify-self:start}
+#globalWordsStatus:empty {display:none}
+#globalWordsStatus {color:var(--accent)}
+#globalWordsDialog footer {display:flex;justify-content:flex-end;flex-wrap:wrap;gap:10px}
 @container (max-width:479px){
   #recognitionCard :is(.recognition-summary-row,.asr-task-row) {grid-template-columns:minmax(0,1fr) auto;column-gap:8px}
   #recognitionCard #recognitionSummary,.asr-task-overview {grid-row:2;grid-column:1/-1}

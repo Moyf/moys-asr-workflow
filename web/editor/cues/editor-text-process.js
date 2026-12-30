@@ -612,8 +612,9 @@ export function initMaweTextProcess() {
       && prefilledStep.enabled === undefined;
   }
 
-  /** @param {{replaceSelection?: number[]}} [options] */
-  async function openTextProcessModal({ replaceSelection } = {}) {
+  /** @param {{replaceSelection?: number[], replacementDraft?: {find: string, replacement: string}}} [options] */
+  async function openTextProcessModal({ replaceSelection, replacementDraft } = {}) {
+    if (replacementDraft && modal.classList.contains('show')) return;
     if (!AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments.length && !MaweMultiSubtitleCore.getActiveExtensionTrack()?.segments?.length) {
       MaweHint.flashHint('当前没有可处理的字幕', 'invalid');
       return;
@@ -628,11 +629,16 @@ export function initMaweTextProcess() {
     reading = true;
     modal.classList.add('show');
     if (!writing) showStorageStatus('正在加载…', 'pending');
-    if (replaceSelection) {
+    if (replaceSelection || replacementDraft) {
       selectedPreset = '';
       steps = [createStep('replace')];
+      if (replacementDraft) {
+        steps[0].find = replacementDraft.find;
+        steps[0].replacement = replacementDraft.replacement;
+        steps[0].caseSensitive = true;
+      }
       stepType.value = 'replace';
-      setPresetScope('selected');
+      setPresetScope(replaceSelection ? 'selected' : 'all');
       renderPresets();
       renderSteps();
       /** @type {HTMLElement} */ (stepList.querySelector('.processing-replace-fields input'))?.focus();
@@ -654,7 +660,7 @@ export function initMaweTextProcess() {
     // 不重建已获焦的文本框：输入法组字可能还没有触发 input。
     const focused = document.activeElement;
     const editingText = focused?.matches('input[type="text"]') && stepList.contains(focused);
-    if (!replaceSelection && !editingText && fingerprint() === initial) loadDefault({ preserveScope: selectedOnly.checked !== initialScope });
+    if (!replaceSelection && !replacementDraft && !editingText && fingerprint() === initial) loadDefault({ preserveScope: selectedOnly.checked !== initialScope });
     else {
       // 比较刷新前后已规范化的预设步骤，而不是把用户正在编辑的草稿拿来比较。
       const previous = presetsBeforeRefresh.find(({ id }) => id === selectedPreset);

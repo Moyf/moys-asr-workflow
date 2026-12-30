@@ -12,7 +12,7 @@ _PRIVATE = re.compile(
 )
 
 
-def validate_requirements(value: object) -> str:
-    if not isinstance(value, str) or len(value) > 2000 or "\x00" in value or _PRIVATE.search(value):
+def validate_requirements(value: object, *, limit: int = 2000) -> str:
+    if not isinstance(value, str) or len(value) > limit or "\x00" in value or _PRIVATE.search(value):
         raise ValueError("Workflow requirements contain invalid or private data")
     return value

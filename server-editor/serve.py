@@ -291,7 +291,7 @@ class RecentProject:
 WEBVIEW_PREFERENCE_KEYS = frozenset({
     "mawe.language", "moy.asr.editor.settings.v1", "moy.asr.editor.shortcuts.v1",
     "mawe-command-palette-recents", "moy.asr.editor.ai.prompts.v1",
-    "mawe.ai.assistant.mode", "mawe.ai.review.internal", "mawe.ai.review.external", "mawe.burnVideoEncoding",
+    "mawe.ai.assistant.mode", "mawe.ai.personal", "mawe.ai.review.internal", "mawe.ai.review.external", "mawe.burnVideoEncoding",
     "moy.asr.editor.sticker-root.v1", "mawe-filmstrip-mode", "mawe-filmstrip-decode",
     "moy.asr.waveform.settings.v1", "mawe.waveform.dragMode.v1",
     "moy.asr.editor.settings.window.v1", "moy.asr.editor.settings.window_size.v1",
@@ -5708,7 +5708,9 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
         from maw.editor_assistant import library_request
 
         try:
-            request = self.read_json_request(max_bytes=32 * 1024)
+            # The shared hotword list accepts 20,000 characters, including
+            # multibyte UTF-8 and JSON escapes. Each action validates its own fields.
+            request = self.read_json_request(max_bytes=128 * 1024)
             self._check_request_token(request)
             action, payload = request.get("action"), request.get("payload", {})
             if not isinstance(action, str) or not isinstance(payload, dict):

@@ -1272,6 +1272,9 @@ dialog .dialog-heading > h3 { margin: 0; overflow-wrap: anywhere; }
   .speech-range-form :is([hidden], p:empty) { display: none; }
   .speech-range-times { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
   #speech-range-status { color: var(--accent); }
+  #speech-range-terms-field:not([hidden]) { display: grid; gap: 8px; }
+  #speech-range-import { justify-self: start; color: var(--accent); background: transparent; border: none; cursor: pointer; padding: 4px 0; }
+  #speech-range-import:hover { text-decoration: underline; }
   .waveform-toolbar-controls::-webkit-scrollbar { display: none; }
   .waveform-toolbar-controls > * { flex: 0 0 auto; }
   .waveform-toolbar-controls button { white-space: nowrap; }
@@ -5680,7 +5683,12 @@ dialog .dialog-heading > h3 { margin: 0; overflow-wrap: anywhere; }
   }
   #moy-bubbles:has(#ai-preview-entry:not([hidden])) #ai-task-progress.is-complete { display: none; }
   #moy-assistant {
-    flex: none; padding: 2px; border: 0; border-radius: 50%; background: transparent;
+    position: relative; flex: none; padding: 2px; border: 0; border-radius: 50%; background: transparent;
+  }
+  #moy-pending-count:not([hidden]) {
+    position: absolute; right: 0; top: 0; line-height: 18px; min-width: 18px; padding-inline: 2px;
+    font-size: 12px; font-weight: 600; color: var(--accent-active-fg); background: var(--accent);
+    border: 2px solid var(--bg-overlay); border-radius: 14px; box-sizing: border-box; text-align: center;
   }
   #moy-assistant img {
     display: block; width: var(--moy-size); height: var(--moy-size); object-fit: contain;
@@ -5729,6 +5737,42 @@ dialog .dialog-heading > h3 { margin: 0; overflow-wrap: anywhere; }
     }
   }
   #moy-dialog [hidden] { display: none; }
+  #learning-dialog {
+    gap: 12px; width: min(540px, 92vw); min-width: 0; box-sizing: border-box; overflow: auto; color: var(--text-primary);
+  }
+  #learning-dialog :is(.dialog-heading, h3, label, p, .actions) { margin: 0; }
+  #learning-dialog p { font-size: 13px; line-height: 1.5; color: var(--text-secondary); overflow-wrap: anywhere; }
+  #learning-dialog p:empty { display: none; }
+  #learning-dialog label, .learning-toolbar { display: flex; align-items: center; gap: 8px; font-size: 13px; }
+  #learning-dialog label { cursor: pointer; color: var(--text-primary); overflow-wrap: anywhere; }
+  .learning-toolbar { justify-content: space-between; flex-wrap: wrap; }
+  #learning-list { display: grid; min-height: 100px; max-height: 40vh; overflow: auto; padding-right: 4px; }
+  .learning-row { display: grid; grid-template-columns: minmax(104px, 1fr) minmax(0, 2fr); gap: 10px; padding: 12px 0; border-block-start: 1px solid var(--border); }
+  .learning-row label { grid-column: 1/-1; }
+  #learning-dialog .learning-row :is(input[type=text],select) { width: 100%; margin: 0; min-width: 0; box-sizing: border-box; min-height: 34px; }
+  #learning-dialog #learning-status { color: var(--accent); }
+  #learning-dialog #learning-ai, #moy-dialog .moy-chat-action {
+    justify-self: start; padding: 7px 12px; color: var(--accent); font-size: 13px; border-radius: 8px;
+    background: var(--accent-tint); border: 1px solid var(--border); overflow-wrap: anywhere; white-space: normal;
+  }
+  #learning-dialog button:disabled { opacity: .5; }
+  @media (max-width: 460px) {
+    .learning-row { grid-template-columns: minmax(0, 1fr); }
+  }
+  #moy-dialog .moy-personal { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  #moy-dialog .moy-personal button { padding: 5px 10px; font-size: 12px; border-radius: 16px; }
+  #moy-dialog .moy-personal .is-shared { color: var(--accent); background: var(--accent-tint); border-color: var(--accent); }
+  #personal-dialog { width: min(490px, 92vw); min-width: 0; box-sizing: border-box; overflow: auto; gap: 12px; color: var(--text-primary); }
+  #personal-dialog :is(.dialog-heading, h3, label, p, .actions) { margin: 0; }
+  #personal-dialog :is([hidden], p:empty) { display: none; }
+  #personal-dialog label, .personal-meta { display: flex; align-items: center; gap: 8px; color: var(--text-primary); font-size: 13px; }
+  #personal-dialog label { cursor: pointer; }
+  #personal-dialog p, .personal-meta { color: var(--text-secondary); font-size: 12px; line-height: 1.6; overflow-wrap: anywhere; }
+  .personal-meta { justify-content: space-between; }
+  #personal-dialog #personal-status { color: var(--accent); }
+  #personal-dialog .actions { gap: 10px; }
+  #personal-text { flex: none; min-height: 110px; width: 100%; box-sizing: border-box; padding: 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg-input); color: inherit; font: inherit; font-size: 14px; line-height: 1.6; resize: vertical; }
+  #personal-text:focus { outline: none; border-color: var(--accent); box-shadow: var(--focus-ring); }
   #moy-dialog :is(h3, label, p, .actions) { margin: 0; }
   #moy-dialog .moy-top, .moy-tabs, .moy-options, .moy-quick, .moy-presets { display: flex; align-items: center; gap: 8px; }
   #moy-dialog .moy-top h3 { margin-right: auto; font-size: 15px; }
@@ -5959,10 +6003,10 @@ dialog .dialog-heading > h3 { margin: 0; overflow-wrap: anywhere; }
   #editor-settings-page-ai :is(.ai-settings-actions, .jev-actions) button {
     min-height: 32px; padding: 5px 13px; border-radius: var(--radius-md); font-size: 13px;
   }
-  #editor-settings-page-ai :is(#ai-settings-save, #jev-save) {
+  #editor-settings-page-ai :is(#ai-settings-save, #jev-save, #ai-purpose-save) {
     color: var(--accent-active-fg); background: var(--accent); border-color: transparent; font-weight: 600;
   }
-  #editor-settings-page-ai :is(#ai-settings-save, #jev-save):hover:not(:disabled) { background: var(--accent-hover); }
+  #editor-settings-page-ai :is(#ai-settings-save, #jev-save, #ai-purpose-save):hover:not(:disabled) { background: var(--accent-hover); }
   #editor-settings-page-ai #ai-settings-status.is-error { color: var(--red); }
   @container (max-width: 480px) {
     #editor-settings-page-ai :is(.editor-settings-sub-group, .agent-bridge-preferences, .ai-provider-fields) {

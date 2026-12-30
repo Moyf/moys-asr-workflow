@@ -5,6 +5,7 @@ const multiRecognition = (() => {
     off: ["比较不同模型的结果", "Compare recognition results", "比較不同模型的結果", "認識結果を比較"],
     legend: ["识别与分歧处理", "Recognition and differences", "辨識與差異處理", "認識結果と差分"],
     base: ["基准", "Base", "基準", "基準"],
+    provider: ["供应商", "Provider", "供應商", "プロバイダー"],
     add: ["＋ 添加模型", "＋ Add model", "＋ 新增模型", "＋ モデルを追加"],
     remove: ["移除", "Remove", "移除", "削除"],
     judge: ["分歧判断", "Referee", "差異判斷", "差分の判定"],
@@ -27,41 +28,64 @@ const multiRecognition = (() => {
     smart: ["智能筛选版", "Selected version", "智慧篩選版", "選択版"],
   };
   const tr = key => copy[key][({ en: 1, "zh-TW": 2, ja: 3 })[state.lang] || 0];
+  const { make, button } = transcriptionControls();
   const enabled = $("multiAsrEnabled"), options = $("multiAsrOptions"), judge = $("multiAsrJudge");
   let choices = [], previous = "", primary = "", selected = [], judgePicked = false;
   const token = (p, m) => JSON.stringify([p.id, m.id]);
-  const label = value => choices.find(item => item.value === value)?.text || "";
+  const choice = value => choices.find(item => item.value === value);
+  const preferred = items => items.find(item => item.configured) || items[0];
   function error(message) {
     $("multiAsrWarning").textContent = message || "";
     $("multiAsrWarning").scrollIntoView({ block: "nearest" });
   }
-  function draw(focus = -1) {
+  function draw(focus = "") {
     const sources = $("multiAsrSources");
     sources.replaceChildren();
+    const header = make("div");
+    header.className = "multi-asr-columns";
+    header.setAttribute("aria-hidden", "true");
+    header.append(make("span", tr("provider")), make("span", t("model")));
+    sources.append(header);
     const keys = [primary, ...selected];
+    const providers = new Map(choices.map(item => [item.providerId, item.providerLabel]));
     keys.forEach((value, i) => {
-      const row = document.createElement("div"), name = document.createElement("label");
-      row.className = "multi-asr-field";
-      name.textContent = i ? "ASR " + (i + 1) : tr("base");
-      row.append(name);
+      const row = make("div"), name = i ? "ASR " + (i + 1) : tr("base");
+      row.className = "multi-asr-source";
+      row.append(make("span", name));
+      const current = choice(value);
       if (i === 0) {
-        const base = document.createElement("strong");
-        base.textContent = label(primary);
-        row.append(base);
+        const base = make("strong", shortAsrProviderLabel(current?.providerLabel || ""));
+        base.title = current?.providerLabel || "";
+        row.append(base, make("strong", current?.modelLabel));
       } else {
-        const select = document.createElement("select");
-        name.htmlFor = select.id = "multiAsrSource" + i;
-        for (const item of choices) {
-          if (!keys.includes(item.value) || value === item.value) select.add(new Option(item.text, item.value));
+        const vendor = document.createElement("select"), model = document.createElement("select");
+        vendor.id = "multiAsrProvider" + i;
+        model.id = "multiAsrSource" + i;
+        vendor.setAttribute("aria-label", name + " " + tr("provider"));
+        model.setAttribute("aria-label", name + " " + t("model"));
+        const available = choices.filter(item => item.value === value || !keys.includes(item.value));
+        for (const [id, label] of providers) {
+          const option = new Option(shortAsrProviderLabel(label), id);
+          option.disabled = !available.some(item => item.providerId === id);
+          vendor.add(option);
         }
-        select.value = value;
-        select.onchange = () => { selected[i - 1] = select.value; draw(i); };
-        row.append(select);
+        vendor.value = current.providerId;
+        vendor.title = current.providerLabel;
+        vendor.onchange = () => {
+          selected[i - 1] = preferred(available.filter(item => item.providerId === vendor.value)).value;
+          draw(vendor.id);
+        };
+        for (const item of available) {
+          if (item.providerId === current.providerId) model.add(new Option(item.modelLabel, item.value));
+        }
+        model.value = value;
+        model.title = current.modelLabel;
+        model.onchange = () => { selected[i - 1] = model.value; draw(model.id); };
+        row.append(vendor, model);
         if (i > 1) {
-          const remove = document.createElement("button");
-          remove.type = "button"; remove.className = "inline-link"; remove.textContent = tr("remove");
-          remove.setAttribute("aria-label", tr("remove") + " ASR " + (i + 1));
-          remove.onclick = () => { selected.splice(i - 1, 1); draw(i - 1); };
+          const remove = button(tr("remove"));
+          remove.setAttribute("aria-label", tr("remove") + " " + name);
+          remove.onclick = () => { selected.splice(i - 1, 1); draw("multiAsrProvider" + (i - 1)); };
           row.append(remove);
         }
       }
@@ -70,7 +94,7 @@ const multiRecognition = (() => {
     $("multiAsrAdd").hidden = keys.length >= Math.min(6, choices.length);
     $("multiAsrWarning").textContent = "";
     $("multiAsrSummary").textContent = enabled.checked ? keys.length + " × ASR" : tr("off");
-    if (focus > 0) $("multiAsrSource" + focus)?.focus();
+    if (focus) $(focus)?.focus();
   }
   function refresh() {
     if (!state.config?.providers || !provider() || !selectedModel()) return;
@@ -85,13 +109,14 @@ const multiRecognition = (() => {
     primary = next;
     document.querySelectorAll("[data-multi-copy]").forEach(node => { node.textContent = tr(node.dataset.multiCopy); });
     choices = state.config.providers.filter(p => p.id !== "deepseek").flatMap(p => (p.models || []).map(m => ({
-      value: token(p, m), text: p.label + " · " + m.label,
+      value: token(p, m), providerId: p.id,
+      providerLabel: localizedSelectLabel("provider", p), modelLabel: localizedSelectLabel("model", m),
       configured: p.kind === "local" ? m.localStatus?.installed === true
         : (p.id === provider().id || Boolean(p.maskedApiKey)) && (m.id !== "custom-asr" || state.config.openaiModel),
     })));
-    selected = selected.filter(x => x !== primary && label(x));
+    selected = selected.filter(x => x !== primary && choice(x));
     const available = choices.filter(x => x.value !== primary);
-    if (!selected.length && available.length) selected = [(available.find(x => x.configured) || available[0]).value];
+    if (!selected.length && available.length) selected = [preferred(available).value];
     const current = judgePicked ? judge.value : "";
     judge.replaceChildren(new Option(tr("local"), "off"));
     for (const p of judges) judge.add(new Option(p.label + (p.model ? " · " + p.model : ""), p.id));
@@ -106,8 +131,8 @@ const multiRecognition = (() => {
   judge.onchange = () => { judgePicked = true; };
   $("multiAsrAdd").onclick = () => {
     const remaining = choices.filter(item => item.value !== primary && !selected.includes(item.value));
-    const next = remaining.find(item => item.configured) || remaining[0];
-    if (next && selected.length < 5) { selected.push(next.value); draw(selected.length); }
+    const next = preferred(remaining);
+    if (next && selected.length < 5) { selected.push(next.value); draw("multiAsrProvider" + selected.length); }
   };
   async function confirmPlan(payload) {
     if (!enabled.checked) return null;
@@ -118,11 +143,14 @@ const multiRecognition = (() => {
     }
     refresh();
     const models = [primary, ...selected];
-    if (models.length < 2 || !models.every(label) || new Set(models).size !== models.length) {
+    if (models.length < 2 || !models.every(choice) || new Set(models).size !== models.length) {
       error(tr("choose")); return false;
     }
     const fileName = payload.mediaPath.split(/[\\/]/).pop();
-    const message = [tr("consent"), "", fileName, ...models.map((m, i) => (i + 1) + ". " + label(m)),
+    const message = [tr("consent"), "", fileName, ...models.map((m, i) => {
+      const item = choice(m);
+      return (i + 1) + ". " + item.providerLabel + " · " + item.modelLabel;
+    }),
       "", tr("judge") + " · " + judge.selectedOptions[0].text, "", tr("note")].join("\n");
     const plan = { models: selected.map(value => {
       const [providerId, modelId] = JSON.parse(value);

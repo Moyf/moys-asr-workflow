@@ -31,7 +31,7 @@ async function bridge(method, payload = {}) {
   } catch (error) {
     if (method === "save_jev_settings") return { ok: false };
     if (["get_ai_review", "submit_ai_review", "review_draft", "preview_postprocess_plan"].includes(method)) return { ok: false, code: "review_bridge" };
-    if (["list_review_terms", "save_review_term", "delete_review_term"].includes(method)) {
+    if (["list_review_terms", "save_review_term", "delete_review_term", "get_hotwords", "save_hotwords"].includes(method)) {
       return { ok: false, code: "storage_error" };
     }
     // A native exception could echo a caller’s API key, URL or request headers.

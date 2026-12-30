@@ -24,8 +24,11 @@ export function initMaweAiSettings() {
   let revision = 0;
   let draft = false;
 
-  function selectedProvider(settings = serverSettings) {
-    return settings?.providers?.find(item => item.id === settings.providerId);
+  function selectedProvider(settings = serverSettings, purpose = 'edit') {
+    const profile = settings?.profiles?.[purpose];
+    if (profile?.invalid) return undefined;
+    const provider = settings?.providers?.find(item => item.id === (profile?.providerId || settings.providerId));
+    return profile && provider ? { ...provider, ...profile } : provider;
   }
 
   function modelLabel(item = selectedProvider()) {
@@ -114,14 +117,13 @@ export function initMaweAiSettings() {
     }
     ++revision;
     loadPromise = null;
-    if (!('jev' in payload)) draft = false;
+    if (!('jev' in payload || 'purpose' in payload)) draft = false;
     return acceptSettings(body);
   }
 
 
   // 拉取供应商的可用模型列表（OpenAI 兼容 /models）；失败抛可读错误。
-  async function fetchModels(providerId = null) {
-    const url = field('ai-base-url-input')?.value.trim();
+  async function modelCatalog(providerId) {
     ensureServerAvailable();
     const response = await MaweHost.server.fetch(AI_MODELS_URL, {
       method: 'POST',
@@ -133,9 +135,14 @@ export function initMaweAiSettings() {
       throw new Error(body?.error || `拉取模型列表失败（HTTP ${response.status}）`);
     }
     const models = Array.isArray(body.models) ? body.models : [];
-    catalog = { providerId, url, models, efforts: body.reasoningEfforts };
+    return { models, efforts: body.reasoningEfforts };
+  }
+
+  async function fetchModels(providerId = null) {
+    const url = field('ai-base-url-input')?.value.trim();
+    catalog = { providerId, url, ...await modelCatalog(providerId) };
     syncReasoning();
-    return models;
+    return catalog.models;
   }
 
 
@@ -249,6 +256,7 @@ export function initMaweAiSettings() {
     fetchSettings,
     saveSettings,
     fetchModels,
+    modelCatalog,
     fillSettingsPanel,
     applyProviderSelection,
     syncReasoning,

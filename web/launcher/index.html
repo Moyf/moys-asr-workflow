@@ -323,6 +323,7 @@
           <label for="multiAsrWords" data-multi-copy="words">参考热词</label>
           <textarea id="multiAsrWords" rows="2" maxlength="2000" spellcheck="false" placeholder="MAW, Moy, Orca"></textarea>
         </div>
+        <button type="button" class="inline-link" data-global-words="multiAsrWords" data-i18n="global_words">全局热词</button>
         <p class="hint" data-multi-copy="note">每路独立转写并保留原稿。仅向判断模型发送分歧片段和热词。云端服务分别计费。</p>
         <p class="hint" id="multiAsrWarning" role="alert"></p>
       </fieldset>
@@ -2465,6 +2466,7 @@
                     <textarea id="qwenAudioHotwords" rows="3" autocomplete="off" data-i18n-placeholder="qwen_audio_hotwords_placeholder"></textarea>
                     <p class="hint" data-i18n="qwen_audio_hotwords_hint">每行一个词；只对本次识别生效。可直接拖入文本文件。</p>
                     <p id="qwenAudioHotwordsError" class="field-error"></p>
+                    <button type="button" class="inline-link" data-global-words="qwenAudioHotwords" data-i18n="global_words">全局热词</button>
                   </div>
                   <div id="qwenAudioHotwordsFileField" class="input-source hidden">
                     <div class="path-row">
@@ -2532,6 +2534,7 @@
                 <textarea id="sonioxContextTerms" rows="4" autocomplete="off" data-i18n-placeholder="soniox_context_terms_placeholder"></textarea>
                 <p class="hint" data-i18n="soniox_context_terms_hint">领域词、品牌名或人名；每行一个，也支持逗号分隔。</p>
                 <p id="sonioxContextTermsError" class="field-error"></p>
+                <button type="button" class="inline-link" data-global-words="sonioxContextTerms" data-i18n="global_words">全局热词</button>
               </div>
               <div class="field">
                 <label for="sonioxContextTranslationTerms" data-i18n="soniox_context_translation_terms">Translation terms（翻译术语）</label>
@@ -2555,6 +2558,7 @@
               <textarea id="openaiKeywords" rows="3" autocomplete="off" data-i18n-placeholder="openai_keywords_placeholder"></textarea>
               <p class="hint" data-i18n="openai_keywords_hint">每行一个词或短语；当前仅对 gpt-transcribe 发送。</p>
               <p id="openaiKeywordsError" class="field-error"></p>
+              <button type="button" class="inline-link" data-global-words="openaiKeywords" data-i18n="global_words">全局热词</button>
             </div>
           </div>
           <div id="mossAdvancedOptions" class="adv-group moss-advanced-options hidden">
@@ -2564,6 +2568,7 @@
               <textarea id="mossKeyterms" rows="3" autocomplete="off" data-i18n-placeholder="moss_keyterms_placeholder"></textarea>
               <p class="hint" data-i18n="moss_keyterms_hint">人名、品牌或术语每行一个，最多 20 个，每个不超过 30 字符。</p>
               <p id="mossKeytermsError" class="field-error"></p>
+              <button type="button" class="inline-link" data-global-words="mossKeyterms" data-i18n="global_words">全局热词</button>
             </div>
           </div>
         </div>
@@ -2575,6 +2580,19 @@
     </footer>
   </dialog>
 
+  <dialog id="globalWordsDialog" class="project-dialog" aria-labelledby="globalWordsTitle">
+    <h2 id="globalWordsTitle" data-i18n="global_words">全局热词</h2>
+    <p class="hint" id="globalWordsHint" data-i18n="global_words_hint">每行一个词，可写成「[游戏] 芙宁娜 | 福宁娜」。分组和别名可省略，转写只填入标准写法。</p>
+    <textarea id="globalWordsText" rows="8" maxlength="20000" autocomplete="off" spellcheck="false" aria-labelledby="globalWordsTitle" aria-describedby="globalWordsHint"></textarea>
+    <button type="button" class="inline-link" id="globalWordsAdd" data-i18n="global_words_add">从本次热词追加</button>
+    <select id="globalWordsGroup" hidden aria-label="填入热词分组" data-i18n-aria-label="global_words_group"></select>
+    <p class="hint" role="status" id="globalWordsStatus"></p>
+    <footer>
+      <button type="button" class="ghost" id="globalWordsClose" data-i18n="close">关闭</button>
+      <button type="button" class="ghost" id="globalWordsSave" data-i18n="review_term_save">保存到本机</button>
+      <button type="button" class="primary" id="globalWordsUse" data-i18n="global_words_use">填入本次</button>
+    </footer>
+  </dialog>
   <dialog id="asrSaveDialog" aria-labelledby="asrSaveTitle">
     <form id="asrSaveForm">
       <h2 id="asrSaveTitle" data-i18n="asr_save_title">存为新预设</h2>

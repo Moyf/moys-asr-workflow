@@ -344,7 +344,7 @@ export function finishEdit(save) {
         const previousText = segment.text;
         segment.text = newText;
         segment._dirty = true;
-        syncTextChange(segment, previousText);
+        syncTextChange(segment, previousText, { manual: true });
         el.classList.add('dirty');
 
       });

@@ -73,6 +73,15 @@ test('drag modes, temporary ASR on a gap, review and undo', async ({ page }, inf
   await expect(page.locator('#speech-range-submit')).toBeEnabled();
   await expect(page.locator('#speech-range-note')).toContainText('服务');
   await page.locator('#speech-range-terms').fill('云端');
+  await page.route('**/api/ai/library', route => {
+    expect(route.request().postDataJSON().action).toBe('get_hotwords');
+    return route.fulfill({ json: { ok: true, text: '[节目] 云端\n[节目] 字幕组 | 字母组\n[游戏] 芙宁娜' } });
+  });
+  await page.locator('#speech-range-import').click();
+  await page.locator('#speech-range-group').selectOption({ label: '节目' });
+  await page.locator('#speech-range-import').click();
+  await expect(page.locator('#speech-range-terms')).toHaveValue('云端\n字幕组');
+  expect(await page.locator('#speech-range-terms-field').evaluate(el => parseFloat(getComputedStyle(el).gap))).toBeGreaterThanOrEqual(8);
   const dialog = page.locator('#speech-range-dialog');
   await dialog.screenshot({ path: info.outputPath('transcribe.png') });
   expect(await page.locator('#speech-range-form').evaluate(el => parseFloat(getComputedStyle(el).gap))).toBeGreaterThanOrEqual(8);
@@ -81,7 +90,8 @@ test('drag modes, temporary ASR on a gap, review and undo', async ({ page }, inf
   await expect(page.locator('#ai-preview-dialog')).toBeVisible();
   expect(sent).toHaveLength(1);
   expect(sent[0].kind).toBe('asr-range');
-  expect(sent[0].payload).toMatchObject({ confirmed: true, hotwords: '云端', providerId: 'qwen' });
+  expect(sent[0].payload).toMatchObject({ confirmed: true, hotwords: '云端\n字幕组', providerId: 'qwen' });
+  expect(sent[0].payload.personalRevisions).toBeUndefined();
   expect(sent[0].payload.startMs).toBeGreaterThan(4000);
   expect(sent[0].payload.endMs).toBeLessThan(13000);
   expect(sent[0].payload.mediaPath).toBeUndefined();

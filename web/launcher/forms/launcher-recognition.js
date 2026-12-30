@@ -65,6 +65,10 @@ function attachSecretInput(input, { make, button, icon }) {
   return { hide, refresh };
 }
 
+function shortAsrProviderLabel(text) {
+  return text.split(/[（(]/u)[0].trim().replace("OpenAI 格式通用接口", "OpenAI 兼容");
+}
+
 function initRecognitionSheet(controls) {
   const sheet = $("asrModelSheet");
   const rail = $("asrProviders");
@@ -124,7 +128,7 @@ function initRecognitionSheet(controls) {
     const entries = [];
     for (const option of picker.options) {
       if (option.disabled) continue;
-      const entry = controls.button(option.text.split(/[（(]/u)[0].trim().replace("OpenAI 格式通用接口", "OpenAI 兼容"));
+      const entry = controls.button(shortAsrProviderLabel(option.text));
       entry.dataset.provider = option.value;
       entry.className = "";
       entry.addEventListener("click", () => {

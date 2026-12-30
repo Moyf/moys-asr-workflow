@@ -20,6 +20,8 @@ launcher/errors/launcher-errors.js
 launcher/server/launcher-server-monitor.js
 launcher/boot/launcher-theme-bridge.js
 launcher/forms/launcher-form-sync.js
+shared/global-hotwords.js
+launcher/forms/launcher-global-words.js
 launcher/local/launcher-local-models.js
 launcher/local/launcher-model-cache.js
 launcher/forms/launcher-key-probe.js

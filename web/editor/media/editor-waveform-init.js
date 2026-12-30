@@ -225,7 +225,7 @@ const CUE_DRAG_OVERLAP_HINT_SEEN = 'maw.editor.cue-drag-overlap-hint-seen.v1';
         segment.text = text;
         segment._dirty = true;
         if (track === 'main') {
-          MaweWordTiming.syncTextChange(segment, previousText);
+          MaweWordTiming.syncTextChange(segment, previousText, { manual: true });
           MaweMultiSubtitleCore.syncBindingOffsets();
         }
         if (track === 'overlay') {
@@ -261,7 +261,7 @@ const CUE_DRAG_OVERLAP_HINT_SEEN = 'maw.editor.cue-drag-overlap-hint-seen.v1';
       MaweCommands.run('编辑字词', () => {
         segment.text = [...sourceChars.slice(0, range.start), ...Array.from(text), ...sourceChars.slice(range.end)].join('');
         segment._dirty = true;
-        MaweWordTiming.syncTextChange(segment, previousText);
+        MaweWordTiming.syncTextChange(segment, previousText, { manual: true });
         MaweMultiSubtitleCore.syncBindingOffsets();
         MaweMultiSubtitleCore.markMultiSubtitleDirty();
       }, { invalidate: { cueList: true, waveform: 'overlay', preview: 'update' } });

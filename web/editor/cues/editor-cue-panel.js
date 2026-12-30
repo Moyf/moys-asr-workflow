@@ -423,7 +423,7 @@ export function initMaweCuePanel() {
   const timingChanged = seg.start !== oldStart || seg.end !== oldEnd;
   if (target.kind === 'main') {
     if (timingChanged) seg.items = remapPanelItems(seg.items, oldStart, oldEnd, seg.start, seg.end);
-    syncTextChange(seg, previousText);
+    syncTextChange(seg, previousText, { manual: true });
   }
   seg._dirty = true;
   if (target.kind === 'main') {

@@ -1063,11 +1063,17 @@ test('WebView preferences and low reasoning survive a new editor process, origin
         await page.locator('#editor-settings-close').click();
         await page.locator('#moy-assistant').click();
         await page.locator('[data-moy-mode="chat"]').click();
+        await page.locator('#moy-memory').click();
+        await page.locator('#personal-text').fill('保留双语间距');
+        await page.locator('#personal-share').check();
+        await page.locator('#personal-save').click();
+        await expect(page.locator('#moy-sharing')).toHaveText('发送时附带记忆');
         await page.locator('#moy-close').click();
         await expect.poll(() => page.evaluate(async () => {
           const html = await (await fetch('/?maw-webview=1')).text();
           return JSON.parse(new DOMParser().parseFromString(html, 'text/html').getElementById('webview-preferences').textContent);
-        })).toMatchObject({ 'mawe.ai.assistant.mode': 'chat', 'moy.asr.editor.shortcuts.v1': expect.stringContaining('F4') });
+        })).toMatchObject({ 'mawe.ai.assistant.mode': 'chat', 'mawe.ai.personal': expect.stringContaining('revision'),
+          'moy.asr.editor.shortcuts.v1': expect.stringContaining('F4') });
       } else {
         await expect(page.locator('#moy-assistant')).toBeVisible();
         await expect(master).toBeChecked();
@@ -1075,6 +1081,12 @@ test('WebView preferences and low reasoning survive a new editor process, origin
         await page.locator('#moy-assistant').click();
         await expect(page.locator('[data-moy-mode="chat"]')).toHaveAttribute('aria-pressed', 'true');
         await expect(page.locator('#moy-submit')).toBeEnabled();
+        await expect(page.locator('#moy-sharing')).toHaveText('发送时附带记忆');
+        expect(await page.evaluate(() => localStorage.getItem('mawe.ai.personal'))).not.toContain('保留双语间距');
+        await page.locator('#moy-memory').click();
+        await expect(page.locator('#personal-text')).toHaveValue('保留双语间距');
+        await expect(page.locator('#personal-share')).toBeChecked();
+        await page.locator('#personal-cancel').click();
         await page.locator('#moy-close').click();
         await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
         expect(await page.evaluate(() => localStorage.getItem('unrelated-storage'))).toBeNull();

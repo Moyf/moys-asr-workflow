@@ -1,7 +1,7 @@
 // Exercise the actual MAWE server, task runners, local library and ASR child.
 // Both provider protocols terminate on the synthetic loopback fixture.
 import { test, expect } from '@playwright/test';
-import { writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { join } from 'node:path';
 import {
@@ -36,15 +36,30 @@ test.beforeAll(async () => {
       res.end(JSON.stringify({ text: '临时识别', segments: [{ start: 0.25, end: 1.75, text: '临时识别' }] }));
       return;
     }
-    if (req.url !== '/v1/chat/completions') { res.writeHead(404); res.end('{}'); return; }
+    if (!['/v1/chat/completions', '/edit/v1/chat/completions', '/review/v1/chat/completions'].includes(req.url)) {
+      res.writeHead(404); res.end('{}'); return;
+    }
     const data = JSON.parse(body.toString('utf8'));
-    const [row] = JSON.parse(data.messages[1].content);
+    const input = JSON.parse(data.messages[1].content);
+    const [row] = input.input ?? input;
     const type = row.atoms ? 'combo' : row.id === 'answer' ? 'chat' : 'edit';
-    requests.push({ type, model: data.model, messages: data.messages });
+    requests.push({ type, path: req.url, model: data.model, effort: data.reasoning_effort, messages: data.messages });
     const answer = type === 'combo' ? {
       atoms: row.atoms.map(a => ({ id: a.id, text: a.text.replace('达分奇', '达芬奇') })),
       end_ids: row.atoms.map(a => a.id), bold: [],
     } : { groups: [{ source_ids: [row.id], text: type === 'chat' ? '这是剪辑软件。' : '试试达芬奇' }] };
+    if (data.model === 'fixture-review') {
+      answer.groups = (input.input ?? input).map(item => ({ source_ids: [item.id], text: 'hotword' }));
+    }
+    if (type === 'chat') {
+      const question = JSON.parse(row.text).question;
+      if (question.includes('查找达分奇') || question.includes('换成达芬奇')) {
+        answer.groups.push({ source_ids: ['find'], text: '达分奇' });
+        if (question.includes('换成')) answer.groups.push({
+          source_ids: [question.includes('选中') ? 'replace_selection' : 'replace_all'], text: '达芬奇',
+        });
+      }
+    }
     res.end(JSON.stringify({ choices: [{ message: { content: JSON.stringify(answer) } }] }));
   });
   await new Promise((resolve, reject) => {
@@ -55,6 +70,8 @@ test.beforeAll(async () => {
   const config = join(directory, 'fixture-prefs.txt');
   const prefs = { MAW_POSTPROCESS_LAST_PROVIDER: 'custom', MAW_POSTPROCESS_CUSTOM_BASE_URL: root,
     MAW_POSTPROCESS_CUSTOM_MODEL: 'fixture', MAW_POSTPROCESS_CUSTOM_API_KEY: '',
+    MAW_POSTPROCESS_CUSTOM2_BASE_URL: new URL('/edit/v1', root).href, MAW_POSTPROCESS_CUSTOM2_API_KEY: '',
+    MAW_POSTPROCESS_CUSTOM3_BASE_URL: new URL('/review/v1', root).href, MAW_POSTPROCESS_CUSTOM3_API_KEY: '',
     MAW_GUI_LAST_MODEL: 'whisper-1', MAW_OPENAI_ASR_BASE_URL: root, MAW_OPENAI_ASR_API_KEY: 'local-fixture' };
   // Keep the ASR endpoint in the environment only, as in a local proxy setup.
   writeFileSync(config, Object.entries(prefs).filter(([k]) => k !== 'MAW_OPENAI_ASR_BASE_URL')
@@ -136,6 +153,175 @@ test('chat, proofread, shared preset and timed split via the local service', asy
   ]);
   await page.keyboard.press('Control+z');
   expect(await projected(page)).toEqual(before);
+});
+
+test('manual corrections are quiet, reversible and batched locally', async ({ page }, info) => {
+  const panel = page.locator('#cue-panel-text'), badge = page.locator('#moy-pending-count');
+  const review = page.locator('#learning-dialog');
+  await page.locator('#cues-container .cue .text').first().dblclick();
+  const editor = page.locator('.cue.editing .text');
+  await editor.fill('试试达芬奇');
+  await editor.press('Enter');
+  await expect(badge).toHaveText('1');
+  await expect(review).toBeHidden();
+  await expect(page.locator('#moy-bubbles')).toBeHidden();
+  await page.locator('#moy-dock').screenshot({ path: info.outputPath('badge.png') });
+  await page.evaluate(() => MaweHistory.performUndo());
+  await expect(badge).toBeHidden();
+  await page.evaluate(() => MaweHistory.performRedo());
+  await expect(badge).toBeVisible();
+  await page.locator('#moy-assistant').click();
+  await page.locator('#moy-suggestions').click();
+  await expect(review).toContainText('达分奇 → 达芬奇');
+  await expect(review.locator('.learning-row input[type=text]')).toHaveValue('达芬奇 | 达分奇');
+  await page.locator('#learning-all').check();
+  await review.screenshot({ path: info.outputPath('review.png') });
+  expect(await review.evaluate(el => parseFloat(getComputedStyle(el).gap))).toBeGreaterThanOrEqual(8);
+  await page.locator('#learning-save').click();
+  await expect(review).toBeHidden();
+  await expect(badge).toBeHidden();
+  expect(readFileSync(join(directory, '.settings', 'xiaomo', 'global-hotwords.txt'), 'utf8')).toBe('达芬奇 | 达分奇\n');
+  expect(existsSync(join(directory, '.settings', 'xiaomo', 'Memory.md'))).toBe(false);
+  await page.locator('#moy-memory').click();
+  await page.locator('#personal-suggest').uncheck();
+  await page.locator('#personal-save').click();
+  await page.locator('#moy-close').click();
+  await page.evaluate(() => MaweSelection.selectOnly(0));
+  await panel.fill('试试其他写法');
+  await panel.press('Tab');
+  await expect(badge).toBeHidden();
+  expect(requests).toEqual([]);
+});
+
+test('personal memory is confirmed locally, scoped to a model and sent only as user data', async ({ page }, info) => {
+  const file = join(directory, '.settings', 'xiaomo', 'Memory.md');
+  const panel = page.locator('#personal-dialog'), text = page.locator('#personal-text');
+  const save = page.locator('#personal-save');
+  const chat = async input => {
+    await page.locator('#moy-input').fill(input);
+    await page.locator('#moy-submit').click();
+  };
+  await page.locator('#moy-assistant').click();
+  await expect(page.locator('#moy-model')).toHaveText(/.+ · fixture/);
+  await page.locator('[data-moy-mode="chat"]').click();
+  await chat('请记住叫我阿墨。保留“好家伙”。');
+  await expect(text).toHaveValue('- 叫我阿墨。保留“好家伙”。');
+  await expect(page.locator('#personal-share')).not.toBeChecked();
+  await page.locator('#personal-cancel').click();
+  expect(existsSync(file)).toBe(false);
+  expect(requests).toEqual([]);
+  await chat('记住：叫我阿墨。保留“好家伙”。');
+  await save.click();
+  await expect(panel).toBeHidden();
+  expect(readFileSync(file, 'utf8')).toEqual('- 叫我阿墨。保留“好家伙”。\n');
+  await chat('如何导出？');
+  await expect(page.locator('#moy-messages')).toContainText('这是剪辑软件。');
+  expect(JSON.stringify(requests)).not.toContain('阿墨');
+  await page.locator('#moy-memory').click();
+  await page.locator('#personal-share').check();
+  await panel.screenshot({ path: info.outputPath('memory.png') });
+  expect(await panel.evaluate(el => parseFloat(getComputedStyle(el).gap))).toBeGreaterThanOrEqual(8);
+  await save.click();
+  await expect(page.locator('#moy-messages p')).toHaveCount(0);
+  await page.locator('#moy-hotwords').click();
+  // Real multi-byte hotword lists can exceed the old 32 KiB HTTP limit.
+  const library = ['[剪辑] 达芬奇 | 达分奇', 'MAW', '[游戏] 芙宁娜 | 福宁娜',
+    ...Array.from({ length: 1350 }, (_, i) => '[主播] 游戏频道' + i)].join('\n');
+  expect(Buffer.byteLength(library)).toBeGreaterThan(32768);
+  await text.fill(library);
+  await page.locator('#personal-share').check();
+  await save.click();
+  await expect(page.locator('#moy-sharing')).toHaveText('附带记忆和相关热词');
+  expect(readFileSync(join(directory, '.settings', 'xiaomo', 'global-hotwords.txt'), 'utf8')).toBe(library + '\n');
+  await page.reload();
+  await page.locator('#moy-assistant').click();
+  await expect(page.locator('#moy-sharing')).toHaveText('附带记忆和相关热词');
+  await page.locator('#moy-dialog').screenshot({ path: info.outputPath('attached.png') });
+  expect(await page.locator('.moy-personal').evaluate(el => parseFloat(getComputedStyle(el).gap))).toBeGreaterThanOrEqual(8);
+  await chat('怎么配置模型？');
+  await expect(page.locator('#moy-messages')).toContainText('这是剪辑软件。');
+  expect(requests).toHaveLength(2);
+  const [system, user] = requests[1].messages;
+  expect(system.content).not.toContain('阿墨');
+  const personal = { memory: '- 叫我阿墨。保留“好家伙”。' };
+  expect(JSON.parse(user.content).personalContext).toEqual(personal);
+  expect(user.content).not.toContain('剪辑课程');
+  expect(user.content).not.toContain('试试达分奇');
+  expect(await page.evaluate(() => JSON.stringify(MaweBoot.DATA))).not.toContain('阿墨');
+  await page.evaluate(() => MaweSelection.selectRange(0, 0));
+  await page.locator('[data-moy-mode=edit]').click();
+  await page.locator('[data-moy-run=ai-proofread]').click();
+  await expect(page.locator('#ai-preview-open')).toBeVisible();
+  expect(JSON.parse(requests[2].messages[1].content).personalContext).toEqual({ ...personal, hotwords: '达芬奇' });
+  await page.locator('#ai-preview-open').click();
+  await page.locator('#ai-preview-discard').click();
+  await page.locator('#moy-assistant').click();
+  await page.locator('[data-moy-mode=chat]').click();
+  writeFileSync(file, '新内容需重新核对');
+  await chat('如何撤销？');
+  await expect(page.locator('#moy-status')).toContainText('重新确认');
+  expect(requests).toHaveLength(3);
+  await page.locator('#moy-memory').click();
+  await expect(text).toHaveValue('新内容需重新核对');
+  await expect(page.locator('#personal-share')).not.toBeChecked();
+  await text.fill('');
+  await save.click();
+  await expect(page.locator('#moy-sharing')).toHaveText('按需附带相关热词');
+  expect(readFileSync(file, 'utf8')).toEqual('');
+  await page.route('**/api/ai/settings', async route => {
+    const settings = await (await route.fetch()).json();
+    const item = settings.providers.find(p => p.id === settings.providerId);
+    item.model = 'other';
+    item.personalScope = 'other';
+    await route.fulfill({ json: settings });
+  });
+  await page.reload();
+  await page.locator('#moy-assistant').click();
+  await expect(page.locator('#moy-model')).toContainText('other');
+  await expect(page.locator('#moy-sharing')).toHaveText('未附带个人资料');
+});
+
+test('repeated habits require distinct cues and preserving Markdown when accepted', async ({ page }) => {
+  const badge = page.locator('#moy-pending-count');
+  const edit = async (index, value) => {
+    await page.locator('#cues-container .cue .text').nth(index).dblclick();
+    const input = page.locator('.cue.editing .text');
+    await input.fill(value);
+    await input.press('Enter');
+  };
+  const original = '## 用词\n\n- 保留语气\n\n## 样式\n\n- 保留语气';
+  await page.locator('#moy-assistant').click();
+  await page.locator('#moy-memory').click();
+  await page.locator('#personal-text').fill(original);
+  await page.locator('#personal-save').click();
+  await page.locator('#moy-close').click();
+  await edit(0, '试试达分奇好家伙');
+  await expect(badge).toBeHidden();
+  await edit(1, '未选字幕好家伙');
+  await expect(badge).toHaveText('1');
+  await page.evaluate(() => MaweHistory.performUndo());
+  await expect(badge).toBeHidden();
+  await page.evaluate(() => MaweHistory.performRedo());
+  await expect(badge).toBeVisible();
+  await page.locator('#moy-assistant').click();
+  await page.locator('#moy-suggestions').click();
+  const row = page.locator('.learning-row');
+  await expect(row).toContainText(/好家伙\s+× 2/);
+  await expect(row.locator('select')).toHaveValue('memory');
+  await row.locator('input[type=text]').fill('保留好家伙');
+  await page.locator('#learning-save').click();
+  await expect(page.locator('#learning-dialog')).toBeHidden();
+  expect(readFileSync(join(directory, '.settings', 'xiaomo', 'Memory.md'), 'utf8')).toBe(original + '\n- 保留好家伙\n');
+  await page.locator('#moy-close').click();
+  await edit(0, '试试AI工具');
+  await edit(1, '用AI工具');
+  await edit(0, '试试AI 工具');
+  await edit(1, '用AI 工具');
+  await page.locator('#moy-assistant').click();
+  await page.locator('#moy-suggestions').click();
+  await expect(row).toContainText(/AI工具 → AI 工具\s+× 2/);
+  await expect(row.locator('select')).toHaveValue('memory');
+  expect(requests).toEqual([]);
 });
 
 test('selected two-second clip passes through FFmpeg and the ASR subprocess', async ({ page }) => {
@@ -260,4 +446,99 @@ test('波形核验编辑、空隙、刷新和一次撤销', async ({ page }, inf
   expect(await projected(page)).toEqual(before);
   expect(await gap()).toEqual(originalGap);
   expect(errors).toEqual([]);
+});
+
+test('chat tools offer local search and an undoable replacement preview', async ({ page }, info) => {
+  const start = await projected(page);
+  async function ask(question) {
+    await page.locator('#moy-assistant').click();
+    await page.locator('[data-moy-mode=chat]').click();
+    await page.locator('#moy-input').fill(question);
+    await page.locator('#moy-submit').click();
+  }
+  await ask('请查找达分奇');
+  await page.locator('.moy-chat-action').first().click();
+  await expect(page.locator('#search')).toHaveValue('达分奇');
+  await page.locator('#search').fill('');
+  await ask('把全片的达分奇换成达芬奇');
+  const action = page.locator('.moy-chat-action').filter({ hasText: '预览全文替换' });
+  await expect(action).toBeVisible();
+  await page.locator('#moy-dialog').screenshot({ path: info.outputPath('chat-tool.png') });
+  await action.click();
+  await expect(page.locator('#text-process-selected-only')).not.toBeChecked();
+  await expect(page.locator('#text-process-confirm')).toBeEnabled();
+  await expect(page.locator('.replace-preview-after').first()).toContainText('达芬奇');
+  expect(await projected(page)).toEqual(start);
+  await page.locator('#text-process-confirm').click();
+  expect((await projected(page))[0].text).toBe('试试达芬奇');
+  await page.evaluate(() => MaweHistory.performUndo());
+  expect(await projected(page)).toEqual(start);
+  await page.evaluate(() => MaweSelection.selectOnly(0));
+  await ask('把选中的达分奇换成达芬奇');
+  await page.locator('.moy-chat-action').filter({ hasText: '预览选区替换' }).click();
+  await expect(page.locator('#text-process-selected-only')).toBeChecked();
+  expect(JSON.stringify(requests)).not.toContain('试试达分奇');
+});
+
+test('independent profiles reach the configured endpoint and memory sends selected fragments only', async ({ page }, info) => {
+  await page.locator('#moy-assistant').click();
+  await page.locator('#moy-settings').click();
+  const purpose = page.locator('#ai-purpose');
+  const set = async (key, slot, id, effort) => {
+    await purpose.selectOption(key);
+    await page.locator('#ai-purpose-provider').selectOption(slot);
+    await page.locator('#ai-purpose-model').fill(id);
+    await page.locator('#ai-purpose-effort').selectOption(effort);
+    await page.locator('#ai-purpose-save').click();
+    await expect(page.locator('#ai-purpose-status')).toHaveText('已保存到本机');
+  };
+  await set('chat', 'custom', 'fixture-chat', 'low');
+  await set('edit', 'custom2', 'fixture-edit', 'high');
+  await set('memory', 'custom3', 'fixture-review', 'low');
+  await expect(page.locator('#ai-model-input')).toHaveValue('fixture');
+  await page.locator('#ai-profiles').screenshot({ path: info.outputPath('profiles.png') });
+  const metrics = await page.locator('#ai-profiles').evaluate(el => ({
+    overflow: el.scrollWidth - el.clientWidth,
+    gap: parseFloat(getComputedStyle(el.querySelector('.ai-provider-fields')).rowGap),
+  }));
+  expect(metrics.overflow).toBeLessThanOrEqual(1);
+  expect(metrics.gap).toBeGreaterThanOrEqual(8);
+  await page.reload();
+  await page.locator('#moy-assistant').click();
+  await page.locator('[data-moy-mode=chat]').click();
+  await expect(page.locator('#moy-model')).toContainText('fixture-chat');
+  await page.locator('#moy-memory').click();
+  await expect(page.locator('#personal-edit-model')).toContainText('fixture-edit');
+  await page.locator('#personal-text').fill('保留口头禅');
+  await page.locator('#personal-share').check();
+  await page.locator('#personal-suggest').check();
+  await page.locator('#personal-save').click();
+  await page.locator('#moy-input').fill('怎么剪辑？');
+  await page.locator('#moy-submit').click();
+  await expect(page.locator('#moy-messages')).toContainText('这是剪辑软件。');
+  expect(requests[0]).toMatchObject({ path: '/v1/chat/completions', model: 'fixture-chat', effort: 'low' });
+  expect(JSON.parse(requests[0].messages[1].content).personalContext).toEqual({ memory: '保留口头禅' });
+  await page.evaluate(() => MaweSelection.selectOnly(0));
+  await page.locator('[data-moy-mode=edit]').click();
+  await expect(page.locator('#moy-model')).toContainText('fixture-edit');
+  await page.locator('[data-moy-run=ai-proofread]').click();
+  await page.locator('#ai-preview-open').click();
+  await page.locator('#ai-preview-discard').click();
+  expect(requests[1]).toMatchObject({ path: '/edit/v1/chat/completions', model: 'fixture-edit', effort: 'high' });
+  expect(requests[1].messages[1].content).not.toContain('保留口头禅');
+  await page.locator('#cues-container .cue .text').first().dblclick();
+  await page.locator('.cue.editing .text').fill('试试达芬奇');
+  await page.locator('.cue.editing .text').press('Enter');
+  await page.locator('#moy-assistant').click();
+  await page.locator('#moy-suggestions').click();
+  await page.locator('#learning-all').check();
+  await page.locator('#learning-ai').click();
+  await expect(page.locator('#learning-status')).toContainText('AI 已整理');
+  expect(requests).toHaveLength(3);
+  expect(requests[2]).toMatchObject({ path: '/review/v1/chat/completions', model: 'fixture-review', effort: 'low' });
+  const sent = JSON.parse(requests[2].messages[1].content);
+  expect(sent).toHaveLength(1);
+  expect(JSON.parse(sent[0].text)).toEqual({ before: '达分奇', after: '达芬奇', count: 1 });
+  await page.locator('#learning-ignore').click();
+  await expect(page.locator('#moy-pending-count')).toBeHidden();
 });

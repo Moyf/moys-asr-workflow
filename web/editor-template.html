@@ -2323,6 +2323,22 @@ __WAVEFORM_CSS__
     <div class="ai-settings-actions"><button type="button" id="ai-settings-save">保存设置</button><button type="button" id="ai-settings-test">测试连接</button><button type="button" id="ai-models-refresh" title="从供应商拉取可用模型列表">拉取模型</button></div>
     <p class="editor-settings-hint" id="ai-settings-status" role="status" aria-live="polite"></p>
   </div>
+  <div class="editor-settings-group ai-provider-card" id="ai-profiles" role="group" aria-labelledby="ai-profiles-title">
+    <div class="ai-provider-heading"><strong id="ai-profiles-title">按用途选择模型</strong>
+      <small class="editor-settings-hint">默认跟随上方设置。单独指定时沿用供应商已保存的地址和密钥。</small>
+    </div>
+    <div class="ai-provider-fields">
+      <div class="ai-control"><label for="ai-purpose">用途</label><select id="ai-purpose"><option value="chat">小墨问答</option><option value="edit">字幕处理</option><option value="memory">记忆整理</option></select></div>
+      <div class="ai-control"><label for="ai-purpose-provider">供应商</label><select id="ai-purpose-provider"></select></div>
+      <div class="ai-control"><label for="ai-purpose-model">模型</label><input id="ai-purpose-model" type="text" list="ai-purpose-list" placeholder="模型 ID" maxlength="256" spellcheck="false" autocomplete="off"><datalist id="ai-purpose-list"></datalist></div>
+      <div class="ai-control"><label for="ai-purpose-effort">思考强度</label><select id="ai-purpose-effort"></select></div>
+    </div>
+    <div class="ai-settings-actions">
+      <button id="ai-purpose-save" type="button">保存此用途</button>
+      <button id="ai-purpose-refresh" type="button">拉取模型</button>
+    </div>
+    <p id="ai-purpose-status" class="editor-settings-hint" role="status"></p>
+  </div>
 </div>
   <div class="editor-settings-page" id="editor-settings-page-easter-eggs" role="tabpanel" aria-labelledby="editor-settings-tab-easter-eggs" hidden>
 
@@ -3621,6 +3637,7 @@ __WAVEFORM_CSS__
   </div>
   <button type="button" id="moy-assistant" hidden aria-label="AI 助手 小墨同学" aria-expanded="false" aria-haspopup="dialog" aria-controls="moy-dialog">
     <img width="60" height="60" src="assets/moy-idea.webp" alt="" draggable="false">
+    <span id="moy-pending-count" hidden aria-hidden="true"></span>
   </button>
 </div>
 <div class="modal" id="moy-dialog" hidden role="dialog" aria-modal="false" aria-labelledby="moy-title">
@@ -3641,6 +3658,12 @@ __WAVEFORM_CSS__
     </button>
   </header>
   <div class="moy-body">
+    <div class="moy-personal">
+      <button type="button" id="moy-memory" aria-haspopup="dialog">记忆</button>
+      <button type="button" id="moy-hotwords" aria-haspopup="dialog">全局热词</button>
+      <button type="button" id="moy-suggestions" hidden aria-haspopup="dialog">待确认</button>
+      <span id="moy-sharing" class="moy-note"></span>
+    </div>
     <div class="moy-tabs" role="group" aria-label="助手模式">
       <button type="button" data-moy-mode="edit" aria-pressed="true">改字幕</button>
       <button type="button" data-moy-mode="chat" aria-pressed="false">问一问</button>
@@ -3727,6 +3750,7 @@ __WAVEFORM_CSS__
         <button type="button">如何拆分字幕？</button>
         <button type="button">怎么配置千问 API Key？</button>
         <button type="button">如何恢复草稿？</button>
+        <button type="button">把全片的「小莫」换成「小墨」</button>
       </div>
       <div id="moy-messages" role="log" aria-live="polite" data-ai-preview-content></div>
       <button type="button" hidden id="moy-clear-chat">清空对话</button>
@@ -3771,6 +3795,44 @@ __WAVEFORM_CSS__
     <p class="moy-note" id="moy-disclosure"></p>
   </div>
 </div>
+<dialog class="modal" id="personal-dialog" aria-labelledby="personal-title">
+  <div class="dialog-heading">
+    <h3 id="personal-title"></h3>
+    <button type="button" id="personal-close" class="dialog-dismiss-button" aria-label="关闭">×</button>
+  </div>
+  <p id="personal-help" class="modal-desc"></p>
+  <textarea id="personal-text" aria-labelledby="personal-title" aria-describedby="personal-help" rows="8" maxlength="2000" spellcheck="false" data-ai-preview-content></textarea>
+  <div class="personal-meta"><span id="personal-file" data-ai-preview-content></span><span id="personal-count"></span></div>
+  <label><input id="personal-share" type="checkbox"><span id="personal-share-label">随小墨问答和内置字幕处理发送给此模型</span></label>
+  <p id="personal-model" data-ai-preview-content></p>
+  <label id="personal-edit-label" hidden><input id="personal-share-edit" type="checkbox">字幕处理时发送给此模型</label>
+  <p id="personal-edit-model" data-ai-preview-content></p>
+  <label id="personal-suggest-field"><input id="personal-suggest" type="checkbox">在本机整理本次编辑的记忆建议</label>
+  <p id="personal-status" role="status"></p>
+  <div class="actions">
+    <button type="button" id="personal-cancel">取消</button>
+    <button type="button" id="personal-save" class="primary">保存</button>
+  </div>
+</dialog>
+<dialog class="modal" id="learning-dialog" aria-labelledby="learning-title">
+  <div class="dialog-heading">
+    <h3 id="learning-title">待确认的修改</h3>
+    <button type="button" id="learning-close" class="dialog-dismiss-button" aria-label="关闭">×</button>
+  </div>
+  <p>仅保留本次工程中的候选。点「AI 整理所选」只会发送勾选的修改片段和次数，可能计费。</p>
+  <div class="learning-toolbar">
+    <label><input type="checkbox" id="learning-all">全选</label>
+    <button type="button" id="learning-ai">AI 整理所选</button>
+  </div>
+  <p id="learning-model" data-ai-preview-content></p>
+  <div id="learning-list" data-ai-preview-content></div>
+  <p id="learning-status" role="status"></p>
+  <p>确认后只保存到本机。更新过的记忆或热词需要重新勾选才会随请求发送。</p>
+  <div class="actions">
+    <button type="button" id="learning-ignore">忽略所选</button>
+    <button type="button" id="learning-save" class="primary">保存所选</button>
+  </div>
+</dialog>
 <dialog class="modal" id="speech-range-dialog" aria-labelledby="speech-range-title">
   <form class="speech-range-form" id="speech-range-form">
     <div class="dialog-heading">
@@ -3782,7 +3844,11 @@ __WAVEFORM_CSS__
       <label>终点（秒）<input type="number" required step="0.001" min="0" id="speech-range-end"></label>
     </div>
     <label>转写服务与模型<select id="speech-range-model" required></select></label>
-    <label id="speech-range-terms-field">热词（每行一个）<textarea id="speech-range-terms" rows="3" maxlength="4096"></textarea></label>
+    <div id="speech-range-terms-field">
+      <label>热词（每行一个）<textarea id="speech-range-terms" rows="3" maxlength="4096"></textarea></label>
+      <select id="speech-range-group" hidden aria-label="填入热词分组"></select>
+      <button type="button" id="speech-range-import">填入全局热词</button>
+    </div>
     <label>写入位置<select id="speech-range-track">
       <option value="main">主字幕轨</option>
       <option value="overlay">叠加字幕轨</option>

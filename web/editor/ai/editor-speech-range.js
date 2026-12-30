@@ -1,4 +1,5 @@
 import { MaweBoot } from '../boot/editor-boot.js';
+import { globalWordSelection } from '../../shared/global-hotwords.js';
 import { MaweHost } from '../boot/editor-host.js';
 import { MaweCoreState } from '../state/editor-core-state.js';
 import { MaweState } from '../state/editor-state.js';
@@ -14,6 +15,7 @@ import { MaweAiTasks } from './editor-ai-tasks.js';
 import { MaweAiPreview } from './editor-ai-preview.js';
 import { MaweAiTextTasks } from './editor-ai-text-tasks.js';
 import { hasAiReview } from './editor-ai-review.js';
+import { aiLibrary } from './editor-ai-library.js';
 
 const field = id => document.getElementById('speech-range-' + id);
 const track = overlay => overlay ? AsrEditorUtils.getOverlayTrack(MaweBoot.DATA) : AsrEditorUtils.getMainTrack(MaweBoot.DATA);
@@ -122,6 +124,8 @@ export function wireEditorSpeechRange() {
       return;
     }
     context = current;
+    field('group').hidden = true;
+    field('group').replaceChildren();
     startField.value = (selection.startMs / 1000).toFixed(3);
     endField.value = (selection.endMs / 1000).toFixed(3);
     trackField.value = collisionCount(false) && !collisionCount(true) ? 'overlay' : 'main';
@@ -148,6 +152,29 @@ export function wireEditorSpeechRange() {
     }
   };
   field('transcribe').addEventListener('click', open);
+  field('import').onclick = async () => {
+    const current = context;
+    try {
+      const { text } = await aiLibrary('get_hotwords');
+      if (!dialog.open || context !== current || field('terms-field').hidden) return;
+      if (!text) throw new Error('请先在小墨的全局热词中保存常用词。');
+      const group = /** @type {HTMLSelectElement} */ (field('group'));
+      const first = group.hidden, previousGroup = group.value;
+      const words = globalWordSelection(text, group, MAWE_I18N.translateText('全部分组'), MAWE_I18N.translateText('未分组'));
+      if ((first && !group.hidden) || previousGroup !== group.value) {
+        field('status').textContent = MAWE_I18N.translateText('请选择分组，再点「填入全局热词」。');
+        group.focus();
+        return;
+      }
+      const merged = [...new Set([...termsField.value.split('\n').map(s => s.trim()).filter(Boolean), ...words])].join('\n');
+      if (merged.length > termsField.maxLength) throw new Error('热词最多 4096 字。');
+      termsField.value = merged;
+      sync();
+      termsField.focus();
+    } catch (error) {
+      if (context === current) field('status').textContent = MAWE_I18N.translateText(error.message);
+    }
+  };
   field('cancel').addEventListener('click', () => dialog.close());
   for (const id of ['start', 'end', 'model', 'track']) field(id).addEventListener('input', sync);
   field('form').addEventListener('submit', async event => {

@@ -12,8 +12,11 @@ import { MaweAiTextTasks } from './editor-ai-text-tasks.js';
 import { MaweAiStructureTasks } from './editor-ai-structure-tasks.js';
 import { projectAiContext } from './editor-project-context.js';
 import { aiLibrary } from './editor-ai-library.js';
+import { personalRevisions, wirePersonal } from './editor-personal.js';
 import { runCombo } from './editor-ai-combo.js';
 import { wireFullCheck } from './editor-full-check.js';
+import { MaweDom } from '../ui/editor-dom.js';
+import { openTextProcessModal } from '../cues/editor-text-process.js';
 
 const tr = message => MAWE_I18N.translateText(message);
 const el = id => document.getElementById('moy-' + id);
@@ -23,7 +26,7 @@ const text = (id, value) => { el(id).textContent = tr(value); };
 const notify = error => text('status', error?.message || String(error));
 const modes = {
   check: [],
-  chat: ['想了解 MAW 的什么功能？', '发送', '例如，如何导出双语字幕？'],
+  chat: ['想了解 MAW 的什么功能？', '发送', '问我怎么用 MAW，或输入“记住：我喜欢短句”'],
   edit: ['也可以输入修改要求', '生成修改建议', '告诉小墨，想怎么改…'],
   combo: ['附加要求（可选）', '运行组合', '例如，只校对错别字，保留方言'],
 };
@@ -37,6 +40,18 @@ export function wireMoyAssistant(openSettings) {
   const tabs = /** @type {NodeListOf<HTMLButtonElement>} */ (dialog.querySelectorAll('[data-moy-mode]'));
   const quick = /** @type {NodeListOf<HTMLButtonElement>} */ (dialog.querySelectorAll('[data-moy-run]'));
   const check = wireFullCheck(close, modelScope);
+  const personal = wirePersonal(() => {
+    // Replies or cached suggestions can reflect earlier private context.
+    if (scopeKey && scopeKey !== modelScope()) {
+      scopeKey = modelScope();
+      version++;
+      pending = false;
+      history = [];
+      renderChat();
+      check.reset();
+    }
+    personal.render(mode === 'chat' ? 'chat' : 'edit');
+  });
   const modeKey = 'mawe.ai.assistant.mode';
   let mode = 'edit', targets = [], cues = [], binding = null;
   try {
@@ -66,6 +81,30 @@ export function wireMoyAssistant(openSettings) {
       message.dataset.role = entry.role;
       message.textContent = entry.text;
       list.append(message);
+      if (entry.action) {
+        const action = entry.action;
+        const control = document.createElement('button');
+        control.type = 'button';
+        control.className = 'moy-chat-action';
+        const withinSelection = action.scope === 'selection';
+        control.textContent = action.type === 'find' ? tr('查找字幕') + ' · ' + action.find
+          : tr(withinSelection ? '预览选区替换' : '预览全文替换') + ' · ' + action.find + ' → ' + action.replacement;
+        control.onclick = () => {
+          if (MaweState.projectLoadPending || !MaweAiSettings.aiEnabled()) return;
+          if (action.type === 'find') {
+            close();
+            MaweDom.searchEl.value = action.find;
+            MaweDom.searchEl.dispatchEvent(new Event('input', { bubbles: true }));
+            MaweDom.searchEl.focus();
+            return;
+          }
+          const indices = [...MaweState.selection.indices('main')];
+          if (withinSelection && !indices.length) { text('status', '请先在主轨选中要处理的字幕。'); return; }
+          close();
+          void openTextProcessModal({ replaceSelection: withinSelection ? indices : undefined, replacementDraft: action });
+        };
+        list.append(control);
+      }
       if (entry.references?.length) {
         const details = document.createElement('details');
         const summary = document.createElement('summary');
@@ -99,6 +138,8 @@ export function wireMoyAssistant(openSettings) {
     renderChat();
   }
   function update() {
+    showModel();
+    personal.render(mode === 'chat' ? 'chat' : 'edit');
     const checking = mode === 'check';
     dialog.dataset.mode = mode;
     for (const selector of ['.moy-input', '#moy-disclosure', '#moy-status', '#moy-submit']) {
@@ -122,7 +163,7 @@ export function wireMoyAssistant(openSettings) {
     button('submit').setAttribute('aria-label', tr(pending ? '等待回复…' : modes[mode][1]));
     el('max-field').hidden = !input('resegment').checked;
     el('disclosure').textContent = chat
-      ? tr('仅发送问题、最近四轮对话和相关指南，不发送字幕或工程上下文。')
+      ? tr('发送问题、最近四轮对话和相关指南，不发送字幕或工程上下文。')
       : tr('发送所选字幕与处理要求。修改使用当前核对设置，结构变更始终先预览。')
         + ' ' + tr(share ? '包含工程 AI 上下文。' : '不包含工程 AI 上下文。');
     if (!chat && cues.length > 80) text('status', '一次最多选择 80 条主字幕。');
@@ -246,6 +287,15 @@ export function wireMoyAssistant(openSettings) {
   async function submit() {
     if (mode === 'check' || pending || button('submit').disabled || (mode !== 'chat' && !ready())) return;
     const question = editor.value.trim();
+    const remember = mode === 'chat' && question.match(/^(?:(?:请|請)?(?:帮我|幫我)?(?:记住|記住)[：:，,]?|remember(?:[：:]|\s)|覚えて[：:])\s*(.+)$/isu);
+    if (remember && remember[1].trim()) {
+      void personal.open('memory', '- ' + remember[1].trim(), () => {
+        draft.chat = '';
+        editor.value = '';
+        update();
+      });
+      return;
+    }
     if (mode === 'chat' && /^(?:(?:请|請)?(?:帮我|幫我)?(?:检查|檢查)(?:一下)?(?:全部|所有|全片)?字幕|全[盘盤](?:字幕)?(?:检查|檢查)|(?:please )?check (?:all |my )?subtitles|字幕をチェック)[。！!.]?$/iu.test(question)) {
       editor.value = '';
       switchMode('check');
@@ -275,7 +325,7 @@ export function wireMoyAssistant(openSettings) {
       const result = await MaweAiTasks.begin('ai-chat', payload, 'AI 助手 小墨同学');
       if (version !== token) return;
       history = [...history, { role: 'user', text: question },
-        { role: 'assistant', text: String(result.answer), references: result.references }].slice(-32);
+        { role: 'assistant', text: String(result.answer), references: result.references, action: result.action }].slice(-32);
       draft.chat = '';
       if (mode === 'chat') editor.value = '';
       renderChat();
@@ -300,11 +350,14 @@ export function wireMoyAssistant(openSettings) {
     }
   });
   function modelScope() {
-    const item = MaweAiSettings.selectedProvider();
-    return JSON.stringify([item?.id, item?.model, item?.baseUrl]);
+    return JSON.stringify(['chat', 'edit'].map(purpose => {
+      const item = MaweAiSettings.selectedProvider(undefined, purpose);
+      return [item?.id, item?.model, item?.baseUrl, item?.reasoningMode, personalRevisions(item)];
+    }));
   }
   function showModel() {
-    el('model-name').textContent = MaweAiSettings.modelLabel() || tr('请检查 AI 设置');
+    const item = MaweAiSettings.selectedProvider(undefined, mode === 'chat' ? 'chat' : 'edit');
+    el('model-name').textContent = item && MaweAiSettings.modelLabel(item) || tr('请检查 AI 设置');
   }
   document.addEventListener('mawe:ai-settings-updated', () => {
     if (dialog.hidden) return;

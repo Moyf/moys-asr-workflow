@@ -126,9 +126,13 @@ export function initMaweWordTiming() {
   }
   // 等长替换（改错别字）时同步 items 文字；在文本提交点调用，与文字同一命令快照。
   // quietMismatch 供仍然逐键处理的旧调用路径抑制重复提示。
-  function syncTextChange(segment, previousText, { quietMismatch = false } = {}) {
+  function syncTextChange(segment, previousText, { quietMismatch = false, manual = false } = {}) {
     if (!segment || typeof segment.text !== 'string') return;
     const result = AsrEditorUtils.planWordTimingTextSync(segment, previousText);
+    if (manual && previousText !== segment.text) {
+      const word = result?.details?.length === 1 ? result.details[0] : null;
+      document.dispatchEvent(new CustomEvent('mawe:manual-correction', { detail: { segment, previousText, word } }));
+    }
     if (!result) {
       if (!quietMismatch && previousText !== segment.text && Array.isArray(segment.items) && segment.items.length
           && !AsrEditorUtils.wordCharRanges(segment.text, segment.items)) {

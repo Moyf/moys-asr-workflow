@@ -62,6 +62,7 @@ function mockApi() {
   const reviews = [];
   const drafts = new Map();
   const spellingPairs = new Map();
+  let globalWords = { ok: true, text: "", revision: "0" };
   const mockTerms = () => ({ ok: true, terms: Array.from(spellingPairs, ([source, target]) => ({ source, target })) });
   let reviewSerial = 0;
   let batchRun = 0;
@@ -541,6 +542,13 @@ save_local_settings: async ({ runtimePath }) => { state.config.localRuntime = { 
     run_script_match: async ({ projectPath, srtPath, outputMode }) => ({ ok: true, projectPath: outputMode === "srt" ? "" : chainedPath(projectPath, "match", "D:\\Demo\\clip.match.mosp"), srtPath: outputMode === "json" ? "" : chainedPath(srtPath, "match", "D:\\Demo\\clip.match.srt"), warnings: [] }),
      run_ocr_dedup: async ({ projectPath, srtPath, outputMode, report }) => ({ ok: true, projectPath: outputMode === "srt" ? "" : chainedPath(projectPath, "ocr-dedup", "D:\\Demo\\clip.ocr-dedup.mosp"), srtPath: outputMode === "json" ? "" : chainedPath(srtPath, "ocr-dedup", "D:\\Demo\\clip.ocr-dedup.srt"), reportPath: report ? "D:\\Demo\\clip.ocr-dedup.csv" : "", warnings: ["OCR 字幕去重完成：新增禁用 1 条，已有禁用 0 条，实际 OCR 1 条，跳过 0 条。"] }),
      run_timestamp_alignment: async ({ projectPath, srtPath, outputMode }) => ({ ok: true, projectPath: outputMode === "srt" ? "" : chainedPath(projectPath, "timestamps", "D:\\Demo\\clip.timestamps.mosp"), srtPath: outputMode === "json" ? "" : chainedPath(srtPath, "timestamps", "D:\\Demo\\clip.timestamps.srt"), warnings: [] }),
+    get_hotwords: async () => globalWords,
+    save_hotwords: async ({ text, revision }) => {
+      if (revision !== globalWords.revision) return { ok: false, code: "stale" };
+      const normalized = [...new Set(text.split("\n").map(word => word.trim()).filter(Boolean))].join("\n");
+      globalWords = { ok: true, text: normalized, revision: String(Number(revision) + 1) };
+      return globalWords;
+    },
     list_review_terms: async () => mockTerms(),
     save_review_term: async ({ source, target, overwrite, previous }) => {
       if (overwrite && (!previous || spellingPairs.get(source) !== previous)) return { ok: false, code: "stale" };

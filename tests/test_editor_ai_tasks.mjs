@@ -20,6 +20,7 @@ const factorySource = (file, tail) => readFileSync(new URL(`../web/editor/ai/${f
   .replace(/^import .*$/gm, '').replace(/^export (?=(?:function|const|let)\b)/gm, '').split(tail)[0];
 const operationsSource = factorySource('editor-ai-operations.js', 'const operations = createEditorAiOperations');
 const batchSource = factorySource('editor-ai-batch.js', 'const controller = createAiBatchController');
+const personalSource = factorySource('editor-personal.js', 'function wirePersonal');
 
 function flush() {
   // 两次 setImmediate：让 vm 内的 async fetch/poll 链走完
@@ -123,7 +124,7 @@ function createContext({ elements = {}, storedPrompts = null } = {}) {
     server: {
       fetch: async (url, options = {}) => {
         if (url === '/api/ai/settings' && !elements['ai-provider-select']) {
-          return respond(200, { ok: true, providerId: 'local', providers: [{ id: 'local', model: 'fixture' }] });
+          return respond(200, { ok: true, providerId: 'local', providers: [{ id: 'local', model: 'fixture', personalScope: 'local-model' }] });
         }
         state.fetches.push({ url, method: options.method || 'GET', body: options.body ? JSON.parse(options.body) : null });
         const entry = state.responses.shift();
@@ -148,6 +149,7 @@ function createContext({ elements = {}, storedPrompts = null } = {}) {
     applyOperation: ops.applyOperation, showReview: () => false, closeReview() {}, notify() {} });
   context.submitAiBatch = batch.submitAiBatch;
   state.aiRecords = batch.getAiRecords;
+  context.personalRevisions = vm.runInNewContext(`(() => { ${personalSource}\nreturn personalRevisions; })()`, context);
   vm.runInNewContext(aiTasksSource, context, { filename: 'editor-ai-tasks.js' });
   vm.runInNewContext(aiTextTasksSource, context, { filename: 'editor-ai-text-tasks.js' });
   vm.runInNewContext(aiStructureTasksSource, context, { filename: 'editor-ai-structure-tasks.js' });
@@ -503,6 +505,27 @@ test('打开另一个工程时即使媒体绑定未改变也丢弃 AI 结果', a
   await flush();
   assert.equal(next.text, 'hello');
   assert.ok(state.hints.some(({ message }) => message.includes('已丢弃')));
+});
+
+test('只请求当前模型获准的版本，全文校对不附带工程资料时仍可用个人记忆', async () => {
+  const { win, state } = createContext();
+  win.MaweSettings.EDITOR_SETTINGS.aiEnabled = true;
+  win.localStorage = { getItem: () => JSON.stringify({
+    memory: { scope: 'local-model', revision: 'approved' },
+    hotwords: { scope: 'other-model', revision: 'ignored' },
+  }) };
+  win.MaweBoot.DATA.ai_context = { topic: 'hidden' };
+  state.responses.push(
+    { body: { ok: true, task: { id: 'personal', status: 'queued' } } },
+    { body: { ok: true, tasks: [{ id: 'personal', status: 'done', result: {} }] } },
+  );
+  const job = win.MaweAiTasks.begin('ai-proofread', { cues: [] }, '校对', { includeContext: false });
+  await flush();
+  const payload = state.fetches[0].body.payload;
+  assert.deepEqual(payload.personalRevisions, { memory: 'approved' });
+  assert.equal(payload.projectContext, undefined);
+  state.timers.at(-1)();
+  await job;
 });
 
 test('begin 接受服务端 {ok, task} 包络并轮询到结果（#1 契约）', async () => {

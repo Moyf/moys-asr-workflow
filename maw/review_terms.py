@@ -247,14 +247,17 @@ def _read(path: Path, fd: int | None):
 
 
 def _publish_json(path, fd, identity, original, document):
+    _publish_text(path, fd, identity, original, json.dumps(document, ensure_ascii=False) + "\n")
+
+
+def _publish_text(path, fd, identity, original, text):
     temporary = path.with_name(f".{path.stem}-{secrets.token_hex(16)}.tmp")
     temp = temporary if fd is None else temporary.name
     dest = path if fd is None else path.name
     handle = os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600, dir_fd=fd)
     try:
         with os.fdopen(handle, "w", encoding="utf-8", newline="\n") as stream:
-            json.dump(document, stream, ensure_ascii=False)
-            stream.write("\n")
+            stream.write(text)
             stream.flush()
             os.fsync(handle)
             staged = os.fstat(handle)

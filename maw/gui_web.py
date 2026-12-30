@@ -781,6 +781,20 @@ class LauncherApi:
         except Exception:  # Never expose local paths or terms through a bridge traceback.
             return {"ok": False, "code": "review_terms_failed", "detail": "无法访问本机核验词库。"}
 
+    def get_hotwords(self, payload: dict) -> dict:
+        from maw.assistant_memory import personal_document
+
+        if not self._is_trusted_launcher_source():
+            return {"ok": False, "code": "untrusted"}
+        return personal_document(default_app_data_root(), "hotwords", payload)
+
+    def save_hotwords(self, payload: dict) -> dict:
+        from maw.assistant_memory import personal_document
+
+        if not self._is_trusted_launcher_source():
+            return {"ok": False, "code": "untrusted"}
+        return personal_document(default_app_data_root(), "hotwords", payload, save=True)
+
     def list_review_terms(self, payload: Mapping[str, object]) -> dict[str, object]:
         return self._review_terms("list_review_terms", payload)
 

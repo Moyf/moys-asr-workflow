@@ -13,6 +13,7 @@ HTTP 形状留在 serve.py；本模块拥有：
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
@@ -22,12 +23,13 @@ import time
 import unicodedata
 import uuid
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
 from maw import jev
-from maw.editor_assistant import context_block, run_chat, run_combo
+from maw.assistant_memory import relevant_hotwords, selected_references
+from maw.editor_assistant import context_block, run_chat, run_combo, run_memory_review
 from maw.editor_speech import run_speech_range
 from maw.editor_spoken import run_spoken
 from maw.gui_config import load_env, save_env
@@ -44,6 +46,7 @@ from maw.postprocess_llm import (
 )
 
 LAST_PROVIDER_ENV_KEY = "MAW_POSTPROCESS_LAST_PROVIDER"
+_PROFILE_KEYS = {purpose: "MAW_EDITOR_AI_" + purpose.upper() for purpose in ("chat", "edit", "memory")}
 # The Editor API exposes no key characters or length, including for very short keys.
 _API_KEY_MASK = "••••••••"
 # 任务历史：编辑器只在任务进行中与结束后短时间内读取；超出保留量的旧任务
@@ -70,6 +73,33 @@ def _provider_values(env_path: Path, provider_id: str) -> dict[str, str]:
     return provider_values(load_env(env_path), provider_id)
 
 
+def _scope(provider: str, model: str, url: str) -> str:
+    return hashlib.sha256(json.dumps([provider, model, url]).encode()).hexdigest()
+
+
+def _profile(value: object) -> dict[str, str]:
+    if not isinstance(value, dict) or set(value) != {"providerId", "model", "reasoningMode"}:
+        raise ValueError("无效的模型配置。")
+    provider = value["providerId"]
+    if not isinstance(provider, str) or preset_by_id(provider).id != provider:
+        raise ValueError("未知的 AI 供应商")
+    model = value["model"]
+    if not isinstance(model, str) or not model.strip() or len(model) > 256 or any(ord(c) < 32 for c in model):
+        raise ValueError("请填写模型 ID。")
+    return {"providerId": provider, "model": model.strip(),
+            "reasoningMode": normalize_reasoning_mode(value["reasoningMode"])}
+
+
+def _read_profile(values: dict[str, str], purpose: str) -> dict[str, str] | None:
+    raw = values.get(_PROFILE_KEYS[purpose])
+    if not raw:
+        return None
+    try:
+        return _profile(json.loads(raw))
+    except ValueError:
+        raise ValueError("独立模型配置无效，请在 AI 设置中重新保存。") from None
+
+
 def provider_payloads(env_path: Path) -> list[dict[str, Any]]:
     """供应商列表 + 各槽位配置状态；与 Launcher 工具箱读同一份 .env。"""
     file_values = load_env(env_path)
@@ -79,6 +109,8 @@ def provider_payloads(env_path: Path) -> list[dict[str, Any]]:
         values = _provider_values(env_path, preset.id)
         payloads.append({
             "id": preset.id,
+            # Persist the sharing choice without copying a custom endpoint into preferences.
+            "personalScope": _scope(preset.id, values["model"], values["baseUrl"]),
             "label": (file_values.get(f"{preset.env_prefix}_DISPLAY_NAME") if is_custom_slot(preset.id) else "") or preset.label,
             "baseUrl": values["baseUrl"],
             "model": values["model"],
@@ -97,10 +129,22 @@ def read_settings(env_path: Path) -> dict[str, Any]:
     file_values = load_env(env_path)
     provider_id = file_values.get(LAST_PROVIDER_ENV_KEY, "deepseek")
     values = _provider_values(env_path, provider_id)
+    providers = provider_payloads(env_path)
+    profiles = {}
+    for purpose in _PROFILE_KEYS:
+        try:
+            profile = _read_profile(file_values, purpose)
+        except ValueError:
+            profiles[purpose] = {"invalid": True}
+            continue
+        if profile:
+            item = next(p for p in providers if p["id"] == profile["providerId"])
+            profiles[purpose] = {**profile, "personalScope": _scope(item["id"], profile["model"], item["baseUrl"])}
     return {
         "ok": True,
         "providerId": provider_id,
-        "providers": provider_payloads(env_path),
+        "providers": providers,
+        "profiles": profiles,
         "jev": jev.settings(env_path),
         "baseUrl": values["baseUrl"],
         "model": values["model"],
@@ -128,6 +172,15 @@ def resolve_llm_settings(env_path: Path, provider_id: str | None = None) -> LlmS
 
 def write_settings(env_path: Path, payload: Mapping[str, Any]) -> dict[str, Any]:
     """校验并保存 AI 设置；返回保存后的读取视图（key 只以掩码回传）。"""
+    if "purpose" in payload:
+        purpose = payload["purpose"]
+        if (not isinstance(purpose, str) or purpose not in _PROFILE_KEYS
+                or set(payload) - {"requestToken"} != {"purpose", "profile"}):
+            raise ValueError("未知的模型用途。")
+        profile = payload["profile"]
+        value = "" if profile is None else json.dumps(_profile(profile))
+        save_env(env_path, {_PROFILE_KEYS[purpose]: value})
+        return read_settings(env_path)
     if isinstance(payload.get("jev"), dict):
         jev.save_settings(env_path, payload["jev"])
         return read_settings(env_path)
@@ -167,10 +220,34 @@ def write_settings(env_path: Path, payload: Mapping[str, Any]) -> dict[str, Any]
     return read_settings(env_path)
 
 
-def task_llm_settings(env_path: Path, payload: Mapping[str, Any]) -> LlmSettings:
-    settings = resolve_llm_settings(env_path, payload.get("providerId") or None)
-    if not settings.matches_preview(payload):
+def task_llm_settings(env_path: Path, payload: Mapping[str, Any], purpose: str = "edit") -> LlmSettings:
+    # Purpose is chosen by the runner, never by the model or by a task payload.
+    values = load_env(env_path)
+    profile = _read_profile(values, purpose)
+    provider = profile["providerId"] if profile else values.get(LAST_PROVIDER_ENV_KEY, "deepseek")
+    if "expectedModel" not in payload and not profile:
+        provider = payload.get("providerId") or provider
+    settings = resolve_llm_settings(env_path, provider)
+    if profile:
+        settings = replace(settings, model=profile["model"], reasoning_mode=profile["reasoningMode"])
+    if (not settings.matches_preview(payload) or payload.get("providerId", provider) != provider
+            or payload.get("expectedReasoningMode", settings.reasoning_mode) != settings.reasoning_mode):
         raise ValueError("AI 配置已更新，请确认后重试。")
+    if purpose != "memory" and "personalRevisions" in payload:
+        try:
+            references = selected_references(payload["personalRevisions"])
+        except ValueError as error:
+            raise LlmClientError(str(error)) from None
+        library = references.pop("hotwords", "")
+        if library:
+            query = [str(payload.get("question", ""))] if purpose == "chat" else [
+                str(payload.get("instruction", "")), str(payload.get("mergedText", "")),
+                *(str(c.get("text", "")) for c in payload.get("cues", []) if isinstance(c, dict)),
+            ]
+            words = relevant_hotwords(library, "\n".join(query))
+            if words:
+                references["hotwords"] = words
+        settings = replace(settings, personal_context=references or None)
     return settings
 
 
@@ -709,6 +786,7 @@ TASK_RUNNERS: dict[str, TaskRunner] = {
     "ai-proofread": lambda env_path, payload, report, cancel: run_ai_text_task(
         "ai-proofread", env_path, payload, report, cancel),
     "ai-chat": run_chat,
+    "ai-memory": run_memory_review,
     "ai-spoken": run_spoken,
     "ai-combo": run_combo,
     "test-connection": run_test_connection,

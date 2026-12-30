@@ -15,31 +15,84 @@ test('single media can opt into two or more distinct ASR models and preserve cho
   const panel = page.locator('#multiAsrOptions');
   await expect(panel).toBeVisible();
   await expect(page.locator('#multiAsrSummary')).toHaveText('2 × ASR');
-  const picks = panel.locator('#multiAsrSources select');
+  const picks = panel.locator('select[id^=multiAsrSource]');
   await expect(picks).toHaveCount(1);
+  const second = panel.getByRole('combobox', { name: 'ASR 2 供应商' });
+  await expect(second).toHaveValue('qwen');
+  await expect(second.locator('option[value=deepseek]')).toHaveCount(0);
+  await expect(panel.getByRole('combobox', { name: 'ASR 2 模型' })).toHaveValue(/qwen-audio-3\.1/);
+  await expect(picks.first().locator('option')).toHaveCount(3); // excludes the base
   await page.locator('#multiAsrAdd').click();
   await expect(picks).toHaveCount(2);
-  expect(new Set(await picks.evaluateAll(nodes => nodes.map(n => n.value))).size).toBe(2);
+  await expect(picks.first().locator('option')).toHaveCount(2); // excludes the other Qwen choice
+  const third = panel.getByRole('combobox', { name: 'ASR 3 供应商' });
+  await expect(third).toBeFocused();
+  await third.selectOption('moss');
+  await expect(third).toBeFocused();
+  await expect(second.locator('option[value=moss]')).toBeDisabled();
+  await expect(picks.nth(1).locator('option')).toHaveCount(1);
+  await expect(picks.nth(1)).toHaveValue(/moss-transcribe/);
+  await expect(picks.first().locator('option')).toHaveCount(3);
+  await third.selectOption('openai');
+  await expect(second.locator('option[value=moss]')).toBeEnabled();
+  await picks.nth(1).selectOption({ label: 'gpt-4o-transcribe' });
+  await expect(picks.nth(1)).toBeFocused();
+  expect(await picks.nth(1).locator('option').evaluateAll(items => items.every(n => JSON.parse(n.value)[0] === 'openai'))).toBe(true);
   await page.locator('#multiAsrJudge').selectOption('off');
   await page.locator('#multiAsrWords').fill('Orca, MAW');
-  for (const width of [1120, 640]) {
-    await page.setViewportSize({width, height:850});
+  for (const width of [1120, 640, 480]) {
+    await page.setViewportSize({width, height:width === 480 ? 1300 : 850});
     await panel.scrollIntoViewIfNeeded();
     const metrics = await panel.evaluate(el => {
       const boxes = Array.from(el.children).filter(n => n.offsetHeight > 3 && n.tagName !== 'LEGEND').map(n => n.getBoundingClientRect());
-      return {overflow:el.scrollWidth-el.clientWidth, gaps:boxes.slice(1).map((r,i)=>r.top-boxes[i].bottom)};
+      const controls = Array.from(el.querySelectorAll('#multiAsrSources select')).map(n => n.getBoundingClientRect());
+      const [provider, model, next] = controls;
+      const horizontal = Math.abs(provider.top - model.top) < 1;
+      const gaps = boxes.slice(1).map((r,i)=>r.top-boxes[i].bottom);
+      gaps.push(horizontal ? model.left - provider.right : model.top - provider.bottom, next.top - model.bottom);
+      return {overflow:el.scrollWidth-el.clientWidth, gaps, horizontal};
     });
     expect(metrics.overflow).toBeLessThanOrEqual(1);
+    expect(metrics.horizontal).toBe(width !== 480);
     expect(Math.min(...metrics.gaps)).toBeGreaterThanOrEqual(8);
     await page.locator('#recognitionCard').screenshot({path:info.outputPath('models-'+width+'.png')});
   }
-  await panel.locator('#multiAsrSources button').click();
-  await expect(picks).toHaveCount(1);
   await toggle.uncheck();
   await expect(panel).toBeHidden();
   await toggle.check();
   await expect(page.locator('#multiAsrWords')).toHaveValue('Orca, MAW');
+  await expect(third).toHaveValue('openai');
+  await expect(picks.nth(1)).toHaveValue(/gpt-4o-transcribe/);
+  await panel.locator('#multiAsrSources button').click();
+  await expect(picks).toHaveCount(1);
+  await expect(second).toBeFocused();
+  await page.locator('#interfaceLanguage').selectOption('en', { force: true });
+  await expect(panel.getByRole('combobox', { name: 'ASR 2 Provider' })).toHaveValue('qwen');
+  await expect(panel.getByRole('combobox', { name: 'ASR 2 Model' })).toHaveValue(/qwen-audio-3\.1/);
   expect(errors).toEqual([]);
+});
+
+test('all six lanes stay distinct when changing the base model', async ({ page }) => {
+  await disableLauncherStartupCard(page);
+  await page.goto(launcherFixtureUrl());
+  await completeStaticLauncherDiscovery(page);
+  await page.locator('#multiAsrEnabled').check();
+  const add = page.locator('#multiAsrAdd');
+  for (let i = 2; i < 6; i++) await add.click();
+  await expect(add).toBeHidden();
+  const picks = page.locator('select[id^=multiAsrSource]');
+  const values = () => picks.evaluateAll(nodes => nodes.map(n => n.value));
+  const before = await values();
+  expect(new Set(before).size).toBe(5);
+  await page.locator('#asrConfigure').click();
+  await page.locator('#model').selectOption('qwen-audio-3.1-asr-flash-filetrans');
+  await page.locator('#asrModelDone').click();
+  await expect(page.locator('#multiAsrSources strong').last()).toContainText('qwen-audio-3.1-asr');
+  expect(await values()).toEqual(before.slice(1));
+  await expect(add).toBeVisible();
+  await add.click();
+  expect(new Set(await values()).size).toBe(5);
+  expect(await values()).not.toContain(before[0]);
 });
 
 test('declining does not upload, accepting submits only selected model IDs, shared terms and referee', async ({ page }, info) => {
@@ -75,14 +128,17 @@ test('declining does not upload, accepting submits only selected model IDs, shar
   await page.locator('#multiAsrAdd').click();
   await page.locator('#multiAsrWords').fill('Moy, MAW');
   await page.locator('#multiAsrJudge').selectOption('deepseek');
-  const expected = await page.locator('#multiAsrSources select').evaluateAll(items => items.map(item => {
-    const [providerId, modelId] = JSON.parse(item.value);
-    return { providerId, modelId };
-  }));
+  await page.locator('#multiAsrProvider2').selectOption('openai');
+  await page.locator('#multiAsrSource2').selectOption({ label: 'gpt-4o-mini-transcribe' });
+  const expected = [
+    { providerId: 'qwen', modelId: 'qwen-audio-3.1-asr-flash-filetrans' },
+    { providerId: 'openai', modelId: 'gpt-4o-mini-transcribe' },
+  ];
   const prompt = page.locator('#batchConfirmMessage');
   await page.locator('#start').click();
   await expect(prompt).toContainText('lesson.wav');
   await expect(prompt).toContainText('3.');
+  await expect(prompt).toContainText('OpenAI 格式通用接口 · gpt-4o-mini-transcribe');
   await expect(prompt).toContainText('DeepSeek');
   await page.locator('#batchConfirmModal .batch-confirm-card').screenshot({ path: info.outputPath('confirm.png') });
   expect(await page.locator('#batchConfirmYes').evaluate(el => el.getBoundingClientRect().top -

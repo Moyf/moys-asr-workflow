@@ -359,6 +359,66 @@ test('production choices keep the startup page and onboarding task beside their 
   await expect(task.locator('[data-go=batch]')).toHaveAttribute('aria-pressed', 'true');
 });
 
+test('global hotwords preserve local weights, merge once and stay out of file mode', async ({ page }, info) => {
+  await openProduction(page);
+  await page.locator('#asrConfigure').click();
+  await page.locator('#asrTermsTab').click();
+  const input = page.locator('#qwenAudioHotwords');
+  const openWords = page.locator('[data-global-words=qwenAudioHotwords]');
+  await input.fill('MAW: 5\n阿墨');
+  await openWords.click();
+  const dialog = page.locator('#globalWordsDialog');
+  await page.locator('#globalWordsAdd').click();
+  await expect(page.locator('#globalWordsText')).toHaveValue('MAW\n阿墨');
+  await page.locator('#globalWordsText').fill('MAW：10\n热词表\n热词表');
+  await page.locator('#globalWordsSave').click();
+  await expect(page.locator('#globalWordsText')).toHaveValue('MAW：10\n热词表');
+  await dialog.screenshot({ path: info.outputPath('words.png') });
+  expect(await dialog.evaluate(el => parseFloat(getComputedStyle(el).gap))).toBeGreaterThanOrEqual(8);
+  await page.locator('#globalWordsUse').click();
+  await expect(input).toHaveValue('MAW: 5\n阿墨\n热词表');
+  await openWords.click();
+  await page.locator('#globalWordsUse').click();
+  await expect(input).toHaveValue('MAW: 5\n阿墨\n热词表');
+  await page.locator('#qwenAudioHotwordsField').screenshot({ path: info.outputPath('terms.png') });
+  expect(await openWords.evaluate(el => parseFloat(getComputedStyle(el).marginTop))).toBeGreaterThanOrEqual(8);
+  await page.locator('#qwenAudioHotwordsModeFile').click();
+  await expect(openWords).toBeHidden();
+  for (const [provider, field] of [['openai', 'openaiKeywords'], ['moss', 'mossKeyterms'], ['soniox', 'sonioxContextTerms']]) {
+    await page.locator('#asrProviders [data-provider=' + provider + ']').click();
+    if (provider === 'openai') await page.locator('#model').selectOption('gpt-transcribe');
+    await page.locator('#asrTermsTab').click();
+    const entry = page.locator('[data-global-words=' + field + ']');
+    await entry.click();
+    if (provider === 'openai') {
+      await expect(page.locator('#globalWordsText')).toHaveValue('MAW：10\n热词表');
+      await page.locator('#globalWordsText').fill('阿墨\n热词表');
+      await page.locator('#globalWordsSave').click();
+    }
+    await page.locator('#globalWordsUse').click();
+    await expect(page.locator('#' + field)).toHaveValue('阿墨\n热词表');
+    expect(await entry.evaluate(el => el.getBoundingClientRect().top -
+      el.parentElement.querySelector('.hint').getBoundingClientRect().bottom)).toBeGreaterThanOrEqual(8);
+    await entry.locator('..').screenshot({ path: info.outputPath(field + '.png') });
+  }
+  await page.locator('#asrModelDone').click();
+  await page.locator('#multiAsrEnabled').check();
+  await expect(page.locator('#multiAsrSources strong').last()).toContainText('Soniox Async STT（v6');
+  await page.locator('#multiAsrWords').fill('Orca, 阿墨');
+  await page.locator('[data-global-words=multiAsrWords]').click();
+  await page.locator('#globalWordsUse').click();
+  await expect(page.locator('#multiAsrWords')).toHaveValue('Orca, 阿墨\n热词表');
+  await page.locator('#multiAsrOptions').screenshot({ path: info.outputPath('multi.png') });
+  await page.locator('[data-global-words=multiAsrWords]').click();
+  await page.locator('#globalWordsText').fill('[剪辑] 达芬奇 | 达分奇\n[游戏] 芙宁娜 | 福宁娜');
+  await page.locator('#globalWordsGroup').selectOption({ label: '游戏' });
+  await dialog.screenshot({ path: info.outputPath('grouped.png') });
+  expect(await page.locator('#globalWordsGroup').evaluate(el => el.getBoundingClientRect().top -
+    document.querySelector('#globalWordsAdd').getBoundingClientRect().bottom)).toBeGreaterThanOrEqual(8);
+  await page.locator('#globalWordsUse').click();
+  await expect(page.locator('#multiAsrWords')).toHaveValue('Orca, 阿墨\n热词表\n芙宁娜');
+});
+
 test('production choices keep hotwords and manuscript sources beside their labels in drawers', async ({ page }) => {
   await openProduction(page);
   await page.locator('#asrConfigure').click();

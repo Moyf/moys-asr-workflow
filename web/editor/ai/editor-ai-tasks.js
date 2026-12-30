@@ -16,6 +16,7 @@ import { MaweAiSettings } from './editor-ai-settings.js';
 import { MaweAiStructureTasks } from './editor-ai-structure-tasks.js';
 import { MaweAiTextTasks } from './editor-ai-text-tasks.js';
 import { projectAiContext } from './editor-project-context.js';
+import { personalRevisions } from './editor-personal.js';
 import { MaweAi } from './editor-wiring-ai.js';
 
 export let MaweAiTasks;
@@ -410,7 +411,7 @@ export function initMaweAiTasks() {
     if (kind !== 'ai-chat' && (MaweAiPreview?.hasPending() || hasAiReview())) {
       return Promise.reject(new Error('请先处理或丢弃已有的 AI 建议'));
     }
-    if (includeContext && kind.startsWith('ai-') && kind !== 'ai-timecode-items' && kind !== 'ai-chat' && MaweBoot.DATA?.ai_context) {
+    if (includeContext && kind.startsWith('ai-') && !['ai-timecode-items', 'ai-chat', 'ai-memory'].includes(kind) && MaweBoot.DATA?.ai_context) {
       const context = projectAiContext();
       if (context) payload = { ...payload, projectContext: context };
     }
@@ -439,18 +440,23 @@ export function initMaweAiTasks() {
         renderTask({ stage: 'submitting', percent: 0 });
       }
       if (kind.startsWith('ai-') && kind !== 'ai-timecode-items') {
-        const previous = MaweAiSettings.selectedProvider();
+        const purpose = kind === 'ai-chat' ? 'chat' : kind === 'ai-memory' ? 'memory' : 'edit';
+        const previous = MaweAiSettings.selectedProvider(undefined, purpose);
         const settings = await MaweAiSettings.fetchSettings({ force: true });
         if (current.cancelRequested) { markCancelled(); return; }
-        const item = MaweAiSettings.selectedProvider(settings);
-        const model = MaweAiSettings.modelLabel(item);
+        const item = MaweAiSettings.selectedProvider(settings, purpose);
+        const model = item && MaweAiSettings.modelLabel(item);
         if (!model) throw new Error(MAWE_I18N.translateText('请检查 AI 设置'));
-        if (previous && (previous.id !== item.id || previous.model !== item.model || previous.baseUrl !== item.baseUrl)) {
+        if (previous && (previous.id !== item.id || previous.model !== item.model || previous.baseUrl !== item.baseUrl ||
+            previous.reasoningMode !== item.reasoningMode)) {
           throw new Error(MAWE_I18N.translateText('AI 配置已更新，请确认后重试。') + ' ' + model);
         }
         current.model = model;
         renderTask({ stage: 'submitting', percent: 0 });
-        payload = { ...payload, providerId: item.id, expectedModel: item.model, expectedBaseUrl: item.baseUrl };
+        payload = { ...payload, providerId: item.id, expectedModel: item.model, expectedBaseUrl: item.baseUrl,
+          expectedReasoningMode: item.reasoningMode };
+        const revisions = kind === 'ai-memory' ? {} : personalRevisions(item);
+        if (Object.keys(revisions).length) payload.personalRevisions = revisions;
       }
       const response = await MaweHost.server.fetch(TASK_URL, {
         method: 'POST',

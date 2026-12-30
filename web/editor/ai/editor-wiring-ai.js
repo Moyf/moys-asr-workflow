@@ -15,6 +15,7 @@ import { MaweAiStructureTasks } from './editor-ai-structure-tasks.js';
 import { wireEditorSpeechRange } from './editor-speech-range.js';
 import { MAWE_I18N } from '../../shared/editor-i18n.js';
 import { wireJevSettings } from '../../shared/jev-settings.js';
+import { wireAiProfiles } from './editor-ai-profiles.js';
 
 export let MaweAi;
 
@@ -68,6 +69,7 @@ export function initMaweAiWiring() {
 
 
   function wireSettingsControls() {
+    wireAiProfiles();
     document.addEventListener('mawe:ai-preference-error', () => {
       MaweHint.flashHint(MAWE_I18N.translateText('AI 开关仅在本次生效，未能保存到本机。'), 'warning');
     });

@@ -36,6 +36,13 @@
       "binding": "createConsoleMirror"
     },
     {
+      "file": "shared/global-hotwords.js",
+      "kind": "transition",
+      "name": "global_hotwords",
+      "exportName": "globalWordSelection",
+      "binding": "globalWordSelection"
+    },
+    {
       "file": "launcher/batch.js",
       "kind": "transition",
       "name": "batch",
