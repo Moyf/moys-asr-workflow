@@ -206,5 +206,16 @@ const multiRecognition = (() => {
     note.textContent = tr(phase === "partial" ? "partial" : "saved");
     return { asrReportPath: tr("report"), [result.asrSmartPath ? "asrSmartPath" : "jsonPath"]: tr("smart") };
   }
-  return { refresh, confirmPlan, error, delivery };
+  function seriesPlan() {
+    refresh();
+    if (!enabled.checked) return null;
+    return {
+      models: selected.map(value => {
+        const [providerId, modelId] = JSON.parse(value);
+        return { providerId, modelId };
+      }),
+      hotwords: $("multiAsrWords").value.trim(),
+    };
+  }
+  return { refresh, confirmPlan, error, delivery, seriesPlan };
 })();

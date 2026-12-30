@@ -4,6 +4,7 @@
 
 | 主题 | 当前状态与证据 | 接手时核对 |
 | --- | --- | --- |
+| 系列精校 | [设计、验收和交接](release1.11.2/261230_系列精校/设计与交接.md) | 依赖画面热词 #704。先核对 PR 头及合入状态，再补测长片、多路真实服务和跨平台窗口。 |
 | 2.0 整合 | [P1](release1.10.0-beta.2/261112_MAW2整合/P1整合记录.md#p1-closeout) 随 #373 合入。P2 Launcher 改版按[总计划](../INDEX.md#plans-maw20-integration)等待安排。 | 按总计划核对新基线、人工操作与跨平台范围。 |
 | v2 工程 | 保存使用 `tracks`，旧工程经导入边界迁移。#397 修复新空白工程首次写入后继续保存到同一文件。 [工程契约](../engineering/JSON_SCHEMA.md) · [#397](https://github.com/Moyf/moys-asr-workflow/pull/397) | 涉及保存和导出时检查旧工程另存、原件保护、写回与重开。 |
 | 日常测试与准入 | #398、#401、#402 已合入。#398 的 [Actions 与工件](https://github.com/Moyf/moys-asr-workflow/actions/runs/44070885519)可查。本地按依赖选测，独立检查继续执行并汇总失败。 [调试入口](../engineering/DEBUG_WORKFLOW.md#本地按影响选测) | `Change acceptance` 对应所选准入范围，完整 Editor / Windows 巡检走手动入口。分支保护设置由维护者另行确认。 |

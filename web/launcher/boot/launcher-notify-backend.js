@@ -130,6 +130,10 @@ function handleBackendEvent(event) {
     "alignmentPrepareCancelled", "localRuntimeReady", "localRuntimeCancelled", "ocrRuntimeReady", "ocrRuntimeCancelled"].includes(event.type)) {
     void refreshLauncherTasks();
   }
+  if (event.type === "seriesShutdownPending") {
+    setStatus(t("series_close"));
+    return;
+  }
   if (event.type === "editorShutdownPending") {
     setStatus(errText(event.windowOpen ? "webview_editor_already_open" : "server_stop_pending"));
     return;

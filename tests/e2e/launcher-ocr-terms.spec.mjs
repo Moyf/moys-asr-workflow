@@ -23,7 +23,7 @@ test('both entries share evidence and edits, only explicit confirmation links th
   const list = page.locator('#termsList');
   const filter = page.locator('#termsFilter');
   const card = page.locator('#recognitionCard');
-  await expect(card.locator('.asr-task-row > strong')).toHaveText(['转写配置','进阶功能','画面热词提取','热词库','多重转写对比']);
+  await expect(card.locator('.asr-task-row > strong')).toHaveText(['转写配置','进阶功能','系列精校','画面热词提取','热词库','多重转写对比']);
   await card.screenshot({ path: info.outputPath('advanced.png') });
   await page.locator('#topicWordsOpen').click();
   await page.locator('#globalWordsText').fill('MAW\n[原神]\n芙宁娜 | 福宁娜');
@@ -644,4 +644,23 @@ test('saved episode words follow one path, survive failed admission, and can be 
   await manage.click();
   await expect(words).toHaveValue('');
   await expect(dialog.locator('.words-topics input')).toBeChecked();
+});
+
+test('series entry sends the current single-media configuration without starting recognition', async ({page}) => {
+  await open(page);
+  await page.evaluate(() => {
+    const api = window.MAWLauncher, original = api.callBackend;
+    api.callBackend = async (method, data) => {
+      if (method !== 'open_series_review') return original(method, data);
+      window.seriesRequest = { media: data.mediaPath, multi: data.seriesMulti, auto: 'autoPostprocess' in data };
+      return {ok:true};
+    };
+  });
+  await page.locator('#seriesOpen').click();
+  await expect.poll(() => page.evaluate(() => window.seriesRequest)).toEqual({
+    media:expect.stringMatching(/clip\.mp4$/),multi:null,auto:false
+  });
+  const entry = page.locator('#seriesOpen'), next = page.locator('#termsOpen');
+  const a = await entry.boundingBox(), b = await next.boundingBox();
+  expect(b.y-a.y-a.height).toBeGreaterThanOrEqual(8);
 });

@@ -2941,6 +2941,13 @@ class LauncherApi:
         except (OSError, RuntimeError, ValueError) as error:
             return _launcher_error("compare_failed", detail=error)
 
+    def open_series_review(self, payload: dict) -> dict:
+        from maw.series_window import open_review
+
+        if not self._is_trusted_launcher_source():
+            return {"ok": False, "code": "untrusted"}
+        return open_review(self, payload)
+
     def preview_script_match(self, payload: Mapping[str, object]) -> dict[str, object]:
         return self._preview_script_match(payload, open_review=False)
 
@@ -3967,13 +3974,14 @@ class LauncherApi:
                 task.finish_if_active("cancelled")
                 self._background_exit(task, stage, cancelled=True)
                 return
-            target(*args)
+            outcome = target(*args)
             if task.cancel.is_set():
                 task.finish_if_active("cancelled")
             else:
                 # Worker methods that handle errors locally record completion
                 # from their existing terminal events. No event is not success.
                 task.finish_if_active("failed")
+            return outcome
         except Exception:  # noqa: BLE001 - never expose ledger paths or credentials
             try:
                 task.finish_if_active("cancelled" if task.cancel.is_set() else "failed")
@@ -3987,16 +3995,23 @@ class LauncherApi:
             self.pump.flush()
 
     def _start_background(self, task, slot: str, cancel_slot: str, target, args: tuple, *, stage: str,
-                          name: str | None = None) -> dict[str, str]:
+                          name: str | None = None, delivery=None) -> dict[str, str]:
         cancel = task.cancel if task is not None else Event()
         setattr(self, cancel_slot, cancel)
         try:
             self.pump.start()
-            if task is not None:
-                worker = threading.Thread(target=self._background_worker, args=(task, target, (*args, cancel), stage),
-                                          daemon=True, name=name)
-            else:
-                worker = threading.Thread(target=target, args=(*args, cancel), daemon=True, name=name)
+            run = (partial(self._background_worker, task, target, (*args, cancel), stage)
+                   if task is not None else partial(target, *args, cancel))
+
+            def deliver():
+                result = None
+                try:
+                    result = run()
+                finally:
+                    # Also complete when admission was cancelled before target ran.
+                    delivery.set_result(result)
+
+            worker = threading.Thread(target=deliver if delivery is not None else run, daemon=True, name=name)
             setattr(self, slot, worker)
             worker.start()
         except BaseException:
@@ -4117,6 +4132,9 @@ class LauncherApi:
         return self._cancel_background(payload, "recording", job.cancel if job else None)
 
     def start_transcription(self, payload: Mapping[str, object]) -> dict[str, object]:
+        return self._start_transcription(payload)
+
+    def _start_transcription(self, payload, *, delivery=None):
         if conflict := self._asr_start_conflict():
             return conflict
         if error := self._review_preflight(payload.get("autoPostprocess")):
@@ -4152,7 +4170,10 @@ class LauncherApi:
             self.postprocess_media_path = None
             self._last_postprocess_progress_at = 0.0
             worker = partial(self._worker_main, multi=multi) if multi else self._worker_main
-            task_info = self._start_background(task, "worker", "cancel_event", worker, (request,), stage="admitted")
+            task_info = self._start_background(
+                task, "worker", "cancel_event", worker, (request,), stage="admitted",
+                **({"delivery": delivery} if delivery is not None else {}),
+            )
             srt_name = (request.output_names or {}).get("srtPath", artifact_stem(request.srt_path) + ".srt")
             predicted = (result_directory(request.srt_path, task.id) / srt_name
                          if task is not None else request.srt_path)
@@ -5091,6 +5112,10 @@ class LauncherApi:
         return _open_existing_path(directory.resolve())
 
     def shutdown(self) -> bool | None:
+        series = getattr(self, "_series", None)
+        if series and series._window and not series._window.events.closed.is_set():
+            self._emit({"type": "seriesShutdownPending"})
+            return False
         if self._attached_editors:
             self._emit({"type": "editorShutdownPending", "windowOpen": True})
             return False
@@ -5160,7 +5185,7 @@ class LauncherApi:
                 self._emit({"type": "log", "message": f"[thumbnails] 无法安排后台画面缓存：{error}"})
         return result
 
-    def _worker_main(self, request: TranscriptionRequest, cancel_event: Event, *, multi=None) -> None:
+    def _worker_main(self, request: TranscriptionRequest, cancel_event: Event, *, multi=None):
         child_output: list[str] = []
         flow_t0 = time.perf_counter()
 
@@ -5248,7 +5273,7 @@ class LauncherApi:
             return
         if align == "after_write":
             stage("align")
-        self._finish_saved_transcription(request, result, cancel_event, flow_t0, managed)
+        return self._finish_saved_transcription(request, result, cancel_event, flow_t0, managed)
 
     def _finish_saved_transcription(
         self,
@@ -5257,7 +5282,7 @@ class LauncherApi:
         cancel_event: Event,
         flow_t0: float | None = None,
         managed: ManagedOutput | None = None,
-    ) -> None:
+    ) -> Mapping[str, object] | None:
         if managed is None:
             self.result = result  # Even an alignment failure leaves usable segment-level subtitles.
         self.alignment_retry_request = None
@@ -5416,9 +5441,11 @@ class LauncherApi:
         if managed is not None:
             snapshot = managed.task.ledger.snapshot(managed.task.id)
             self._managed_done(managed, snapshot["result"], snapshot["state"])
+            delivered = snapshot["result"]
         else:
             result = self.result
             assert result is not None
+            delivered = {"jsonPath": str(result.json_path), **(result.variants or {})}
             self.postprocess_workspace_directory = (
                 auto_run_directory if auto_run_directory.is_dir() else result.srt_path.parent
             ) if auto_run_directory is not None else None
@@ -5431,6 +5458,7 @@ class LauncherApi:
         if self.worker is threading.current_thread():
             self.worker = None
         self.pump.flush()
+        return delivered
 
     def _align_transcription_result(
         self,
