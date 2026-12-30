@@ -47,6 +47,35 @@ test('Editor messages resolve by ID even when Chinese copy changes and slots sta
   }
 });
 
+test('host diagnostics prefer structured IDs and keep unknown details literal', () => {
+  const source = initModuleSource('shared/editor-i18n.js');
+  for (const [language, catalog] of Object.entries(catalogs)) {
+    const window = { navigator: { language } };
+    vm.runInNewContext(source, { window });
+    const { feedback } = window.MAWE_I18N;
+    const name = '保存工程 {0} {mod} $&';
+    const messageId = 'feedback.loaded.media.0';
+    assert.equal(feedback({ messageId, args: [name], message: 'legacy' }),
+      catalog[messageId].replace('{0}', () => name));
+    assert.equal(feedback({ messageId: 'unknown', message: 'Device E42 / ' + name }), 'Device E42 / ' + name);
+    assert.equal(feedback(new Error('Device E42')), 'Device E42');
+    assert.equal(feedback({ code: 'ai_kind_unknown', messageId: 'editor.error.ai_kind_unknown',
+      args: [name], error: 'legacy' }), catalog['editor.error.ai_kind_unknown'].replace('{0}', () => name));
+    assert.equal(feedback({ messageId: 'unknown', error: 'Device E42' }), 'Device E42');
+    assert.equal(feedback({ ok: false }), '');
+    for (const id of ['editor.save.m4a', 'editor.save.path', 'editor.save.legacy']) {
+      const text = feedback({ code: 'invalid_project', messageId: id, error: 'legacy' });
+      assert.equal(text, catalog[id]);
+      assert.notEqual(text, catalog['system.invalid']);
+    }
+    assert.equal(feedback({ messageId: 'editor.save.validation', args: [name] }),
+      catalog['editor.save.validation'].replace('{0}', () => name));
+    assert.equal(feedback({ messageId: 'system.auth', error: 'private provider response' }), catalog['system.auth']);
+    assert.equal(feedback({ messageId: 'editor.error.dynamic_export', causeId: 'system.space',
+      args: ['foreign diagnostic'] }), catalog['editor.error.dynamic_export'].replace('{0}', catalog['system.space']));
+  }
+});
+
 test('Editor template and direct UI calls use registered IDs', () => {
   const template = readFileSync(new URL('../web/editor-template.html', import.meta.url), 'utf8');
   const issues = [];
@@ -64,6 +93,20 @@ test('Editor template and direct UI calls use registered IDs', () => {
   for (const file of readdirSync(root, { recursive: true })) {
     if (!/\.m?js$/.test(file) || file.endsWith('-bundle.js')) continue;
     const source = readFileSync(join(root, file), 'utf8');
+    if (/\bMAWE_I18N\??\.(translateText|formatText)\b/.test(source)) {
+      issues.push(file + ': use a catalog ID for UI copy');
+    }
+    for (const [, id] of source.matchAll(/messageId:\s*'([^']+)'/g)) {
+      if (!Object.hasOwn(catalogs.zh, id)) issues.push(file + ': unknown diagnostic ' + id);
+    }
+    if (file.endsWith('editor-command-defs.js') || file.endsWith('editor-cue-commands.js')) {
+      for (const [, id] of source.matchAll(/'(ui\.[\w.-]+)'/g)) {
+        if (!Object.hasOwn(catalogs.zh, id)) issues.push(file + ': unknown command label ' + id);
+      }
+    }
+    if (/MAWE_I18N\??\.language\s*[!=]==?\s*['"]en['"]/.test(source)) {
+      issues.push(file + ': use catalog entries for localized copy');
+    }
     const check = node => {
       if (node?.type === 'Literal' && /\p{Script=Han}/u.test(node.value)) {
         issues.push(file + ':' + node.loc.start.line + ' use a locale ID for ' + node.value);
@@ -72,14 +115,21 @@ test('Editor template and direct UI calls use registered IDs', () => {
     simple(parse(source, { sourceType: 'module', ecmaVersion: 'latest', locations: true }), {
       CallExpression({ callee, arguments: args }) {
         const name = source.slice(callee.start, callee.end).replaceAll('?.', '.').replace(/\.$/, '');
-        if (name === 'MAWE_I18N.t') {
-          const id = args[0]?.value;
+        if (['t', 'text', 'local', 'bilingual', 'localizedWaveformMessage', 'ui', 'timelineUiText', 'speakerUi'].includes(name)
+          && /\p{Script=Han}/u.test(args[0]?.value ?? '') && /[A-Za-z]/.test(args[1]?.value ?? '')) {
+          issues.push(file + ':' + callee.loc.start.line + ' inline bilingual copy');
+        }
+        const offset = name === 'editorMessage' ? 1 : 0;
+        if (name === 'MAWE_I18N.t' || (name === 'editorMessage' && args[1]?.type === 'Literal')
+          || (name === 'localizedWaveformMessage' && args[0]?.type === 'Literal')
+          || (name === 't' && file.endsWith('editor-wiring-ass-transfer.js'))) {
+          const id = args[offset]?.value;
           if (!Object.hasOwn(catalogs.zh, id)) issues.push(file + ': unknown ID ' + id);
           else for (const slot of tokens(catalogs.zh[id])) {
-            if (/^\d+$/.test(slot) && Number(slot) >= args.length - 1) issues.push(file + ': missing slot ' + slot + ' in ' + id);
+            if (/^\d+$/.test(slot) && Number(slot) >= args.length - offset - 1) issues.push(file + ': missing slot ' + slot + ' in ' + id);
           }
         }
-        if (/^(MaweHint\.flashHint|editorDialogs\.(alert|prompt|confirm)|MAWE_I18N\.(translateText|formatText)|tr|translate)$/.test(name)) check(args[0]);
+        if (/^(MaweHint\.flashHint|editorDialogs\.(alert|prompt|confirm)|MAWE_I18N\.feedback|tr|translate)$/.test(name)) check(args[0]);
         if (callee.property?.name === 'setAttribute' && ['title', 'aria-label', 'data-title', 'placeholder'].includes(args[0]?.value)) check(args[1]);
       },
       AssignmentExpression({ left, right }) {

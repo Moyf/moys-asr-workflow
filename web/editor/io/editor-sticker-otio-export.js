@@ -61,7 +61,7 @@ export function initStickerOtioExportModule() {
         }),
       });
       const result = await response.json().catch(() => ({}));
-      if (!response.ok || !result.ok) throw new Error(stickerRevisionError(result.error, MAWE_I18N?.language) || result.error || `服务器返回 ${response.status}`);
+      if (!response.ok || !result.ok) throw new Error(stickerRevisionError(result.error, MAWE_I18N?.language) || MAWE_I18N.feedback(result) || `服务器返回 ${response.status}`);
       MaweHint.flashHint(`已生成 ${result.folderPath}，复制 ${result.stickerCount} 张表情包`, 'success');
     } catch (error) {
       MaweHint.flashHint(`便携表情包 OTIO 导出失败：${error.message || error}`, 'warning', { error });

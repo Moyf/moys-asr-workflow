@@ -772,8 +772,8 @@ export function createWaveformModule(dependencies) {
       const handle = document.createElement('span');
       handle.className = `waveform-cue-handle ${side}`;
       handle.title = side === 'left'
-        ? localizedWaveformMessage('调节字幕的左边界（开始时间）', 'Adjust subtitle left boundary (start time)')
-        : localizedWaveformMessage('调节字幕的右边界（结束时间）', 'Adjust subtitle right boundary (end time)');
+        ? localizedWaveformMessage('ui.adjust.subtitle.left.boundary.start.time')
+        : localizedWaveformMessage('ui.adjust.subtitle.right.boundary.end.time');
       if (this.options.wordTiming?.enabled) this.bindWordModeSentenceHandle(handle, index, row);
       block.appendChild(handle);
       return handle;
@@ -787,8 +787,8 @@ export function createWaveformModule(dependencies) {
       const handle = document.createElement('span');
       handle.className = `waveform-cue-handle ${side}`;
       handle.title = side === 'left'
-        ? localizedWaveformMessage('调节字幕的左边界（开始时间）', 'Adjust subtitle left boundary (start time)')
-        : localizedWaveformMessage('调节字幕的右边界（结束时间）', 'Adjust subtitle right boundary (end time)');
+        ? localizedWaveformMessage('ui.adjust.subtitle.left.boundary.start.time')
+        : localizedWaveformMessage('ui.adjust.subtitle.right.boundary.end.time');
       block.appendChild(handle);
       return handle;
     }

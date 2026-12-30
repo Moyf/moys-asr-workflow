@@ -241,25 +241,25 @@ export function initMaweMarkersPanel() {
     const status = aiCleanupReviewMuteState(markerId);
     if (status.automatic) {
       const removed = status.removed || status.partiallyRemoved;
-      const label = removed ? '恢复' : '移除';
-      const title = removed ? '恢复此区段声音；字幕启用状态单独设置' : '移除此区段声音';
-      button.textContent = MAWE_I18N?.translateText(label) || label;
-      button.title = MAWE_I18N?.translateText(title) || title;
+      const label = removed ? MAWE_I18N.t('ui.restore') : MAWE_I18N.t('ui.remove');
+      const title = removed ? MAWE_I18N.t('ui.restore.audio.in.this.region.subtitle.visibility.is.controlled') : MAWE_I18N.t('ui.remove.audio.in.this.region');
+      button.textContent = label;
+      button.title = title;
       button.setAttribute('aria-pressed', String(removed));
       button.classList.toggle('is-muted', removed);
       return;
     }
-    const label = !status.owned ? '设静音'
-      : !status.matchesCurrentRange ? '取消原静音'
-        : status.removed ? '已静音'
-          : status.partiallyRemoved ? '部分静音' : '取消静音';
+    const label = !status.owned ? MAWE_I18N.t('ui.set.mute')
+      : !status.matchesCurrentRange ? MAWE_I18N.t('ui.remove.previous.mute')
+        : status.removed ? MAWE_I18N.t('ui.muted')
+          : status.partiallyRemoved ? MAWE_I18N.t('ui.partially.muted') : MAWE_I18N.t('ui.unmute');
     const title = status.owned
       ? status.matchesCurrentRange
-        ? '取消会仅撤销此 AI 复核项的静音来源'
-        : '此复核区段已被编辑；点击仅撤销旧范围的 AI 静音来源'
-      : '静音此 AI 复核项对应的媒体区段';
-    button.textContent = MAWE_I18N?.translateText(label) || label;
-    button.title = MAWE_I18N?.translateText(title) || title;
+        ? MAWE_I18N.t('ui.cancel.only.removes.the.mute.source.for.this.ai')
+        : MAWE_I18N.t('ui.this.review.region.was.edited.clicking.removes.only.its')
+      : MAWE_I18N.t('ui.mute.the.media.region.linked.to.this.ai.review');
+    button.textContent = label;
+    button.title = title;
     button.setAttribute('aria-pressed', String(status.owned));
     button.classList.toggle('is-muted', status.owned);
   }
@@ -297,22 +297,23 @@ export function initMaweMarkersPanel() {
     const removed = status.matchesCurrentRange && status.removed;
     const partiallyRemoved = status.matchesCurrentRange && status.partiallyRemoved;
     const restored = status.automatic && !removed && !partiallyRemoved;
-    const label = removed ? '已移除'
-      : partiallyRemoved ? '部分移除'
-        : restored ? '已恢复'
-        : markerUtils().markerReviewStatusLabel(marker);
-    button.textContent = MAWE_I18N?.translateText(label) || label;
+    const label = removed ? MAWE_I18N.t('ui.removed')
+      : partiallyRemoved ? MAWE_I18N.t('ui.partially.removed')
+        : restored ? MAWE_I18N.t('ui.restored')
+        : marker.review?.status === 'pending' ? MAWE_I18N.t('ui.pending.review')
+          : marker.review?.status === 'confirmed' ? MAWE_I18N.t('ui.confirmed') : MAWE_I18N.t('ui.none');
+    button.textContent = label;
     button.classList.toggle('pending', !removed && !partiallyRemoved && marker.review?.status === 'pending');
     button.classList.toggle('confirmed', !removed && !partiallyRemoved && marker.review?.status === 'confirmed');
     button.classList.toggle('removed', removed);
     button.classList.toggle('partially-removed', partiallyRemoved);
     button.classList.toggle('restored', restored);
     button.disabled = status.automatic || removed || partiallyRemoved;
-    const title = status.automatic ? '恢复此区段声音；字幕启用状态单独设置'
+    const title = status.automatic ? MAWE_I18N.t('ui.restore.audio.in.this.region.subtitle.visibility.is.controlled')
       : removed || partiallyRemoved
-      ? (removed ? 'AI 复核区段已移除' : 'AI 复核区段已部分移除')
+      ? (removed ? MAWE_I18N.t('ui.ai.review.region.removed') : MAWE_I18N.t('ui.ai.review.region.partially.removed'))
       : String(marker.review?.reason || '');
-    button.title = MAWE_I18N?.translateText(title) || title;
+    button.title = title;
     if (marker.review?.reason && !removed && !partiallyRemoved && !status.automatic) {
       button.dataset.markerProjectReason = 'true';
     } else {

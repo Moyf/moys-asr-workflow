@@ -1,3 +1,4 @@
+import { fixtureMessages } from './helpers/fixture-messages.mjs';
 import assert from 'node:assert/strict';
 import { webcrypto } from 'node:crypto';
 import { readFileSync } from 'node:fs';
@@ -29,7 +30,7 @@ function fixture(ids = ['a', 'b', 'c']) {
     MaweBoot: { DATA: project }, MaweHost: { storage: { getItem: () => null } },
     MaweHint: { flashHint() {} }, MaweAiSettings: { serverAvailable: () => true },
     MaweProjectMediaInputs: null, MaweProjectLoad: null, MaweInlineEdit: null, MaweCuePanelState: null,
-    MAWE_I18N: null, MaweDom: {}, MaweAssCuePosition: null,
+    MAWE_I18N: fixtureMessages('zh'), MaweDom: {}, MaweAssCuePosition: null,
     MaweAiTasks: { begin(kind, payload, label, hooks) {
       task = { kind, payload, hooks };
       return new Promise(() => {});

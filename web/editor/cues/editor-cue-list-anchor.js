@@ -265,14 +265,13 @@ export function initMaweCueListAnchor() {
   function setCueListFollowing(enabled) {
     cueListScroll.following = enabled;
     if (!cueListFollowButton) return;
-    const label = enabled ? '跟随中' : '恢复跟随';
+    const label = enabled ? MAWE_I18N.t('ui.following.2') : MAWE_I18N.t('ui.resume.following');
     const hint = enabled
-      ? '播放时列表会跟随当前字幕；手动翻看后会暂停跟随。'
-      : '定位当前播放字幕并恢复跟随。';
-    const translate = (value) => MAWE_I18N?.translateText?.(value) || value;
-    cueListFollowButton.textContent = translate(label);
-    cueListFollowButton.title = translate(hint);
-    cueListFollowButton.setAttribute('aria-label', translate(label));
+      ? MAWE_I18N.t('ui.the.list.follows.the.current.subtitle.during.playback.manual')
+      : MAWE_I18N.t('ui.locate.the.current.subtitle.and.resume.following');
+    cueListFollowButton.textContent = label;
+    cueListFollowButton.title = hint;
+    cueListFollowButton.setAttribute('aria-label', label);
     cueListFollowButton.setAttribute('aria-pressed', String(enabled));
   }
 

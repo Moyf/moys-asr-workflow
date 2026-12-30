@@ -8,7 +8,7 @@ from unittest import TestCase
 from unittest.mock import patch
 
 from maw.assistant_memory import relevant_hotwords, selected_references
-from maw.editor_ai import read_settings, run_ai_text_task, task_llm_settings, write_settings
+from maw.editor_ai import AiTaskError, read_settings, run_ai_text_task, task_llm_settings, write_settings
 from maw.editor_assistant import library_request, run_chat, run_memory_review
 from maw.gui_web import LauncherApi, PreflightError, _linked_hotwords, _request_from_payload
 from maw.postprocess_llm import LlmClientError
@@ -41,6 +41,11 @@ class PersonalContextTests(TestCase):
         self.assertEqual(self.request("save_memory", text="新内容", revision=saved["revision"])["code"], "stale")
         with self.assertRaisesRegex(ValueError, "重新确认"):
             selected_references({"memory": saved["revision"]})
+        with self.assertRaises(AiTaskError) as failure:
+            task_llm_settings(self.root / "config", {"personalRevisions": {"memory": saved["revision"]}}, "chat")
+        self.assertEqual(failure.exception.response["code"], "ai_personal_stale")
+        self.assertEqual(failure.exception.response["messageId"], "ui.ai.personal.review")
+        self.assertEqual(failure.exception.response["args"], [])
         self.assertEqual(self.memory.read_text(encoding="utf-8"), "其他窗口")
         with self.assertRaises(ValueError):
             selected_references({"arbitrary": "text"})

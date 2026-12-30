@@ -1,3 +1,4 @@
+import { MAWE_I18N } from '../../shared/editor-i18n.js';
 import { MaweBoot } from '../boot/editor-boot.js';
 import { MaweHost } from '../boot/editor-host.js';
 import { MaweSettings } from '../state/editor-settings.js';
@@ -282,7 +283,7 @@ document.getElementById('project-backup-open')?.addEventListener('click', async 
       body: JSON.stringify({ requestToken: MaweBoot.SERVER_CONFIG.requestToken }),
     });
     const result = await response.json();
-    if (!response.ok || !result.ok) throw new Error(result.error || response.status);
+    if (!response.ok || !result.ok) throw new Error(MAWE_I18N.feedback(result) || response.status);
   } catch (error) {
     MaweHint.flashHint(`打开备份文件夹失败：${error.message || error}`, 'warning', { error });
   }

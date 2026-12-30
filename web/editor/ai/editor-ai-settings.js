@@ -1,3 +1,4 @@
+import { MAWE_I18N } from '../../shared/editor-i18n.js';
 import { reasoningChoices, syncReasoningSelect } from '../../shared/llm-reasoning.js';
 // AI 设置：编辑器侧供应商/模型/密钥面板与 /api/ai/settings 读写。
 // 后端（maw.editor_ai）与 Launcher 工具箱共享同一份 .env 配置，改一处两边
@@ -91,7 +92,7 @@ export function initMaweAiSettings() {
     loadPromise = MaweHost.server.fetch(AI_SETTINGS_URL, { cache: 'no-store' })
       .then(async (response) => {
         const body = await response.json();
-        if (!response.ok || !body?.ok) throw new Error(body?.error || `读取 AI 设置失败（HTTP ${response.status}）`);
+        if (!response.ok || !body?.ok) throw new Error(MAWE_I18N.feedback(body) || `读取 AI 设置失败（HTTP ${response.status}）`);
         return body;
       })
       .then((body) => {
@@ -113,7 +114,7 @@ export function initMaweAiSettings() {
     });
     const body = await response.json().catch(() => null);
     if (!response.ok || !body?.ok) {
-      throw new Error(body?.error || `保存 AI 设置失败（HTTP ${response.status}）`);
+      throw new Error(MAWE_I18N.feedback(body) || `保存 AI 设置失败（HTTP ${response.status}）`);
     }
     ++revision;
     loadPromise = null;
@@ -132,7 +133,7 @@ export function initMaweAiSettings() {
     });
     const body = await response.json().catch(() => null);
     if (!response.ok || !body?.ok) {
-      throw new Error(body?.error || `拉取模型列表失败（HTTP ${response.status}）`);
+      throw new Error(MAWE_I18N.feedback(body) || `拉取模型列表失败（HTTP ${response.status}）`);
     }
     const models = Array.isArray(body.models) ? body.models : [];
     return { models, efforts: body.reasoningEfforts };

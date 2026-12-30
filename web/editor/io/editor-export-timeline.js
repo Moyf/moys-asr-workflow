@@ -692,7 +692,6 @@ export function initExportTimelineModule() {
   // OTIOZ 打包：前端把 timeline 交给服务器，服务器读盘打包 zip（content.otio + version.txt + media/*）。
   // 需要 server-editor 模式 + 已绑定工程 + 已校验的表情包根目录（与便携文件夹导出同源）。
   async function exportStickerOtoz(kind, buildTimeline, filename, description) {
-    const tr = (s) => MAWE_I18N?.translateText?.(s) || s;
     if (MaweInlineEdit.editingState) MaweInlineEdit.finishEdit(true);
     const payload = buildTimeline();
     if (!payload) return;
@@ -716,7 +715,7 @@ export function initExportTimelineModule() {
       });
       if (!response.ok) {
         const err = await response.json().catch(() => ({}));
-        throw new Error(stickerRevisionError(err.error, MAWE_I18N?.language) || err.error || `服务器返回 ${response.status}`);
+        throw new Error(stickerRevisionError(err.error, MAWE_I18N?.language) || MAWE_I18N.feedback(err) || `服务器返回 ${response.status}`);
       }
       const blob = await response.blob();
       MaweHint.flashHint(MAWE_I18N.t('ui.otioz.generated.images.are.packed.into.the.zip'), 'success');
@@ -731,7 +730,6 @@ export function initExportTimelineModule() {
 
 
   async function exportTimelineOtioz(kind, buildTimeline, filename, description) {
-    const tr = (s) => MAWE_I18N?.translateText?.(s) || s;
     if (MaweInlineEdit.editingState) MaweInlineEdit.finishEdit(true);
     const payload = buildTimeline();
     if (!payload) return false;
@@ -755,7 +753,7 @@ export function initExportTimelineModule() {
       });
       if (!response.ok) {
         const error = await response.json().catch(() => ({}));
-        throw new Error(stickerRevisionError(error.error, MAWE_I18N?.language) || error.error || `服务器返回 ${response.status}`);
+        throw new Error(stickerRevisionError(error.error, MAWE_I18N?.language) || MAWE_I18N.feedback(error) || `服务器返回 ${response.status}`);
       }
       const blob = await response.blob();
       MaweHint.flashHint(MAWE_I18N.t('ui.timeline.otioz.generated.media.is.packed.into.the.zip'), 'success');
@@ -824,8 +822,7 @@ export function initExportTimelineModule() {
   function stickerExportBlocked(id) {
     const el = document.getElementById(id);
     if (el && el.classList.contains('sticker-disabled')) {
-      const msg = `当前模式不可用：${el.dataset.title || el.title || '请使用另一种导出格式'}`;
-      MaweHint.flashHint(MAWE_I18N?.translateText?.(msg) || msg);
+      MaweHint.flashHint(MAWE_I18N.t('feedback.unavailable.in.the.current.mode.0', el.dataset.title || el.title || MAWE_I18N.t('editor.export.other')));
       return true;
     }
     return false;
@@ -855,8 +852,7 @@ export function initExportTimelineModule() {
         if (detailed) return { status: 'failed' };
         if (projectCopy) {
           // Never turn an explicit file conflict into a different download.
-          const message = e?.message || '写入失败，工程未保存。';
-          MaweHint.flashHint(MAWE_I18N?.translateText?.(message) || message, 'warning');
+          MaweHint.flashHint(e?.message ? MAWE_I18N.feedback(e) : MAWE_I18N.t('ui.write.failed.the.project.was.not.saved'), 'warning');
           return false;
         }
         // 其他错误（如安全限制、unsupported 文件类型）：回退到 anchor 下载

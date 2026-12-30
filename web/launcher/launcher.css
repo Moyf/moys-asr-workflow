@@ -2084,9 +2084,10 @@ textarea::placeholder {
   }
 }
 
+/* 主次只区分强调程度。普通按钮共用高度，紧凑按钮和任务操作栏各自定尺寸。 */
 .ghost,
 .primary {
-  height: 34px;
+  height: 36px;
   border-radius: var(--radius-md);
   border: 1px solid var(--border);
   padding: 0 13px;
@@ -2133,6 +2134,7 @@ textarea::placeholder {
 
 .small {
   height: 30px;
+  min-height: 30px;
   font-size: 13px;
 }
 
@@ -2224,7 +2226,6 @@ textarea::placeholder {
 }
 
 .actions > button,
-.actions > button.ghost:not(.small),
 .actions .split-wrap > button.ghost {
   display: inline-flex;
   align-items: center;
@@ -4510,9 +4511,6 @@ summary.component-row:is(:hover,:focus-visible) .component-action { background: 
 #toolboxTimestampCheckResult { white-space: pre-line; overflow-wrap: anywhere; }
 
 /* 原型 v4 接续：二级工具导航 + 同一份面板的就地配置。 */
-button.primary { height: 42px; }
-button.ghost:not(.small) { height: 36px; }
-button.ghost.small { min-height: 30px; }
 input:not([type="checkbox"]):not([type="radio"]), select:not([multiple]) { min-height: 36px; }
 .llm-title-row { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; margin: 2px 0 18px; }
 .workflow-footer-status > .progress { margin: 8px 0 0 16px; }
@@ -4835,7 +4833,6 @@ input:not([type="checkbox"]):not([type="radio"]), select:not([multiple]) { min-h
 .result-file span { overflow: hidden; text-overflow: ellipsis; }
 .result-chain { grid-area: chain; flex-wrap: wrap; margin-top: 8px; font-size: 12px; color: var(--text-secondary); }
 .result-actions { grid-area: actions; margin-top: 8px; justify-content: end; }
-.result-actions button.primary { height: 36px; }
 @container (max-width: 640px) {
   .transcription-result {
     grid-template-columns: minmax(0, 1fr) 28px;
@@ -5043,16 +5040,6 @@ html[data-theme="light"] .mawe-tooltip .mawe-tooltip-text {
 #localPlanRows .plan-badge { border: 1px solid var(--border); border-radius: 999px; padding: 1px 7px; white-space: nowrap; font-size: 12px; }
 #localPlanRows .plan-badge.ready { border-color: var(--green); color: var(--green); }
 #localPlanRows .plan-badge.missing { border-color: var(--accent); color: var(--accent); }
-#localPlanRows .plan-path-wrap { position: relative; }
-#localPlanRows .plan-path-tooltip {
-  position: absolute; z-index: 5; inset-inline-start: 0; inset-block-end: 100%;
-  width: max-content; max-width: min(24rem, 70vw); padding: 6px 10px;
-  border: 1px solid var(--border); border-radius: 6px;
-  background: var(--bg-panel); color: var(--text-primary, var(--text));
-  font-size: 12px; overflow-wrap: anywhere; visibility: hidden;
-}
-#localPlanRows .plan-path:is(:hover, :focus) + .plan-path-tooltip,
-#localPlanRows .plan-path-tooltip:hover { visibility: visible; }
 #localPreparePlan > .field { margin-top: 0; padding-top: 12px; }
 
 /* 工程页与文件操作 */

@@ -223,7 +223,6 @@
   color: var(--feature-muted);
 }
 .maw-feature-archive-preferences {
-  position: relative;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -232,28 +231,6 @@
   margin-inline-start: auto;
 }
 .maw-feature-archive-preferences .maw-feature-preference { margin-inline-start: 0; }
-.maw-feature-all-control { position: relative; }
-.maw-feature-all-tooltip,
-.maw-feature-restart-tooltip {
-  position: absolute;
-  z-index: 1;
-  inset-inline-end: 0;
-  inset-block-end: 100%;
-  inline-size: max-content;
-  max-inline-size: min(16rem, calc(100cqi - 2.75rem));
-  padding: 6px 10px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm, 6px);
-  background: var(--bg-panel);
-  color: var(--feature-text);
-  font-size: 12px;
-  visibility: hidden;
-}
-.maw-feature-all-tooltip { inset-inline: 0 auto; }
-.maw-feature-all-control button:is(:hover, :focus-visible) + .maw-feature-all-tooltip,
-.maw-feature-all-tooltip:hover,
-.maw-feature-restart:is(:hover, :focus-visible) + .maw-feature-restart-tooltip,
-.maw-feature-restart-tooltip:hover { visibility: visible; }
 
 .maw-feature-header:has(.maw-feature-filter) {
   flex-wrap: wrap;

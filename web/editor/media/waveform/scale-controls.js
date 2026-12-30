@@ -59,7 +59,7 @@ export function createWaveformModule(dependencies) {
       const value = `×${parseFloat(Number(this.settings.waveformScale).toFixed(2))}`;
       this.waveformScaleLabel.textContent = this.settings.waveformScaleAuto === false
         ? value
-        : `${value} ${localizedWaveformMessage('自动', 'auto')}`;
+        : `${value} ${localizedWaveformMessage('editor.wave.auto')}`;
     }
 
 
@@ -88,10 +88,7 @@ export function createWaveformModule(dependencies) {
       const previous = this.settings.waveformScaleAuto;
       this.settings.waveformScaleAuto = true;
       if (this.setLoudnessStats(this.loudnessStats)) {
-        this.setStatus(localizedWaveformMessage(
-          `已按响度适配振幅 ×${parseFloat(Number(this.settings.waveformScale).toFixed(2))}`,
-          `Amplitude fitted to loudness ×${parseFloat(Number(this.settings.waveformScale).toFixed(2))}`,
-        ));
+        this.setStatus(localizedWaveformMessage('ui.amplitude.fitted.to.loudness.0', parseFloat(Number(this.settings.waveformScale).toFixed(2))));
         return true;
       }
       // 拟不出来就把标志还原，别让标签谎称「自动」却显示着手调值。
@@ -263,10 +260,7 @@ export function createWaveformModule(dependencies) {
       this.settings.spectralColor = enabled;
       saveSettings(this.settings);
       this.spectralColorBusy = true;
-      this.setSpectralColorStatus(localizedWaveformMessage(
-        enabled ? '正在应用频谱颜色…' : '正在关闭频谱颜色…',
-        enabled ? 'Applying spectral colors…' : 'Removing spectral colors…',
-      ));
+      this.setSpectralColorStatus(enabled ? localizedWaveformMessage('ui.applying.spectral.colors') : localizedWaveformMessage('ui.removing.spectral.colors'));
       syncSpectralColorToggle(toggle, true, enabled, true);
 
       const token = ++this.spectralColorRenderToken;

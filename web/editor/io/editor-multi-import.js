@@ -382,7 +382,7 @@ export function initMaweMultiImport() {
           return await MaweServerSave.attachProjectToServer(file.name, null, { isCurrent: current, droppedFiles });
         } catch (error) {
           if (!current()) return false;
-          const reason = MAWE_I18N.translateText(error.message || String(error));
+          const reason = MAWE_I18N.feedback(error);
           if (!editorDialogs.confirm(MAWE_I18N.t('ui.open.dropped.project.confirm', reason))) return false;
         }
       }

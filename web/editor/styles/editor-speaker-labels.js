@@ -18,7 +18,6 @@ import { AsrEditorUtils } from '../../shared/editor-utils.js';
 
 export function initMaweSpeakerLabels() {
   const global = typeof window !== 'undefined' ? window : globalThis;
-  const ui = (zh, en) => MAWE_I18N?.language === 'en' ? en : (MAWE_I18N?.translateText?.(zh) ?? zh);
 
 
   const speakerLabelUndoColors = new Set();
@@ -93,13 +92,12 @@ export function initMaweSpeakerLabels() {
       const legacyNames = MaweDom.subtitleSpeakerLabelsSettings.querySelector?.('.subtitle-speaker-label-list');
       if (legacyNames) legacyNames.hidden = true;
       const legacyHint = MaweDom.subtitleSpeakerLabelsSettings.querySelector?.('.editor-settings-hint');
-      if (legacyHint) legacyHint.textContent = ui('姓名来自工程中的说话人；预览与导出可分别开关。',
-        'Names come from project speakers. Preview and export are controlled separately.');
+      if (legacyHint) legacyHint.textContent = MAWE_I18N.t('ui.names.come.from.project.speakers.preview.and.export.are');
     }
     Object.entries(MaweDom.subtitleSpeakerLabelInputs).forEach(([color, input]) => {
       if (input) {
         input.disabled = true;
-        input.title = ui('请在说话人管理中修改姓名', 'Edit names in the speaker manager');
+        input.title = MAWE_I18N.t('ui.edit.names.in.the.speaker.manager');
       }
       if (input && document.activeElement !== input) input.value = settings.names[color] || '';
     });

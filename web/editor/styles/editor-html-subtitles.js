@@ -19,7 +19,6 @@ import {
 } from './html-subtitle-renderer.js';
 
 let view;
-const tr = text => MAWE_I18N.translateText(text);
 const cleanStyle = () => normalizeHtmlStyle(MaweBoot.DATA.preview?.html_style);
 export const htmlSubtitleEnabled = () => MaweBoot.DATA?.preview?.html_style?.enabled === true;
 
@@ -63,7 +62,7 @@ async function backgroundImage(style) {
       if (image.naturalWidth <= 1024 && image.naturalHeight <= 1024) return image;
     } catch (_) { /* The settings still allow replacing the asset. */ }
   }
-  throw new Error('背景图缺失或损坏，请重新导入或移除背景图。');
+  throw new Error(MAWE_I18N.t('ui.background.image.missing.or.damaged.import.it.again.or.remove'));
 }
 
 export function refreshHtmlSubtitlePreview(time) {
@@ -80,14 +79,14 @@ export function prepareHtmlSubtitleBurn() {
   AsrEditorUtils.TrackPolicy.assertExportable(MaweBoot.DATA, 'all');
   const style = cleanStyle();
   const { videoWidth: width, videoHeight: height } = MaweCoreState.player;
-  if (!width || !height) throw new Error('请等待视频画面加载后重试');
+  if (!width || !height) throw new Error(MAWE_I18N.t('ui.wait.for.the.video.to.load.then.retry'));
   if (width > 8192 || height > 8192 || width * height > 36_000_000) {
-    throw new Error('HTML 字幕画布尺寸超出范围');
+    throw new Error(MAWE_I18N.t('ui.html.subtitle.canvas.size.is.out.of.range'));
   }
   const cues = selectTracks('export').flatMap(track => projectHtmlSubtitleCues(track.segments));
   const { frames, states } = htmlSubtitleTimeline(cues);
-  if (states.length < 2) throw new Error('缺少字幕内容');
-  if (states.length > 40000) throw new Error('HTML 字幕图层数量超出范围');
+  if (states.length < 2) throw new Error(MAWE_I18N.t('editor.html.noCues'));
+  if (states.length > 40000) throw new Error(MAWE_I18N.t('ui.too.many.html.subtitle.layers'));
   return {
     manifest: { width, height, count: frames.length, states },
     async upload(send, signal) {
@@ -111,7 +110,7 @@ export function prepareHtmlSubtitleBurn() {
 
 async function readStyleImage(file) {
   if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type) || file.size > 12 * 1024 * 1024) {
-    throw new Error('请选择 12 MB 以内的 PNG、JPEG 或 WebP 图片。');
+    throw new Error(MAWE_I18N.t('ui.choose.a.png.jpeg.or.webp.image.under.12.mb'));
   }
   const bitmap = await createImageBitmap(file);
   try {
@@ -121,7 +120,7 @@ async function readStyleImage(file) {
     canvas.height = Math.max(1, Math.round(bitmap.height * scale));
     canvas.getContext('2d').drawImage(bitmap, 0, 0, canvas.width, canvas.height);
     const data = canvas.toDataURL('image/png');
-    if (data.length > MAX_STYLE_IMAGE_CHARS) throw new Error('背景图过大，请选用较小的图片。');
+    if (data.length > MAX_STYLE_IMAGE_CHARS) throw new Error(MAWE_I18N.t('ui.choose.a.smaller.background.image'));
     return { imageName: file.name.slice(0, 150), imageData: data };
   } finally { bitmap.close(); }
 }
@@ -184,7 +183,7 @@ export function initHtmlSubtitleStyles() {
       }).catch(error => {
         if (style.imageData !== imageData || style.imageName !== imageName) return;
         imageError = error.message;
-        imageStatus.textContent = tr(imageError);
+        imageStatus.textContent = imageError;
       });
     }
   }
@@ -223,7 +222,8 @@ export function initHtmlSubtitleStyles() {
     MaweViewUpdates.invalidate({ preview: 'refresh', save: true });
   }
 
-  HTML_STYLE_PRESETS.forEach((preset, index) => presets.add(new Option(tr(preset.name), String(index))));
+  const presetNames = [MAWE_I18N.t('ui.translucent.panel'), MAWE_I18N.t('ui.left.title.card'), MAWE_I18N.t('ui.text.only')];
+  HTML_STYLE_PRESETS.forEach((preset, index) => presets.add(new Option(presetNames[index] ?? preset.name, String(index))));
   for (const input of fields) {
     const bounds = HTML_STYLE_RANGES[input.dataset.htmlStyle];
     if (bounds) [input.min, input.max] = bounds.map(String);
@@ -251,7 +251,7 @@ export function initHtmlSubtitleStyles() {
       const asset = await readStyleImage(file);
       if (current() && htmlSubtitleEnabled() && style.imageData === previousImage) apply(asset);
     } catch (error) {
-      if (current()) MaweHint.flashHint(tr(error.message), 'warning');
+      if (current()) MaweHint.flashHint(error.message || String(error), 'warning');
     } finally { imageInput.disabled = false; }
   });
   removeImage.addEventListener('click', () => apply({ imageName: '', imageData: '' }));
@@ -267,7 +267,7 @@ export function initHtmlSubtitleStyles() {
       drawHtmlSubtitles(frame, width, height, snapshot, texts, asset);
       const png = await htmlSubtitlePng(frame);
       MaweHost.files.downloadBlob(png, `${MaweBoot.FILENAME_BASE}_html-subtitles.png`);
-    } catch (error) { MaweHint.flashHint(tr(error.message), 'warning'); }
+    } catch (error) { MaweHint.flashHint(error.message || String(error), 'warning'); }
     finally { pngButton.disabled = false; }
   });
   document.fonts.addEventListener('loadingdone', () => {

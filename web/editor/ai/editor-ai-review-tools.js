@@ -4,13 +4,12 @@ import { MAWE_I18N } from '../../shared/editor-i18n.js';
 import { aiLibrary } from './editor-ai-library.js';
 import { glossaryPairs, reviewRisks, termCandidate, termEdits, termIssue } from './editor-ai-checks.js';
 
-const tr = value => MAWE_I18N.translateText(value);
 const glossary = () => MaweBoot.DATA?.ai_context?.glossary || '';
 const describe = row => reviewRisks(row, glossary());
 function control(name, call) {
   const button = document.createElement('button');
   button.type = 'button';
-  button.textContent = tr(name);
+  button.textContent = name;
   button.addEventListener('click', call);
   return button;
 }
@@ -33,11 +32,11 @@ export function offerTerms(rows, accept, owner = null) {
     const node = document.createElement('input');
     node.type = 'text';
     node.maxLength = 72;
-    label.append(tr(name), node);
+    label.append(name, node);
     fields.append(label);
     return node;
   };
-  const from = input('当前写法'), to = input('统一为');
+  const from = input(MAWE_I18N.t('ui.ai.lab.term.source')), to = input(MAWE_I18N.t('ui.ai.lab.term.target'));
   const choices = document.createElement('select');
   choices.setAttribute('aria-label', MAWE_I18N.t('ui.ai.lab.term.pairs'));
   const pairs = [];
@@ -80,14 +79,14 @@ export function offerTerms(rows, accept, owner = null) {
     dialog.remove();
   }, { once: true });
   dialog.addEventListener('keydown', event => event.stopPropagation());
-  const save = control('存入本机核验词库', async () => {
+  const save = control(MAWE_I18N.t('ui.ai.lab.term.save'), async () => {
     try {
       const result = await aiLibrary('save_review_term', pair());
       add(result.terms);
       status.textContent = MAWE_I18N.t('ui.ai.lab.term.saved');
     } catch (error) { status.textContent = error.message; }
   });
-  const load = control('读取本机词库', async () => {
+  const load = control(MAWE_I18N.t('ui.ai.lab.term.load'), async () => {
     try {
       const { terms } = await aiLibrary('list_review_terms');
       add(terms);
@@ -95,7 +94,7 @@ export function offerTerms(rows, accept, owner = null) {
       status.textContent = MAWE_I18N.t('ui.ai.lab.term.available') + ' · ' + terms.length;
     } catch (error) { status.textContent = error.message; }
   });
-  const confirm = control('更新草稿', () => {
+  const confirm = control(MAWE_I18N.t('ui.ai.lab.term.update'), () => {
     const edits = termEdits(rows, pair());
     if (!edits.length) return;
     dialog.close();
@@ -104,7 +103,7 @@ export function offerTerms(rows, accept, owner = null) {
   confirm.className = 'primary';
   const actions = document.createElement('div');
   actions.className = 'actions';
-  actions.append(control('取消', () => dialog.close()), confirm);
+  actions.append(control(MAWE_I18N.t('ui.cancel'), () => dialog.close()), confirm);
   const note = document.createElement('p');
   note.className = 'modal-hint';
   note.textContent = MAWE_I18N.t('ui.ai.lab.term.note');
@@ -126,21 +125,26 @@ export function offerTerms(rows, accept, owner = null) {
 
 // Both review dialogs use the same local checks and only touch their own drafts.
 export const reviewTools = {
-  risk: row => describe(row).map(tr).join(' · '),
+  risk: row => describe(row).map(risk => {
+    if (risk === '数字或单位') return MAWE_I18N.t('ui.ai.lab.risk.quantity');
+    if (risk === '否定词') return MAWE_I18N.t('ui.ai.lab.risk.negation');
+    if (risk === '专名') return MAWE_I18N.t('ui.ai.lab.risk.name');
+    return risk;
+  }).join(' · '),
   // Pin the visible group during edits. Correcting a number must not silently
   // remove a checked row from the next application.
   visible: (row, view) => !view.riskOnly || view.riskIds.has(row.id),
   attach(container, view, rows, redraw, accept) {
     const group = document.createElement('span');
     group.className = 'ai-review-tools';
-    const filter = control('只看风险', () => {
+    const filter = control(MAWE_I18N.t('ui.ai.lab.risk.only'), () => {
       view.riskOnly = !view.riskOnly;
       view.riskIds = view.riskOnly ? new Set(rows.filter(row => describe(row).length).map(row => row.id)) : null;
       redraw();
     });
     filter.className = 'ai-risk-toggle';
     filter.setAttribute('aria-pressed', String(Boolean(view.riskOnly)));
-    const term = control('专名统一', () => offerTerms(rows.filter(row => reviewTools.visible(row, view)), accept, view));
+    const term = control(MAWE_I18N.t('ui.ai.lab.unify'), () => offerTerms(rows.filter(row => reviewTools.visible(row, view)), accept, view));
     term.className = 'ai-term-open';
     term.hidden = !rows.some(row => row.op ? row.op.action === 'replace_text' && row.trackRole
       : row.editable && !row.formatPreset && !row.translation);

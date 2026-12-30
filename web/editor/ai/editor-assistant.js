@@ -19,17 +19,16 @@ import { wireFullCheck } from './editor-full-check.js';
 import { MaweDom } from '../ui/editor-dom.js';
 import { openTextProcessModal } from '../cues/editor-text-process.js';
 
-const tr = message => MAWE_I18N.translateText(message);
 const el = id => document.getElementById('moy-' + id);
 const input = id => /** @type {HTMLInputElement} */ (el(id));
 const button = id => /** @type {HTMLButtonElement} */ (el(id));
-const text = (id, value) => { el(id).textContent = tr(value); };
-const notify = error => text('status', error?.message || String(error));
+const text = (id, value) => { el(id).textContent = value; };
+const notify = error => text('status', MAWE_I18N.feedback(error));
 const modes = {
-  check: [],
-  chat: ['想了解 MAW 的什么功能？', '发送', '问我怎么用 MAW，或输入“记住：我喜欢短句”'],
-  edit: ['也可以输入修改要求', '生成修改建议', '告诉小墨，想怎么改…'],
-  combo: ['附加要求（可选）', '运行组合', '例如，只校对错别字，保留方言'],
+  check: () => [],
+  chat: () => [MAWE_I18N.t('ui.ai.lab.chat.question'), MAWE_I18N.t('ui.ai.lab.chat.send'), MAWE_I18N.t('ui.ai.lab.chat.example')],
+  edit: () => [MAWE_I18N.t('ui.ai.lab.edit.instruction'), MAWE_I18N.t('ui.ai.lab.edit.suggest'), MAWE_I18N.t('ui.ai.lab.edit.example')],
+  combo: () => [MAWE_I18N.t('ui.ai.lab.combo.extra'), MAWE_I18N.t('ui.ai.lab.combo.run'), MAWE_I18N.t('ui.ai.lab.combo.example')],
 };
 
 export function wireMoyAssistant(openSettings) {
@@ -100,7 +99,7 @@ export function wireMoyAssistant(openSettings) {
             return;
           }
           const indices = [...MaweState.selection.indices('main')];
-          if (withinSelection && !indices.length) { text('status', '请先在主轨选中要处理的字幕。'); return; }
+          if (withinSelection && !indices.length) { text('status', MAWE_I18N.t('ui.ai.lab.selection.empty')); return; }
           close();
           void openTextProcessModal({ replaceSelection: withinSelection ? indices : undefined, replacementDraft: action });
         };
@@ -154,21 +153,22 @@ export function wireMoyAssistant(openSettings) {
     quick.forEach(control => { control.disabled = !enabled || pending; });
     if (checking) return;
     const share = mode !== 'chat' && Boolean(projectAiContext());
-    text('question-label', modes[mode][0]);
-    editor.placeholder = tr(modes[mode][2]);
+    const [question, submit, placeholder] = modes[mode]();
+    text('question-label', question);
+    editor.placeholder = placeholder;
     editor.disabled = pending;
     for (const example of el('examples').querySelectorAll('button')) example.disabled = pending || Boolean(editor.value.trim());
     const chat = mode === 'chat';
     button('submit').disabled = pending || (!enabled && !chat);
     button('clear-chat').disabled = pending;
-    button('submit').setAttribute('aria-label', tr(pending ? '等待回复…' : modes[mode][1]));
+    button('submit').setAttribute('aria-label', pending ? MAWE_I18N.t('ui.ai.lab.chat.wait') : submit);
     el('max-field').hidden = !input('resegment').checked;
     el('disclosure').textContent = chat
       ? MAWE_I18N.t('ui.ai.lab.chat.privacy')
       : MAWE_I18N.t('ui.ai.lab.edit.privacy')
         + ' ' + (share ? MAWE_I18N.t('ui.ai.lab.context.on') : MAWE_I18N.t('ui.ai.lab.context.off'));
-    if (!chat && cues.length > 80) text('status', '一次最多选择 80 条主字幕。');
-    else if (!enabled && !chat) text('status', '请先在主轨选中要处理的字幕。');
+    if (!chat && cues.length > 80) text('status', MAWE_I18N.t('ui.ai.lab.selection.limit'));
+    else if (!enabled && !chat) text('status', MAWE_I18N.t('ui.ai.lab.selection.empty'));
   }
   function switchMode(next) {
     draft[mode] = editor.value;
@@ -225,7 +225,7 @@ export function wireMoyAssistant(openSettings) {
   };
   button('preset-confirm').onclick = async () => {
     const name = input('preset-name').value.trim();
-    if (!name) { text('status', '请填写预设名称。'); return; }
+    if (!name) { text('status', MAWE_I18N.t('ui.ai.lab.preset.name')); return; }
     const data = { name, parameters: parameters() };
     try {
       let saved = await aiLibrary('save_combo_preset', data);
@@ -235,7 +235,7 @@ export function wireMoyAssistant(openSettings) {
       }
       await refreshPresets(saved.name);
       el('save-fields').hidden = true;
-      text('status', '工作流已保存，与启动器共用。');
+      text('status', MAWE_I18N.t('ui.ai.lab.preset.saved'));
     } catch (error) { notify(error); }
   };
   input('resegment').onchange = update;
@@ -269,7 +269,7 @@ export function wireMoyAssistant(openSettings) {
   });
   const ready = () => {
     if (current()) return true;
-    text('status', '选区或工程已变化，请重新打开助手。');
+    text('status', MAWE_I18N.t('ui.ai.lab.assistant.changed'));
     return false;
   };
   quick.forEach(control => {
@@ -306,7 +306,7 @@ export function wireMoyAssistant(openSettings) {
     if (mode !== 'combo' && !question) { editor.focus(); return; }
     if (mode === 'combo') {
       const options = parameters();
-      if (!options.proofread && !options.resegment && !options.bold) { text('status', '请至少勾选一项处理。'); return; }
+      if (!options.proofread && !options.resegment && !options.bold) { text('status', MAWE_I18N.t('ui.ai.lab.combo.none')); return; }
       if (options.resegment && !input('max').checkValidity()) { input('max').reportValidity(); return; }
       close();
       runCombo(cues, options).catch(error => MaweHint.flashHint(error.message, 'invalid'));
@@ -374,7 +374,7 @@ export function wireMoyAssistant(openSettings) {
     history = [];
     renderChat();
     update();
-    text('status', 'AI 配置已更新，请确认后重试。');
+    text('status', MAWE_I18N.t('ui.ai.settings.changed'));
   });
   function bindSelection(indices, follow = false) {
     targets = [...indices].sort((a, b) => a - b);

@@ -1,3 +1,4 @@
+import { editorMessage } from '../web/shared/editor-i18n.js';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
@@ -5,7 +6,7 @@ import { createUtilsModule } from '../web/shared/utils/ass-style.js';
 import { createAssStyleTransfer } from '../web/editor/styles/editor-wiring-ass-transfer.js';
 
 const utils = createUtilsModule({ getNavigator: () => ({ platform: 'Win32' }), cloneJsonValue: x => structuredClone(x) });
-const transfer = createAssStyleTransfer(utils);
+const transfer = createAssStyleTransfer(utils, editorMessage.bind(null, 'zh'));
 
 test('historical libraries migrate without discarding supplied settings', () => {
   for (const filename of ['legacy-v1.json', 'legacy-v2-before-pop.json', 'legacy-v2-before-comment.json', 'legacy-v2-before-opacity.json']) {

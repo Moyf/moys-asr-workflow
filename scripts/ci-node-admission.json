@@ -25,6 +25,9 @@
     "names": [
       "each Editor catalog has identical stable IDs, nonempty copy and all interpolation slots",
       "translated onboarding and subtitle-format help retain their actionable syntax",
+      "Editor messages resolve by ID even when Chinese copy changes and slots stay literal",
+      "host diagnostics prefer structured IDs and keep unknown details literal",
+      "Editor template and direct UI calls use registered IDs",
       "command fingerprints ignore nested dirty flags and preserve metadata key order",
       "panel text changes keep undo snapshots and still compare unchanged text edits",
       "panel history restores only edited text and labels and promotes timing edits",
@@ -135,6 +138,7 @@
       "download cancellation carries the exact task identity for each kind",
       "recent list refresh waits for project readiness, repeats after restart and retries a failed read",
       "older recent-list responses cannot overwrite a newer refresh; bridge failures are contained",
+      "Launcher template and new feature prompts reference registered translation keys",
       "all Launcher locales cover every primary UI key with identical parameter names",
       "all registered Launcher errors have translated text and preserve literal diagnostic detail slots"
     ]

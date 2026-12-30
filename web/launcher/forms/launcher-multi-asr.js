@@ -30,6 +30,7 @@ const multiRecognition = (() => {
   const tr = key => copy[key][({ en: 1, "zh-TW": 2, ja: 3 })[state.lang] || 0];
   const { make, button } = transcriptionControls();
   const enabled = $("multiAsrEnabled"), options = $("multiAsrOptions"), judge = $("multiAsrJudge");
+  const sheet = $("multiAsrSheet"), sheetEnabled = $("multiAsrSheetEnabled"), configure = $("multiAsrConfigure");
   let choices = [], previous = "", primary = "", selected = [], judgePicked = false;
   const token = (p, m) => JSON.stringify([p.id, m.id]);
   const choice = value => choices.find(item => item.value === value);
@@ -104,7 +105,8 @@ const multiRecognition = (() => {
     const signature = JSON.stringify([next, state.lang, enabled.checked,
       state.config.providers.map(p => [p.id, Boolean(p.maskedApiKey), p.models?.map(m => [m.id, m.localStatus?.installed])]),
       judges.map(p => [p.id, p.label, p.model, Boolean(p.baseUrl), p.hasApiKey, p.apiKeyRequired, p.selected])]);
-    options.disabled = enabled.disabled = Boolean(state.running);
+    options.disabled = enabled.disabled = sheetEnabled.disabled = configure.disabled = Boolean(state.running);
+    sheetEnabled.checked = enabled.checked;
     if (signature === previous) return;
     previous = signature;
     primary = next;
@@ -124,12 +126,31 @@ const multiRecognition = (() => {
     const ready = judges.filter(p => p.model && p.baseUrl && (p.hasApiKey || p.apiKeyRequired === false));
     judge.value = current || ready.find(p => p.selected)?.id || ready[0]?.id || "off";
     if (!judge.value) judge.value = "off";
-    options.hidden = !enabled.checked;
-    enabled.setAttribute("aria-expanded", String(enabled.checked));
     draw();
   }
-  enabled.onchange = refresh;
+  function openSheet() {
+    if (!enabled.checked || sheet.open || configure.disabled) return;
+    sheet.showModal();
+    sheet.querySelector(".postprocess-sheet-body").scrollTop = 0;
+    $("multiAsrProvider1")?.focus({ preventScroll: true });
+  }
+  configure.onclick = openSheet;
+  sheet.addEventListener("close", () => {
+    if (!enabled.checked) enabled.focus({ preventScroll: true });
+  });
+  enabled.onchange = event => {
+    refresh();
+    if (event.isTrusted && enabled.checked) openSheet();
+  };
+  sheetEnabled.onchange = () => {
+    enabled.checked = sheetEnabled.checked;
+    enabled.dispatchEvent(new Event("change", { bubbles: true }));
+  };
+  window.addEventListener("mawpagechange", event => {
+    if (sheet.open && event.detail.page !== "transcribe") sheet.close();
+  });
   judge.onchange = () => { judgePicked = true; };
+  options.addEventListener("input", () => { $("multiAsrWarning").textContent = ""; });
   $("multiAsrAdd").onclick = () => {
     const remaining = choices.filter(item => item.value !== primary && !selected.includes(item.value));
     const next = preferred(remaining);

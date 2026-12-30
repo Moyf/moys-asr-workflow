@@ -194,10 +194,6 @@ function onboardingModKey() {
   return modKeyLabel();
 }
 
-function onboardingIsEnglish() {
-  return MAWE_I18N?.language === 'en';
-}
-
 function onboardingSplitKey() {
   return splitKeyLabel();
 }
@@ -207,17 +203,6 @@ function onboardingShortcutSplitKey() {
   return label.replace(/[&<>"']/g, (char) => ({
     '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
   }[char]));
-}
-
-function onboardingText(value) {
-  const text = String(value ?? '');
-  const translateText = MAWE_I18N?.translateText;
-  return typeof translateText === 'function' ? translateText(text) : text;
-}
-
-function onboardingSentence(parts) {
-  const separator = onboardingIsEnglish() ? ' ' : '';
-  return parts.map((part) => onboardingText(part)).join(separator);
 }
 
 function onboardingSplitDescription() {
@@ -336,10 +321,7 @@ function renderOnboarding() {
     onboardingGlyph.textContent = '✓';
     onboardingEyebrow.textContent = MAWE_I18N.t('ui.quick.start.complete');
     onboardingTitle.textContent = MAWE_I18N.t('ui.done');
-    onboardingDescription.textContent = onboardingSentence([
-      '已掌握基础操作。',
-      '可以在右上角的【帮助】中随时查看。',
-    ]);
+    onboardingDescription.textContent = MAWE_I18N.t('editor.onboarding.finished');
     onboardingSetStatus('');
     onboardingPrimary.textContent = MAWE_I18N.t('ui.open.full.help');
     onboardingSecondary.textContent = MAWE_I18N.t('ui.finish.guide');
@@ -376,11 +358,8 @@ function renderOnboarding() {
       onboardingPrimary.hidden = false;
       onboardingPrimary.textContent = MAWE_I18N.t('ui.next');
     } else if (onboardingState.phase === 'await-undo') {
-      const titleSeparator = onboardingIsEnglish() ? ': ' : '：';
-      onboardingTitle.textContent = `${onboardingModKey()}+Z${titleSeparator}${MAWE_I18N.t('ui.undo.the.merge.you.just.made')}`;
-      onboardingDescription.textContent = onboardingSentence([
-        '已合并。现在按', `${onboardingModKey()}+Z`, '撤销刚才的合并。',
-      ]);
+      onboardingTitle.textContent = MAWE_I18N.t('editor.onboarding.undoTitle', onboardingModKey());
+      onboardingDescription.textContent = MAWE_I18N.t('editor.onboarding.undo', onboardingModKey());
       onboardingSetStatus([
         '<span>', MAWE_I18N.t('ui.merged'), '</span> <b>', String(onboardingState.mergeSelectedCount), '</b> <span>',
         MAWE_I18N.t('ui.subtitles'), ' · ', MAWE_I18N.t('ui.press'), '</span> <b>', onboardingModKey(), '+Z</b>',
@@ -554,9 +533,7 @@ function onboardingObserveRender() {
     onboardingState.started = true;
     onboardingState.mergeSelectedCount = Math.max(2, onboardingState.mergeSelectedCount || 2);
     renderOnboarding();
-    flashHint(onboardingIsEnglish()
-      ? `Merged ${onboardingState.mergeSelectedCount} subtitles; now press ${onboardingModKey()}+Z to undo.`
-      : `已合并 ${onboardingState.mergeSelectedCount} 条；现在按 ${onboardingModKey()}+Z 撤销`, 'success');
+    flashHint(MAWE_I18N.t('editor.onboarding.merged', onboardingState.mergeSelectedCount, onboardingModKey()), 'success');
     return;
   }
   if (onboardingState.step === 1 && onboardingState.phase === 'await-undo'

@@ -6,18 +6,9 @@ import { MaweServerSave } from './editor-server-save.js';
 import { editorDialogs } from '../../shared/editor-dialogs.js';
 import { MAWE_I18N } from '../../shared/editor-i18n.js';
 
-const disclosure = [
-  '恢复前会先备份当前修改。意外退出时，最近的修改和正在输入的文字可能丢失。\n草稿和工程副本含字幕和文件路径，不含音视频。文件以明文保存在 MAW 用户数据目录的 editor-recovery 文件夹中，需手动删除。',
-  'MAW backs up your edits before recovery. A crash may lose recent edits or text you’re typing.\nDrafts and copies include subtitles and paths, but no media. They stay in plain text in the editor-recovery folder under MAW user data until you delete them.',
-];
-const draftSaveFailure = [
-  '草稿保存失败，修改仍在当前窗口。', 'The draft could not be saved. Your edits are still in this window.',
-];
-const privacyFailure = [
-  '草稿目录或文件无法保证隐私。请检查 MAW 用户数据目录的访问权限；当前编辑仍在本窗口。',
-  'The recovery folder or files could not be verified as private. Check access permissions for the MAW user data directory. Your edits are still in this window.',
-];
-const text = (zh, en) => MAWE_I18N?.language === 'en' ? en : zh;
+const disclosure = () => MAWE_I18N.t('editor.recovery.disclosure');
+const draftSaveFailure = () => MAWE_I18N.t('editor.recovery.saveFailed');
+const privacyFailure = () => MAWE_I18N.t('editor.recovery.privacyFailed');
 function setText(element, value) {
   if (element.textContent !== value) element.textContent = value;
 }
@@ -52,24 +43,21 @@ export function initRecoveryDrafts(serialize, hasPendingInput) {
     button.hidden = false;
     setText(button, MAWE_I18N.t('ui.recovery.drafts'));
     setText(title, button.textContent);
-    setText(policy, text(...disclosure));
+    setText(policy, disclosure());
     setText(bannerPolicy, MaweServerSave.canPickDraftFile()
-      ? text('草稿自动保存在本机（未加密）。点「保存工程」选择保存位置。',
-        'Drafts are saved locally in plain text. Choose Save Project to pick a location.')
-      : text('修改会自动存为本地草稿（未加密）。要保存为文件，请点「导出工程」。',
-        'Edits are saved as local drafts in plain text. Use Export Project to save a file.'));
-    setText(close, text('关闭', 'Close'));
+      ? MAWE_I18N.t('editor.recovery.savePolicy')
+      : MAWE_I18N.t('editor.recovery.exportPolicy'));
+    setText(close, MAWE_I18N.t('ui.close'));
     if (session?.epoch !== MaweState.projectEpoch) {
       clearTimeout(timer);
       session = { epoch: MaweState.projectEpoch, id: null, revision: 0, acknowledged: null, pending: null, message: null, copyPath: null };
     }
-    setText(status, session.message ? text(...session.message) : '');
+    setText(status, session.message ? session.message() : '');
     copy.hidden = !session.copyPath;
     if (copyPath.value !== (session.copyPath || '')) copyPath.value = session.copyPath || '';
-    setText(copyLabel, text('最近成功创建的 v2 工程副本', 'Last successfully created v2 project copy'));
-    setText(copyButton, text('复制路径', 'Copy path'));
-    setText(copyHelp, text('在系统文件管理器中用此路径找到并复制文件。若媒体无法加载，请重新关联。副本需手动清理。',
-      'Use this path in your file manager to locate and copy the file. If the media cannot be loaded, relink it. Delete the copy manually when no longer needed.'));
+    setText(copyLabel, MAWE_I18N.t('editor.recovery.lastCopy'));
+    setText(copyButton, MAWE_I18N.t('editor.recovery.copyPath'));
+    setText(copyHelp, MAWE_I18N.t('editor.recovery.copyHelp'));
   }
 
   async function request(action, body = {}) {
@@ -80,7 +68,7 @@ export function initRecoveryDrafts(serialize, hasPendingInput) {
     });
     const result = await response.json();
     if (!response.ok || !result.ok) {
-      throw new Error(result.error, { cause: result.code });
+      throw new Error(MAWE_I18N.feedback(result), { cause: result.code });
     }
     return result;
   }
@@ -104,7 +92,7 @@ export function initRecoveryDrafts(serialize, hasPendingInput) {
     } catch (error) {
       if (current()) {
         target.message = error.cause === 'draft_privacy' ? privacyFailure
-          : ['未能创建工程副本。当前编辑仍保留在本窗口。', 'Could not create a project copy. Your edits are still in this window.'];
+          : () => MAWE_I18N.t('editor.recovery.copyFailed');
         refresh();
       }
       return false;
@@ -146,14 +134,13 @@ export function initRecoveryDrafts(serialize, hasPendingInput) {
         target.id = result.id;
         target.acknowledged = dirtyEpoch;
         target.deletedAt = null;
-        target.message = ['草稿已保存', 'Draft saved'];
+        target.message = () => MAWE_I18N.t('editor.recovery.saved');
         return protect ? { dirtyEpoch, fingerprint } : true;
       } catch (error) {
         if (!protect && error.cause === 'draft_missing') {
           target.id = target.acknowledged = null;
           target.deletedAt = dirtyEpoch;
-          target.message = ['原草稿已删除。请再次保存以创建新草稿。',
-            'The draft was deleted. Save again to create a new draft.'];
+          target.message = () => MAWE_I18N.t('editor.recovery.deleted');
           return false;
         }
         target.message = error.cause === 'draft_privacy' ? privacyFailure : draftSaveFailure;
@@ -185,14 +172,14 @@ export function initRecoveryDrafts(serialize, hasPendingInput) {
     feedback.textContent = '';
     const result = await request('list');
     if (!result.drafts.length) {
-      feedback.textContent = text('没有可恢复的草稿。', 'No recovery drafts.');
+      feedback.textContent = MAWE_I18N.t('editor.recovery.empty');
     }
     for (const draft of result.drafts) {
       const row = document.createElement('li');
       const name = document.createElement('span');
       name.textContent = `${draft.name} · ${new Date(draft.updatedAt).toLocaleString()}`;
       row.append(name);
-      for (const [action, label] of [['load', text('恢复副本', 'Recover copy')], ['delete', text('删除', 'Delete')]]) {
+      for (const [action, label] of [['load', MAWE_I18N.t('editor.recovery.recover')], ['delete', MAWE_I18N.t('ui.delete')]]) {
         const control = document.createElement('button');
         control.type = 'button';
         control.textContent = label;
@@ -206,9 +193,8 @@ export function initRecoveryDrafts(serialize, hasPendingInput) {
   async function act(action, draft) {
     if (listing || MaweState.projectLoadPending || MaweServerSave.projectSaveInFlight || MaweServerSave.projectCheckpointInFlight) return;
     const confirm = action === 'delete'
-      ? text('永久删除所选草稿？', 'Permanently delete the selected draft?')
-      : text('用这份草稿替换当前内容？会先备份未保存的修改，原工程不会被覆盖。',
-        'Replace the current contents with this draft? Your edits will be backed up first. The original project will stay unchanged.');
+      ? MAWE_I18N.t('editor.recovery.deleteConfirm')
+      : MAWE_I18N.t('editor.recovery.replaceConfirm');
     if (!editorDialogs.confirm(confirm)) return;
     const epoch = MaweState.projectEpoch;
     const generation = MaweState.projectLoadGeneration;
@@ -231,14 +217,14 @@ export function initRecoveryDrafts(serialize, hasPendingInput) {
         ? await capture({ flush: true, protect: true })
         : { dirtyEpoch: MaweState.getProjectDirtyEpoch(), fingerprint: MaweState.projectFingerprint() };
       if (!protectedState) {
-        feedback.textContent = session.message === privacyFailure ? text(...privacyFailure)
-          : text('无法保全当前编辑，已停止恢复。', 'Recovery stopped because the current edits could not be protected.');
+        feedback.textContent = session.message === privacyFailure ? privacyFailure()
+          : MAWE_I18N.t('editor.recovery.backupFailed');
         return;
       }
       const unchanged = () => current() && protectedState.dirtyEpoch === MaweState.getProjectDirtyEpoch()
         && protectedState.fingerprint === MaweState.projectFingerprint() && !hasPendingInput();
       if (!unchanged()) {
-        feedback.textContent = text('当前工程已变化，请重新确认恢复。', 'The current project changed. Confirm recovery again.');
+        feedback.textContent = MAWE_I18N.t('editor.recovery.projectChanged');
         return;
       }
       const result = await request(action, { draft_id: draft.id, revision: draft.revision });
@@ -249,17 +235,16 @@ export function initRecoveryDrafts(serialize, hasPendingInput) {
         refresh();
         session.acknowledged = MaweState.getProjectDirtyEpoch();
         session.message = legacy && !MaweServerSave.canPickDraftFile()
-          ? ['草稿已恢复。导出时会在 MAW 用户数据目录新建 v2 工程。',
-            'Draft restored. Export Project creates a new v2 file in the MAW user data directory.']
-          : ['草稿已恢复，原工程未改动。', 'Draft restored. The original project is unchanged.'];
+          ? () => MAWE_I18N.t('editor.recovery.restoredLegacy')
+          : () => MAWE_I18N.t('editor.recovery.restored');
         refresh();
         dialog.close();
       } else {
-        feedback.textContent = text('当前工程已变化，请重新确认恢复。', 'The current project changed. Confirm recovery again.');
+        feedback.textContent = MAWE_I18N.t('editor.recovery.projectChanged');
       }
     } catch (error) {
-      feedback.textContent = error.cause === 'draft_privacy' ? text(...privacyFailure)
-        : text('草稿已变化或无法读取。关闭后重新打开列表再试。', 'The draft changed or is unavailable. Reopen the list and try again.');
+      feedback.textContent = error.cause === 'draft_privacy' ? privacyFailure()
+        : MAWE_I18N.t('editor.recovery.changed');
     } finally {
       listing = false;
     }
@@ -272,8 +257,8 @@ export function initRecoveryDrafts(serialize, hasPendingInput) {
     try {
       await populate();
     } catch (error) {
-      feedback.textContent = error.cause === 'draft_privacy' ? text(...privacyFailure)
-        : text('无法读取草稿列表。', 'Could not read the recovery drafts.');
+      feedback.textContent = error.cause === 'draft_privacy' ? privacyFailure()
+        : MAWE_I18N.t('editor.recovery.readFailed');
     } finally {
       listing = false;
     }
@@ -283,12 +268,12 @@ export function initRecoveryDrafts(serialize, hasPendingInput) {
     const target = session;
     try {
       await navigator.clipboard.writeText(copyPath.value);
-      target.message = ['已复制工程副本路径。', 'Project copy path copied.'];
+      target.message = () => MAWE_I18N.t('editor.recovery.copied');
     } catch {
       if (session !== target) return;
       copyPath.focus();
       copyPath.select();
-      target.message = ['无法访问剪贴板。路径已选中，可以手动复制。', 'Clipboard unavailable. The path is selected for manual copying.'];
+      target.message = () => MAWE_I18N.t('editor.recovery.clipboard');
     }
     if (session === target) refresh();
   });

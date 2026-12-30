@@ -1884,6 +1884,7 @@ class GuiWebBridgeTests(CompactContainerAssertions, unittest.TestCase):
         self.assertFalse(result["ok"])
         self.assertEqual(result["code"], "postprocess_connection_failed")
         self.assertEqual(result["httpStatus"], 401)
+        self.assertEqual(result["messageId"], "system.auth")
         self.assertEqual(result["providerId"], "custom")
         self.assertEqual(result["operation"], "connection test")
         self.assertNotIn("test-only-key", str(result))
@@ -2066,6 +2067,8 @@ class GuiWebBridgeTests(CompactContainerAssertions, unittest.TestCase):
             with self.subTest(result=result):
                 self.assertFalse(result["ok"])
                 self.assertEqual(result["code"], code)
+                self.assertEqual(result["messageId"], f"err.{code}")
+                self.assertEqual(result["args"], [])
         self.assertFalse(self.env_path.exists())
 
     def test_fixed_replacement_bridge_returns_chainable_project_and_srt_paths(self) -> None:
@@ -6654,8 +6657,10 @@ class LauncherRuntimeTests(unittest.TestCase):
         post = view.CoreWebView2.PostWebMessageAsJson
         paths = [str(Path.cwd() / sub / "样例%20.wav") for sub in ("one", "two")]
         files = [CoreWebView2File(path) for path in paths]
+        payload = {"nodeId": "maw-launcher-drop", "event": {"type": "maw-launcher-drop"}}
+        message = ["pywebviewEventHandler", json.dumps(payload), "request-1"]
         args = SimpleNamespace(
-            Source=url, get_WebMessageAsJson=lambda: '"FilesDropped"', get_AdditionalObjects=lambda: files,
+            Source=url, get_WebMessageAsJson=lambda: json.dumps(message), get_AdditionalObjects=lambda: files,
         )
         other = "https://example.invalid/"
         for sender, current in ((url, other), (other, url)):
@@ -6666,9 +6671,17 @@ class LauncherRuntimeTests(unittest.TestCase):
         receive(view, args)
         window.original_url = url
         receive(view, SimpleNamespace(get_WebMessageAsJson=lambda: '"unrelated"'))
+        message[2] = ""
+        receive(view, args)
+        message[2] = "request-1"
+        message[1] = json.dumps({"nodeId": "document", "event": {"type": "drop"}})
+        receive(view, args)
+        message[1] = json.dumps(payload)
         post.assert_not_called()
         receive(view, args)
-        self.assertEqual(json.loads(post.call_args.args[0]), {"type": "maw-launcher-drop", "paths": paths})
+        self.assertEqual(json.loads(post.call_args.args[0]), {
+            "type": "maw-launcher-drop", "requestId": "request-1", "paths": paths,
+        })
         for invalid in (SimpleNamespace(Path=paths[0]), CoreWebView2File("only-a-name.wav")):
             files[0] = invalid
             post.reset_mock()
@@ -7966,7 +7979,8 @@ class LauncherAssetContractTests(CompactContainerAssertions, unittest.TestCase):
 
         self.assertIn('const SERVER_STARTING_TEXT', script)
         self.assertIn('SERVER_STARTING_TEXT[state.lang]', script)
-        self.assertIn("button.disabled = state.serverStarting || (Boolean(state.webviewEditorRequestId) && !resumeBrowser);", script)
+        self.assertIn("const editorOpen = Boolean(state.webviewEditorRequestId) && !resumeBrowser;", script)
+        self.assertIn("button.disabled = state.serverStarting || editorOpen;", script)
         self.assertIn("state.serverStarting = true;", script)
         self.assertIn("state.serverStarting = false;", script)
         self.assertIn("serverStopping: false", script)

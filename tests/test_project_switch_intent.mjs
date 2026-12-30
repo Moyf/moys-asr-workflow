@@ -1,3 +1,4 @@
+import { fixtureMessages } from './helpers/fixture-messages.mjs';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import test from 'node:test';
@@ -15,6 +16,7 @@ function fixture(transport) {
   const calls = [], hints = [];
   let detached = 0, reloads = 0;
   const context = vm.createContext({
+    MAWE_I18N: fixtureMessages('zh'),
     document: { getElementById: () => null },
     MaweBoot: { DATA: runtimeProject(), SERVER_CONFIG: {
       canSave: true, attachUrl: '/api/project/attach', projectSwitchPageId: 'page-a',

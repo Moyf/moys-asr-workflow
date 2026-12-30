@@ -322,9 +322,9 @@ function clearSplitTimestampWarning() {
 export function notifyMainSplitTimestampFallback(segment) {
   if (!MaweSettings.EDITOR_SETTINGS.splitUseWordTimestamps
       || AsrEditorUtils.hasUsableSplitTimestamps(segment)) return;
-  const message = '已勾选“主字幕自动使用时间码拆分”，但当前主字幕没有可用的字词时间码，本次设置不生效，已改用拆分面板。';
+  const message = MAWE_I18N.t('ui.automatically.split.the.main.subtitle.using.timecodes.is.enabled');
   clearSplitTimestampWarning();
-  splitTimestampWarning = MaweHint.flashHint(MAWE_I18N?.translateText?.(message) || message, 'warning');
+  splitTimestampWarning = MaweHint.flashHint(message, 'warning');
 }
 
 
@@ -406,13 +406,13 @@ export function forcedSplitRetryHint(explicitOnly = false) {
       ? MaweDisplaySettings.splitKeyLabel()
       : splitVariantLabel('b');
     const template = !splitKey
-      ? '当前切点会产生不足 100ms 的一侧；没有可用的拆分快捷键，请再次执行拆分操作以强制拆分，切点将调整为两侧各至少 100ms'
+      ? MAWE_I18N.t('ui.the.current.cut.would.leave.one.side.shorter.than.3')
       : modal
-        ? '当前切点会产生不足 100ms 的一侧；请再次按 {splitKey} 或 Enter 强制拆分，切点将调整为两侧各至少 100ms'
+        ? MAWE_I18N.t('ui.the.current.cut.would.leave.one.side.shorter.than')
         : explicitOnly || editing
-        ? '当前切点会产生不足 100ms 的一侧；请再次按 {splitKey} 强制拆分，切点将调整为两侧各至少 100ms'
-        : '当前切点会产生不足 100ms 的一侧；请再次按 {splitKey} 或 Enter 强制拆分，切点将调整为两侧各至少 100ms';
-    return MAWE_I18N.translateText(template).replaceAll('{splitKey}', splitKey);
+        ? MAWE_I18N.t('ui.the.current.cut.would.leave.one.side.shorter.than.2')
+        : MAWE_I18N.t('ui.the.current.cut.would.leave.one.side.shorter.than');
+    return template.replaceAll('{splitKey}', splitKey);
   }
 
 
@@ -1266,10 +1266,9 @@ export function renderSplitLane(state, lane) {
   const timestampLocked = splitLaneUsesMainTimestamp(state, lane);
   const heading = laneEl.querySelector('h4');
   if (heading) {
-    const headingText = timestampLocked
-      ? '⌚️ 主字幕按时间码会拆在这里'
-      : isMain ? '主字幕拆分' : '副字幕拆分';
-    heading.textContent = MAWE_I18N?.translateText?.(headingText) || headingText;
+    heading.textContent = timestampLocked
+      ? MAWE_I18N.t('ui.the.main.subtitle.will.split.here.by.timecode')
+      : isMain ? MAWE_I18N.t('ui.main.subtitle.split') : MAWE_I18N.t('ui.secondary.subtitle.split');
   }
   laneEl.classList.toggle('timestamp-locked-lane', timestampLocked);
   const visible = Boolean(displaySegment) && (isMain
@@ -1514,9 +1513,9 @@ export function maybeAutoSubmitLinkedSplit(state) {
 
 
 export function splitCutSourceHint(state) {
-  if (state?.cutSource === 'pointer') return '当前切分位置固定为波形指针位置';
-  if (state?.cutSource === 'word-timestamps') return '当前切分位置由字词时间码推定';
-  if (state?.cutSource === 'word-timestamps-default') return '默认位置参考主字幕字词时间码，可继续调整';
+  if (state?.cutSource === 'pointer') return MAWE_I18N.t('ui.the.split.position.is.fixed.to.the.waveform.pointer');
+  if (state?.cutSource === 'word-timestamps') return MAWE_I18N.t('ui.the.split.position.is.inferred.from.word.timestamps');
+  if (state?.cutSource === 'word-timestamps-default') return MAWE_I18N.t('ui.the.default.position.follows.the.main.subtitle.word.timestamps');
   return '';
 }
 
@@ -1530,7 +1529,7 @@ export function renderSplitMeta(text, state) {
   if (!hint) return;
   const hintEl = document.createElement('span');
   hintEl.className = 'multi-subtitle-split-cut-hint';
-  const translatedHint = MAWE_I18N?.translateText?.(hint) || hint;
+  const translatedHint = hint;
   hintEl.textContent = `（${translatedHint}）`;
   MaweDom.multiSubtitleSplitMeta.appendChild(hintEl);
 }
@@ -2620,9 +2619,9 @@ function flashSplitAlignmentHint(alignment, { committed = true } = {}) {
   const drift = Number(alignment.driftMs);
   if (!Number.isFinite(drift) || drift <= SPLIT_ALIGNMENT_DRIFT_WARN_MS) return;
   const message = committed
-    ? `已拆分，但字幕文本与词时间戳不完全一致，切点与下刀位置相差约 ${Math.round(drift)} ms；如需贴合语音，可先校正文本或检查词时间戳`
-    : `未完成拆分：字幕文本与词时间戳不完全一致，切点与下刀位置相差约 ${Math.round(drift)} ms；请调整切点或校正文本后重试`;
-  MaweHint.flashHint(MAWE_I18N?.translateText?.(message) || message, 'warning');
+    ? MAWE_I18N.t('editor.split.drift', Math.round(drift))
+    : MAWE_I18N.t('editor.split.failedDrift', Math.round(drift));
+  MaweHint.flashHint(message, 'warning');
 }
 
   // 拆分失败路径上拿不到 pair，用相同入参重新评估一次对齐质量（纯计算）。

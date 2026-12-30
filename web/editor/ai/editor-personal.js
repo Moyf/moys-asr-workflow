@@ -9,7 +9,6 @@ import { MaweBoot } from '../boot/editor-boot.js';
 import { hotwords, projectWords, setProjectWords, allowEpisodeWords, taskHotwordScope } from './editor-hotwords.js';
 
 const pref = 'mawe.ai.personal';
-const tr = message => MAWE_I18N.translateText(message);
 const el = id => document.getElementById(id);
 const kinds = ['memory', 'hotwords'];
 
@@ -183,7 +182,7 @@ export function wirePersonal(changed) {
           changed();
           MaweHint.flashHint((changedProject ? MAWE_I18N.t('ui.ai.topic.changed') : MAWE_I18N.t('ui.ai.jev.saved')), 'success');
         } catch (error) {
-          status.textContent = tr(error.message);
+          status.textContent = MAWE_I18N.feedback(error);
         } finally {
           saving = field.disabled = suggest.disabled = save.disabled = false;
           share.disabled = !scope || !provider.model;
@@ -193,7 +192,7 @@ export function wirePersonal(changed) {
         }
       };
     } catch (error) {
-      if (ticket === request) status.textContent = tr(error.message);
+      if (ticket === request) status.textContent = MAWE_I18N.feedback(error);
     }
   }
 

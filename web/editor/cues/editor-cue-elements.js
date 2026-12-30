@@ -126,16 +126,15 @@ export function initMaweCueElements() {
 
 
 
-  function speakerUi(zh, en) { return MAWE_I18N?.language === 'en' ? en : (MAWE_I18N?.translateText?.(zh) ?? zh); }
 
   function speakerName(speaker) {
-    return speaker ? (speaker.name || speakerUi('未命名说话人', 'Unnamed speaker'))
-      : speakerUi('未分配', 'Unassigned');
+    return speaker ? (speaker.name || MAWE_I18N.t('ui.unnamed.speaker'))
+      : MAWE_I18N.t('ui.unassigned');
   }
 
   function speakerDescription(speaker) {
     const name = speakerName(speaker);
-    const prefix = speakerUi('说话人：', 'Speaker: ');
+    const prefix = MAWE_I18N.t('ui.speaker.2');
     return speaker ? `${prefix}${name}（${speaker.id}）` : `${prefix}${name}`;
   }
 
@@ -602,7 +601,6 @@ export function initMaweCueElements() {
     refreshCueSpeakerPresentation,
     updateCueColorPresentation,
     updateCueStickerPresentation,
-    speakerUi,
     speakerName,
     speakerDescription,
     buildCueEl,

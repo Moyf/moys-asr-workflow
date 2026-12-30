@@ -24,7 +24,7 @@ const occupied = (row, overlay) => (track(overlay)?.segments || []).filter(segme
 
 function presentTranscription(context, range, overlay, result) {
   if (!MaweAiTextTasks.taskContextCurrent(context)) return false;
-  const label = overlay ? '临时转写 · 叠加字幕轨' : '临时转写 · 主字幕轨';
+  const label = overlay ? MAWE_I18N.t('ui.ai.lab.range.overlay') : MAWE_I18N.t('ui.ai.lab.range.main');
   const segments = (result.segments || []).filter(s => Number.isInteger(s.start) && Number.isInteger(s.end)
     && s.end > s.start && s.start >= range.startMs && s.end <= range.endMs && typeof s.text === 'string');
   const rows = segments.map(({ start, end, text }, index) => ({
@@ -106,9 +106,9 @@ export function wireEditorSpeechRange() {
     const overlap = collisionCount(trackField.value === 'overlay');
     field('overlaps').textContent = overlap ? '此轨有 ' + overlap + ' 条字幕与选区重叠。仅可写入空白处，原字幕会保留。'
       : MAWE_I18N.t('ui.ai.lab.range.review');
-    const note = !model ? '' : model.local ? '使用本机已安装的模型，仅提取所选音频。'
-      : '仅将所选音频和填写的热词发送给所选服务，使用启动器中的配置，可能产生费用。';
-    field('note').textContent = [MAWE_I18N.translateText(note), MAWE_I18N.language === 'zh' && model?.note].filter(Boolean).join(' ');
+    const note = !model ? '' : model.local ? MAWE_I18N.t('ui.ai.lab.range.local')
+      : MAWE_I18N.t('ui.ai.lab.range.sent');
+    field('note').textContent = [note, MAWE_I18N.language === 'zh' && model?.note].filter(Boolean).join(' ');
     field('status').textContent = '';
   };
   const open = async () => {
@@ -176,7 +176,7 @@ export function wireEditorSpeechRange() {
       sync();
       termsField.focus();
     } catch (error) {
-      if (context === current) field('status').textContent = MAWE_I18N.translateText(error.message);
+      if (context === current) field('status').textContent = MAWE_I18N.feedback(error);
     }
   };
   field('cancel').addEventListener('click', () => dialog.close());

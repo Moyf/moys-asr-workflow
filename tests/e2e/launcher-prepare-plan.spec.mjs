@@ -187,8 +187,14 @@ test('resource rows show status, code and accessible path actions', async ({ pag
     - first.getBoundingClientRect().bottom)).toBeGreaterThanOrEqual(8);
   await link.evaluate(el => el.scrollIntoView({block:'center'}));
   await link.focus();
-  await expect(rows.first().getByRole('tooltip')).toHaveText('/tmp/maw-test-models');
-  await expect(rows.first().getByRole('tooltip')).toBeVisible();
+  await page.keyboard.press('Shift+Tab');
+  await page.keyboard.press('Tab');
+  await expect(link).toBeFocused();
+  await expect(link).toHaveAccessibleDescription('/tmp/maw-test-models');
+  const tooltip = page.locator('.mawe-tooltip.show');
+  await expect(tooltip.locator('.mawe-tooltip-text')).toHaveText('/tmp/maw-test-models');
+  await expect(tooltip.locator('.mawe-tooltip-text')).toBeInViewport({ ratio: 1 });
+  await expect(tooltip.locator('.mawe-tooltip-arrow')).toBeVisible();
   await page.screenshot({ path: '.artifacts/qa16-resource-rows.png' });
   await link.click();
   expect(await page.evaluate(() => window.planOpened.at(-1))).toMatchObject({

@@ -2,8 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
-import zh from '../web/shared/locales/editor/zh.json' with { type: 'json' };
-import en from '../web/shared/locales/editor/en.json' with { type: 'json' };
+import { fixtureMessages } from './helpers/fixture-messages.mjs';
 import { createEditorAiOperations } from '../web/editor/ai/editor-ai-operations.js';
 import { createAiBatchController } from '../web/editor/ai/editor-ai-batch.js';
 import { changeCut } from '../web/editor/ai/editor-ai-local-plan.js';
@@ -63,10 +62,7 @@ function fixture() {
     body, createElement: tag => new Element(tag), getElementById: () => null,
   });
   const context = vm.createContext({
-    document, MAWE_I18N: {
-      language: 'en', translateText: value => value,
-      t(id) { return (this.language === 'en' ? en : zh)[id]; },
-    }, AsrEditorUtils: {}, URL,
+    document, MAWE_I18N: fixtureMessages('en'), AsrEditorUtils: {}, URL,
     MaweAiPreview: { hasPending: () => false },
     reviewTools: { visible: () => true, risk: () => '', attach() {} },
     MaweMediaPlayback: { seekMediaTo: seconds => { context.seek = seconds; return true; } },
@@ -269,6 +265,21 @@ test('authorization loss during reopen stops rendering before a detached dialog 
     assert.equal(body.find('dialog').length, Number(replace));
     if (replace) assert.ok(body.find('dialog')[0].open);
     assert.deepEqual(calls, []);
+  }
+});
+
+test('review switches catalogs and preserves literal placeholders in subtitle text', () => {
+  const { context } = fixture();
+  const after = '{0}{mod}$&';
+  for (const [locale, reason, expected] of [
+    ['zh', '素材不可用', '跳过「{0}{mod}$&」'],
+    ['zh-TW', '素材無法使用', '跳過「{0}{mod}$&」'],
+    ['ja', '素材を利用できません', '「{0}{mod}$&」をスキップ'],
+    ['en', 'Asset unavailable', 'Skip “{0}{mod}$&”'],
+  ]) {
+    context.MAWE_I18N.language = locale;
+    assert.equal(context.aiReviewReason('asset_unavailable'), reason);
+    assert.equal(context.aiRecordDescription({ after }, 'add_gap'), ' ·  · ' + expected);
   }
 });
 

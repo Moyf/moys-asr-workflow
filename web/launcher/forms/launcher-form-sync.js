@@ -33,7 +33,15 @@ function renderServerButton() {
     ? SERVER_STARTING_TEXT[state.lang]
     : t("open_editor");
   const resumeBrowser = !$("jsonPath").value.trim() && (state.serverRunning || state.detectedServerUrl);
-  button.disabled = state.serverStarting || (Boolean(state.webviewEditorRequestId) && !resumeBrowser);
+  const editorOpen = Boolean(state.webviewEditorRequestId) && !resumeBrowser;
+  button.disabled = state.serverStarting || editorOpen;
+  if (editorOpen && !state.serverStarting) {
+    button.dataset.title = t("webview_editor_open_hint");
+    button.setAttribute("aria-description", button.dataset.title);
+  } else {
+    delete button.dataset.title;
+    button.removeAttribute("aria-description");
+  }
   const sampleButton = $("openSampleProject");
   if (sampleButton) sampleButton.disabled = state.serverStarting || state.serverStopping;
   $("stopServer").classList.toggle("hidden", !state.serverRunning && !state.detectedServerUrl);
@@ -70,7 +78,7 @@ function syncThumbnailFields() {
 }
 function renderChevron(id) { const arrow = $(id).querySelector(".chevron"); if (arrow) arrow.textContent = $(id).classList.contains("collapsed") ? "▸" : "▾"; }
 function renderStickerCurrent() { const path = String(state.config?.stickerDir || "").trim(); const button = $("stickerCurrent"); button.textContent = path || t("unset"); button.disabled = !path; $("stickerDir").value = path; }
-async function saveStickerDirectory(path) { $("stickerDir").value = path; const result = await bridge("save_sticker_dir", { path }); setError("stickerDir", result.ok ? "" : errText(result.code, result.detail || result.error)); if (result.ok) { state.config.stickerDir = result.stickerDir; renderStickerCurrent(); setStatus(t("saved")); } else setStatus(errText(result.code, result.detail || result.error)); return result; }
+async function saveStickerDirectory(path) { $("stickerDir").value = path; const result = await bridge("save_sticker_dir", { path }); setError("stickerDir", result.ok ? "" : errText(result.code, result.detail || result.error, result)); if (result.ok) { state.config.stickerDir = result.stickerDir; renderStickerCurrent(); setStatus(t("saved")); } else setStatus(errText(result.code, result.detail || result.error, result)); return result; }
 function renderKeyHint() {
   const current = provider();
   const isOpenai = current?.id === "openai";

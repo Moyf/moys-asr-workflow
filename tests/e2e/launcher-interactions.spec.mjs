@@ -182,6 +182,8 @@ test('Launcher automatically checks quietly, then previews and opens the matchin
   expect(await page.evaluate(() => window.updateNoteCodeRan)).toBeUndefined();
   await expect(page.locator('#launcherUpdateNotes script')).toHaveCount(0);
   await dialog.screenshot({ path: testInfo.outputPath('launcher-release-dialog-760.png') });
+  expect(await dialog.locator('footer button').evaluateAll(items =>
+    items.map(item => item.getBoundingClientRect().height))).toEqual([30, 30, 30]);
   await page.locator('#launcherUpdateDownload').click();
   await expect.poll(() => page.evaluate(() => window.testUpdateHost.opened.at(-1))).toBe(
     'https://github.com/Moyf/moys-asr-workflow/releases/download/v1.13.0/MAW-lite-Windows-x64-v1.13.0.zip',

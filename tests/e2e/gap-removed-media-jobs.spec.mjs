@@ -1,3 +1,4 @@
+import { initModuleSource } from '../helpers/init-module-source.mjs';
 import { handler } from './gap-export-handler.mjs';
 import { test, expect } from '@playwright/test';
 import fs from 'node:fs';
@@ -77,6 +78,7 @@ async function fixture(mode, run) {
 
 async function install(page, origin, mode) {
   await page.goto(origin);
+  await page.addScriptTag({ content: initModuleSource('shared/editor-i18n.js') });
   await page.evaluate(mode => {
     window.hints = []; window.aborted = false; window.saved = false; window.writeStarted = false; window.closeStarted = false;
     window.MaweInlineEdit = {};

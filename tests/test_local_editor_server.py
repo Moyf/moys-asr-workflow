@@ -1288,7 +1288,7 @@ class LocalEditorServerTests(CompactContainerAssertions, unittest.TestCase):
         ready = server_editor.build_server_page(project).decode("utf-8")
 
         self.assertIn('id="editor-loading" aria-live="polite"', loading)
-        self.assertIn('id="editor-loading-label">正在加载工程…</div>', loading)
+        self.assertIn('id="editor-loading-label" data-i18n="ui.loading.project">正在加载工程…</div>', loading)
         self.assertIn('id="editor-loading" hidden aria-live="polite"', ready)
 
     def test_build_server_page_defers_reapeaks_layers_to_waveform_endpoint(self) -> None:
@@ -2646,8 +2646,9 @@ class LocalEditorServerTests(CompactContainerAssertions, unittest.TestCase):
             server.mp3_imports[audio.name] = (audio, server_editor._mp3_import_proof(audio))
             old = server.project_binding_payload()
             audio.write_bytes(b"different audio")
-            with self.assertRaisesRegex(server_editor.SaveProjectError, "M4A 已变更"):
+            with self.assertRaisesRegex(server_editor.SaveProjectError, "M4A 已变更") as changed:
                 server.save_project({**project.data, "media": audio.name}, binding=old)
+            self.assertEqual(changed.exception.message_id, "editor.save.m4a")
             self.assertEqual(self.project_path.read_bytes(), before)
             self.assertEqual(server.project_binding_payload(), old)
             self.assertEqual(server.project.media_path, self.media)
@@ -3344,6 +3345,9 @@ class LocalEditorServerTests(CompactContainerAssertions, unittest.TestCase):
                 status, result = post({"project": saved_project, "filename": "../outside.json"})
                 self.assertEqual(status, 400)
                 self.assertFalse(result["ok"])
+                self.assertEqual(result["code"], "invalid_project")
+                self.assertEqual(result["messageId"], "editor.save.path")
+                self.assertFalse(result["committed"])
                 self.assertFalse((self.root.parent / "outside.json").exists())
             finally:
                 server.shutdown()
@@ -3362,8 +3366,9 @@ class LocalEditorServerTests(CompactContainerAssertions, unittest.TestCase):
         self.assertEqual(self.project_path.read_bytes(), original)
         with server_editor.EditorServer(("127.0.0.1", 0), project) as server:
             for kwargs in ({}, {"filename": self.project_path.name}, {"backup_only": True, "backup_limit": 2}):
-                with self.subTest(kwargs=kwargs), self.assertRaises(server_editor.SaveProjectError):
+                with self.subTest(kwargs=kwargs), self.assertRaises(server_editor.SaveProjectError) as legacy:
                     server.save_project(project.data, **kwargs)
+                self.assertEqual(legacy.exception.message_id, "editor.save.legacy")
                 self.assertEqual(self.project_path.read_bytes(), original)
             target, _ = server.save_project(project.data, filename="identity-v2.mosp")
             self.assertEqual(self.project_path.read_bytes(), original)
@@ -3534,6 +3539,8 @@ class LocalEditorServerTests(CompactContainerAssertions, unittest.TestCase):
                 self.assertEqual(status, 400)
                 self.assertFalse(result["ok"])
                 self.assertIn("must be >= previous segment end", result["error"])
+                self.assertEqual(result["messageId"], "editor.save.validation")
+                self.assertEqual(result["args"], [result["error"]])
             finally:
                 server.shutdown()
                 thread.join(timeout=2)

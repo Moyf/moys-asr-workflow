@@ -22,7 +22,7 @@ import { commitCuePanelEdit } from './editor-cue-panel.js';
 import { finishEdit } from './editor-inline-edit.js';
 import { clearSelection, selectOnly, selectOnlyExtension } from './editor-selection.js';
 import { syncTimelineGroupRanges } from './editor-text-cleanup.js';
-import { projectTimebase, syncSegmentTimebase, timelineTimingAdapter, timelineUiText } from './editor-timeline.js';
+import { projectTimebase, syncSegmentTimebase, timelineTimingAdapter } from './editor-timeline.js';
 import { AsrEditorUtils } from '../../shared/editor-utils.js';
 
 // 段落操作：连续合并、主/副合并与范围延展。
@@ -277,8 +277,7 @@ export function mergeContiguousIndices(sorted, syncImpact = null) {
 function notifySmartMerge(record, index, result, direct, impactText, speakerText) {
   const { merged, firstJunctionOffset } = result;
   const text = merged.text;
-  const tr = value => MAWE_I18N?.translateText?.(value) || value;
-  const title = direct ? 'AI 智能合并（空格分隔）' : 'AI 智能合并（直接合并）';
+  const title = direct ? MAWE_I18N.t('ui.ai.jev.toast.space') : MAWE_I18N.t('ui.ai.jev.toast.join');
   const undoLabel = MAWE_I18N.t('ui.ai.jev.undo.space');
   const undoAction = direct && MaweHistory.issueToastUndo(record, () => {
     const cue = AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments[index];
@@ -291,7 +290,7 @@ function notifySmartMerge(record, index, result, direct, impactText, speakerText
       return command.commit({ cueList: true, preview: 'update' });
     });
   });
-  const message = [tr(title), impactText, speakerText].filter(Boolean).join(' · ');
+  const message = [title, impactText, speakerText].filter(Boolean).join(' · ');
   MaweHint.flashHint(message, impactText ? 'warning' : 'success', {
     detail: text, undoAction, undoLabel, durationMs: 6500,
   });
@@ -382,11 +381,12 @@ export function mergeSegments(idxs, onMerged = null, sourceIndex = null, review 
     MaweViewUpdates.invalidate({ preview: 'update' });
     const impactText = MaweMultiSubtitleCore.boundSyncImpactText(syncImpact);
     const speakerText = speakerSyncImpactText(syncImpact);
-    const message = sorted.length === 2 && !impactText && !speakerText ? '已合并两条字幕'
-      : `已合并 ${sorted.length} 条${impactText ? `，${impactText}` : ''}${speakerText ? `，${speakerText}` : ''}`;
+    const impacts = [impactText, speakerText].filter(Boolean);
+    const message = sorted.length === 2 && !impacts.length ? MAWE_I18N.t('ui.merge.pair.done')
+      : MAWE_I18N.t('feedback.merged.0.subtitles.1', sorted.length, impacts.length ? ' · ' + impacts.join(' · ') : '');
     // 分隔符撤销会成为最新的叠放提示。单独显示同步影响，避免遮住裁短、解绑或说话人变更。
     if (!review?.onLocalMerge || keepWhitespace || impactText || speakerText) {
-      MaweHint.flashHint(MAWE_I18N?.translateText?.(message) || message, impactText ? 'warning' : 'success', {
+      MaweHint.flashHint(message, impactText ? 'warning' : 'success', {
         dismissible: Boolean(committed && result.correction && (impactText || speakerText)),
       });
     }
@@ -528,11 +528,10 @@ export function openSubtitleTimeOffsetModal(indices) {
 
 
 export function applySubtitleTimeOffset(indices, rawOffset) {
-  const ui = (zh, en) => timelineUiText(zh, en);
   if (MaweInlineEdit.editingState) finishEdit(true);
   commitCuePanelEdit();
   if (!String(rawOffset).trim() || !Number.isSafeInteger(Number(rawOffset))) {
-    MaweHint.flashHint(ui('偏移量必须是整数毫秒', 'Offset must be a whole number of milliseconds'), 'invalid');
+    MaweHint.flashHint(MAWE_I18N.t('ui.offset.must.be.a.whole.number.of.milliseconds'), 'invalid');
     return false;
   }
   const timebase = projectTimebase();
@@ -551,19 +550,19 @@ export function applySubtitleTimeOffset(indices, rawOffset) {
     timing,
   );
   const failures = {
-    invalid_selection: ui('无法调整：选中的字幕已失效', 'Cannot adjust: the selected cues are no longer available'),
-    invalid_offset: ui('无法调整：偏移量无效', 'Cannot adjust: invalid offset'),
-    duration_unavailable: ui('无法调整：请先加载媒体并确认媒体时长', 'Cannot adjust: load media and confirm its duration first'),
-    invalid_range: ui('无法调整：选中字幕的时间范围无效', 'Cannot adjust: a selected cue has an invalid time range'),
-    media_bounds: ui('无法调整：时间范围会超出媒体边界', 'Cannot adjust: the time range would exceed the media bounds'),
-    overlap: ui('无法调整：会越过或重叠未选中的字幕', 'Cannot adjust: the cues would cross or overlap unselected subtitles'),
+    invalid_selection: MAWE_I18N.t('ui.cannot.adjust.the.selected.cues.are.no.longer.available'),
+    invalid_offset: MAWE_I18N.t('ui.cannot.adjust.invalid.offset'),
+    duration_unavailable: MAWE_I18N.t('ui.cannot.adjust.load.media.and.confirm.its.duration.first'),
+    invalid_range: MAWE_I18N.t('ui.cannot.adjust.a.selected.cue.has.an.invalid.time'),
+    media_bounds: MAWE_I18N.t('ui.cannot.adjust.the.time.range.would.exceed.the.media'),
+    overlap: MAWE_I18N.t('ui.cannot.adjust.the.cues.would.cross.or.overlap.unselected'),
   };
   if (!plan.ok) {
-    MaweHint.flashHint(failures[plan.reason] || ui('无法调整：时间范围受阻', 'Cannot adjust: the time range is blocked'), 'invalid');
+    MaweHint.flashHint(failures[plan.reason] || MAWE_I18N.t('ui.cannot.adjust.the.time.range.is.blocked'), 'invalid');
     return false;
   }
   if (!plan.changes.length) {
-    MaweHint.flashHint(ui('偏移量为 0，字幕时间没有变化', 'Offset is 0; cue times were not changed'), 'invalid');
+    MaweHint.flashHint(MAWE_I18N.t('ui.offset.is.0.cue.times.were.not.changed'), 'invalid');
     return false;
   }
 
@@ -635,10 +634,7 @@ export function applySubtitleTimeOffset(indices, rawOffset) {
     syncTimelineGroupRanges();
     const movedCount = plan.changes.length + [...followerPlans.values()].reduce((total, entry) => total + entry.changes.length, 0);
     command.commit({ cueList: true, preview: 'update' }, {
-      text: ui(
-        `已将 ${movedCount} 条字幕平移 ${offsetMs > 0 ? '+' : ''}${offsetMs} ms`,
-        `Shifted ${movedCount} cue(s) by ${offsetMs > 0 ? '+' : ''}${offsetMs} ms`,
-      ),
+      text: MAWE_I18N.t('ui.shifted.0.cue.s.by.1.2.ms', movedCount, offsetMs > 0 ? '+' : '', offsetMs),
       undo: movedCount > 1,
     });
     return true;
@@ -647,7 +643,7 @@ export function applySubtitleTimeOffset(indices, rawOffset) {
   const dialog = /** @type {HTMLDialogElement} */ (document.getElementById('subtitle-time-offset-dialog'));
   if (dialog?.open) dialog.close();
   if (!applied || boundConflict) {
-    MaweHint.flashHint(ui('无法调整：绑定的副字幕空间受阻，未更改任何字幕', 'Cannot adjust: bound subtitles have no free space; no cues were changed'), 'invalid');
+    MaweHint.flashHint(MAWE_I18N.t('ui.cannot.adjust.bound.subtitles.have.no.free.space.no'), 'invalid');
     return false;
   }
   return true;
@@ -780,12 +776,12 @@ export function autoMergeSegments() {
     command.commit({ cueList: true, preview: 'update' });
 
     const parts = [];
-    if (snappedCount) parts.push(`吸附 ${snappedCount} 处间隔`);
-    if (mergedCount) parts.push(`吸收 ${mergedCount} 条短字幕`);
+    if (snappedCount) parts.push(MAWE_I18N.t('feedback.snapped.0.intervals', snappedCount));
+    if (mergedCount) parts.push(MAWE_I18N.t('feedback.absorbed.0.short.subtitles', mergedCount));
     const impactText = MaweMultiSubtitleCore.boundSyncImpactText(syncImpact);
     const speakerText = speakerSyncImpactText(syncImpact);
-    const message = `已拼合字幕：${parts.join('，')}${impactText ? `，${impactText}` : ''}${speakerText ? `，${speakerText}` : ''}`;
-    MaweHint.flashHint(MAWE_I18N?.translateText?.(message) || message, impactText ? 'warning' : 'success');
+    const message = [MAWE_I18N.t('feedback.join.merge.subtitles'), ...parts, ...[impactText, speakerText].filter(Boolean)].join(' · ');
+    MaweHint.flashHint(message, impactText ? 'warning' : 'success');
     return true;
   }, { captureView: true });
 }
@@ -804,7 +800,7 @@ function addSyncImpact(total, impact) {
 
 function speakerSyncImpactText(impact) {
   if (!impact?.speakerUnified) return '';
-  return '副字幕说话人已按主字幕统一';
+  return MAWE_I18N.t('ui.secondary.subtitle.speakers.now.match.the.main.subtitles');
 }
 
 

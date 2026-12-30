@@ -21,9 +21,9 @@ export function createWaveformModule(dependencies) {
   const QUICK_EDIT_ARROW_MIN_PX = 14;
 
   function cueTrackLabel(track) {
-    if (track === 'extension') return localizedWaveformMessage('副字幕', 'Extension cue');
-    if (track === 'overlay') return localizedWaveformMessage('叠加字幕', 'Overlay cue');
-    return localizedWaveformMessage('字幕', 'Cue');
+    if (track === 'extension') return localizedWaveformMessage('editor.wave.secondary');
+    if (track === 'overlay') return localizedWaveformMessage('editor.wave.overlay');
+    return localizedWaveformMessage('editor.wave.cue');
   }
 
   // 纯函数：锚点（内容坐标像素）+ 弹窗尺寸 + 可视视口（内容坐标）→ 定位。
@@ -119,7 +119,7 @@ export function createWaveformModule(dependencies) {
       const help = document.createElement('button');
       help.type = 'button';
       help.className = 'waveform-cue-quick-edit-help';
-      help.textContent = localizedWaveformMessage('操作说明', 'Help');
+      help.textContent = localizedWaveformMessage('ui.help.2');
       help.addEventListener('click', () => {
         if (isCurrent()) /** @type {any} */ MaweHelpPanel?.openHelpAtTab('quick-edit');
       });
@@ -322,7 +322,7 @@ export function createWaveformModule(dependencies) {
           + ` · ${formatCompact(Number(segment.start))} → ${formatCompact(Number(segment.end))}`,
         value: String(segment.text ?? ''),
         rows: 2,
-        ariaLabel: localizedWaveformMessage('字幕文本', 'Cue text'),
+        ariaLabel: localizedWaveformMessage('editor.wave.text'),
         anchorElement,
         event,
         caret: caretOffset ?? (caretAtEnd ? 'end' : 'click'),
@@ -375,12 +375,12 @@ export function createWaveformModule(dependencies) {
       const entry = entries.find((candidate) => candidate.index === itemIndex);
       if (!entry) return;
       this._openQuickEditPopup({
-        caption: `${localizedWaveformMessage('字词', 'Word')} #${itemIndex + 1}`
+        caption: `${localizedWaveformMessage('editor.wave.word')} #${itemIndex + 1}`
           + ` · ${formatCompact(timing.toMs(entry.start))} → ${formatCompact(timing.toMs(entry.end))}`,
         value: String(entry.text ?? ''),
         rows: 1,
         formatCueText: true,
-        ariaLabel: localizedWaveformMessage('字词文本', 'Word text'),
+        ariaLabel: localizedWaveformMessage('ui.word.text'),
         anchorElement,
         event,
         caret: 'click',
@@ -593,14 +593,7 @@ export function createWaveformModule(dependencies) {
       if (position < 0) return;
       const next = position + direction;
       if (next < 0 || next >= entries.length) {
-        MaweHint?.flashHint(localizedWaveformMessage(
-          direction < 0
-            ? '当前已经是第一个字词码，无法跳转'
-            : '当前已经是最后一个字词码，无法跳转',
-          direction < 0
-            ? 'Already the first timed text block'
-            : 'Already the last timed text block',
-        ), 'invalid');
+        MaweHint?.flashHint(direction < 0 ? localizedWaveformMessage('editor.wave.first') : localizedWaveformMessage('editor.wave.last'), 'invalid');
         return;
       }
       const target = entries[next];

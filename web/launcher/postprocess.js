@@ -593,11 +593,12 @@ export function initLauncherPostprocess(launcherRuntime) {
     if (requestId !== splitPreviewRequest) return;
     if (!result.ok) {
       hideSplitPreview();
-      const localizedError = ["match_too_low", "subtitle_invalid", "script_invalid", "match_invalid"].includes(result.errorCode)
+      const code = result.code ?? result.errorCode;
+      const localizedError = ["match_too_low", "subtitle_invalid", "script_invalid", "match_invalid"].includes(code)
         ? postprocessErrorText(result)
         : "";
       setMatchStats(
-        localizedError || (result.errorCode === "match_too_low" ? t("toolbox_match_preview_too_low") : t("toolbox_match_preview_failed")),
+        localizedError || (code === "match_too_low" ? t("toolbox_match_preview_too_low") : t("toolbox_match_preview_failed")),
         "error",
       );
       return;
@@ -1919,7 +1920,7 @@ export function initLauncherPostprocess(launcherRuntime) {
       return;
     }
     const result = await bridge(action, { path: target.path });
-    if (!result.ok) setResult(result.error || t("failed"), "error");
+    if (!result.ok) setResult(postprocessErrorText(result), "error");
   }
 
   function addChainResult(chain, result) {
@@ -1957,7 +1958,7 @@ export function initLauncherPostprocess(launcherRuntime) {
         event.preventDefault();
         event.stopPropagation();
         const result = await bridge("open_file", { path });
-        if (!result.ok) setResult(result.error || t("failed"), "error");
+        if (!result.ok) setResult(postprocessErrorText(result), "error");
       });
       files.append(button);
     });
@@ -1989,7 +1990,7 @@ export function initLauncherPostprocess(launcherRuntime) {
     button.disabled = true;
     try {
       const result = await bridge("open_compare_tool", { tool, paths, lang: document.documentElement.lang });
-      if (!result.ok) throw new Error(result.detail || t("failed"));
+      if (!result.ok) throw new Error(postprocessErrorText(result));
     } catch (error) {
       setResult(error.message || t("failed"), "error");
     } finally {
@@ -2110,7 +2111,7 @@ export function initLauncherPostprocess(launcherRuntime) {
           const result = comparisonPath
             ? await bridge("open_file", { path: comparisonPath })
             : await bridge("open_compare_tool", { tool: "transcript", paths, lang: document.documentElement.lang });
-          if (!result.ok) throw new Error(result.detail || result.error || t("failed"));
+          if (!result.ok) throw new Error(postprocessErrorText(result));
         } catch (error) {
           add(container, "div", error.message || t("failed"), "review").setAttribute("role", "alert");
         } finally {
@@ -3045,7 +3046,7 @@ export function initLauncherPostprocess(launcherRuntime) {
         ...ocrRegionPayload(),
       });
       if (result.ok) applySubtitleResult(result, { kind: "ocr" }, paths);
-      else setResult(result.error || result.detail || t("failed"), "error");
+      else setResult(postprocessErrorText(result), "error");
     } finally {
       setBusy(false);
     }
@@ -3377,7 +3378,7 @@ export function initLauncherPostprocess(launcherRuntime) {
     try {
       const result = await bridge("run_fixed_process", { ...paths, replacements, conversion });
       if (result.ok) applySubtitleResult(result, { kind: "fixed" }, paths);
-      else setResult(result.error || result.detail || t("failed"), "error");
+      else setResult(postprocessErrorText(result), "error");
     } finally {
       setBusy(false);
     }
@@ -3404,7 +3405,7 @@ export function initLauncherPostprocess(launcherRuntime) {
         $("toolboxUtilityMediaPath").value = result.mediaPath;
         syncPaths();
         setResult(`${t("toolbox_media_done")}\n${result.mediaPath}`, "success");
-      } else setResult(result.error || result.detail || t("failed"), "error");
+      } else setResult(postprocessErrorText(result), "error");
     } finally {
       setBusy(false);
     }
@@ -3633,6 +3634,7 @@ export function initLauncherPostprocess(launcherRuntime) {
     prompt.innerHTML = '<span data-i18n="asr_ai_before"></span> <button type="button" class="inline-link" data-i18n="asr_ai_verify"></button>';
     const sheet = document.createElement("dialog");
     sheet.id = "asrApiSheet";
+    sheet.className = "config-sheet";
     sheet.setAttribute("aria-labelledby","asrApiTitle");
     sheet.innerHTML = '<header class="postprocess-sheet-head"><div><p class="hint"></p><h2 id="asrApiTitle" data-i18n="asr_ai_title"></h2></div>'+
       '<button type="button" class="ghost small" data-i18n-aria-label="close">×</button></header>'+

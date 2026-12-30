@@ -3034,7 +3034,7 @@ test('normal extension clicks replace stale main selection with the clicked bind
   await expect(page.locator('#sel-count')).toHaveText('1');
   expect(await page.evaluate(() => [...window.MAWE_EDITOR_BRIDGE.selectedIdxs])).toEqual([]);
   await page.keyboard.press('g');
-  await expect(page.locator('#hint-stack')).toContainText('请点击一条主字幕完成绑定');
+  await expect(page.locator('#hint-stack')).toContainText('点一条主字幕完成绑定，按 Esc 或点空白处取消。');
   const mainIds = await page.evaluate(() => Object.fromEntries(
     AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments.map(segment => [segment.text, segment.id]),
   ));
@@ -3062,7 +3062,7 @@ test('waits for a main cue when binding starts without a selected main cue', asy
   await unboundExtension.click({ button: 'right' });
   await expect(page.locator('#ctxmenu .item').filter({ hasText: '绑定到主字幕' })).toBeVisible();
   await page.locator('#ctxmenu .item').filter({ hasText: '绑定到主字幕' }).click();
-  await expect(page.locator('#hint-stack')).toContainText('请点击一条主字幕完成绑定');
+  await expect(page.locator('#hint-stack')).toContainText('点一条主字幕完成绑定，按 Esc 或点空白处取消。');
   await page.keyboard.press('Escape');
   await expect(page.locator('#hint-stack')).toContainText('已取消绑定副字幕');
 
@@ -6321,7 +6321,7 @@ test.describe('selected subtitle roles', () => {
     const before = await page.evaluate(() => MaweState.segmentsFingerprint());
     await cue(page, 'Hello world.', 'main').click({ button: 'right' });
     await action(page, 'merge').click();
-    await expect(page.locator('#hint-stack')).toContainText('不同说话人');
+    await expect(page.locator('#hint-stack')).toContainText('请先统一说话人归属再合并字幕');
     expect(await page.evaluate(() => MaweState.segmentsFingerprint())).toBe(before);
   });
 

@@ -1,3 +1,4 @@
+import { fixtureMessages } from './helpers/fixture-messages.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -29,7 +30,7 @@ function fixture() {
   const document = { body, documentElement: {dataset: {}}, addEventListener: (...args) => body.addEventListener(...args), createElement: tag => new Element(tag), getElementById: id => body.children.find(c => c.id === id) || null,
     querySelectorAll: selector => selector === '.hint-burn-open'
       ? allElements(body).filter(element => element.className === 'hint-burn-open') : [] };
-  const window = { document, performance: { now: () => now }, addEventListener() {}, removeEventListener() {} };
+  const window = { MAWE_I18N: fixtureMessages('zh'), document, performance: { now: () => now }, addEventListener() {}, removeEventListener() {} };
   const context = vm.createContext({ window, document, Node: Element, performance: window.performance, console, Number, String, stickerRevisionFields, stickerRevisionError,
     htmlSubtitleEnabled: () => false,
     createConsoleMirrorModule: () => ({mirrorFeedback() {}}),
@@ -253,7 +254,7 @@ test('Launcher burn uses a task-scoped native destination and opens only a saved
   let finishHandshake;
   Object.assign(f.window, {
     location: {hash: '#maw-burn-host=grant', pathname: '/', search: '?lang=en'},
-    MAWE_I18N: {language: 'en', translateText: text => text},
+    MAWE_I18N: fixtureMessages('en'),
     history: {state: null, replaceState: () => { grantRemoved = true; }},
     sessionStorage: {getItem: () => null, setItem() {}},
     MaweProjectLoad: {projectBindingEpoch: 1}, MaweCoreState: {player: {currentSrc: 'http://localhost/media'}},
@@ -295,9 +296,9 @@ test('Launcher burn uses a task-scoped native destination and opens only a saved
   assert.equal(admission[1].nativeTarget, 'opaque');
   assert.equal(admission[1].admissionToken, choose[1].admissionToken);
   const card = f.body.children.find(c => c.id === 'hint-stack-bottom-right').children[0];
-  assert.match(card.children.find(c => c.className === 'hint-burn-detail').textContent, /无法确认.*同步到磁盘/);
+  assert.match(card.children.find(c => c.className === 'hint-burn-detail').textContent, /Could not confirm.*synced to disk/);
   const actions = card.children.find(c => c.className === 'hint-burn-actions');
-  assert.deepEqual(actions.children.map(c => c.textContent), ['打开文件', '打开文件夹', '关闭']);
+  assert.deepEqual(actions.children.map(c => c.textContent), ['Open file', 'Open folder', 'Close']);
   f.window.MaweBurnVideoExport.invalidateBinding();
   assert.ok(actions.children.slice(0, 2).every(button => !button.disabled));
   await actions.children[0].dispatch('click');
@@ -308,7 +309,7 @@ test('Launcher burn uses a task-scoped native destination and opens only a saved
   ]);
   const normalHints = () => f.body.children.find(c => c.id === 'hint-stack').children[0].children;
   assert.match(normalHints().at(-1).textContent,
-    /已向系统发出打开请求/);
+    /Open request sent to the system/);
   openError = {ok: false, status: 503, json: async () => ({error: '无法向系统发出打开请求'})};
   await actions.children[0].dispatch('click');
   assert.equal(actions.children[0].disabled, false);
@@ -317,7 +318,7 @@ test('Launcher burn uses a task-scoped native destination and opens only a saved
   openError = {ok: false, status: 410, json: async () => ({code: 'burn_open_expired', error: 'expired'})};
   await actions.children[0].dispatch('click');
   assert.deepEqual(actions.children.map(c => c.disabled), [true, true, undefined]);
-  assert.match(actions.parentElement.children[0].textContent, /打开操作已过期.*保存位置/);
+  assert.match(actions.parentElement.children[0].textContent, /open action has expired.*save location/);
   const otherActions = actions.parentElement.parentElement.children[1].children[1];
   assert.deepEqual(otherActions.children.map(c => c.disabled), [undefined, undefined, undefined]);
 });

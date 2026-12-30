@@ -110,7 +110,7 @@ export function initEditorProtocolLinks() {
     });
     const result = await response.json();
     if (!response.ok || !result.ok) {
-      throw Object.assign(new Error(result.error || '无法处理 MAW 链接'), { status: response.status });
+      throw Object.assign(new Error(MAWE_I18N.feedback(result) || '无法处理 MAW 链接'), { status: response.status });
     }
     return result;
   }

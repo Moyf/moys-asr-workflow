@@ -1,3 +1,4 @@
+import { fixtureMessages } from './helpers/fixture-messages.mjs';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
@@ -26,7 +27,7 @@ test('secondary color follows both library editability and the active karaoke pr
   };
   const window = {
     AsrEditorUtils: { normalizeAssStyle: style => style },
-    MAWE_I18N: { translateText: text => text },
+    MAWE_I18N: fixtureMessages('zh'),
     MaweAssManagerWiring: {},
     MaweFloatingPanel: { createFloatingPanel: () => ({ isOpen: () => false }) },
   };

@@ -1,3 +1,4 @@
+import { editorMessage } from '../web/shared/editor-i18n.js';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
@@ -13,7 +14,7 @@ import { createUtilsModule as createHistory } from '../web/shared/utils/history.
 const source = readFileSync(new URL('../web/editor/ai/editor-ai-batch.js', import.meta.url), 'utf8')
   .replace(/^import .*$/gm, '').replace(/^export (?=(?:function|const|let)\b)/gm, '')
   .split('const controller = createAiBatchController')[0];
-const { createAiBatchController, formatAiBatchNotice, isAiPanelBusy, isAiGestureBusy } = vm.runInNewContext(`(() => { ${source}\nreturn { createAiBatchController, formatAiBatchNotice, isAiPanelBusy, isAiGestureBusy }; })()`);
+const { createAiBatchController, formatAiBatchNotice, isAiPanelBusy, isAiGestureBusy } = vm.runInNewContext(`(() => { ${source}\nreturn { createAiBatchController, formatAiBatchNotice, isAiPanelBusy, isAiGestureBusy }; })()`, { editorMessage });
 const clone = value => JSON.parse(JSON.stringify(value));
 const plain = value => clone(value);
 

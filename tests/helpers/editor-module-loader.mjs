@@ -5,7 +5,7 @@ const fixtures = new Map(await Promise.all(['shared/editor-utils.js','editor/med
   const files = ['shared/gap-remove-core.js', 'editor/boot/editor-host.js'];
   const utility = entry === 'shared/editor-utils.js';
   return [entry, await compileEditorFixture(
-    utility ? [...files, entry, 'shared/utils/project-validation.js'] : [...files, entry],
+    utility ? [...files, entry, 'shared/utils/project-validation.js'] : [...files, 'shared/editor-i18n.js', entry],
     { beforeEntry: entry, exposed: utility ? {} : { waveformColors: 'editor/media/waveform/colors.js' } },
   )];
 })));

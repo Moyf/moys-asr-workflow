@@ -12,19 +12,35 @@ import { getAiRecords } from './editor-ai-batch.js';
 import { aiReviewLabel, aiReviewReason } from './editor-ai-review.js';
 import { clock, paintAiChanges } from './editor-ai-manuscript.js';
 
-const tr = value => MAWE_I18N.translateText(value);
 const states = {
-  applied: '已应用', redone: '已重做', undone: '已撤销', skipped: '已跳过',
-  cancelled: '已取消', pending: '待核对', rejected: '已拒绝',
+  applied: () => MAWE_I18N.t('ui.ai.activity.applied'),
+  redone: () => MAWE_I18N.t('editor.agent.record.redone'),
+  undone: () => MAWE_I18N.t('editor.agent.record.undone'),
+  skipped: () => MAWE_I18N.t('editor.agent.record.skipped'),
+  cancelled: () => MAWE_I18N.t('editor.agent.record.cancelled'),
+  pending: () => MAWE_I18N.t('ui.ai.activity.pending'),
+  rejected: () => MAWE_I18N.t('editor.agent.record.rejected'),
 };
 const callLabels = {
-  'ai-spoken': '口播整理与打标', 'ai-proofread': 'AI 校对', 'ai-chat': '问一问', 'ai-combo': '组合处理', 'ai-instruct': '选区指令',
-  'ai-translate': 'AI 翻译为副字幕', 'ai-bold': 'AI 加粗关键词', 'ai-emoji': 'AI Emoji 点缀',
-  'ai-suggest-split': 'AI 拆分字幕', 'ai-smart-merge': 'AI 智能合并', 'jev-spacing': '判断合并空格',
+  'ai-spoken': () => MAWE_I18N.t('ui.ai.spoken.tab'),
+  'ai-proofread': () => MAWE_I18N.t('ui.ai.lab.proofread'),
+  'ai-chat': () => MAWE_I18N.t('ui.ai.lab.ask'),
+  'ai-combo': () => MAWE_I18N.t('ui.ai.lab.combo'),
+  'ai-instruct': () => MAWE_I18N.t('ui.ai.lab.instructions'),
+  'ai-translate': () => MAWE_I18N.t('ui.ai.translate.to.secondary.subtitles'),
+  'ai-bold': () => MAWE_I18N.t('ui.ai.bold.keywords'),
+  'ai-emoji': () => MAWE_I18N.t('ui.ai.emoji.decoration'),
+  'ai-suggest-split': () => MAWE_I18N.t('ui.ai.split'),
+  'ai-smart-merge': () => MAWE_I18N.t('ui.ai.smart.merge.2'),
+  'jev-spacing': () => MAWE_I18N.t('ui.ai.jev.task'),
 };
 const actions = {
-  add_gap: '移除间隙', add_review: '复核标记', add_marker: '添加标记',
-  set_color: '设置颜色', bind_sticker: '绑定表情包', timing: '补字词时间码',
+  add_gap: () => MAWE_I18N.t('editor.ai.review.gap'),
+  add_review: () => MAWE_I18N.t('editor.agent.review'),
+  add_marker: () => MAWE_I18N.t('ui.agent.marker'),
+  set_color: () => MAWE_I18N.t('ui.agent.color'),
+  bind_sticker: () => MAWE_I18N.t('ui.agent.sticker'),
+  timing: () => MAWE_I18N.t('ui.ai.lab.timing'),
 };
 
 function node(tag, cls, text = '') {
@@ -83,7 +99,6 @@ export function wireAiActivity() {
   const list = document.getElementById('ai-activity-list');
   const toggle = document.getElementById('ai-usage-toggle');
   const note = dialog.querySelector('.activity-note');
-  const historyNote = note.textContent;
   let version = 0;
   async function usage(ticket) {
     try {
@@ -111,7 +126,7 @@ export function wireAiActivity() {
       for (const call of calls) {
         const row = node('div', 'usage-call');
         const head = node('div', ''), body = node('div', '');
-        head.append(node('strong', '', tr(callLabels[call.kind] || call.kind) + ' · ' + call.model), node('time', '', new Date(call.time).toLocaleString()));
+        head.append(node('strong', '', (callLabels[call.kind]?.() ?? call.kind) + ' · ' + call.model), node('time', '', new Date(call.time).toLocaleString()));
         const tokens = MAWE_I18N.t('ui.ai.scan.tokens',
           fmt(call.input), fmt(call.cached), fmt(call.output),
         );
@@ -129,7 +144,7 @@ export function wireAiActivity() {
     toggle.textContent = (showUsage ? MAWE_I18N.t('ui.ai.scan.history') : MAWE_I18N.t('ui.ai.scan.usage'));
     note.textContent = showUsage
       ? MAWE_I18N.t('ui.ai.scan.usageNote')
-      : tr(historyNote);
+      : MAWE_I18N.t('ui.ai.activity.help');
     list.replaceChildren();
     list.scrollTop = 0;
     if (showUsage) { void usage(ticket); return; }
@@ -143,7 +158,7 @@ export function wireAiActivity() {
       const group = node('details', 'activity-batch');
       const summary = node('summary', '');
       const time = new Date(batch.time).toLocaleTimeString([], { hour12: false });
-      summary.append(node('strong', '', tr(aiReviewLabel(batch.label, batch.source))),
+      summary.append(node('strong', '', aiReviewLabel(batch.label, batch.source)),
         node('span', 'activity-total', String(batch.results.length)), node('time', '', time));
       group.append(summary);
       list.append(group);
@@ -159,14 +174,14 @@ export function wireAiActivity() {
           const meta = node('span', 'activity-meta');
           if (target) meta.append(node('strong', '', '#' + (target.index + 1)));
           if (Number.isFinite(ref?.start)) meta.append(node('time', '', clock(ref.start)));
-          const state = node('span', 'activity-state', tr(states[status] || status));
+          const state = node('span', 'activity-state', states[status]?.() ?? status);
           state.dataset.status = status;
           meta.append(state);
           if (ref && !target) meta.append(node('span', '', MAWE_I18N.t('ui.ai.activity.missing')));
           const line = node('span', 'activity-change');
           if (detail && ['replace_text', 'structure'].includes(action)) paintAiChanges(line, detail);
           else if (detail) {
-            if (actions[action]) meta.append(node('span', '', tr(actions[action])));
+            if (actions[action]) meta.append(node('span', '', actions[action]()));
             line.textContent = [detail.before, detail.after !== detail.before && detail.after].filter(Boolean).join(' → ');
           } else line.textContent = result.reason ? aiReviewReason(result.reason) : MAWE_I18N.t('ui.ai.activity.no.summary');
           row.append(meta, line);

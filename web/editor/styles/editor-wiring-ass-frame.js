@@ -56,10 +56,9 @@ export function initWiringAssFrameModule() {
   let presentedCursor = null;
   let emojiWarningQueued = false;
   const REQUEST_TIMEOUT_MS = 165000;
-  const GREEN_SCREEN_HINT = '当前缺少视频画面，使用绿幕预览，可在「更多导出」中导出绿幕视频';
+  const GREEN_SCREEN_HINT = MAWE_I18N.t('ui.no.video.frame.is.available.using.a.green.screen');
   const EMOJI = /\p{Extended_Pictographic}|\p{Regional_Indicator}|[0-9#*]\uFE0F?\u20E3/u;
 
-  const translate = (text) => MAWE_I18N?.translateText?.(text) || text;
   const enabled = () => Boolean(MaweBoot?.SERVER_CONFIG?.assFrameUrl)
     && MaweSettings?.EDITOR_SETTINGS?.assMode === true;
 
@@ -102,15 +101,15 @@ export function initWiringAssFrameModule() {
 
   function setWindowStatus(text, state = '') {
     if (!windowStatus) return;
-    windowStatus.textContent = text ? translate(text) : '';
+    windowStatus.textContent = text ? text : '';
     windowStatus.dataset.state = state;
     windowStatus.classList.toggle('ass-frame-green-screen-hint', text === GREEN_SCREEN_HINT);
   }
 
   function setStageStatus(text, detail = '') {
     if (!stageStatus) return;
-    stageStatus.textContent = translate(text);
-    stageStatus.title = detail || translate(text);
+    stageStatus.textContent = text;
+    stageStatus.title = detail || text;
     stageStatus.hidden = !text;
   }
 
@@ -161,7 +160,7 @@ export function initWiringAssFrameModule() {
       warnings.textContent = frame.warnings.join('\n');
       warnings.hidden = !frame.warnings.length;
     }
-    setWindowStatus(frame.greenScreen ? GREEN_SCREEN_HINT : '渲染完成', frame.greenScreen ? '' : 'success');
+    setWindowStatus(frame.greenScreen ? GREEN_SCREEN_HINT : MAWE_I18N.t('ui.render.complete'), frame.greenScreen ? '' : 'success');
   }
 
   function showStageFrame(frame) {
@@ -171,7 +170,7 @@ export function initWiringAssFrameModule() {
     stageImage.dataset.timeMs = String(frame.timeMs);
     stageImage.hidden = false;
     stage?.classList.add('ass-stage-ready');
-    setStageStatus(frame.warnings.length ? 'ASS 实际画面 · 字体警告' : 'ASS 实际画面', frame.warnings.join('\n'));
+    setStageStatus(frame.warnings.length ? MAWE_I18N.t('ui.actual.ass.frame.font.warning') : MAWE_I18N.t('ui.actual.ass.frame'), frame.warnings.join('\n'));
   }
 
   function syncStaleOverlay() {
@@ -274,7 +273,7 @@ export function initWiringAssFrameModule() {
     if (!player.paused || player.seeking) {
       desired = null;
       hideStage();
-      setStageStatus(stageOverlayEnabled() ? 'ASS 即时预览' : '');
+      setStageStatus(stageOverlayEnabled() ? MAWE_I18N.t('ui.instant.ass.preview') : '');
       global.clearTimeout(timer);
       timer = 0;
       syncStaleOverlay();
@@ -292,7 +291,7 @@ export function initWiringAssFrameModule() {
       setStageStatus('');
     }
     if (stageOverlayEnabled()) {
-      setStageStatus(capabilityFailure ? 'ASS 即时预览 · 实际渲染不可用' : 'ASS 实际画面渲染中…', failureMessage);
+      setStageStatus(capabilityFailure ? MAWE_I18N.t('ui.instant.ass.preview.actual.rendering.unavailable') : MAWE_I18N.t('ui.rendering.actual.ass.frame'), failureMessage);
     }
     // 合并这段时间内的最新状态，但不反复推迟截止时间。连续刷新
     // （例如列表/播放头更新）也必须让自动渲染获得执行机会。
@@ -306,7 +305,7 @@ export function initWiringAssFrameModule() {
     if (!enabled() || !previewNeeded() || !frameAvailable() || !player.paused || player.seeking) return;
     if (autoRenderEnabled() && capabilityFailure) {
       hideStage();
-      setStageStatus(stageOverlayEnabled() ? 'ASS 即时预览 · 实际渲染不可用' : '', failureMessage);
+      setStageStatus(stageOverlayEnabled() ? MAWE_I18N.t('ui.instant.ass.preview.actual.rendering.unavailable') : '', failureMessage);
       return;
     }
     desired = snapshot();
@@ -322,10 +321,10 @@ export function initWiringAssFrameModule() {
     }
     hideStage();
     if (desired?.key === failedKey) {
-      setStageStatus(stageOverlayEnabled() ? 'ASS 即时预览 · 实际渲染不可用' : '', failureMessage);
+      setStageStatus(stageOverlayEnabled() ? MAWE_I18N.t('ui.instant.ass.preview.actual.rendering.unavailable') : '', failureMessage);
       return;
     }
-    if (stageOverlayEnabled()) setStageStatus('ASS 实际画面渲染中…');
+    if (stageOverlayEnabled()) setStageStatus(MAWE_I18N.t('ui.rendering.actual.ass.frame'));
     // One request at a time. Changes during rendering are coalesced and retried
     // in finally; old responses never replace the new playback/style state.
     if (desired && !pending) void capture(desired);
@@ -352,7 +351,7 @@ export function initWiringAssFrameModule() {
     if (pending) return;
     pending = true;
     if (renderButton) renderButton.disabled = true;
-    setWindowStatus('正在渲染当前帧…', 'pending');
+    setWindowStatus(MAWE_I18N.t('ui.rendering.the.current.frame'), 'pending');
     const controller = new AbortController();
     const timeout = global.setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
     try {
@@ -368,7 +367,7 @@ export function initWiringAssFrameModule() {
         if (['ASS_FRAME_LIBASS_UNAVAILABLE', 'ASS_FRAME_FFMPEG_MISSING'].includes(payload?.code)) {
           capabilityFailure = payload.code;
         }
-        throw new Error(String(payload?.error || `HTTP ${response.status}`));
+        throw new Error(String(MAWE_I18N.feedback(payload) || `HTTP ${response.status}`));
       }
       const url = `data:image/png;base64,${payload.image}`;
       const decoded = new Image();
@@ -403,7 +402,7 @@ export function initWiringAssFrameModule() {
       failureMessage = controller.signal.aborted ? MAWE_I18N.t('ui.the.actual.frame.request.timed.out.click.render.current')
         : `渲染失败：${error instanceof Error ? error.message : error}`;
       failedKey = request.key;
-      setWindowStatus(failureMessage, 'error');
+      setWindowStatus(MAWE_I18N.feedback(failureMessage), 'error');
       if (manual) MaweHint?.flashHint?.(failureMessage, 'invalid');
     } finally {
       global.clearTimeout(timeout);
@@ -428,7 +427,7 @@ export function initWiringAssFrameModule() {
       || bindingEpoch !== MaweProjectLoad?.projectBindingEpoch || !previewNeeded()) return;
     const request = snapshot();
     if (!request) {
-      setWindowStatus('请启用 ASS 字幕模式；浏览器本地视频请通过 Server 工程打开。', 'error');
+      setWindowStatus(MAWE_I18N.t('ui.enable.ass.subtitle.mode.open.browser.local.videos.through'), 'error');
       return;
     }
     global.clearTimeout(timer);

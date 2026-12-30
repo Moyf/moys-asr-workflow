@@ -377,6 +377,13 @@ test('global hotwords preserve local weights, merge once and stay out of file mo
   await page.locator('#globalWordsSave').click();
   await expect(page.locator('#globalWordsText')).toHaveValue('MAW：10\n热词表');
   await dialog.screenshot({ path: info.outputPath('words.png') });
+  const buttons = await dialog.locator('footer button:visible').evaluateAll(items =>
+    items.map(item => item.getBoundingClientRect()));
+  expect(buttons.map(button => button.height)).toEqual([36, 36, 36]);
+  for (let i = 1; i < buttons.length; i++) {
+    expect(buttons[i].top).toBe(buttons[0].top);
+    expect(buttons[i].left - buttons[i - 1].right).toBeGreaterThanOrEqual(8);
+  }
   expect(await dialog.evaluate(el => parseFloat(getComputedStyle(el).gap))).toBeGreaterThanOrEqual(8);
   await page.locator('#globalWordsUse').click();
   await expect(input).toHaveValue('MAW: 5\n阿墨\n热词表');
@@ -587,6 +594,8 @@ for (const theme of ['light', 'dark']) test(`production step rail distinguishes 
   await expect(replace.locator('.step-number')).not.toHaveCSS('background-color', clear);
   for (const width of [1040, 390]) {
     await page.setViewportSize({ width, height: 800 });
+    expect(await page.locator('#postprocessSheet .postprocess-sheet-foot :is(.ghost, .primary)')
+      .evaluateAll(items => items.map(item => item.getBoundingClientRect().height))).toEqual([36, 36, 36]);
     await expect(replace.locator('.step-number')).toBeInViewport({ ratio: 1 });
     await expect(translate.locator('.step-number')).toBeInViewport({ ratio: 1 });
     const gap = await translate.evaluate(button => {
@@ -1204,6 +1213,7 @@ test('workflow footer aligns actions and keeps the log readable across window si
       };
     });
     expect(layout.height).toBe(layout.startHeight);
+    expect(layout.startHeight).toBe(width === 420 ? 36 : 42);
     expect(layout.radius).toBeGreaterThan(0);
     expect(layout.gap).toBeGreaterThanOrEqual(8);
     expect(layout.offset).toBeLessThan(1);

@@ -27,7 +27,6 @@ export function initMaweColorFilter() {
   // 工程中存在彩色字幕时，在过滤输入框右侧显示 🎨 按钮：
   // 点击行（非 checkbox）= 只显示该颜色；勾选 checkbox = 多选；清除 = 全部显示。
   const COLOR_FILTER_DEFAULT_KEY = '__default__';
-  const ui = text => MAWE_I18N?.translateText?.(text) || text;
 
 
   const colorFilterDropdown = document.getElementById('color-filter-dropdown');
@@ -100,8 +99,8 @@ export function initMaweColorFilter() {
 
 
   function colorFilterLabelFor(key) {
-    if (key === COLOR_FILTER_DEFAULT_KEY) return '默认';
-    return MaweColors.COLOR_BY_NAME[key]?.label || key;
+    if (key === COLOR_FILTER_DEFAULT_KEY) return MAWE_I18N.t('ui.default');
+    return MaweColors.colorLabel(key);
   }
 
 
@@ -147,7 +146,7 @@ export function initMaweColorFilter() {
     usage.forEach((_count, key) => { if (!keys.includes(key)) keys.push(key); });
     const speakerHeading = document.createElement('div');
     speakerHeading.className = 'dropdown-item';
-    speakerHeading.textContent = ui('按说话人筛选');
+    speakerHeading.textContent = MAWE_I18N.t('ui.filter.by.speaker');
     speakerHeading.hidden = !MaweBoot.DATA.speakers?.length && !speakerFilterSelection;
     if (!speakerHeading.hidden) colorFilterMenu.appendChild(speakerHeading);
     const tracks = [AsrEditorUtils.getMainTrack(MaweBoot.DATA), MaweMultiSubtitleCore.getActiveExtensionTrack(), getOverlayTrack()].filter(Boolean);
@@ -179,8 +178,7 @@ export function initMaweColorFilter() {
       name.dataset.speakerProjectContent = '';
       name.textContent = speaker.id === null ? speakerName(null) : `${speakerName(speaker)}（${speaker.id}）`;
       label.dataset.speakerProjectContent = '';
-      label.title = MAWE_I18N?.language === 'en'
-        ? `${name.textContent}: ${count} subtitles` : `${name.textContent}：${count} 条字幕`;
+      label.title = MAWE_I18N.t('editor.color.count', name.textContent, count);
       const total = document.createElement('span');
       total.className = 'color-count';
       total.textContent = String(count);
@@ -195,14 +193,14 @@ export function initMaweColorFilter() {
     const clearSpeakers = document.createElement('button');
     clearSpeakers.type = 'button';
     clearSpeakers.className = 'dropdown-item';
-    clearSpeakers.textContent = ui('清除说话人过滤');
+    clearSpeakers.textContent = MAWE_I18N.t('ui.clear.speaker.filter');
     clearSpeakers.hidden = !speakerFilterSelection;
     clearSpeakers.addEventListener('click', () => setSpeakerFilterSelection(null));
     colorFilterMenu.appendChild(clearSpeakers);
     if (colorFilterSuspended()) return;
     const colorHeading = document.createElement('div');
     colorHeading.className = 'dropdown-item';
-    colorHeading.textContent = ui('按颜色筛选');
+    colorHeading.textContent = MAWE_I18N.t('ui.filter.by.color');
     colorFilterMenu.appendChild(colorHeading);
     keys.forEach((key) => {
       colorFilterMenu.appendChild(buildColorFilterItem(key, usage.get(key) || 0));
@@ -210,14 +208,14 @@ export function initMaweColorFilter() {
     const selectFilteredBtn = document.createElement('button');
     selectFilteredBtn.type = 'button';
     selectFilteredBtn.className = 'dropdown-item color-filter-select-all';
-    selectFilteredBtn.textContent = ui('全选过滤结果');
+    selectFilteredBtn.textContent = MAWE_I18N.t('ui.select.all.filtered');
     selectFilteredBtn.hidden = !colorFilterSelection;
     selectFilteredBtn.addEventListener('click', () => selectAllFilteredCues());
     colorFilterMenu.appendChild(selectFilteredBtn);
     const clearBtn = document.createElement('button');
     clearBtn.type = 'button';
     clearBtn.className = 'dropdown-item color-filter-clear';
-    clearBtn.textContent = ui('清除颜色过滤');
+    clearBtn.textContent = MAWE_I18N.t('ui.clear.color.filter');
     clearBtn.hidden = !colorFilterSelection;
     clearBtn.addEventListener('click', () => setColorFilterSelection(null));
     colorFilterMenu.appendChild(clearBtn);
@@ -277,7 +275,7 @@ export function initMaweColorFilter() {
     if (value) dot.style.background = value;
     const nameEl = document.createElement('span');
     nameEl.className = 'color-name';
-    nameEl.textContent = ui(colorFilterLabelFor(key));
+    nameEl.textContent = colorFilterLabelFor(key);
     const countEl = document.createElement('span');
     countEl.className = 'color-count';
     countEl.textContent = String(count);

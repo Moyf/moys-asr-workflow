@@ -130,9 +130,12 @@ export function initMaweTooltip(global = window) {
 
   // 依次尝试 下、上、右、左；都放不下就选剩余空间最大的方向。
   function placement() {
-    const rect = target.getBoundingClientRect();
-    const viewportW = document.documentElement.clientWidth;
-    const viewportH = document.documentElement.clientHeight;
+    // 目标和视口是缩放后的坐标，气泡的 offsetWidth 和 fixed 定位使用缩放前的 CSS 像素。
+    const zoom = root.currentCSSZoom || Number(getComputedStyle(document.documentElement).zoom) || 1;
+    const bounds = target.getBoundingClientRect();
+    const rect = new DOMRect(bounds.x / zoom, bounds.y / zoom, bounds.width / zoom, bounds.height / zoom);
+    const viewportW = document.documentElement.clientWidth / zoom;
+    const viewportH = document.documentElement.clientHeight / zoom;
     // 先归零再测量：fixed 元素的 shrink-to-fit 依赖当前 left/top，
     // 若沿用上一次的贴边位置，长文本会被压成竖条（实测 34px 宽 × 1371px 高）。
     bubble.style.left = '0px';

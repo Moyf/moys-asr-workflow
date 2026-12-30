@@ -1,3 +1,4 @@
+import { MAWE_I18N } from '../../shared/editor-i18n.js';
 import { MaweBoot } from '../boot/editor-boot.js';
 import { remapPanelItems } from '../cues/editor-cue-panel.js';
 import { MaweSelection } from '../cues/editor-selection.js';
@@ -710,11 +711,15 @@ export function initMaweMultiSubtitleCore() {
 
 
   function boundSyncImpactText(impact) {
+    const { squeezedCount = 0, removedCount = 0, unboundCount = 0 } = impact || {};
+    if (!squeezedCount && !removedCount) return '';
+    const suffix = unboundCount ? MAWE_I18N.t('feedback.and.removed.related.bindings') : '';
     const details = [];
-    if (impact?.squeezedCount) details.push(`裁剪 ${impact.squeezedCount} 条其他副字幕`);
-    if (impact?.removedCount) details.push(`删除 ${impact.removedCount} 条副字幕`);
-    if (!details.length) return '';
-    return `${details.join('，')}${impact.unboundCount ? '并解除相关绑定' : ''}`;
+    if (squeezedCount) details.push(MAWE_I18N.t('feedback.trimmed.0.other.secondary.subtitle.1.2',
+      squeezedCount, MAWE_I18N.pluralSuffix(squeezedCount), removedCount ? '' : suffix));
+    if (removedCount) details.push(MAWE_I18N.t('feedback.deleted.0.secondary.subtitle.1.2',
+      removedCount, MAWE_I18N.pluralSuffix(removedCount), suffix));
+    return details.join(' · ');
   }
 
 

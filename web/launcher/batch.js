@@ -65,27 +65,27 @@ export function initLauncherBatch(launcherRuntime, options) {
     return { ...event, type };
   }
 
-  function itemErrorText(code, detail) {
+  function itemErrorText(code, detail, context) {
     const raw = String(detail || "");
     const translate = launcherRuntime?.errorText;
     if (!code || typeof translate !== "function") return raw;
-    return translate(code, raw) || raw;
+    return translate(code, raw, context) || raw;
   }
 
-  function setItemDetail(item, detail = "", code = "") {
+  function setItemDetail(item, detail = "", code = "", context) {
     const raw = String(detail || "");
     const effectiveCode = String(code || item.errorCode || "");
     if (effectiveCode) item.errorCode = effectiveCode;
     if (!effectiveCode && !raw) return;
-    const friendly = itemErrorText(effectiveCode, raw) || raw;
+    const friendly = itemErrorText(effectiveCode, raw, context) || raw;
     item.detail = friendly;
     item.rawDetail = friendly !== raw && !friendly.includes(raw) ? raw : "";
   }
 
-  function setItemStatus(item, status, detail = "", code = "") {
+  function setItemStatus(item, status, detail = "", code = "", context) {
     const previousStatus = item.status;
     item.status = status || item.status;
-    setItemDetail(item, detail, code);
+    setItemDetail(item, detail, code, context);
     if ((previousStatus === "running" || previousStatus === "queued") && ["done", "partial", "failed", "cancelled", "skipped"].includes(item.status)) {
       const index = runItems.indexOf(item) + 1;
       const name = fileName(item.mediaPath);
@@ -531,7 +531,7 @@ export function initLauncherBatch(launcherRuntime, options) {
       state.running = false;
       lockControls(false);
       const detail = result.detail ? `${result.error || t("failed")} ${result.detail}` : (result.error || t("failed"));
-      $("status").textContent = detail;
+      $("status").textContent = itemErrorText(result.code, detail, result);
       launcherRuntime.appendLog?.("[error] " + detail);
       launcherRuntime.onBatchError?.(result);
     }
@@ -549,7 +549,7 @@ export function initLauncherBatch(launcherRuntime, options) {
     if (!result.ok) {
       state.cancelling = false;
       lockControls(true);
-      $("status").textContent = result.detail || result.error || t("failed");
+      $("status").textContent = itemErrorText(result.code, result.detail || result.error, result) || t("failed");
     }
   }
 
@@ -605,7 +605,7 @@ export function initLauncherBatch(launcherRuntime, options) {
       const nextStatus = event.status || nested.status || (item.result ? "done" : item.status);
       if (["done", "partial"].includes(nextStatus) && item.result?.jsonPath) launcherRuntime.rememberRecentProject?.(item.result.jsonPath);
       if (nextStatus === "running") showCurrentItem(item);
-      setItemStatus(item, nextStatus, detail, code);
+      setItemStatus(item, nextStatus, detail, code, event.messageId ? event : nested);
       if (nextStatus === "running") {
         const queue = $("batchQueue");
         // Follow long queues inside the list without scrolling the page or interrupting a log reader.
@@ -633,7 +633,7 @@ export function initLauncherBatch(launcherRuntime, options) {
         }
         item.partial = (outcome.postprocessStatus || outcome.postprocess_status) === "partial";
         item.resegmentSummary = outcome.resegmentSummary || null;
-        setItemDetail(item, outcome.error || outcome.detail || "", outcome.code || "");
+        setItemDetail(item, outcome.error || outcome.detail || "", outcome.code || "", outcome);
       });
       // Only this run's rows are covered by outcomes. A retry may have skipped other rows.
       const finished = runItems;

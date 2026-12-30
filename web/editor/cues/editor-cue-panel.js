@@ -513,10 +513,10 @@ export function initMaweCuePanel() {
     const select = /** @type {HTMLSelectElement} */ (document.getElementById('cue-ass-style'));
     if (!select) return;
     const builtinNames = { default: 'SRT 渲染样式', ass: 'ASS 默认样式', 'ass-extension': 'ASS 副字幕样式' };
-    const translate = (text) => MAWE_I18N?.translateText?.(text) || text;
+    const builtinLabels = { default: () => MAWE_I18N.t('ui.srt.render.style'), ass: () => MAWE_I18N.t('ui.ass.default.style'), 'ass-extension': () => MAWE_I18N.t('ui.ass.extension.subtitle.style') };
     const styleLabel = (style) => {
       const name = style.name || 'ASS';
-      return builtinNames[style.id] === name ? translate(name) : name;
+      return builtinNames[style.id] === name ? builtinLabels[style.id]() : name;
     };
     const addOption = (value, label) => {
       const option = new Option(label, value);
@@ -531,7 +531,7 @@ export function initMaweCuePanel() {
     const current = linked && snapshotKey(linked) === snapshotKey(entry.style);
 
     const mixed = segments.some(item => item.cue_style_id !== segment.cue_style_id);
-    const label = batch ? translate(`ASS 样式 · ${segments.length} 条` + (skipped ? `，跳过 ${skipped} 条` : '')) : MAWE_I18N.t('ui.cue.ass.style');
+    const label = batch ? MAWE_I18N.t('feedback.ass.batch.label', segments.length, skipped ? MAWE_I18N.t('feedback.ass.batch.skip', skipped) : '') : MAWE_I18N.t('ui.cue.ass.style');
     document.getElementById('cue-ass-style-label').textContent = label;
     select.setAttribute('aria-label', label);
     select.disabled = !segment;
@@ -645,9 +645,9 @@ export function initMaweCuePanel() {
   MaweDom.cuePanel.classList.toggle('extension-target', !empty && target.kind === 'extension');
   MaweDom.cuePanel.classList.toggle('overlay-target', !empty && target.kind === 'overlay');
   if (MaweDom.cuePanelTarget) {
-    const label = empty ? '未选择' : target.kind === 'extension'
-      ? '副字幕' : target.kind === 'overlay' ? '叠加字幕' : '主字幕';
-    MaweDom.cuePanelTarget.textContent = MAWE_I18N?.translateText?.(label) || label;
+    const label = empty ? MAWE_I18N.t('ui.not.selected') : target.kind === 'extension'
+      ? MAWE_I18N.t('editor.wave.secondary') : target.kind === 'overlay' ? MAWE_I18N.t('editor.wave.overlay') : MAWE_I18N.t('editor.tracks.primary');
+    MaweDom.cuePanelTarget.textContent = label;
     MaweDom.cuePanelTarget.classList.toggle('extension', !empty && target.kind === 'extension');
   }
   [MaweDom.cuePanelPrev, MaweDom.cuePanelNext, MaweDom.cuePanelStart, MaweDom.cuePanelDuration, MaweDom.cuePanelText, MaweDom.cuePanelAddSticker, MaweDom.cuePanelSplit]

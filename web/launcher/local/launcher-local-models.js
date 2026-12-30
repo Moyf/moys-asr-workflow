@@ -200,7 +200,7 @@ function renderLocalRuntimePaths(runtime) {
     link.addEventListener("click", async (event) => {
       event.preventDefault();
       const result = await bridge("open_runtime_folder", entry.payload);
-      if (!result.ok) setStatus(result.detail || result.error || t("failed"));
+      if (!result.ok) setStatus(errText(result.code, result.detail || result.error, result));
       else setStatus(t("saved"));
     });
     line.append(link);
@@ -349,7 +349,7 @@ async function refreshLocalRuntimeInventory() {
   button.disabled = true;
   const result = await bridge("get_local_runtime_inventory");
   if (requestId !== state.localRuntimeInventoryRequest) return result;
-  if (!result.ok) state.localRuntimeInventoryError = result.detail || result.error || t("failed");
+  if (!result.ok) state.localRuntimeInventoryError = errText(result.code, result.detail || result.error, result);
   else {
     state.localRuntimeInventoryError = "";
     state.localRuntimeInventory = result.inventory || null;
@@ -382,7 +382,7 @@ function renderLocalModelCachePathLine(runtime) {
   link.addEventListener("click", async (event) => {
     event.preventDefault();
     const result = await bridge("open_runtime_folder", { kind: "model-cache" });
-    if (!result.ok) setStatus(result.detail || result.error || t("failed"));
+    if (!result.ok) setStatus(errText(result.code, result.detail || result.error, result));
     else setStatus(t("saved"));
   });
   container.append(link);
@@ -404,7 +404,7 @@ function renderOcrRuntimeHint(runtime) {
   link.addEventListener("click", async (event) => {
     event.preventDefault();
     const result = await bridge("open_runtime_folder", { kind: "ocr-runtime" });
-    if (!result.ok) setStatus(result.detail || result.error || t("failed"));
+    if (!result.ok) setStatus(errText(result.code, result.detail || result.error, result));
     else setStatus(t("saved"));
   });
   container.append(link);
@@ -1085,7 +1085,7 @@ async function persistLocalModelCache(path) {
   const result = await bridge("save_settings", { providerId: "local", modelId: managedLocalModel()?.id, apiKey: "", ...languagePayload(), modelCacheRoot: value });
   if (!result.ok) {
     applyErrorResult(result);
-    setStatus(errText(result.code, result.detail || result.error));
+    setStatus(errText(result.code, result.detail || result.error, result));
     return result;
   }
   // 保存期间可能又启动了旧目录的查询，保存完成时也需使这些结果失效。

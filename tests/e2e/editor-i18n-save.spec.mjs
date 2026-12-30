@@ -880,6 +880,24 @@ shellTest('all four editor locales update in place, protect project text and fol
   expect(await page.evaluate(() => localStorage.getItem('mawe.language'))).toBe('system');
 });
 
+shellTest('reopening the export workbench uses the current locale', async ({ page, shellServerUrl }) => {
+  await disableOnboarding(page, { skipNewFeatures: true });
+  await page.goto(shellServerUrl + '?lang=en');
+  const dialog = page.locator('#export-workbench');
+  for (const [locale, message] of [
+    ['en', 'Preflight does not write files.'],
+    ['ja', '事前チェックではファイルを書き込みません。'],
+    ['zh-TW', '預檢不會寫入檔案。'],
+    ['zh', '预检不会写文件。'],
+  ]) {
+    await page.evaluate(lang => window.MAWE_I18N.applyLanguage(lang, false), locale);
+    await page.locator('#export-workbench-btn').click();
+    await expect(dialog.locator(':scope > p.hint').first()).toContainText(message);
+    await dialog.locator('header button').click();
+    await expect(dialog).toHaveCount(0);
+  }
+});
+
 shellTest('saved workspace names stay literal through interface language changes', async ({ page, shellServerUrl }) => {
   await disableOnboarding(page);
   await page.goto(shellServerUrl + '?lang=zh');

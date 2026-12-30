@@ -33,24 +33,17 @@ export function initJklModule() {
 
 
   const JKL_MODE_UI_TEXT = {
-    zh: {
-      speed: { help: '倍速 ×0.5/重置/×2', hint: 'J 慢放，K 重置 1×，L 加速。' },
-      direction: { help: '倒放/停止/1×播放', hint: 'J 倒放，K 停止（重置播放速度），K 播放。多次按 J/K 可以倍增速度。' },
-    },
-    en: {
-      speed: { help: 'Speed ×0.5/reset/×2', hint: 'J slows down, K resets to 1×, and L speeds up.' },
-      direction: { help: 'Reverse/stop/1× play', hint: 'J reverses; K stops (resetting playback speed), and K plays. Press J/K repeatedly to multiply the speed.' },
-    },
+    speed: { help: () => MAWE_I18N.t('ui.speed.0.5.reset.2'), hint: () => MAWE_I18N.t('ui.j.slows.down.k.resets.to.1.and.l') },
+    direction: { help: () => MAWE_I18N.t('ui.reverse.stop.1.play'), hint: () => MAWE_I18N.t('ui.j.reverses.k.stops.resetting.playback.speed.and.k') },
   };
 
 
   function refreshJklPlaybackModeUi() {
-    const language = MAWE_I18N?.language === 'en' ? 'en' : 'zh';
     const mode = MaweSettings.normalizeJklPlaybackMode(MaweSettings.EDITOR_SETTINGS.jklPlaybackMode);
-    const text = JKL_MODE_UI_TEXT[language][mode];
+    const text = JKL_MODE_UI_TEXT[mode];
     if (jklPlaybackModeSelect) jklPlaybackModeSelect.value = mode;
-    if (jklPlaybackModeHint) jklPlaybackModeHint.textContent = text.hint;
-    if (helpJklMode) helpJklMode.textContent = text.help;
+    if (jklPlaybackModeHint) jklPlaybackModeHint.textContent = text.hint();
+    if (helpJklMode) helpJklMode.textContent = text.help();
   }
 
 

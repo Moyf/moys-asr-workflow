@@ -387,11 +387,6 @@ export function initMaweTimeline() {
 
 
 
-  function timelineUiText(zh, en) {
-    return MAWE_I18N?.language === 'en' ? en : (MAWE_I18N?.translateText?.(zh) ?? zh);
-  }
-
-
 
   function timelineMediaSeekStepMilliseconds() {
     return timelineValueToMilliseconds(timelineMediaSeekStepValue());
@@ -413,14 +408,8 @@ export function initMaweTimeline() {
     const changingFrameRate = current.unit === 'frames' && current.fps !== nextFps;
     if ((!enteringFrames && !changingFrameRate) || !timelineHasSubtitleData()) return true;
     const message = enteringFrames
-      ? timelineUiText(
-        `切换到帧时间基准（${nextFps} FPS）会批量将当前工程的所有字幕段、字词和副字幕时间映射到最近帧，并重写毫秒兼容值。原始的非帧对齐毫秒值无法在切回毫秒时恢复。是否继续？`,
-        `Switching to the frame timebase (${nextFps} FPS) will remap all subtitle segments, word timings, and secondary subtitle timings to frame boundaries and rewrite the compatible millisecond values. Original non-frame-aligned millisecond values cannot be restored when switching back. Continue?`,
-      )
-      : timelineUiText(
-        `将 FPS 从 ${current.fps} 改为 ${nextFps} 会批量重新映射当前工程的所有字幕段、字词和副字幕时间，并重写毫秒兼容值。原始的非帧对齐毫秒值无法恢复。是否继续？`,
-        `Changing FPS from ${current.fps} to ${nextFps} will remap all subtitle segments, word timings, and secondary subtitle timings and rewrite the compatible millisecond values. Original non-frame-aligned millisecond values cannot be restored. Continue?`,
-      );
+      ? MAWE_I18N.t('ui.switching.to.the.frame.timebase.0.fps.will.remap', nextFps)
+      : MAWE_I18N.t('ui.changing.fps.from.0.to.1.will.remap.all', current.fps, nextFps);
     return editorDialogs.confirm(message);
   }
 
@@ -453,53 +442,26 @@ export function initMaweTimeline() {
     if (MaweDom.cueMoveStepUnit) MaweDom.cueMoveStepUnit.textContent = frameMode ? 'F' : 'ms';
     if (MaweDom.mediaSeekStepHint) {
       MaweDom.mediaSeekStepHint.textContent = frameMode
-        ? timelineUiText(
-          `控制按钮和左右方向键的每次跳转帧数（当前 FPS：${timebase.fps}）。`,
-          `Number of frames jumped by the controls and left/right arrow keys (current FPS: ${timebase.fps}).`,
-        )
-        : timelineUiText(
-          '控制按钮和左右方向键的跳转步长（单位：ms）。',
-          'Duration for each jump from the controls and left/right arrow keys (unit: ms).',
-        );
+        ? MAWE_I18N.t('ui.number.of.frames.jumped.by.the.controls.and.left', timebase.fps)
+        : MAWE_I18N.t('ui.duration.for.each.jump.from.the.controls.and.left');
     }
     if (MaweDom.cueMoveStepHint) {
       MaweDom.cueMoveStepHint.textContent = frameMode
-        ? timelineUiText(
-          '方向键和按住字幕块/边界时按帧微调；具体用法详见帮助的「微调字幕」区。',
-          'Arrow keys and A/D fine-tune frame by frame while holding a cue/block or boundary; see the “Subtitle fine-tuning” section in Help for details.',
-        )
-        : timelineUiText(
-          '具体用法详见帮助的「微调字幕」区。',
-          'See the “Subtitle fine-tuning” section in Help for details.',
-        );
+        ? MAWE_I18N.t('ui.arrow.keys.and.a.d.fine.tune.frame.by')
+        : MAWE_I18N.t('ui.see.the.subtitle.fine.tuning.section.in.help.for');
     }
     if (MaweDom.timelineTimebaseHint) {
       MaweDom.timelineTimebaseHint.textContent = frameMode
-        ? timelineUiText(
-          `帧模式使用 HH:MM:SS${separator}FF 显示，FF 为当前秒内的帧号；当前 FPS：${timebase.fps}。`,
-          `Frame mode uses HH:MM:SS${separator}FF, where FF is the frame number within the current second; current FPS: ${timebase.fps}.`,
-        )
-        : timelineUiText(
-          '毫秒模式保持原有时间编辑方式。切换为帧模式后，拖动、方向键和 A/D 微调都会按帧执行。',
-          'Millisecond mode keeps the existing timing behavior. Switching to frame mode makes dragging, arrow keys, and A/D fine-tuning operate frame by frame.',
-        );
+        ? MAWE_I18N.t('ui.frame.mode.uses.hh.mm.ss.0.ff.where', separator, timebase.fps)
+        : MAWE_I18N.t('ui.millisecond.mode.keeps.the.existing.timing.behavior.switching.to');
     }
     if (MaweDom.timelineSnapToFrameHint) {
       MaweDom.timelineSnapToFrameHint.textContent = frameMode
-        ? timelineUiText(
-          '启用后，波形鼠标指针会吸附到最近的帧位置。',
-          'When enabled, the waveform pointer snaps to the nearest frame.',
-        )
-        : timelineUiText(
-          '仅帧模式生效；切换到帧模式后可启用。',
-          'Only active in frame mode; switch to frame mode to enable it.',
-        );
+        ? MAWE_I18N.t('ui.when.enabled.the.waveform.pointer.snaps.to.the.nearest')
+        : MAWE_I18N.t('ui.only.active.in.frame.mode.switch.to.frame.mode');
     }
     if (MaweDom.timelineTimecodeSeparatorHint) {
-      MaweDom.timelineTimecodeSeparatorHint.textContent = timelineUiText(
-        `帧时间码示例：HH:MM:SS${separator}FF；只替换秒与帧之间的分隔符。`,
-        `Frame timecode example: HH:MM:SS${separator}FF; only the separator between seconds and frames changes.`,
-      );
+      MaweDom.timelineTimecodeSeparatorHint.textContent = MAWE_I18N.t('ui.frame.timecode.example.hh.mm.ss.0.ff.only', separator);
     }
     MaweDom.mediaSeekInputLastValue = timelineMediaSeekStepValue();
     MaweMediaPlayback.refreshMediaSeekStepHelp();
@@ -548,8 +510,8 @@ export function initMaweTimeline() {
     renderAll({ waveform: 'full' });
     MaweServerSave.scheduleAutoSaveFlush();
     const description = nextUnit === 'frames'
-      ? timelineUiText(`已切换到帧时间基准（${nextFps} FPS）`, `Switched to frame timebase (${nextFps} FPS)`)
-      : timelineUiText('已切换到毫秒时间基准', 'Switched to millisecond timebase');
+      ? MAWE_I18N.t('ui.switched.to.frame.timebase.0.fps', nextFps)
+      : MAWE_I18N.t('ui.switched.to.millisecond.timebase');
     MaweHint.flashHint(description, 'success');
   }
 
@@ -603,7 +565,7 @@ export function initMaweTimeline() {
     timelineCueMoveStepValue,
     timelineValueToMilliseconds,
     timelineFrameAlignedMilliseconds,
-    timelineUiText,
+
     timelineMediaSeekStepMilliseconds,
     timelineHasSubtitleData,
     confirmTimelineFrameRemap,
@@ -643,7 +605,7 @@ export function timelineMediaSeekStepValue(...args) { return MaweTimeline.timeli
 export function timelineCueMoveStepValue(...args) { return MaweTimeline.timelineCueMoveStepValue(...args); }
 export function timelineValueToMilliseconds(...args) { return MaweTimeline.timelineValueToMilliseconds(...args); }
 export function timelineFrameAlignedMilliseconds(...args) { return MaweTimeline.timelineFrameAlignedMilliseconds(...args); }
-export function timelineUiText(...args) { return MaweTimeline.timelineUiText(...args); }
+
 export function timelineMediaSeekStepMilliseconds(...args) { return MaweTimeline.timelineMediaSeekStepMilliseconds(...args); }
 export function timelineHasSubtitleData(...args) { return MaweTimeline.timelineHasSubtitleData(...args); }
 export function confirmTimelineFrameRemap(...args) { return MaweTimeline.confirmTimelineFrameRemap(...args); }

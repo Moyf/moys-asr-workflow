@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { parse } from 'acorn';
+import { initModuleSource } from '../helpers/init-module-source.mjs';
 import { publishFixtureBindings } from '../helpers/editor-fixture-bindings.mjs';
 
 test('secondary color follows karaoke and library editability in the DOM', async ({ page }) => {
@@ -12,6 +13,7 @@ test('secondary color follows karaoke and library editability in the DOM', async
       </div>
     </form>
   `);
+  await page.addScriptTag({ content: initModuleSource('shared/editor-i18n.js') });
   const source = readFileSync(new URL('../../web/editor/styles/editor-wiring-ass-manager.js', import.meta.url), 'utf8');
   const initializer = parse(source, { ecmaVersion: 'latest', sourceType: 'module' }).body
     .find(node => node.type === 'ExportNamedDeclaration' && node.declaration?.id?.name === 'initAssManagerWiring').declaration;
@@ -27,7 +29,6 @@ test('secondary color follows karaoke and library editability in the DOM', async
     const canEditAssStyleLibrary = () => state.editable;
     const MaweState = { onProjectDirtyChange() {}, observeProjectLoad() {} };
     const MaweSettings = { EDITOR_SETTINGS: {} };
-    const MAWE_I18N = { translateText: text => text };
     const managerService = {};
     window.AsrEditorUtils = { normalizeAssStyle: style => style };
     window.MaweFloatingPanel = { createFloatingPanel: () => ({ isOpen: () => false }) };

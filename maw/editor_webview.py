@@ -187,6 +187,18 @@ def editor_window_title(lang: str) -> str:
     )
 
 
+def editor_window_localization(lang: str) -> dict[str, str]:
+    return {
+        "global.quitConfirmation": ui_message(
+            lang,
+            zh="关闭编辑器？未保存的更改可能会丢失。",
+            traditional="關閉編輯器？尚未儲存的變更可能會遺失。",
+            ja="エディターを閉じますか？保存していない変更が失われる可能性があります。",
+            en="Close the editor? Unsaved changes may be lost.",
+        ),
+    }
+
+
 def _bind_project_drop(view, server, allowed_pages, guarded):
     """Receive WebView2's native File objects, never a path supplied by page script."""
     def receive(_sender, args):
@@ -245,6 +257,7 @@ def run_editor_window(
     webview.settings["ALLOW_DOWNLOADS"] = True
     webview.settings["OPEN_DEVTOOLS_IN_DEBUG"] = devtools
     guarded = Event()
+    close_ready = Event()
     window = None
 
     def trusted():
@@ -273,15 +286,7 @@ def run_editor_window(
             min_size=(760, 540),
             text_select=True,
             confirm_close=True,
-            localization={
-                "global.quitConfirmation": ui_message(
-                    lang,
-                    zh="关闭编辑器？未保存的更改可能会丢失。",
-                    traditional="關閉編輯器？尚未儲存的變更可能會遺失。",
-                    ja="エディターを閉じますか？保存していない変更が失われる可能性があります。",
-                    en="Close the editor? Unsaved changes may be lost.",
-                ),
-            },
+            localization=editor_window_localization(lang),
         )
     except Exception:
         restore_settings()
@@ -315,9 +320,16 @@ def run_editor_window(
         except Exception:
             return False
 
+    def editor_close_ready():
+        # Navigation protection alone does not mean the editor finished booting.
+        if editor_close_available():
+            close_ready.set()
+
     def editor_title_locale(locale):
         language = normalize_ui_preference(locale)
         if language in UI_LOCALES and editor_close_available():
+            # WinForms retains the dictionary created when the window opened.
+            window.localization.update(editor_window_localization(language))
             window.set_title(editor_window_title(language))
 
     frame = editor_frame(window)
@@ -367,7 +379,7 @@ def run_editor_window(
     try:
         window.expose(
             editor_close_available, editor_title_locale, window_frame, editor_pick_draft_save, editor_pick_sticker_root,
-            configure_video_preview,
+            configure_video_preview, editor_close_ready,
         )
     except Exception:
         restore_settings()
@@ -381,6 +393,7 @@ def run_editor_window(
         args.Cancel = True
         target = str(args.Uri)
         if target in allowed_pages:
+            close_ready.clear()
             args.Cancel = False
         elif target in _HELP_LINKS and editor_close_available():
             webbrowser.open(target)
@@ -391,7 +404,6 @@ def run_editor_window(
         try:
             window.native.webview.NavigationStarting += guard_navigation
             guarded.set()
-            window.confirm_close = False
         except Exception:
             # Preserve the original native confirmation if this backend lacks the hook.
             guarded.clear()
@@ -407,10 +419,15 @@ def run_editor_window(
         preview.prepare()
 
     window.events.before_show += configure_navigation
-    def closing():
-        return controller.closing() if guarded.is_set() else True
 
-    window.events.closing += closing
+    def closing():
+        # WinForms reads confirm_close after this callback returns. Only the UI
+        # thread may select the confirmation path for this particular request.
+        use_editor = guarded.is_set() and close_ready.is_set()
+        window.confirm_close = not use_editor
+        return controller.closing() if use_editor else True
+
+    frame.bind_close(closing)
     try:
         serve_window()
     finally:

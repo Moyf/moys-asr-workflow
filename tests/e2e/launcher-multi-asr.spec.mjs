@@ -62,6 +62,62 @@ test('topic links flow into single and batch jobs without copying shared terms',
   expect(await start()).toEqual([{}, {}, {}]);
 });
 
+test('multi-ASR shows Configure only while enabled and stays out of batch', async ({ page }, info) => {
+  await disableLauncherStartupCard(page);
+  await page.goto(new URL('../../web/launcher/index.html', import.meta.url).href);
+  await completeStaticLauncherDiscovery(page);
+  const configure = page.getByRole('button', { name: '配置 多 ASR 转写' });
+  const sheet = page.locator('#multiAsrSheet');
+  const toggle = page.locator('#multiAsrEnabled');
+  const inside = page.locator('#multiAsrSheetEnabled');
+  await expect(page.locator('#multiAsrSummary')).toHaveText('比较不同模型的结果');
+  const card = page.locator('#recognitionCard');
+  const height = (await card.boundingBox()).height;
+  await expect(page.locator('#multiAsrConfigure')).toBeHidden();
+  await card.screenshot({ path: info.outputPath('multi-asr-off.png') });
+  await toggle.check();
+  await expect(sheet).toHaveAccessibleName('多 ASR 转写');
+  await expect(inside).toBeChecked();
+  await expect(page.locator('#multiAsrProvider1')).toBeFocused();
+  await page.locator('#multiAsrWords').fill('MAW');
+  await page.keyboard.press('Escape');
+  await expect(sheet).toBeHidden();
+  await expect(toggle).toBeFocused();
+  await expect(configure).toBeVisible();
+  await configure.click();
+  await expect(page.locator('#multiAsrWords')).toHaveValue('MAW');
+  await inside.uncheck();
+  await page.locator('#multiAsrDone').click();
+  await expect(toggle).not.toBeChecked();
+  await expect(toggle).toBeFocused();
+  await expect(page.locator('#multiAsrConfigure')).toBeHidden();
+  await toggle.check();
+  await expect(page.locator('#multiAsrWords')).toHaveValue('MAW');
+  await page.locator('#multiAsrDone').click();
+  await expect(toggle).toBeChecked();
+  await expect(page.locator('#multiAsrSummary')).toHaveText('2 × ASR');
+  expect((await card.boundingBox()).height).toBe(height);
+  await card.screenshot({ path: info.outputPath('multi-asr-card.png') });
+  const gap = await toggle.evaluate(el => el.getBoundingClientRect().left -
+    document.querySelector('#multiAsrConfigure').getBoundingClientRect().right);
+  expect(gap).toBeGreaterThanOrEqual(8);
+  await configure.click();
+  await expect(inside).toBeChecked();
+  await page.mouse.click(page.viewportSize().width - 8, 100);
+  await expect(sheet).toBeHidden();
+  await expect(configure).toBeFocused();
+  await page.locator('#navBatch').click();
+  await expect(toggle).toBeHidden();
+  await expect(page.locator('#multiAsrConfigure')).toBeHidden();
+  await page.locator('#navTranscribe').click();
+  await expect(toggle).toBeChecked();
+  await configure.click();
+  await page.locator('#multiAsrClose').click();
+  await expect(sheet).toBeHidden();
+  await toggle.uncheck();
+  await expect(page.locator('#multiAsrConfigure')).toBeHidden();
+});
+
 test('single media can opt into two or more distinct ASR models and preserve choices', async ({ page }, info) => {
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
@@ -73,8 +129,10 @@ test('single media can opt into two or more distinct ASR models and preserve cho
   const toggle = page.locator('#multiAsrEnabled');
   await expect(toggle).not.toBeChecked();
   await toggle.check();
+  const sheet = page.locator('#multiAsrSheet');
   const panel = page.locator('#multiAsrOptions');
   await expect(panel).toBeVisible();
+  await expect(page.locator('#multiAsrSheetEnabled')).toBeChecked();
   await expect(page.locator('#multiAsrSummary')).toHaveText('2 × ASR');
   const picks = panel.locator('select[id^=multiAsrSource]');
   await expect(picks).toHaveCount(1);
@@ -116,8 +174,14 @@ test('single media can opt into two or more distinct ASR models and preserve cho
     expect(metrics.overflow).toBeLessThanOrEqual(1);
     expect(metrics.horizontal).toBe(width !== 480);
     expect(Math.min(...metrics.gaps)).toBeGreaterThanOrEqual(8);
-    await page.locator('#recognitionCard').screenshot({path:info.outputPath('models-'+width+'.png')});
+    await sheet.screenshot({path:info.outputPath('models-'+width+'.png')});
+    const bounds = await sheet.boundingBox();
+    expect(bounds.x).toBe(0);
+    expect(bounds.height).toBe(page.viewportSize().height);
+    expect(bounds.width).toBeLessThan(width);
   }
+  await page.locator('#multiAsrDone').click();
+  await expect(toggle).toBeFocused();
   await toggle.uncheck();
   await expect(panel).toBeHidden();
   await toggle.check();
@@ -146,9 +210,11 @@ test('all six lanes stay distinct when changing the base model', async ({ page }
   const values = () => picks.evaluateAll(nodes => nodes.map(n => n.value));
   const before = await values();
   expect(new Set(before).size).toBe(5);
+  await page.locator('#multiAsrDone').click();
   await page.locator('#asrConfigure').click();
   await page.locator('#model').selectOption('qwen-audio-3.1-asr-flash-filetrans');
   await page.locator('#asrModelDone').click();
+  await page.locator('#multiAsrConfigure').click();
   await expect(page.locator('#multiAsrSources strong').last()).toContainText('qwen-audio-3.1-asr');
   expect(await values()).toEqual(before.slice(1));
   await expect(add).toBeVisible();
@@ -193,6 +259,7 @@ test('declining does not upload, accepting submits only selected model IDs, shar
   await page.locator('#multiAsrJudge').selectOption('deepseek');
   await page.locator('#multiAsrProvider2').selectOption('openai');
   await page.locator('#multiAsrSource2').selectOption({ label: 'gpt-4o-mini-transcribe' });
+  await page.locator('#multiAsrDone').click();
   const expected = [
     { providerId: 'qwen', modelId: 'qwen-audio-3.1-asr-flash-filetrans' },
     { providerId: 'openai', modelId: 'gpt-4o-mini-transcribe' },
@@ -213,8 +280,12 @@ test('declining does not upload, accepting submits only selected model IDs, shar
   await page.evaluate(() => { document.getElementById('multiAsrWords').value = '新词'; });
   await page.locator('#batchConfirmYes').click();
   await expect(page.locator('#multiAsrWarning')).toContainText('已变化');
+  await expect(page.locator('#multiAsrWarning')).toBeVisible();
   expect(await page.evaluate(() => window.__starts)).toEqual([]);
+  await page.locator('#multiAsrConfigure').click();
   await page.locator('#multiAsrWords').fill('Moy, MAW');
+  await page.locator('#multiAsrDone').click();
+  await expect(page.locator('#multiAsrWarning')).toBeHidden();
   await page.locator('#start').click();
   await page.locator('#batchConfirmYes').click();
   await expect(page.locator('#multiAsrWarning')).toContainText('ASR 2 · 演示反馈');

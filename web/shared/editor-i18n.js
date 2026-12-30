@@ -6,6 +6,18 @@ import hantCatalog from './locales/editor/zh-TW.json' with { type: 'json' };
 import jaCatalog from './locales/editor/ja.json' with { type: 'json' };
 import { AsrEditorUtils } from './editor-utils.js';
 
+const catalogs = { zh: zhCatalog, en: enCatalog, 'zh-TW': hantCatalog, ja: jaCatalog };
+
+export const editorMessage = (locale, id, ...slots) => {
+  if (!Object.hasOwn(zhCatalog, id)) return id;
+  const template = catalogs[locale]?.[id] ?? zhCatalog[id];
+  return template.replace(/\{(\d+|mod|alt)\}/g, (token, key) => {
+    if (key === 'mod') return AsrEditorUtils.modKeyLabel();
+    if (key === 'alt') return AsrEditorUtils.altKeyLabel();
+    return key < slots.length ? String(slots[key]) : token;
+  });
+};
+
 export let MAWE_I18N;
 
 export function initEditorI18n(startupStatus = 'ready') {
@@ -17,7 +29,6 @@ export function initEditorI18n(startupStatus = 'ready') {
 
   // New UI uses t(id, ...slots) or data-i18n. Only legacy messages need
   // source lookup. Never index project data.
-  const catalogs = { zh: zhCatalog, en: enCatalog, 'zh-TW': hantCatalog, ja: jaCatalog };
   const sourceIds = new Map();
   // A redraw may provide the previous locale's already-localized text rather
   // than the source text. Reverse only unambiguous static UI, never captions.
@@ -134,30 +145,18 @@ export function initEditorI18n(startupStatus = 'ready') {
       : AsrEditorUtils.altKeyLabel());
   }
 
-  // Resolve modifiers before substitution. Slot contents are opaque, even
-  // when a file name contains "{mod}", "{0}" or replacement syntax like "$&".
+  // Substitute only tokens in the template. Never reinterpret user-provided slots.
   function t(id, ...slots) {
-    if (!Object.hasOwn(zhCatalog, id)) return id;
-    const template = formatModifierLabels(catalogs[language]?.[id] ?? zhCatalog[id]);
-    return template.replace(/\{(\d+)\}/g, (token, n) => n < slots.length ? String(slots[n]) : token);
-  }
-
-  // Format only the authored template; payloads (style, project or media names)
-  // are opaque data, even if they resemble a translated control or contain $/&.
-  function formatText(template, slots, lang = language) {
-    const id = sourceIds.get(template);
-    const locale = localeApi.resolvePreference(lang);
-    return (catalogs[locale]?.[id] ?? template).replace(/\{(\d+)\}/g,
-      (token, n) => n < slots.length ? String(slots[n]) : token);
+    return editorMessage(language, id, ...slots);
   }
 
   // Legacy callers hand the UI a completed sentence. Match only known authored
   // sentence frames, using ordered literal spans (not backtracking wildcards).
-  const frames = [...sourceIds.keys()].filter(source => /\{0\}/.test(source) && !/\}\{/.test(source))
-    .map(source => ({ source, parts: source.split(/\{\d+\}/), order: [...source.matchAll(/\{(\d+)\}/g)].map(m => Number(m[1])) }))
+  const frames = [...sourceIds].filter(([source]) => /\{0\}/.test(source) && !/\}\{/.test(source))
+    .map(([source, id]) => ({ id, source, parts: source.split(/\{\d+\}/), order: [...source.matchAll(/\{(\d+)\}/g)].map(m => Number(m[1])) }))
     .sort((a, b) => b.source.length - a.source.length);
   function legacyFormatted(text, lang) {
-    for (const {source, parts, order} of frames) {
+    for (const {id, parts, order} of frames) {
       if (!text.startsWith(parts[0]) || !text.endsWith(parts.at(-1))) continue;
       let start = parts[0].length;
       const slots = [];
@@ -168,7 +167,7 @@ export function initEditorI18n(startupStatus = 'ready') {
         slots[order[i-1]] = text.slice(start, end);
         start = end + parts[i].length;
       }
-      if (matches) return formatText(source, slots, lang);
+      if (matches) return editorMessage(lang, id, ...slots);
     }
     return text;
   }
@@ -668,6 +667,27 @@ export function initEditorI18n(startupStatus = 'ready') {
     return legacyFormatted(text, lang);
   }
 
+  // Errors from older hosts and saved operations can still contain only a message.
+  // Keep their diagnostic detail when no catalog entry is available.
+  function feedback(error) {
+    if (typeof error?.messageId === 'string' && Object.hasOwn(zhCatalog, error.messageId)) {
+      // Keep specific validation messages ahead of generic HTTP fallbacks.
+      // Never reinterpret a typed provider failure as a translation template.
+      if (error.messageId.startsWith('system.') && typeof error.error === 'string'
+          && ['system.invalid', 'system.changed', 'system.unexpected'].includes(error.messageId)) {
+        const translated = translateText(error.error);
+        if (translated !== error.error || sourceIds.has(error.error) || renderedIds.has(error.error)) return translated;
+      }
+      const args = Array.isArray(error.args) ? error.args : [];
+      if (typeof error.causeId === 'string' && error.causeId.startsWith('system.') && Object.hasOwn(zhCatalog, error.causeId)) {
+        return t(error.messageId, t(error.causeId));
+      }
+      return t(error.messageId, ...args);
+    }
+    const message = error?.error ?? error?.message ?? (typeof error === 'object' ? '' : error);
+    return typeof message === 'string' ? translateText(message) : String(message ?? '');
+  }
+
   function validateTranslationKeys(keys) {
     const values = Array.from(keys, (key) => String(key));
     return Object.fromEntries(Object.entries(catalogs).map(([locale, catalog]) => [
@@ -717,9 +737,10 @@ export function initEditorI18n(startupStatus = 'ready') {
     const previous = textOriginals.get(node);
     const source = !previous || current !== previous.rendered ? current : previous.source;
     if (emptyFileLabel) {
-      const prefix = ['未加载：', '导入字幕：'].find(value => source.startsWith(value));
-      const next = prefix ? formatText(prefix + '{0}', [source.slice(prefix.length)])
-        : ['未导入媒体', '未加载工程'].includes(source) ? translateText(source) : source;
+      const next = source.startsWith('未加载：') ? t('ui.not.loaded.0', source.slice('未加载：'.length))
+        : source.startsWith('导入字幕：') ? t('ui.imported.subtitles.0', source.slice('导入字幕：'.length))
+        : source === '未导入媒体' ? t('ui.no.media.loaded')
+        : source === '未加载工程' ? t('ui.no.project.loaded') : source;
       textOriginals.set(node, { source, rendered: next });
       if (current !== next) node.nodeValue = next;
       return;
@@ -782,7 +803,7 @@ export function initEditorI18n(startupStatus = 'ready') {
     const native = {zh: '简体中文', 'zh-TW': '繁體中文', ja: '日本語', en: 'English'};
     if (systemOption) {
       const effective = localeApi.systemLocale((global.navigator?.languages?.length ? global.navigator.languages : [global.navigator?.language]));
-      systemOption.textContent = translateText('跟随系统') + ' (' + native[effective] + ')';
+      systemOption.textContent = t('ui.follow.system') + ' (' + native[effective] + ')';
     }
   }
 
@@ -827,8 +848,9 @@ export function initEditorI18n(startupStatus = 'ready') {
     exportTag,
     start,
     t,
+    feedback,
+    pluralSuffix: count => language === EN && Number(count) !== 1 ? 's' : '',
     translateText,
-    formatText,
     validateTranslationKeys,
   };
 

@@ -1,3 +1,5 @@
+import { editorMessage } from '../../shared/editor-i18n.js';
+
 // Capture only the active library version; never add it to project data.
 export function stickerRevisionFields(config, usesStickers) {
   const revision = config?.stickerRevision;
@@ -12,6 +14,5 @@ export function timelineHasSticker(value) {
 
 export function stickerRevisionError(reason, language = 'zh') {
   if (reason !== 'sticker_revision_changed') return null;
-  return language === 'en' ? 'The sticker library changed. Reload the library and try again.'
-    : '表情包素材库已变化，请重新读取素材库后重试。';
+  return editorMessage(language, 'editor.sticker.reload');
 }

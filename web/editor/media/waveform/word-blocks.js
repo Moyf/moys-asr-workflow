@@ -104,7 +104,7 @@ export function createWordBlocks(dependencies) {
         zone.dataset.segmentIdx = String(index);
         zone.dataset.leftIdx = String(left.index);
         zone.style.left = `${(seam - startMs) / Math.max(1, endMs - startMs) * 100}%`;
-        zone.title = localizedWaveformMessage('拖动调整贴合字词边界（两侧一起移动）', 'Drag the shared timed text boundary');
+        zone.title = localizedWaveformMessage('ui.drag.the.shared.timed.text.boundary');
         zone.addEventListener('pointerdown', event => this.beginWordDrag(event, index, left.index, row, true));
         row.append(zone);
       });
@@ -115,8 +115,8 @@ export function createWordBlocks(dependencies) {
       const handle = document.createElement('span');
       handle.className = `waveform-cue-handle ${side}`;
       handle.title = side === 'left'
-        ? localizedWaveformMessage('调整字词起点', 'Adjust timed text start')
-        : localizedWaveformMessage('调整字词终点', 'Adjust timed text end');
+        ? localizedWaveformMessage('ui.adjust.timed.text.start')
+        : localizedWaveformMessage('ui.adjust.timed.text.end');
       block.append(handle);
       return handle;
     }

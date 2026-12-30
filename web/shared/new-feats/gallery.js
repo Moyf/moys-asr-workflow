@@ -67,6 +67,11 @@ export function mountGallery({ surface, version, runtimeVersion, entry, shortcut
     btn.addEventListener('click', click);
     return btn;
   };
+  const describeButton = (btn, hint) => {
+    btn.dataset.title = hint;
+    btn.dataset.tooltipOnFocus = '';
+    btn.setAttribute('aria-description', hint);
+  };
   const descriptionPart = part => {
     if (typeof part === 'string') return part;
     if (part.br) return el('br');
@@ -402,11 +407,8 @@ export function mountGallery({ surface, version, runtimeVersion, entry, shortcut
       }
       const all = button(labels.all, showArchive);
       all.dataset.featureControl = 'archive';
-      const allHint = el('span', 'maw-feature-all-tooltip', labels.allHint);
-      allHint.id = 'maw-feature-all-tooltip';
-      allHint.setAttribute('role', 'tooltip');
-      all.setAttribute('aria-describedby', allHint.id);
-      actionsRow.append(el('div', 'maw-feature-all-control', all, allHint));
+      describeButton(all, labels.allHint);
+      actionsRow.append(all);
       controls.append(actionsRow);
       const index = playback.indexOf(card);
       if (playback.length > 1 && index >= 0) {
@@ -504,11 +506,8 @@ export function mountGallery({ surface, version, runtimeVersion, entry, shortcut
       }
       const restart = button(labels.restart, restartViewing, 'maw-feature-restart');
       restart.dataset.featureControl = 'restart';
-      const hint = el('span', 'maw-feature-restart-tooltip', labels.restartHint);
-      hint.id = 'maw-feature-restart-tooltip';
-      hint.setAttribute('role', 'tooltip');
-      restart.setAttribute('aria-describedby', hint.id);
-      archivePreferences.append(restart, hint);
+      describeButton(restart, labels.restartHint);
+      archivePreferences.append(restart);
       controls.append(archivePreferences);
     }
     const check = el('input');
@@ -531,7 +530,7 @@ export function mountGallery({ surface, version, runtimeVersion, entry, shortcut
       contentSlot, footer);
     if (filterLabel) {
       if (isEditor) closeButton.before(filterLabel);
-      else main.firstElementChild.after(filterLabel);
+      else main.prepend(filterLabel);
     }
     contentObserver?.disconnect();
     dialog.replaceChildren(...(card && mascot ? [mascot, frame] : [frame]));

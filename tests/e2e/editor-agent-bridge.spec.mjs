@@ -156,12 +156,18 @@ test('production editor exposes unsaved subtitle state and the selected CueRef o
     request(firstGrant, 'editor.probe', 'bad-origin', { Origin: 'https://untrusted.invalid' }),
     request(firstGrant, 'editor.probe', 'bad-host', { Host: `localhost:${new URL(server.url).port}` }),
     request(firstGrant, 'editor.setText'),
-    request(firstGrant, 'editor.probe', 'legacy-write', {}, 'api/project'),
   ])) {
     expect(reply.status).toBe(403);
     expect(reply.headers.get('access-control-allow-origin')).toBeNull();
-    expect(await reply.json()).toEqual({ ok: false, error: 'forbidden' });
+    expect(await reply.json()).toEqual({ ok: false, code: 'http_403', error: 'forbidden' });
   }
+  // The project endpoint adds a localized denial. The bridge only returns its protocol error.
+  const projectReply = await request(firstGrant, 'editor.probe', 'legacy-write', {}, 'api/project');
+  expect(projectReply.status).toBe(403);
+  expect(projectReply.headers.get('access-control-allow-origin')).toBeNull();
+  expect(await projectReply.json()).toEqual({
+    ok: false, code: 'http_403', error: 'forbidden', messageId: 'system.denied', args: [],
+  });
   await expect(cue).toHaveText('unsaved synthetic A');
 });
 
@@ -228,7 +234,7 @@ test('a staged snapshot is not handed off if revoke is unconfirmed and its ackno
     releaseStage();
     const response = await pending;
     expect(response.status).toBe(504);
-    expect(await response.json()).toEqual({ ok: false, error: 'editor_unavailable' });
+    expect(await response.json()).toEqual({ ok: false, code: 'http_504', error: 'editor_unavailable' });
   } finally {
     releaseClose();
     releaseStage();
@@ -265,7 +271,7 @@ test('a commit delayed until after confirmed revoke cannot hand off the staged s
     await expect(page.locator('#agent-bridge-status')).toHaveText('服务端已确认撤销。');
     const response = await pending;
     expect(response.status).toBe(403);
-    expect(await response.json()).toEqual({ ok: false, error: 'forbidden' });
+    expect(await response.json()).toEqual({ ok: false, code: 'http_403', error: 'forbidden' });
   } finally {
     releaseCommit();
   }
@@ -500,7 +506,7 @@ test.describe('three-track editor authorization', () => {
       for (const trackId of ['fr', 'unknown']) {
         const response = await scoped(ordinary, command, trackId);
         expect(response.status).toBe(403);
-        expect(await response.json()).toEqual({ ok: false, error: 'forbidden' });
+        expect(await response.json()).toEqual({ ok: false, code: 'http_403', error: 'forbidden' });
       }
     }
 

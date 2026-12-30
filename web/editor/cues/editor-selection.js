@@ -1,3 +1,4 @@
+import { MAWE_I18N } from '../../shared/editor-i18n.js';
 import { MaweBoot } from '../boot/editor-boot.js';
 import { MaweStickerOverlay } from '../media/editor-sticker-overlay.js';
 import { MaweCoreState } from '../state/editor-core-state.js';
@@ -285,8 +286,8 @@ export function initMaweSelection() {
       });
       if (!added) return;
       MaweHint.flashContextHintOnce('bound-cue-selection', kind === 'main'
-        ? '已同时选中绑定的副字幕。编辑区仍是你点的主字幕。'
-        : '已同时选中绑定的主字幕。编辑区仍是你点的副字幕。');
+        ? MAWE_I18N.t('ui.binding.hint.main')
+        : MAWE_I18N.t('ui.binding.hint.secondary'));
     };
   }
 

@@ -34,26 +34,32 @@ test('WebView2 media drop waits for a native path, recovers and keeps the newest
     window.chrome ??= {};
     const host = window.chrome.webview = new EventTarget();
     window.__requests = [];
-    host.postMessageWithAdditionalObjects = (type, files) => {
-      window.__requests.push([type, ...files.map(file => file instanceof File && file.name)]);
+    host.postMessageWithAdditionalObjects = ([handler, payload, requestId], files) => {
+      window.__requests.push({ handler, payload: JSON.parse(payload), requestId, names: files.map(file => file instanceof File && file.name) });
     };
   });
-  const drop = name => page.evaluate(name => {
-    const dataTransfer = new DataTransfer();
-    dataTransfer.items.add(new File(['test'], name));
-    for (const type of ['dragenter', 'dragover', 'drop']) {
-      document.getElementById('mediaDropTitle').dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer }));
-    }
-  }, name);
-  const reply = paths => page.evaluate(paths => window.chrome.webview.dispatchEvent(
-    new MessageEvent('message', { data: { type: 'maw-launcher-drop', paths } })), paths);
+  const drop = (names, target = 'mediaDropTitle', events = ['dragenter', 'dragover', 'drop']) =>
+    page.evaluate(({ names, target, events }) => {
+      const dataTransfer = new DataTransfer();
+      for (const name of names) dataTransfer.items.add(new File(['test'], name));
+      for (const type of events) {
+        document.getElementById(target).dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer }));
+      }
+    }, { names: [names].flat(), target, events });
+  const reply = (paths, index = -1) => page.evaluate(({ paths, index }) => {
+    const { requestId } = window.__requests.at(index);
+    window.chrome.webview.dispatchEvent(new MessageEvent('message', { data: { type: 'maw-launcher-drop', requestId, paths } }));
+  }, { paths, index });
   const status = page.locator('#mediaReadStatus');
   const input = page.locator('#mediaPath');
   await drop('test.mp4');
   await expect(status).toBeVisible();
   await expect(status).toHaveText('正在读取媒体…');
   await expect(input).toHaveValue('');
-  expect(await page.evaluate(() => window.__requests)).toEqual([['FilesDropped', 'test.mp4']]);
+  expect(await page.evaluate(() => window.__requests[0])).toMatchObject({
+    handler: 'pywebviewEventHandler', names: ['test.mp4'], requestId: expect.any(String),
+    payload: { nodeId: 'maw-launcher-drop', event: { type: 'maw-launcher-drop' } },
+  });
   const animation = () => status.evaluate(el => getComputedStyle(el, '::before').animationName);
   expect(await animation()).toBe('asr-step-spin');
   const gaps = await status.evaluate(el => {
@@ -79,6 +85,24 @@ test('WebView2 media drop waits for a native path, recovers and keeps the newest
   await expect(input).toHaveValue('D:\\last\\录音%20.wav');
   await expect(page.locator('#mediaPathError')).toBeEmpty();
   await expect(status).toBeHidden();
+
+  // A timeout must not let a late same-name response satisfy a new request.
+  await drop('same.wav');
+  await expect(page.locator('#mediaPathError')).toContainText('重新拖入');
+  await drop('same.wav');
+  await reply(['C:/old/same.wav'], -2);
+  await reply(['D:/new/same.wav']);
+  await expect(input).toHaveValue('D:/new/same.wav');
+
+  // A reply cannot clear the target of a newer drag in another field.
+  await drop('new.wav');
+  await drop('server.wav', 'serverMediaPath', ['dragenter', 'dragover']);
+  await reply(['D:/new.wav']);
+  await expect(input).toHaveValue('D:/new.wav');
+  await drop('server.wav', 'serverMediaPath', ['drop']);
+  await reply(['D:/server.wav']);
+  await expect(page.locator('#serverMediaPath')).toHaveValue('D:/server.wav');
+  await expect(input).toHaveValue('D:/new.wav');
 });
 
 for (const language of ['zh', 'en']) {

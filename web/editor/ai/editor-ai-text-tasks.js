@@ -40,12 +40,12 @@ export function initMaweAiTextTasks() {
   const PROMPTS_STORAGE_KEY = 'moy.asr.editor.ai.prompts.v1';
   const TEXT_TASK_KINDS = Object.freeze(['ai-bold', 'ai-translate', 'ai-emoji']);
   const TEXT_TASK_LABELS = Object.freeze({
-    'ai-proofread': 'AI 校对',
-    'ai-terms': '专名统一',
-    'ai-instruct': '选区指令',
-    'ai-bold': 'AI 加粗关键词',
-    'ai-translate': 'AI 翻译为副字幕',
-    'ai-emoji': 'AI Emoji 点缀',
+    'ai-proofread': () => MAWE_I18N.t('ui.ai.lab.proofread'),
+    'ai-terms': () => MAWE_I18N.t('ui.ai.lab.unify'),
+    'ai-instruct': () => MAWE_I18N.t('ui.ai.lab.instructions'),
+    'ai-bold': () => MAWE_I18N.t('ui.ai.bold.keywords'),
+    'ai-translate': () => MAWE_I18N.t('ui.ai.translate.to.secondary.subtitles'),
+    'ai-emoji': () => MAWE_I18N.t('ui.ai.emoji.decoration'),
   });
   // 中日韩字符占比达到该阈值时按中文提示词处理，否则按英文。
   const CJK_RATIO_THRESHOLD = 0.3;
@@ -255,7 +255,7 @@ export function initMaweAiTextTasks() {
   }
 
   function applyMainTextResults(kind, cues, texts, context, scope, validatePreset = false) {
-    const label = TEXT_TASK_LABELS[kind] || 'AI 文本任务';
+    const label = TEXT_TASK_LABELS[kind]?.() || MAWE_I18N.t('ui.ai.text.task');
     const entries = cues.filter(cue => cue.aiRef && cue.aiCapture && typeof texts[cue.id] === 'string')
       .map((cue, index) => ({ cue, operation: { id: `i${index}`, action: 'replace_text',
         target: cue.aiRef, text: texts[cue.id] } }));
@@ -425,7 +425,7 @@ export function initMaweAiTextTasks() {
 
 
   function applyTranslationResults(cues, texts) {
-    const label = TEXT_TASK_LABELS['ai-translate'];
+    const label = TEXT_TASK_LABELS['ai-translate']?.();
     // v2 的双语开关 = 活动副轨的 enabled；未开启也继续处理：
     // create 行在命令内经 ensureMultiSubtitleReady 建轨并启用（#2）。
     const wasEnabled = MaweMultiSubtitleCore.getActiveExtensionTrack()?.enabled === true;
@@ -588,9 +588,9 @@ export function initMaweAiTextTasks() {
     // Only the two existing formatting presets can bypass preview. Free-form
     // changes and proofreading must reach the risk screen even when it is off.
     const reviewAtStart = saved || !['ai-bold', 'ai-emoji'].includes(kind) || aiReviewEnabled('internal');
-    const label = checkedTexts ? '全盘检查' : TEXT_TASK_LABELS[kind] || 'AI 文本任务';
-    const previewLabel = kind !== 'ai-translate' ? label : payload.customPrompt ? 'AI 按提示词翻译为副字幕'
-      : payload.lang === 'en' ? 'AI 翻译为英文副字幕' : 'AI 翻译为中文副字幕';
+    const label = checkedTexts ? MAWE_I18N.t('ui.ai.scan.title') : TEXT_TASK_LABELS[kind]?.() || MAWE_I18N.t('ui.ai.text.task');
+    const previewLabel = kind !== 'ai-translate' ? label : payload.customPrompt ? MAWE_I18N.t('ui.ai.translation.to.secondary.subtitles.with.a.custom.prompt')
+      : payload.lang === 'en' ? MAWE_I18N.t('ui.ai.translation.to.english.secondary.subtitles') : MAWE_I18N.t('ui.ai.translation.to.chinese.secondary.subtitles');
     // 提交时记录工程/媒体绑定：完成时不一致说明上下文已切换，结果整体丢弃（#4）。
     const taskContext = captureTaskContext();
     const trackId = AsrEditorUtils.getMainTrack(MaweBoot.DATA)?.id;
@@ -633,23 +633,19 @@ export function initMaweAiTextTasks() {
         else if (translation && resolveBoundExtension(cue, segment, track).state === 'changed') reason = '副字幕或绑定已修改';
         else if (translation && resolveBoundExtension(cue, segment, track).state === 'unbound'
           && overlapsExtension(segment, track?.segments || [])) reason = '副字幕时间范围已占用';
-        const en = MAWE_I18N?.language === 'en';
         // Direct submissions keep the controller's per-operation skip receipts.
         // The review dialog also needs these checks before enabling a row.
         if (!direct && !reason && !translation && row.after.length <= 4000 && row.after.trim()) {
           const check = inspectOperation({ action: 'replace_text', target: cue.aiRef, text: row.after }, cue.aiCapture);
           if (check.status === 'conflict' || (check.status === 'invalid' && check.reason !== 'unchanged')) {
-            if (check.reason === 'cleanup_scope_exists') reason = en
-              ? 'This cue has an AI cleanup range.' : '此字幕已有 AI 清理范围，不能改字';
-            else if (check.reason === 'draft_active') reason = en
-              ? 'Finish editing the current draft first.' : '请先完成当前草稿编辑';
-            else reason = en ? 'The cue changed or is unavailable.' : '字幕已变化或不可用';
+            if (check.reason === 'cleanup_scope_exists') reason = MAWE_I18N.t('editor.ai.task.cleanup');
+            else if (check.reason === 'draft_active') reason = MAWE_I18N.t('editor.ai.task.draft');
+            else reason = MAWE_I18N.t('editor.ai.task.changed');
           }
         }
         const targetConflict = Boolean(reason);
         if (!targetConflict) {
-          if (!translation && row.after.length > 4000) reason = en
-            ? 'Shorten the suggestion to 4000 characters or fewer.' : '建议超过 4000 字符，请缩短后再应用';
+          if (!translation && row.after.length > 4000) reason = MAWE_I18N.t('editor.ai.task.tooLong');
           else if (!row.after.trim()) reason = '模型未返回有效结果';
           else if (validatePreset && !translation && ((kind === 'ai-bold' && !preservesDefaultBold(cue.text, row.after))
             || (kind === 'ai-emoji' && !preservesDefaultEmoji(cue.text, row.after)))) reason = '结果修改了原文或格式不符';

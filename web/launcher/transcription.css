@@ -192,14 +192,22 @@
 }
 .multi-asr-header {padding-bottom:12px}
 .multi-asr-header label {margin:0;font:inherit;cursor:pointer}
-#multiAsrOptions:not([hidden]) {display:grid;gap:12px;min-width:0}
-#multiAsrOptions {border:0;margin:0 0 14px;padding:0}
+.multi-asr-actions {display:flex;align-items:center;gap:12px}
+/* 保留行高，切换时开关和下方的转写配置不会跳动。 */
+.multi-asr-actions:not(:has(:checked)) #multiAsrConfigure {visibility:hidden}
+#multiAsrSheet .postprocess-sheet-body {container-type:inline-size}
+#multiAsrSheet .postprocess-sheet-foot {justify-content:space-between}
+#multiAsrSheet .check-field {margin:0;padding:0;gap:8px;cursor:pointer}
+#multiAsrOptions {display:grid;gap:18px;min-width:0;border:0;margin:0;padding:0}
 #multiAsrOptions legend {position:absolute;clip-path:inset(100%);width:1px;height:1px;overflow:hidden}
-#multiAsrOptions :is(p,label,select,textarea,button) {margin:0;min-width:0}
+#multiAsrOptions :is(p,h3,label,select,textarea,button) {margin:0;min-width:0}
+#multiAsrOptions :is(h3,label) {font-size:14px;font-weight:600;color:var(--text-primary)}
 #multiAsrOptions .hint {line-height:1.55}
-#multiAsrOptions .multi-asr-field {display:grid;grid-template-columns:96px minmax(0,1fr);align-items:center;gap:8px 16px}
+.multi-asr-heading {display:flex;align-items:center;justify-content:space-between;gap:12px}
+.multi-asr-field {display:grid;gap:10px;min-width:0}
+.multi-asr-field + .multi-asr-field {padding-top:16px;border-top:1px solid var(--border-subtle)}
 #multiAsrSources {
-  display:grid;grid-template-columns:100px minmax(0,1fr) minmax(0,2.1fr) auto;
+  display:grid;grid-template-columns:64px minmax(0,1fr) minmax(0,2.1fr) auto;
   align-items:center;gap:10px 12px;min-width:0;font-size:14px;
 }
 .multi-asr-columns,.multi-asr-source {display:contents}
@@ -208,17 +216,15 @@
 .multi-asr-source span {grid-column:1}
 #multiAsrSources strong {font-weight:550;overflow-wrap:anywhere}
 #multiAsrSources select {text-overflow:ellipsis}
-#multiAsrOptions textarea {resize:vertical;min-height:54px}
-#multiAsrOptions button {justify-self:start}
+#multiAsrOptions textarea {resize:vertical;min-height:80px}
 #multiAsrWarning:empty {display:none}
-#multiAsrWarning {color:var(--accent)}
+#multiAsrWarning {grid-column:1/-1;margin:0;color:var(--accent);overflow-wrap:anywhere}
 #multiAsrDelivery:not([hidden]) {margin:0;color:var(--text-secondary);font-size:13px;line-height:1.55}
 @container (max-width:580px) {
   #multiAsrSources {grid-template-columns:64px minmax(0,1fr) minmax(0,1.8fr) auto;column-gap:8px}
-  #multiAsrOptions .multi-asr-field {grid-template-columns:64px minmax(0,1fr);column-gap:8px}
 }
-@container (max-width:440px) {
-  #multiAsrSources,#multiAsrOptions .multi-asr-field {grid-template-columns:minmax(0,1fr)}
+@container (max-width:400px) {
+  #multiAsrSources {grid-template-columns:minmax(0,1fr)}
   .multi-asr-columns {display:none}
   .multi-asr-source {display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:center}
   .multi-asr-source :is(select,strong) {grid-column:1/-1}
@@ -254,11 +260,11 @@
 #recognitionCard #recognitionSummary[data-key-state=configured] > .summary-chip:last-child {background:var(--key-bg);color:var(--green)}
 #recognitionCard #recognitionSummary:not([data-key-state=none]) > .summary-chip:last-child::before {content:"";width:6px;height:6px;border-radius:50%;background:currentColor}
 :root #pageTranscribe {--drawer-accent:var(--accent)}
-#recognitionCard #asrConfigure {
+#recognitionCard :is(#asrConfigure,#multiAsrConfigure) {
   grid-column:-2;grid-row:1;border:1px solid var(--border);border-radius:8px;padding:5px 10px;
   font-size:13px;line-height:normal;color:var(--text-secondary);background:transparent;white-space:nowrap
 }
-#recognitionCard #asrConfigure:is(:hover,:focus-visible) {color:var(--drawer-accent);border-color:currentColor}
+#recognitionCard :is(#asrConfigure,#multiAsrConfigure):is(:hover,:focus-visible) {color:var(--drawer-accent);border-color:currentColor}
 .asr-task-row.asr-disclosure {cursor:pointer}
 .asr-task-row.asr-disclosure:hover :is(#recognitionExpand,#advancedExpand) {color:var(--text-primary)}
 :root :is(#recognitionExpand,#advancedExpand) {grid-column:-2;grid-row:1;display:inline-flex;align-items:center;gap:6px;padding:4px 2px 4px 8px;color:var(--text-secondary);font-weight:550}
@@ -355,47 +361,47 @@
   #asrPresetModal .asr-preset-list-header .hint {display:none}
   #asrPresetModal .asr-preset-modal-card {height:calc(100dvh - 16px)}
 }
-:root :is(#asrModelSheet,#postprocessSheet,#asrApiSheet,#termsDialog) {
+:root .config-sheet {
   inset:0 auto 0 0;width:clamp(320px,100vw - 180px,640px);max-width:100vw;
   border:0;border-right:1px solid var(--border)
 }
 :root #postprocessSheet:not(.open) {transform:translateX(-105%)}
-:is(#asrModelSheet,#asrApiSheet,#termsDialog) {
+dialog.config-sheet {
   position:fixed;margin:0;padding:0;flex-direction:column;
   height:100dvh;max-height:none;line-height:1.55;
   color:var(--text-primary);background:var(--bg-panel);box-shadow:var(--shadow-3)
 }
-:is(#asrModelSheet,#asrApiSheet,#termsDialog)[open] {display:flex}
-:is(#asrModelSheet,#asrApiSheet,#termsDialog)::backdrop {background:color-mix(in srgb,var(--bg-base) 35%,transparent);backdrop-filter:brightness(.7)}
+dialog.config-sheet[open] {display:flex}
+dialog.config-sheet::backdrop {background:color-mix(in srgb,var(--bg-base) 35%,transparent);backdrop-filter:brightness(.7)}
 @media(prefers-reduced-motion:no-preference){
   /* 关闭原生 dialog 后，保留顶层和遮罩直到滑出结束。 */
-  :is(#asrModelSheet,#asrApiSheet,#termsDialog) {
+  dialog.config-sheet {
     transform:translateX(-105%);
     transition:transform .22s cubic-bezier(.2,.8,.2,1),display .22s allow-discrete,overlay .22s allow-discrete
   }
-  :is(#asrModelSheet,#asrApiSheet,#termsDialog)::backdrop {
+  dialog.config-sheet::backdrop {
     opacity:0;
     transition:opacity .2s ease,display .22s allow-discrete,overlay .22s allow-discrete
   }
-  :is(#asrModelSheet,#asrApiSheet,#termsDialog)[open] {transform:none}
-  :is(#asrModelSheet,#asrApiSheet,#termsDialog)[open]::backdrop {opacity:1}
-  :is(#asrModelSheet,#asrApiSheet,#termsDialog):not([open]),:is(#asrModelSheet,#asrApiSheet,#termsDialog):not([open])::backdrop {pointer-events:none}
+  dialog.config-sheet[open] {transform:none}
+  dialog.config-sheet[open]::backdrop {opacity:1}
+  dialog.config-sheet:not([open]),dialog.config-sheet:not([open])::backdrop {pointer-events:none}
   @starting-style {
-    :is(#asrModelSheet,#asrApiSheet,#termsDialog)[open] {transform:translateX(-105%)}
-    :is(#asrModelSheet,#asrApiSheet,#termsDialog)[open]::backdrop {opacity:0}
+    dialog.config-sheet[open] {transform:translateX(-105%)}
+    dialog.config-sheet[open]::backdrop {opacity:0}
   }
 }
 @media(prefers-reduced-motion:reduce){
   :root :is(#postprocessSheet,#postprocessScrim) {transition:none}
 }
 /* 配置抽屉共用标题栏、导航和滚动行为。未启用的步骤仍可选中和配置。 */
-:is(#asrModelSheet,#postprocessSheet,#asrApiSheet,#termsDialog) .postprocess-sheet-body {min-width:0;overscroll-behavior:contain;scrollbar-width:thin}
-:is(#asrModelSheet,#postprocessSheet,#asrApiSheet,#termsDialog) .postprocess-sheet-head {line-height:1.55}
-:is(#asrModelSheet,#postprocessSheet,#asrApiSheet,#termsDialog) .postprocess-sheet-head button {
+.config-sheet .postprocess-sheet-body {min-width:0;overscroll-behavior:contain;scrollbar-width:thin}
+.config-sheet .postprocess-sheet-head {line-height:1.55}
+.config-sheet .postprocess-sheet-head button {
   display:grid;place-items:center;flex:none;width:32px;height:32px;padding:0;border:0;border-radius:8px;
   font-size:20px;line-height:1;color:var(--text-secondary);background:none
 }
-:is(#asrModelSheet,#postprocessSheet,#asrApiSheet,#termsDialog) .postprocess-sheet-head button:is(:hover,:focus-visible) {
+.config-sheet .postprocess-sheet-head button:is(:hover,:focus-visible) {
   color:var(--text-primary);background:var(--bg-raised)
 }
 :is(#asrModelSheet,#postprocessSheet) .postprocess-step-rail {
@@ -846,8 +852,6 @@
 #advancedSummary:empty {display:none}
 #advancedBody {margin-top:12px}
 #advancedBody .terms-row {padding-bottom:12px}
-#advancedBody .multi-asr-header:has(+[hidden]) {padding-bottom:0}
-#advancedBody #multiAsrOptions {margin-bottom:0}
 #termsDialog {overflow:hidden;font-size:14px}
 #termsProgress,.task-history-copy progress {display:block;width:100%;height:8px;accent-color:var(--accent)}
 .task-history-copy progress {margin-top:8px}

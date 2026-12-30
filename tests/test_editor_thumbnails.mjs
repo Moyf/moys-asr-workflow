@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import test from 'node:test';
+import zh from '../web/shared/locales/editor/zh.json' with { type: 'json' };
+import en from '../web/shared/locales/editor/en.json' with { type: 'json' };
 import { createWaveformModule } from '../web/editor/media/waveform/thumbnails.js';
 
 const text = fs.readFileSync(new URL('../web/editor/media/editor-thumbnails.js', import.meta.url), 'utf8');
@@ -303,7 +305,7 @@ test('three failed demands suspend transport and retain pictures until a deliber
 
 test('picture feedback uses user-facing bilingual states and explains session-only persistence',async()=>{
   let language='zh';
-  const methods=createWaveformModule({localizedWaveformMessage:(zh,en)=>language==='en'?en:zh});
+  const methods=createWaveformModule({localizedWaveformMessage:id => (language === 'en' ? en : zh)[id]});
   const editor={thumbnailController:{state:'paused',persisted:false}};
   assert.equal(methods.thumbnailStatusText.value.call(editor),'播放中：暂停补帧 · 本次会话缓存');
   language='en';
@@ -505,7 +507,7 @@ test('thumbnail settings wire all three modes, cache-only decoding and matching 
   let thumbnailBinding = 'video-a';
   try {
     const methods=createWaveformModule({thumbnailCore:{createController:()=>controller},ROW_GAP:10,
-      localizedWaveformMessage:(zh)=>zh,getThumbnailBinding:()=>thumbnailBinding});
+      localizedWaveformMessage:id=>zh[id],getThumbnailBinding:()=>thumbnailBinding});
     const context={setTransform(){},fillRect(){}};
     const canvas={title:'',getContext:()=>context};
     const row={_thumbnailCanvas:canvas,clientWidth:320,dataset:{startMs:'0',endMs:'10000'}};
