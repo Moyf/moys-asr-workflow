@@ -571,6 +571,7 @@ class LauncherApi:
         self._native_media_picker: Callable[[str], Path | None] | None = None
         self._native_sticker_picker: Callable[[], Path | None] | None = None
         self._trusted_launcher_source: Callable[[], bool] | None = None
+        self._webview2_drop = False
         self._native_burn_host: BurnHost | None = None
         self._native_burn_port: int | None = None
         self._recording_preparation = None
@@ -773,6 +774,7 @@ class LauncherApi:
         ]
         return {
             "platform": sys.platform,
+            "webview2Drop": self._webview2_drop,
             "providerId": provider.id,
             "modelId": selected_model.id,
             "apiKey": selected_api_key,
@@ -4699,8 +4701,17 @@ def run_app(*, debug: bool = False, devtools: bool = False, server_port: int | N
         # 在窗口首次显示时就同步标题栏颜色，避免内容尚未绘制时露出白色原生标题栏。
         window.events.shown += lambda: apply_dark_title_bar(WINDOW_TITLE)
 
+        def _prepare_drop() -> None:
+            if sys.platform == "win32":
+                api._webview2_drop = _bind_webview2_drop(window, launcher_url)
+
+        window.events.before_show += _prepare_drop
+
         def _on_loaded() -> None:
             api.pump.start()
+            # pywebview clears its DOM listeners when the page reloads.
+            if not api._webview2_drop and _trusted_launcher_page():
+                bind_launcher_drop(window, api)
 
         def _trusted_launcher_page() -> bool:
             # pywebview may serve a file through its private loopback server.
@@ -4731,7 +4742,6 @@ def run_app(*, debug: bool = False, devtools: bool = False, server_port: int | N
         logging.getLogger("pywebview").addHandler(handler)
     try:
         webview.start(
-            lambda: bind_launcher_drop(window, api),
             debug=debug or devtools,
             icon=str(icon) if icon.exists() else None,
             **({"gui": "edgechromium"} if sys.platform == "win32" else {}),
@@ -4739,6 +4749,45 @@ def run_app(*, debug: bool = False, devtools: bool = False, server_port: int | N
     finally:
         if handler is not None:
             logging.getLogger("pywebview").removeHandler(handler)
+
+
+def _bind_webview2_drop(window, launcher_url: str) -> bool:
+    """Read native files directly, without pywebview serializing the entire drop document."""
+
+    def receive(_sender, args) -> None:
+        try:
+            # Share pywebview's event envelope. Its DOM dispatcher ignores this
+            # private node, and we can correlate late replies even after reload.
+            message = json.loads(args.get_WebMessageAsJson())
+            if not isinstance(message, list) or len(message) != 3 or message[0] != "pywebviewEventHandler":
+                return
+            _, payload, request_id = message
+            if not isinstance(request_id, str) or not request_id or len(request_id) > 64:
+                return
+            if json.loads(payload) != {"nodeId": "maw-launcher-drop", "event": {"type": "maw-launcher-drop"}}:
+                return
+            if (
+                window.original_url != launcher_url
+                or not _launcher_url_matches(str(args.Source), window.real_url)
+                or not _launcher_url_matches(str(view.Source), window.real_url)
+            ):
+                return
+            files = list(args.get_AdditionalObjects() or ())
+            paths = [str(item.Path) for item in files if type(item).__name__ == "CoreWebView2File"]
+            if len(paths) != len(files) or not all(Path(path).is_absolute() for path in paths):
+                paths = []
+            reply = {"type": "maw-launcher-drop", "requestId": request_id, "paths": paths}
+            view.CoreWebView2.PostWebMessageAsJson(json.dumps(reply))
+        except Exception:
+            # The view can close during a drop. The page times out a missing reply.
+            return
+
+    try:
+        view = window.native.webview
+        view.WebMessageReceived += receive
+    except (AttributeError, TypeError):
+        return False
+    return True
 
 
 def bind_launcher_drop(window: object | None, api: LauncherApi) -> None:

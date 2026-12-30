@@ -6,11 +6,102 @@ function isInsideMediaCard(node) { return node instanceof Node && $("mediaCard")
 function onDragEnter(event) { if (!hasFileDrag(event) || !isInsideMediaCard(event.target)) return; event.preventDefault(); if (isInsideMediaCard(event.relatedTarget)) return; dragState.depth += 1; setDropHighlight(true); }
 function onDragLeave(event) { if (!isInsideMediaCard(event.target)) return; if (isInsideMediaCard(event.relatedTarget)) return; dragState.depth = Math.max(0, dragState.depth - 1); if (dragState.depth === 0) setDropHighlight(false); }
 function bindDropField(id, target, controlId) { const field = $(id); const control = $(controlId || id); field.addEventListener("dragenter", (event) => { if (!hasFileDrag(event) || control.getAttribute("aria-disabled") === "true") return; event.preventDefault(); state.dropTarget = target; control.classList.add("drag-over"); }); field.addEventListener("dragover", (event) => { if (!hasFileDrag(event) || control.getAttribute("aria-disabled") === "true") return; event.preventDefault(); state.dropTarget = target; control.classList.add("drag-over"); }); field.addEventListener("dragleave", (event) => { if (!field.contains(event.relatedTarget)) { control.classList.remove("drag-over"); if (state.dropTarget === target) state.dropTarget = ""; } }); }
-function handleRoutedDrop(path, fileCount, targetId) {
-  const target = fileCount === 1 && targetId === "jsonPath" ? "json"
-    : fileCount === 1 && targetId === "mediaPath" ? "media" : state.dropTarget;
-  const droppedOnMedia = (targetId === "dropZone" || targetId === "mediaPath") && !$('singleMediaFields').classList.contains('hidden');
+// Preserve batch order. A timed-out reply must never resolve a later drop,
+// even if it contains identical filenames from a different directory.
+let nativeDropQueue = Promise.resolve();
+let nativeDropSequence = 0;
+function readNativeDrop(files) {
+  const host = window.chrome?.webview;
+  return new Promise(resolve => {
+    if (!host?.postMessageWithAdditionalObjects) return resolve([]);
+    const requestId = window.crypto?.randomUUID?.() ?? `drop-${Date.now()}-${++nativeDropSequence}`;
+    const timer = setTimeout(() => finish([]), 3000);
+    function finish(paths) {
+      clearTimeout(timer);
+      host.removeEventListener("message", receive);
+      resolve(paths);
+    }
+    function receive({ data }) {
+      if (data?.type !== "maw-launcher-drop" || data.requestId !== requestId) return;
+      const paths = data.paths;
+      const matches = Array.isArray(paths) && paths.length === files.length
+        && paths.every((path, i) => typeof path === "string" && baseName(path) === files[i].name);
+      finish(matches ? paths : []);
+    }
+    host.addEventListener("message", receive);
+    try {
+      // pywebview also receives this message. Use its normal event format
+      // with an unregistered node so it won't dispatch a duplicate DOM drop.
+      const payload = { nodeId: "maw-launcher-drop", event: { type: "maw-launcher-drop" } };
+      host.postMessageWithAdditionalObjects(["pywebviewEventHandler", JSON.stringify(payload), requestId], files);
+    } catch {
+      finish([]);
+    }
+  });
+}
+
+async function handleFileDrop(event) {
+  event.preventDefault();
+  const desktop = window.MAWLauncher.backend === "real";
+  // Other desktop hosts route absolute paths through the Python DOM listener.
+  if (desktop && !state.config?.webview2Drop) return;
+  const files = Array.from(event.dataTransfer?.files || []);
+  const target = state.dropTarget, targetId = event.target.id;
+  const batch = $("singleMediaFields").classList.contains("hidden");
   clearDropState();
+  if (!files.length) return;
+  let paths;
+  if (desktop) {
+    const single = !batch && (!target || target === "media") && files.some(file => MEDIA_EXTS.has(ext(file.name)));
+    const request = nativeDropQueue.then(() => readNativeDrop(files)).catch(() => []);
+    nativeDropQueue = request;
+    if (single) {
+      pendingMediaDrop = request;
+      updateMediaReadStatus();
+    }
+    paths = await request;
+    if (single) {
+      // A later drop, manual edit or picker selection owns the field now.
+      if (pendingMediaDrop !== request) return;
+      pendingMediaDrop = null;
+    }
+    if (batch !== $("singleMediaFields").classList.contains("hidden") && (!target || target === "media")) {
+      updateMediaReadStatus();
+      return;
+    }
+    if (!paths.length) {
+      updateMediaReadStatus();
+      if (single) setError("mediaPath", t("drop_path_failed"));
+      else setStatus(t("drop_path_failed"));
+      return;
+    }
+  } else {
+    paths = files.map(file => file.path || file.name);
+  }
+  if (!target && batch) {
+    window.MAWLauncher.onBatchDrop?.(paths);
+    return;
+  }
+  // Desktop routes mixed selections individually. A single media input
+  // keeps the last selected media without probing each intermediate file.
+  if (desktop && (!target || target === "media") && paths.length > 1) {
+    const lastMedia = paths.findLast(path => MEDIA_EXTS.has(ext(path)));
+    for (const path of paths) {
+      if (!MEDIA_EXTS.has(ext(path)) || path === lastMedia) handleRoutedDrop(path, files.length, targetId, target);
+    }
+    return;
+  }
+  handleRoutedDrop(paths[0], files.length, targetId, target);
+}
+
+function handleRoutedDrop(path, fileCount, targetId, dropTarget) {
+  if (dropTarget === undefined) {
+    dropTarget = state.dropTarget;
+    clearDropState();
+  }
+  const target = fileCount === 1 && targetId === "jsonPath" ? "json"
+    : fileCount === 1 && targetId === "mediaPath" ? "media" : dropTarget;
+  const droppedOnMedia = (targetId === "dropZone" || targetId === "mediaPath") && !$('singleMediaFields').classList.contains('hidden');
   if (target === "toolboxUtilityMedia" && $("toolboxUtilityMediaPath").disabled) return;
   const value = String(path || "").trim();
   const suffix = ext(value);
