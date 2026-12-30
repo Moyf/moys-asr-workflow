@@ -53,6 +53,13 @@ async function handleFileDrop(event) {
   let paths;
   if (desktop) {
     const single = !batch && (!target || target === "media") && files.some(file => MEDIA_EXTS.has(ext(file.name)));
+    const projectTarget = target === "json" || (files.length === 1 && targetId === "jsonPath");
+    const singleMospToolbox = !batch && files.length === 1
+      && (targetId === "dropZone" || targetId === "mediaPath") && ext(files[0].name) === ".mosp";
+    const routesProject = projectTarget || (!target && !singleMospToolbox
+      && files.some(file => PROJECT_EXTS.has(ext(file.name))));
+    const projectRevision = routesProject ? ++projectDropRevision : projectDropRevision;
+    const serverRevision = target === "serverMedia" ? ++serverMediaDropRevision : serverMediaDropRevision;
     const request = nativeDropQueue.then(() => readNativeDrop(files)).catch(() => []);
     nativeDropQueue = request;
     if (single) {
@@ -60,14 +67,28 @@ async function handleFileDrop(event) {
       updateMediaReadStatus();
     }
     paths = await request;
-    if (single) {
-      // A later drop, manual edit or picker selection owns the field now.
-      if (pendingMediaDrop !== request) return;
-      pendingMediaDrop = null;
+    const staleMedia = single && pendingMediaDrop !== request;
+    if (single && !staleMedia) pendingMediaDrop = null;
+    const modeChanged = batch !== $("singleMediaFields").classList.contains("hidden") && (!target || target === "media");
+    if (staleMedia || modeChanged) {
+      if (!staleMedia) updateMediaReadStatus();
+      // A newer media selection supersedes only media. An unbound mixed drop
+      // may also contain projects/hotwords with their own independent routes.
+      if (target || singleMospToolbox) return;
+      paths = paths.filter(path => PROJECT_EXTS.has(ext(path)) || ext(path) === ".txt");
+      if (!paths.length) return;
     }
-    if (batch !== $("singleMediaFields").classList.contains("hidden") && (!target || target === "media")) {
-      updateMediaReadStatus();
-      return;
+    // Explicit server media is only valid for the project and field selection
+    // current at drop time, even if the user switched away and back.
+    if (target === "serverMedia" &&
+        (projectRevision !== projectDropRevision || serverRevision !== serverMediaDropRevision)) return;
+    if (routesProject && projectRevision !== projectDropRevision) {
+      if (projectTarget) return;
+      paths = paths.filter(path => !PROJECT_EXTS.has(ext(path)));
+      if (!paths.length) {
+        updateMediaReadStatus();
+        return;
+      }
     }
     if (!paths.length) {
       updateMediaReadStatus();
@@ -79,7 +100,21 @@ async function handleFileDrop(event) {
     paths = files.map(file => file.path || file.name);
   }
   if (!target && batch) {
-    window.MAWLauncher.onBatchDrop?.(paths);
+    if (!desktop) {
+      window.MAWLauncher.onBatchDrop?.(paths);
+      return;
+    }
+    // Match the existing native dispatcher: only media and generic rejects
+    // go to the batch queue. Projects, hotwords and special file types keep
+    // their regular routes, including project-only drops in batch mode.
+    const batchPaths = [];
+    for (const path of paths) {
+      const suffix = ext(path);
+      if (PROJECT_EXTS.has(suffix) || suffix === ".txt" || suffix === ".srt" || suffix === ".ffconcat") {
+        handleRoutedDrop(path, files.length, targetId, target);
+      } else batchPaths.push(path);
+    }
+    if (batchPaths.length) window.MAWLauncher.onBatchDrop?.(batchPaths);
     return;
   }
   // Desktop routes mixed selections individually. A single media input

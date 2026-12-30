@@ -37,6 +37,8 @@ function renderAudioTracks(tracks = state.audioTracks) {
   select.value = String(state.audioTrack);
 }
 let mediaReadTimer, pendingMediaDrop;
+// Native path replies must not overwrite a newer field/project selection.
+let projectDropRevision = 0, serverMediaDropRevision = 0;
 let probingAudioTracks = false;
 function updateMediaReadStatus() {
   const status = $("mediaReadStatus");
@@ -146,8 +148,8 @@ function setServerMedia(path) {
   }
   return setDroppedPath("serverMediaPath", value);
 }
-function resetServerMediaSelection() { $("serverMediaPath").value = ""; $("serverRememberMedia").checked = true; $("serverMediaField").classList.add("hidden"); setError("serverMediaPath", ""); syncFlvHints(); }
-function setJsonPath(path) { if ($("jsonPath").value !== path) resetServerMediaSelection(); $("jsonPath").value = path; setError("jsonPath", ""); if (path !== state.serverProjectPath) $("openMawe").classList.add("attention"); refreshServerMedia(); window.MAWLauncher?.onProjectPathChanged?.(); }
+function resetServerMediaSelection() { serverMediaDropRevision += 1; $("serverMediaPath").value = ""; $("serverRememberMedia").checked = true; $("serverMediaField").classList.add("hidden"); setError("serverMediaPath", ""); syncFlvHints(); }
+function setJsonPath(path) { projectDropRevision += 1; if ($("jsonPath").value !== path) resetServerMediaSelection(); $("jsonPath").value = path; setError("jsonPath", ""); if (path !== state.serverProjectPath) $("openMawe").classList.add("attention"); refreshServerMedia(); window.MAWLauncher?.onProjectPathChanged?.(); }
 function applyErrorResult(result, logDetail = true, noticeOptions) {
   const detail = result.detail || result.error || "";
   const diagnostics = diagnosticText(result.diagnostics);
