@@ -7,7 +7,10 @@ import subprocess
 from typing import Any
 from urllib.error import HTTPError, URLError
 
-from requests import exceptions as transport
+try:
+    from requests import exceptions as transport
+except ModuleNotFoundError:  # The isolated OCR worker does not require requests.
+    transport = None
 
 
 def ui_error(code: str, error: str, *, message_id: str = "", args: tuple = (), **fields: Any) -> dict[str, Any]:
@@ -49,18 +52,18 @@ def failure_id(error: BaseException, default: str = "") -> str:
         status = getattr(current, "status_code", None)
         if isinstance(current, HTTPError):
             status = current.code
-        elif isinstance(current, transport.HTTPError) and current.response is not None:
+        elif transport and isinstance(current, transport.HTTPError) and current.response is not None:
             status = current.response.status_code
         if isinstance(status, int) and 400 <= status < 600:
             kind = _PROVIDER_STATUS.get(status, "service" if status >= 500 else "provider")
             return f"system.{kind}"
         if isinstance(current, URLError) and isinstance(current.reason, TimeoutError):
             return "system.timeout"
-        if isinstance(current, (TimeoutError, subprocess.TimeoutExpired, transport.Timeout)):
+        if isinstance(current, (TimeoutError, subprocess.TimeoutExpired)) or (transport and isinstance(current, transport.Timeout)):
             return "system.timeout"
-        if isinstance(current, transport.JSONDecodeError):
+        if transport and isinstance(current, transport.JSONDecodeError):
             return "system.protocol"
-        if isinstance(current, (ConnectionError, socket.gaierror, URLError, transport.RequestException)):
+        if isinstance(current, (ConnectionError, socket.gaierror, URLError)) or (transport and isinstance(current, transport.RequestException)):
             return "system.network"
         if isinstance(current, MemoryError):
             return "system.memory"

@@ -63,6 +63,13 @@ test('host diagnostics prefer structured IDs and keep unknown details literal', 
       args: [name], error: 'legacy' }), catalog['editor.error.ai_kind_unknown'].replace('{0}', () => name));
     assert.equal(feedback({ messageId: 'unknown', error: 'Device E42' }), 'Device E42');
     assert.equal(feedback({ ok: false }), '');
+    for (const id of ['editor.save.m4a', 'editor.save.path', 'editor.save.legacy']) {
+      const text = feedback({ code: 'invalid_project', messageId: id, error: 'legacy' });
+      assert.equal(text, catalog[id]);
+      assert.notEqual(text, catalog['system.invalid']);
+    }
+    assert.equal(feedback({ messageId: 'editor.save.validation', args: [name] }),
+      catalog['editor.save.validation'].replace('{0}', () => name));
     assert.equal(feedback({ messageId: 'system.auth', error: 'private provider response' }), catalog['system.auth']);
     assert.equal(feedback({ messageId: 'editor.error.dynamic_export', causeId: 'system.space',
       args: ['foreign diagnostic'] }), catalog['editor.error.dynamic_export'].replace('{0}', catalog['system.space']));

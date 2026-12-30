@@ -329,6 +329,10 @@ class ServerSettings:
 class SaveProjectError(ValueError):
     """A client attempted a save outside the server's explicit project scope."""
 
+    def __init__(self, message: str, message_id: str):
+        super().__init__(message)
+        self.message_id = message_id
+
 
 class RecentProjectError(ValueError):
     """A client attempted to open a project that was not explicitly remembered."""
@@ -3046,7 +3050,7 @@ class EditorServer(LocalHTTPServer):
     def stage_draft_save(self, path: Path) -> str:
         """Only the native Save dialog grants a single create-only destination."""
         if not path.is_absolute() or path.suffix.lower() != ".mosp":
-            raise SaveProjectError("请选择新的 .mosp 工程文件")
+            raise SaveProjectError("请选择新的 .mosp 工程文件", "editor.save.new_project")
         safe_project_filename(path.parent, path.name)
         ticket = secrets.token_urlsafe(24)
         with self.settings_lock:
@@ -3172,12 +3176,12 @@ class EditorServer(LocalHTTPServer):
                     if binding is not None and "draftSaveTicket" in binding:
                         pending = self._draft_save
                         if not pending or pending[0] != binding["draftSaveTicket"]:
-                            raise SaveProjectError("请重新选择工程保存位置")
+                            raise SaveProjectError("请重新选择工程保存位置", "editor.save.location")
                         self._draft_save = None
                         self._check_project_switch_locked(binding)
                         if (not create_new or filename != pending[1].name or backup_only or backup_limit is not None
                                 or not binding.get("saveRequestId") or binding.get("contentRevision") is not None):
-                            raise SaveProjectError("草稿需保存为新工程")
+                            raise SaveProjectError("草稿需保存为新工程", "editor.save.draft")
                         draft_target = pending[1]
                     revision = self.project.disk_revision if draft_target is None else None
                     if binding is not None and draft_target is None and self.project.json_path is not None and (
@@ -3185,11 +3189,11 @@ class EditorServer(LocalHTTPServer):
                         raise ProjectRevisionConflict()
                     request_id = binding.get("saveRequestId") if binding is not None else None
                     if request_id is not None and (not isinstance(request_id, str) or not 1 <= len(request_id) <= 128):
-                        raise SaveProjectError("保存标识无效")
+                        raise SaveProjectError("保存标识无效", "editor.save.ticket")
                     warnings = []
                     if create_new and draft_target is None and (not filename or not self.project.json_path or
                                        safe_project_filename(self.project.json_path.parent, filename) == self.project.json_path):
-                        raise SaveProjectError("另存为需要新的文件名")
+                        raise SaveProjectError("另存为需要新的文件名", "editor.save.name")
                     result = self._save_project_locked(
                         project_data, filename, backup_limit=backup_limit, backup_only=backup_only,
                         warnings=warnings, draft_target=draft_target,
@@ -3252,26 +3256,26 @@ class EditorServer(LocalHTTPServer):
                              backup_only: bool, warnings: list[str], draft_target: Path | None = None,
                              preserve_absolute_media: bool = False) -> tuple[Path, Path | None]:
         if self.sample_path is not None and self.project.json_path is not None and self.project.json_path.resolve() == self.sample_path:
-            raise SaveProjectError("示例工程不会保存，请使用另存为保留修改")
+            raise SaveProjectError("示例工程不会保存，请使用另存为保留修改", "editor.save.sample")
         # A detached draft must never inherit the previous project's paths, media or caches.
         base = self.project if draft_target is None else ServerProject(
             {}, None, None, self.project.sticker_root, self.project.stickers,
         )
         if draft_target is None and not base.json_path:
-            raise SaveProjectError("当前服务器没有绑定工程文件；请先导出 .mosp 工程，再重新打开该文件")
+            raise SaveProjectError("当前服务器没有绑定工程文件；请先导出 .mosp 工程，再重新打开该文件", "editor.save.unbound")
         if backup_limit is not None and (type(backup_limit) is not int or not 1 <= backup_limit <= 1000):
-            raise SaveProjectError("最大保存版本数必须为 1–1000 的整数")
+            raise SaveProjectError("最大保存版本数必须为 1–1000 的整数", "editor.save.versions")
         if backup_only and (backup_limit is None or filename is not None):
-            raise SaveProjectError("备份必须使用当前绑定工程与有效的版本数")
+            raise SaveProjectError("备份必须使用当前绑定工程与有效的版本数", "editor.save.backup")
         if not isinstance(project_data, dict):
-            raise SaveProjectError("工程必须是 JSON 对象")
+            raise SaveProjectError("工程必须是 JSON 对象", "editor.save.object")
         if (base.source_schema == PROJECT_SCHEMA and not base.requires_identity_upgrade
                 and isinstance(base.data.get("speakers"), list) and not isinstance(project_data.get("speakers"), list)):
-            raise SaveProjectError("$.speakers: 保存请求缺少工程身份表，请使用支持说话人身份的编辑器重新打开工程")
+            raise SaveProjectError("$.speakers: 保存请求缺少工程身份表，请使用支持说话人身份的编辑器重新打开工程", "editor.save.speakers")
         try:
             normalized_project = normalize_project(project_data)
         except ProjectValidationFailed as error:
-            raise SaveProjectError(str(error)) from error
+            raise SaveProjectError(str(error), "editor.save.validation") from error
 
         source = base.json_path
         if draft_target is not None:
@@ -3282,7 +3286,7 @@ class EditorServer(LocalHTTPServer):
         new_target = target != source
         requires_migration = base.requires_migration_save_as
         if requires_migration and (not new_target or backup_only):
-            raise SaveProjectError("旧格式工程需要另存为新的 v2 工程文件，原文件不会被覆盖")
+            raise SaveProjectError("旧格式工程需要另存为新的 v2 工程文件，原文件不会被覆盖", "editor.save.legacy")
         expected = base.disk_revision
         if draft_target is None and expected is None:
             raise ProjectRevisionConflict()
@@ -3301,7 +3305,7 @@ class EditorServer(LocalHTTPServer):
 
             def check_audio():
                 if audio.is_symlink() or not audio.is_file() or file_revision(audio) != proof[0]:
-                    raise SaveProjectError("转换的 M4A 已变更或丢失，请重新导入 MP3")
+                    raise SaveProjectError("转换的 M4A 已变更或丢失，请重新导入 MP3", "editor.save.m4a")
                 _check_confirmed_source(audio, proof)
 
             check_audio()
@@ -3321,7 +3325,7 @@ class EditorServer(LocalHTTPServer):
                     target, content.encode("utf-8"), None if new_target else expected, before_publish=check_audio,
                 )
             except FileExistsError as error:
-                raise SaveProjectError("目标文件已存在，请选择新的文件名") from error
+                raise SaveProjectError("目标文件已存在，请选择新的文件名", "editor.save.exists") from error
             self.project_write_generation += 1
             # The commit point has passed. Publish the exact receipt and runtime
             # state before optional version history or recent-project I/O.
@@ -3370,7 +3374,7 @@ def safe_project_filename(directory: Path, filename: str) -> Path:
         or candidate.suffix.lower() not in {".json", ".mosp"}
         or filename in {".", ".."}
     ):
-        raise SaveProjectError("另存为只能使用当前工程目录内的 .mosp 或 .json 文件名")
+        raise SaveProjectError("另存为只能使用当前工程目录内的 .mosp 或 .json 文件名", "editor.save.path")
     return directory / candidate.name
 
 
@@ -4478,22 +4482,25 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
                 "disk_full": "ui.not.enough.disk.space.the.project.was.not.saved",
                 "write_failed": "ui.write.failed.the.project.was.not.saved",
             }.get(code, "")
-            if isinstance(message, Exception):
+            if isinstance(message, SaveProjectError):
+                message_id = message.message_id
+            elif isinstance(message, Exception):
                 message_id = failure_id(message, message_id)
-            self.send_json(status, ui_error(code, str(message), committed=False, message_id=message_id))
+            args = (str(message),) if message_id == "editor.save.validation" else ()
+            self.send_json(status, ui_error(code, str(message), committed=False, message_id=message_id, args=args))
 
         backup_only = False
         try:
             length = int(self.headers.get("Content-Length", "0"))
             if length <= 0 or length > 64 * 1024 * 1024:
-                raise SaveProjectError("保存内容为空或超过 64 MB")
+                raise SaveProjectError("保存内容为空或超过 64 MB", "editor.save.size")
             request = json.loads(self.rfile.read(length).decode("utf-8"))
             if not isinstance(request, dict) or type(request.get("backupOnly", False)) is not bool:
-                raise SaveProjectError("工程保存请求格式不正确")
+                raise SaveProjectError("工程保存请求格式不正确", "editor.save.format")
             backup_only = request.get("backupOnly") is True
             filename = request.get("filename")
             if filename is not None and not isinstance(filename, str):
-                raise SaveProjectError("文件名格式不正确")
+                raise SaveProjectError("文件名格式不正确", "editor.save.filename")
             create_new = request.get("createNew") is True
             if "draftSaveTicket" in request:
                 try:
@@ -4501,7 +4508,7 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
                 except PermissionError as error:
                     return reject(HTTPStatus.FORBIDDEN, "invalid_token", error)
             if create_new and not filename:
-                raise SaveProjectError("另存为需要新的文件名")
+                raise SaveProjectError("另存为需要新的文件名", "editor.save.name")
             binding_result = {}
             self.editor_server.save_project(
                 request.get("project"), filename,
