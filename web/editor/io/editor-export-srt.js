@@ -164,11 +164,11 @@ export function initMaweExportSrt() {
   const colors = usedSubtitleColors();
   const removed = gapRemoved ? MaweGapRemoveData.getRemovedGapRanges() : [];
   if (!colors.length) {
-    MaweHint.flashHint('没有可导出的彩色字幕', 'invalid');
+    MaweHint.flashHint(MAWE_I18N.t('ui.there.are.no.color.coded.subtitles.to.export'), 'invalid');
     return;
   }
   if (gapRemoved && !removed.length) {
-    MaweHint.flashHint('没有已移除的静音空隙；请先在「静音空隙」中扫描', 'invalid');
+    MaweHint.flashHint(MAWE_I18N.t('ui.no.silent.gaps.removed.yet.open.silent.gaps.and'), 'invalid');
     return;
   }
   const { segments, overlaySet, overlaySegments } = cleanupMergedExportSegments({ includeTextCuts: gapRemoved });
@@ -228,7 +228,7 @@ export function initMaweExportSrt() {
   function gapRemovedExportContext() {
     const removed = MaweGapRemoveData.getRemovedGapRanges();
     if (!removed.length) {
-      MaweHint.flashHint('没有已移除的静音空隙；请先在「静音空隙」中扫描', 'invalid');
+      MaweHint.flashHint(MAWE_I18N.t('ui.no.silent.gaps.removed.yet.open.silent.gaps.and'), 'invalid');
       return null;
     }
     const waveform = MaweCoreState.waveformEditor;
@@ -252,12 +252,12 @@ export function initMaweExportSrt() {
     const durationMs = selectedTrackDurationMs || (Number.isFinite(mediaDuration) && mediaDuration > 0
       ? Math.round(mediaDuration * 1000) : 0) || waveform?.sourceDurationMs || 0;
     if (!durationMs) {
-      MaweHint.flashHint('媒体时长尚不可用；请先导入媒体再导出', 'invalid');
+      MaweHint.flashHint(MAWE_I18N.t('ui.media.duration.is.unavailable.import.media.before.exporting'), 'invalid');
       return null;
     }
     const intervals = AsrEditorUtils.buildGapRemovedIntervals(durationMs, removed);
     if (!intervals.length) {
-      MaweHint.flashHint('移除静音空隙后没有剩余媒体，无法导出', 'warning');
+      MaweHint.flashHint(MAWE_I18N.t('ui.removing.silence.would.leave.no.media.to.export'), 'warning');
       return null;
     }
     return { durationMs, intervals, removed };
@@ -298,7 +298,7 @@ export function initMaweExportSrt() {
     if (!context) return null;
     const media = gapRemovedMediaReference();
     if (!media) {
-      MaweHint.flashHint('无法获得媒体文件名；请先导入媒体再导出 FFconcat', 'invalid');
+      MaweHint.flashHint(MAWE_I18N.t('ui.the.media.filename.is.unavailable.import.media.before.exporting'), 'invalid');
       return null;
     }
     return AsrEditorUtils.buildFfconcat(media, context.intervals);
@@ -470,7 +470,7 @@ export function initMaweExportSrt() {
   AsrEditorUtils.TrackPolicy.assertExportable(MaweBoot.DATA);
   const removed = MaweGapRemoveData.getRemovedGapRanges();
   if (!removed.length) {
-    MaweHint.flashHint('没有已移除的静音空隙；请先在「静音空隙」中扫描', 'invalid');
+    MaweHint.flashHint(MAWE_I18N.t('ui.no.silent.gaps.removed.yet.open.silent.gaps.and'), 'invalid');
     return null;
   }
   const { segments, overlaySet, overlaySegments } = cleanupMergedExportSegments({ includeTextCuts: true });
@@ -499,7 +499,7 @@ export function initMaweExportSrt() {
   AsrEditorUtils.TrackPolicy.assertExportable(MaweBoot.DATA, 'all');
   const removed = MaweGapRemoveData.getRemovedGapRanges();
   if (!removed.length) {
-    MaweHint.flashHint('没有已移除的静音空隙；请先在「静音空隙」中扫描', 'invalid');
+    MaweHint.flashHint(MAWE_I18N.t('ui.no.silent.gaps.removed.yet.open.silent.gaps.and'), 'invalid');
     return null;
   }
   const mapping = AsrGapRemoveCore.createGapTimeMapping(removed);

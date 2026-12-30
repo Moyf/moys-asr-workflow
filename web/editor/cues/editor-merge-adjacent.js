@@ -1,3 +1,4 @@
+import { MAWE_I18N } from '../../shared/editor-i18n.js';
 import { MaweAi } from '../ai/editor-wiring-ai.js';
 import { MaweBoot } from '../boot/editor-boot.js';
 import { MaweCoreState } from '../state/editor-core-state.js';
@@ -50,7 +51,7 @@ export function mergeAdjacentSubtitle(direction, target = getCurrentCuePanelTarg
   }
   const neighbor = index + direction;
   if (!segments[index] || !segments[neighbor]) {
-    MaweHint.flashHint(direction < 0 ? '前面没有可粘合的字幕' : '后面没有可粘合的字幕', 'warning');
+    MaweHint.flashHint(direction < 0 ? MAWE_I18N.t('ui.palette.no.previous') : MAWE_I18N.t('ui.palette.no.next'), 'warning');
     return false;
   }
   const indices = direction < 0 ? [neighbor, index] : [index, neighbor];

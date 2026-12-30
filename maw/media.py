@@ -601,7 +601,7 @@ def _classify_existing(
             message=f"不支持的媒体格式：{path.suffix or '无扩展名'}",
         )
     status = MediaStatus.CONVERSION_NEEDED if suffix in CONVERSION_EXTENSIONS else MediaStatus.SUCCESS
-    message = "flv 无法预览，将会自动转换成 mp4 格式" if status is MediaStatus.CONVERSION_NEEDED else ""
+    message = "FLV 文件无法预览，将自动转为 MP4 格式。" if status is MediaStatus.CONVERSION_NEEDED else ""
     return MediaResolution(
         status,
         project_path,

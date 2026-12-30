@@ -1,0 +1,12 @@
+{
+  "skills": {
+    "better-microcopy": {
+      "commit": "f9b2acd00367720aee73ebc77cc2619f1fd75f0e",
+      "computedHash": "dd0266779def85be39507544fd7849790219e6755e0eb95807f96308a570985c",
+      "skillPath": "skills/better-microcopy/SKILL.md",
+      "source": "rileycx/better-microcopy",
+      "sourceType": "github"
+    }
+  },
+  "version": 2
+}

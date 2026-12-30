@@ -1,3 +1,4 @@
+import { MAWE_I18N } from '../../../shared/editor-i18n.js';
 // gap-drag: waveform class methods with explicit dependencies.
 import { AsrEditorUtils } from '../../../shared/editor-utils.js';
 import { AsrGapRemoveCore } from '../../../shared/gap-remove-core.js';
@@ -160,7 +161,7 @@ export function createWaveformModule(dependencies) {
           if (target.removed === false) preview.classList.add('restored');
           const label = document.createElement('span');
           label.className = 'waveform-gap-label';
-          label.textContent = drag.mode === 'copy' ? '复制' : '移动';
+          label.textContent = drag.mode === 'copy' ? MAWE_I18N.t('ui.drag.copy') : MAWE_I18N.t('ui.drag.move');
           preview.appendChild(label);
           this.layoutGapBlock(preview, target, rowStart, rowEnd);
           row.appendChild(preview);
@@ -216,10 +217,10 @@ export function createWaveformModule(dependencies) {
       preview.className = 'waveform-gap-block waveform-gap-boundary-preview';
       preview.dataset.gapIndex = String(index);
       preview.classList.toggle('restored', gap.removed === false);
-      preview.title = '拖动中的空隙边界预览';
+      preview.title = MAWE_I18N.t('ui.preview.of.the.gap.boundary.being.dragged');
       const label = document.createElement('span');
       label.className = 'waveform-gap-label';
-      label.textContent = '边界预览';
+      label.textContent = MAWE_I18N.t('ui.boundary.preview');
       preview.appendChild(label);
       const rowStart = Number(row.dataset.startMs);
       const rowEnd = Number(row.dataset.endMs);
@@ -424,7 +425,7 @@ export function createWaveformModule(dependencies) {
           preview.classList.toggle('clipped', drag.clipToRemoved);
           if (previews.length === 0) {
             const label = document.createElement('span');
-            label.textContent = drag.removed ? '增加静音' : '恢复声音';
+            label.textContent = drag.removed ? MAWE_I18N.t('ui.drag.silence') : MAWE_I18N.t('ui.restore.audio');
             preview.appendChild(label);
           }
           const width = ((range.end - range.start) / duration) * 100;

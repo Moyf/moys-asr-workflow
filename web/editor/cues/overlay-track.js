@@ -1,3 +1,4 @@
+import { MAWE_I18N } from '../../shared/editor-i18n.js';
 import { showMergeSeparatorNotice } from './editor-merge-separator.js';
 import { captureForgeSeam, showForgeSeam } from '../ui/editor-forge.js';
 import { MaweBoot } from '../boot/editor-boot.js';
@@ -265,7 +266,7 @@ function convertOverlayCueToMain(index) {
     MaweState.selection.removeAndShift('overlay', index);
     command.commit({ cueList: true, waveform: 'full' });
 
-    MaweHint.flashHint('已转为主字幕', 'success');
+    MaweHint.flashHint(MAWE_I18N.t('ui.converted.to.main.subtitle'), 'success');
     return true;
   });
 }
@@ -383,7 +384,7 @@ function detachColorFromGroup(idx) {
     MaweSegmentOps.splitGroupsAtCutPoints(new Set([idx]), 'color', 'color_ref');
     AsrEditorUtils.assignSubtitleGroup(MaweBoot.DATA, segments, [idx], 'color', detachedColor);
     MaweColorFilter.refreshColorAssignmentUi();
-    MaweHint.flashHint('已移出颜色组', 'success');
+    MaweHint.flashHint(MAWE_I18N.t('ui.removed.from.color.group'), 'success');
     return true;
   });
 }
@@ -434,12 +435,12 @@ function mergeOverlaySegments(idxs, { detachPanel = false, onMerged = null, sour
   if (!track || !idxs?.length) return false;
   const sorted = [...new Set(idxs)].sort((a, b) => a - b);
   if (sorted.length < 2) {
-    MaweHint.flashHint('请选择至少两个叠加字幕块！', 'invalid');
+    MaweHint.flashHint(MAWE_I18N.t('ui.select.at.least.two.overlay.subtitle.blocks'), 'invalid');
     return false;
   }
   for (let i = 1; i < sorted.length; i++) {
     if (sorted[i] !== sorted[i - 1] + 1) {
-      MaweHint.flashHint('选中的叠加字幕必须连续', 'invalid');
+      MaweHint.flashHint(MAWE_I18N.t('ui.the.selected.overlay.subtitles.must.be.contiguous'), 'invalid');
       return false;
     }
   }
@@ -447,7 +448,7 @@ function mergeOverlaySegments(idxs, { detachPanel = false, onMerged = null, sour
   if (segments.length !== sorted.length) return false;
   const forgeSeam = captureForgeSeam('overlay', sorted, track.segments, sourceIndex);
   if (!AsrEditorUtils.canMergeSpeakerSegments(segments)) {
-    MaweHint.flashHint('不同说话人的字幕不能合并，请先统一归属', 'invalid');
+    MaweHint.flashHint(MAWE_I18N.t('ui.subtitles.with.different.speakers.cannot.be.merged.assign.them'), 'invalid');
     return false;
   }
   if (detachPanel) commitCuePanelEdit();
@@ -534,18 +535,18 @@ function addOverlayRangeFromWaveform(requestedStart, requestedEnd, clickX, click
   if (initialText !== null && (typeof initialText !== 'string' || !initialText.trim())) return;
   let overlay = getOverlayTrack() || { segments: [] };
   if (!Array.isArray(overlay.segments)) {
-    MaweHint.flashHint('当前没有可用的叠加字幕轨', 'invalid');
+    MaweHint.flashHint(MAWE_I18N.t('ui.no.overlay.subtitle.track.is.available'), 'invalid');
     return;
   }
   const duration = MaweCoreState.waveformEditor?.durationMs || (Number.isFinite(MaweCoreState.player.duration) ? MaweCoreState.player.duration * 1000 : 0);
-  if (!duration) { MaweHint.flashHint('媒体时长尚未加载', 'invalid'); return; }
+  if (!duration) { MaweHint.flashHint(MAWE_I18N.t('ui.media.duration.has.not.loaded.yet'), 'invalid'); return; }
   requestedStart = MaweTimeline.timelineFrameAlignedMilliseconds(requestedStart);
   requestedEnd = MaweTimeline.timelineFrameAlignedMilliseconds(requestedEnd);
   const start = Math.min(requestedStart, requestedEnd);
   const end = Math.max(requestedStart, requestedEnd);
   if (!Number.isFinite(start) || !Number.isFinite(end)) return;
   if (overlay.segments.some((segment) => start < Number(segment?.end) && end > Number(segment?.start))) {
-    MaweHint.flashHint('拖动范围包含已有叠加字幕，无法新增叠加字幕', 'warning');
+    MaweHint.flashHint(MAWE_I18N.t('ui.the.dragged.range.contains.an.existing.overlay.subtitle.cannot'), 'warning');
     return;
   }
   const insertAt = overlay.segments.findIndex((segment) => Number(segment.start) > start);
@@ -554,7 +555,7 @@ function addOverlayRangeFromWaveform(requestedStart, requestedEnd, clickX, click
   const nextStart = index < overlay.segments.length ? Number(overlay.segments[index].start) : duration;
   const { safeStart, safeEnd } = waveformCreationRange(start, end, previousEnd, nextStart, duration);
   if (safeEnd - safeStart < 100) {
-    MaweHint.flashHint('该空白区域不足 100ms，无法新增叠加字幕', 'warning');
+    MaweHint.flashHint(MAWE_I18N.t('ui.the.blank.range.is.shorter.than.100.ms.cannot.2'), 'warning');
     return;
   }
   commitCuePanelEdit();
@@ -600,14 +601,14 @@ function addOverlayRangeFromWaveform(requestedStart, requestedEnd, clickX, click
 function addOverlayAtWaveformTime(timeMs, clickX, clickY) {
   let overlay = getOverlayTrack() || { segments: [] };
   if (!Array.isArray(overlay.segments)) {
-    MaweHint.flashHint('当前没有可用的叠加字幕轨', 'invalid');
+    MaweHint.flashHint(MAWE_I18N.t('ui.no.overlay.subtitle.track.is.available'), 'invalid');
     return;
   }
   const duration = MaweCoreState.waveformEditor?.durationMs || (Number.isFinite(MaweCoreState.player.duration) ? MaweCoreState.player.duration * 1000 : 0);
-  if (!duration) { MaweHint.flashHint('媒体时长尚未加载', 'invalid'); return; }
+  if (!duration) { MaweHint.flashHint(MAWE_I18N.t('ui.media.duration.has.not.loaded.yet'), 'invalid'); return; }
   timeMs = MaweTimeline.timelineFrameAlignedMilliseconds(timeMs);
   if (MaweContextMenus.findWaveformCueAtTime(timeMs, overlay.segments) >= 0) {
-    MaweHint.flashHint('当前位置已有叠加字幕', 'invalid');
+    MaweHint.flashHint(MAWE_I18N.t('ui.an.overlay.subtitle.already.exists.at.this.position'), 'invalid');
     return;
   }
   const insertAt = overlay.segments.findIndex((segment) => Number(segment.start) > timeMs);
@@ -616,14 +617,14 @@ function addOverlayAtWaveformTime(timeMs, clickX, clickY) {
   const nextStart = index < overlay.segments.length ? Number(overlay.segments[index].start) : duration;
   const gap = nextStart - previousEnd;
   if (gap < 100) {
-    MaweHint.flashHint('这里没有足够的空白区域', 'warning');
+    MaweHint.flashHint(MAWE_I18N.t('ui.there.is.not.enough.blank.space.here'), 'warning');
     return;
   }
   const start = Math.max(previousEnd, Math.min(Math.round(timeMs / 10) * 10, nextStart - 100));
   const end = Math.min(nextStart, start + 1000);
   const adjustedStart = end - start >= 100 ? start : Math.max(previousEnd, nextStart - 1000);
   if (end - adjustedStart < 100) {
-    MaweHint.flashHint('这里没有足够的空白区域', 'warning');
+    MaweHint.flashHint(MAWE_I18N.t('ui.there.is.not.enough.blank.space.here'), 'warning');
     return;
   }
   addOverlayRangeFromWaveform(adjustedStart, end, clickX, clickY);

@@ -414,10 +414,15 @@ class WaveformExtractionTests(CompactContainerAssertions, unittest.TestCase):
 
 
 class EditorAssetTests(CompactContainerAssertions, unittest.TestCase):
+    @staticmethod
+    def _without_locale_keys(markup: str) -> str:
+        # These layout contracts compare adjacent tags and fallback labels.
+        return re.sub(r' data-i18n(?:-title|-placeholder|-aria-label)?="[a-zA-Z0-9._ -]+"', '', markup)
+
     def test_reapeaks_waveform_is_the_default_shape_source(self) -> None:
         settings = (ROOT / "web" / "editor/state/editor-settings.js").read_text(encoding="utf-8")
         waveform_init = (ROOT / "web" / "editor/media/editor-waveform-init.js").read_text(encoding="utf-8")
-        template = (ROOT / "web" / "editor-template.html").read_text(encoding="utf-8")
+        template = self._without_locale_keys((ROOT / "web" / "editor-template.html").read_text(encoding="utf-8"))
         waveform = editor_source_text()
         self.assertIn("waveShapeSource: 'reapeaks'", settings)
         self.assertIn("getWaveShapeSource: () => MaweSettings.EDITOR_SETTINGS.waveShapeSource", waveform_init)
@@ -448,7 +453,7 @@ class EditorAssetTests(CompactContainerAssertions, unittest.TestCase):
         self.assertIn("请使用 MAW GUI 预生成波形", page)
 
     def test_blank_editor_inlines_modular_assets(self) -> None:
-        page = edit.render_empty_editor_page()
+        page = self._without_locale_keys(edit.render_empty_editor_page())
         # Historical JavaScript source-shape checks stay at the source layer.
         source = editor_source_text()
         self.assertIn(edit.build_editor_scripts().splitlines()[0], page)
@@ -974,7 +979,7 @@ class EditorAssetTests(CompactContainerAssertions, unittest.TestCase):
         self.assertIn('波形外观调整', page)
         self.assertIn('微调字幕', page)
         self.assertIn('空隙操作', page)
-        self.assertIn('id="text-process-btn" title="对字幕进行查找替换、修剪空白、前后添加字符等操作">字幕处理</button>', page)
+        self.assertIn('id="text-process-btn" title="查找替换、修剪空白、在字幕前后添加字符等">字幕处理</button>', page)
         self.assertIn('纯文本编辑', page)
         self.assertIn('文本处理', page)
         self.assertIn('处理范围', page)
@@ -1003,7 +1008,7 @@ class EditorAssetTests(CompactContainerAssertions, unittest.TestCase):
             page,
         )
         self.assertIn('右侧显示可禁用数量', page)
-        self.assertIn('点击「进一步收缩空隙」在现有结果上继续收缩', page)
+        self.assertIn('「进一步收缩空隙」基于现有结果收缩', page)
         self.assertIn('仅在拖动边界模式生效', page)
         self.assertIn('仅在中键拖动模式生效', page)
         self.assertIn(
@@ -1308,8 +1313,8 @@ class EditorAssetTests(CompactContainerAssertions, unittest.TestCase):
         self.assertIn('accept=".json,.mosp,application/json"', page)
         self.assertNotIn('id="open-project-file" accept=".json,.mosp,application/json" multiple', page)
         self.assertNotIn("confirm('是否同时选择该工程关联的媒体文件？", page)
-        self.assertIn("flashHint('请先导入媒体，然后才能预览', 'invalid');", source)
-        self.assertIn("flashHint('保存成功！', 'success');", source)
+        self.assertIn("flashHint(MAWE_I18N.t('ui.import.media.before.previewing'), 'invalid');", source)
+        self.assertIn("flashHint(MAWE_I18N.t('ui.saved'), 'success');", source)
         self.assertIn("当前服务器未绑定工程；请先导出 .mosp，再重新打开该文件", page)
         self.assertIn('event.composedPath?.().includes(MaweCoreState.player)', source)
         self.assertIn('function isTextEditingTarget(event)', source)

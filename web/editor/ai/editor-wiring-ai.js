@@ -71,7 +71,7 @@ export function initMaweAiWiring() {
   function wireSettingsControls() {
     wireAiProfiles();
     document.addEventListener('mawe:ai-preference-error', () => {
-      MaweHint.flashHint(MAWE_I18N.translateText('AI 开关仅在本次生效，未能保存到本机。'), 'warning');
+      MaweHint.flashHint(MAWE_I18N.t('ui.ai.jev.prefs'), 'warning');
     });
     const refreshJev = wireJevSettings(jev => MaweAiSettings.saveSettings({ jev }));
     const saving = () => element('ai-settings-save')?.matches(':disabled');
@@ -93,7 +93,7 @@ export function initMaweAiWiring() {
       toggle.checked = MaweSettings.EDITOR_SETTINGS.aiEnabled === true;
       toggle.addEventListener('change', () => {
         MaweAiSettings.savePreference('aiEnabled', toggle.checked);
-        MaweHint.flashHint(MAWE_I18N.translateText(toggle.checked ? '已启用内置 AI 功能' : '已关闭内置 AI 功能；外部访问需另行撤销授权'), 'success');
+        MaweHint.flashHint((toggle.checked ? MAWE_I18N.t('ui.built.in.ai.features.enabled') : MAWE_I18N.t('ui.built.in.ai.features.disabled.revoke.authorization.separately.to.stop')), 'success');
       });
     }
 

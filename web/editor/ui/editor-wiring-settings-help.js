@@ -46,7 +46,7 @@ export function initMaweSettingsHelpWiring() {
     results.id = input.id + '-results';
     results.hidden = true;
     results.setAttribute('role', 'region');
-    results.setAttribute('aria-label', MAWE_I18N.translateText('设置搜索结果'));
+    results.setAttribute('aria-label', MAWE_I18N.t('ui.settings.search.results'));
     input.setAttribute('aria-controls', results.id);
     nav.append(results);
     return { input, nav, results };
@@ -172,7 +172,7 @@ export function initMaweSettingsHelpWiring() {
     const status = document.createElement('p');
     status.className = 'settings-search-status';
     status.setAttribute('role', 'status');
-    status.textContent = MAWE_I18N.translateText(matches.length ? '选择结果以跳转' : '未找到匹配的设置');
+    status.textContent = (matches.length ? MAWE_I18N.t('ui.select.a.result.to.navigate') : MAWE_I18N.t('ui.no.matching.settings'));
     results.append(status);
     matches.forEach((match) => {
       const button = document.createElement('button');
@@ -232,7 +232,7 @@ export function initMaweSettingsHelpWiring() {
   }
   document.addEventListener('mawe:languagechange', () => {
     states.forEach((state) => {
-      state.results.setAttribute('aria-label', MAWE_I18N.translateText('设置搜索结果'));
+      state.results.setAttribute('aria-label', MAWE_I18N.t('ui.settings.search.results'));
       applySettingsSearch(state);
     });
   });

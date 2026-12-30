@@ -20,9 +20,9 @@ export function offerTerms(rows, accept, owner = null) {
   if (owner) owner.terms = dialog;
   dialog.id = 'ai-unify-dialog';
   dialog.className = 'modal';
-  dialog.setAttribute('aria-label', tr('专名统一'));
+  dialog.setAttribute('aria-label', MAWE_I18N.t('ui.ai.lab.unify'));
   const heading = document.createElement('h3');
-  heading.textContent = tr('专名统一');
+  heading.textContent = MAWE_I18N.t('ui.ai.lab.unify');
   const status = document.createElement('p');
   status.className = 'modal-desc';
   status.setAttribute('role', 'status');
@@ -39,7 +39,7 @@ export function offerTerms(rows, accept, owner = null) {
   };
   const from = input('当前写法'), to = input('统一为');
   const choices = document.createElement('select');
-  choices.setAttribute('aria-label', tr('候选词对'));
+  choices.setAttribute('aria-label', MAWE_I18N.t('ui.ai.lab.term.pairs'));
   const pairs = [];
   function add(items) {
     for (const pair of items) {
@@ -59,8 +59,8 @@ export function offerTerms(rows, accept, owner = null) {
     const edits = error ? [] : termEdits(rows, rule);
     confirm.disabled = !edits.length;
     save.disabled = Boolean(error);
-    status.textContent = error ? tr(error === 'number_change' ? '不能统一数字或单位。' : '请填写两种不同的短词，至少两个字符。')
-      : tr('将修改当前草稿') + ' · ' + edits.length + ' / ' + rows.length;
+    status.textContent = error ? (error === 'number_change' ? MAWE_I18N.t('ui.ai.lab.term.number') : MAWE_I18N.t('ui.ai.lab.term.short'))
+      : MAWE_I18N.t('ui.ai.lab.term.preview') + ' · ' + edits.length + ' / ' + rows.length;
     preview.replaceChildren();
     for (const change of edits) {
       const line = document.createElement('p');
@@ -84,7 +84,7 @@ export function offerTerms(rows, accept, owner = null) {
     try {
       const result = await aiLibrary('save_review_term', pair());
       add(result.terms);
-      status.textContent = tr('已保存到本机，与启动器共用。');
+      status.textContent = MAWE_I18N.t('ui.ai.lab.term.saved');
     } catch (error) { status.textContent = error.message; }
   });
   const load = control('读取本机词库', async () => {
@@ -92,7 +92,7 @@ export function offerTerms(rows, accept, owner = null) {
       const { terms } = await aiLibrary('list_review_terms');
       add(terms);
       if (!from.value) applyPair();
-      status.textContent = tr('本机可用词对') + ' · ' + terms.length;
+      status.textContent = MAWE_I18N.t('ui.ai.lab.term.available') + ' · ' + terms.length;
     } catch (error) { status.textContent = error.message; }
   });
   const confirm = control('更新草稿', () => {
@@ -107,7 +107,7 @@ export function offerTerms(rows, accept, owner = null) {
   actions.append(control('取消', () => dialog.close()), confirm);
   const note = document.createElement('p');
   note.className = 'modal-hint';
-  note.textContent = tr('只修改可编辑的建议，逐条核对后再应用。词库仅保存在本机。');
+  note.textContent = MAWE_I18N.t('ui.ai.lab.term.note');
   const library = document.createElement('div');
   library.className = 'ai-term-library';
   library.append(load, save);
@@ -157,7 +157,7 @@ export const reviewTools = {
       }
       const count = view.riskOnly ? rows.filter(row => view.riskIds.has(row.id)).length : risky.size;
       filter.hidden = !count && !view.riskOnly;
-      filter.textContent = tr(view.riskOnly ? '显示全部' : '只看风险') + ' · ' + count;
+      filter.textContent = (view.riskOnly ? MAWE_I18N.t('ui.show.all') : MAWE_I18N.t('ui.ai.lab.risk.only')) + ' · ' + count;
       group.hidden = Boolean(filter.hidden && term.hidden);
     };
     update(null);

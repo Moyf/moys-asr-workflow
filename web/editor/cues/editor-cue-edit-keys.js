@@ -1,3 +1,4 @@
+import { MAWE_I18N } from '../../shared/editor-i18n.js';
 import { AsrEditorUtils } from '../../shared/editor-utils.js';
 import { MaweHint } from '../ui/editor-hint.js';
 import { MaweShortcuts } from './editor-shortcuts.js';
@@ -63,7 +64,7 @@ function cueFormatPreservesContent(text, next) {
 }
 
 function rejectCueFormatEdit() {
-  MaweHint?.flashHint('此处切换格式会改变字幕正文或特效，已保留原文', 'invalid');
+  MaweHint?.flashHint(MAWE_I18N.t('ui.changing.formatting.here.would.alter.the.subtitle.text.or.effects'), 'invalid');
   return null;
 }
 

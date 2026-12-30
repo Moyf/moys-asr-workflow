@@ -84,16 +84,16 @@ function collectMainMergeSources(sorted) {
 
 function speakerMergeConflict(sources) {
   if (!AsrEditorUtils.canMergeSpeakerSegments(sources.segs)) {
-    return '不同说话人的字幕不能合并，请先统一归属';
+    return MAWE_I18N.t('ui.subtitles.with.different.speakers.cannot.be.merged.assign.them');
   }
   if (sources.crossesRetainedSecondary) {
-    return '副字幕候选之间存在未参与合并的字幕，请调整选择或绑定后再合并';
+    return MAWE_I18N.t('ui.secondary.merge.candidates.have.a.retained.subtitle.between.them');
   }
   return null;
 }
 
 function showSpeakerMergeConflict(message) {
-  MaweHint.flashHint(MAWE_I18N?.translateText?.(message) || message, 'invalid');
+  MaweHint.flashHint(message, 'invalid');
 }
 
 function firstGroupSpeakerMergeConflict(groups) {
@@ -186,7 +186,7 @@ function planMerge(sorted, sources, syncImpact, separator, manual = false) {
 function previewMerge(sorted, notify = false, separator = undefined) {
   if (sorted.length < 2 || sorted.some((index, i) => index !== sorted[0] + i
       || !AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments[index])) {
-    if (notify) MaweHint.flashHint('选中的字幕必须连续', 'invalid');
+    if (notify) MaweHint.flashHint(MAWE_I18N.t('ui.the.selected.subtitles.must.be.contiguous'), 'invalid');
     return null;
   }
   const sources = collectMainMergeSources(sorted);
@@ -279,7 +279,7 @@ function notifySmartMerge(record, index, result, direct, impactText, speakerText
   const text = merged.text;
   const tr = value => MAWE_I18N?.translateText?.(value) || value;
   const title = direct ? 'AI 智能合并（空格分隔）' : 'AI 智能合并（直接合并）';
-  const undoLabel = tr('撤销添加的空格');
+  const undoLabel = MAWE_I18N.t('ui.ai.jev.undo.space');
   const undoAction = direct && MaweHistory.issueToastUndo(record, () => {
     const cue = AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments[index];
     const offset = firstJunctionOffset - 1;
@@ -345,13 +345,13 @@ function applyMergeSpacing(local, join, direct) {
 }
 
 export function mergeSegments(idxs, onMerged = null, sourceIndex = null, review = null) {
-  if (idxs.length < 2) { MaweHint.flashHint('请选择至少两个同轨道字幕块！', 'invalid'); return; }
+  if (idxs.length < 2) { MaweHint.flashHint(MAWE_I18N.t('ui.select.at.least.two.subtitle.blocks.on.the.same'), 'invalid'); return; }
   const sorted = [...new Set(idxs)].sort((a, b) => a - b);
-  if (sorted.length < 2) { MaweHint.flashHint('请选择至少两个同轨道字幕块！', 'invalid'); return; }
+  if (sorted.length < 2) { MaweHint.flashHint(MAWE_I18N.t('ui.select.at.least.two.subtitle.blocks.on.the.same'), 'invalid'); return; }
   // 确保连续
   for (let i = 1; i < sorted.length; i++) {
     if (sorted[i] !== sorted[i - 1] + 1) {
-      MaweHint.flashHint('选中的字幕必须连续', 'invalid');
+      MaweHint.flashHint(MAWE_I18N.t('ui.the.selected.subtitles.must.be.contiguous'), 'invalid');
       return;
     }
   }
@@ -374,7 +374,7 @@ export function mergeSegments(idxs, onMerged = null, sourceIndex = null, review 
       result.merged.text = review.text;
       const timing = AsrEditorUtils.planWordTimingTextSync(result.merged, previous);
       if (timing?.items) result.merged.items = timing.items;
-      if (timing?.warn) MaweHint.flashHint('合并字幕的字词时间码文字未随文本更新，请按需检查', 'warning');
+      if (timing?.warn) MaweHint.flashHint(MAWE_I18N.t('ui.word.timing.text.on.the.merged.cue.was.not'), 'warning');
     }
     const committed = command.commit({ cueList: true, cueListAnchor });
     // 合并完成后选中合并结果，方便继续对这句新字幕操作
@@ -409,12 +409,12 @@ export function mergeExtensionSegments(idxs, track = MaweMultiSubtitleCore.getAc
   if (!track || !idxs?.length) return false;
   const sorted = [...new Set(idxs)].sort((a, b) => a - b);
   if (sorted.length < 2) {
-    MaweHint.flashHint('请选择至少两个副字幕块！', 'invalid');
+    MaweHint.flashHint(MAWE_I18N.t('ui.select.at.least.two.secondary.subtitle.blocks'), 'invalid');
     return false;
   }
   for (let i = 1; i < sorted.length; i++) {
     if (sorted[i] !== sorted[i - 1] + 1) {
-      MaweHint.flashHint('选中的副字幕必须连续', 'invalid');
+      MaweHint.flashHint(MAWE_I18N.t('ui.the.selected.secondary.subtitles.must.be.contiguous'), 'invalid');
       return false;
     }
   }
@@ -422,7 +422,7 @@ export function mergeExtensionSegments(idxs, track = MaweMultiSubtitleCore.getAc
   if (segments.length !== sorted.length) return false;
   const forgeSeam = captureForgeSeam('extension', sorted, track.segments, sourceIndex);
   if (!AsrEditorUtils.canMergeSpeakerSegments(segments)) {
-    showSpeakerMergeConflict('不同说话人的字幕不能合并，请先统一归属');
+    showSpeakerMergeConflict(MAWE_I18N.t('ui.subtitles.with.different.speakers.cannot.be.merged.assign.them'));
     return false;
   }
   const sourceEl = MaweCoreState.container.querySelector(`.cue[data-ext-idx="${sorted[0]}"]`);
@@ -658,12 +658,12 @@ export function applySubtitleTimeOffset(indices, rawOffset) {
 export function extendSubtitleRanges() {
   const forwardMs = parseSubtitleExtendMs(MaweDom.subtitleExtendForwardInput);
   if (forwardMs === null) {
-    MaweHint.flashHint('向前延长时长必须是大于等于 0 的数字', 'invalid');
+    MaweHint.flashHint(MAWE_I18N.t('ui.the.earlier.extension.duration.must.be.a.number.greater'), 'invalid');
     return;
   }
   const backwardMs = parseSubtitleExtendMs(MaweDom.subtitleExtendBackwardInput);
   if (backwardMs === null) {
-    MaweHint.flashHint('向后延长时长必须是大于等于 0 的数字', 'invalid');
+    MaweHint.flashHint(MAWE_I18N.t('ui.the.later.extension.duration.must.be.a.number.greater'), 'invalid');
     return;
   }
 
@@ -746,7 +746,7 @@ export function autoMergeSegments() {
   syncAutoMergePanelInputs(options);
   const plan = AsrEditorUtils.planAutoMerge(AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments, options);
   if (!plan.snaps.length && !plan.groups.length) {
-    MaweHint.flashHint('没有需要拼合的间隔或过短字幕', 'invalid');
+    MaweHint.flashHint(MAWE_I18N.t('ui.no.intervals.or.short.subtitles.to.join'), 'invalid');
     return;
   }
   const conflict = firstGroupSpeakerMergeConflict(plan.groups);
@@ -872,7 +872,7 @@ export function deleteSegments(idxs, extensionSelection = null, overlaySelection
     .sort((a, b) => a - b);
   if (!sorted.length) return;
   if (sorted.length === AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments.length) {
-    MaweHint.flashHint('不能删除全部字幕', 'warning');
+    MaweHint.flashHint(MAWE_I18N.t('ui.you.cannot.delete.every.subtitle'), 'warning');
     return;
   }
   commitCuePanelEdit();

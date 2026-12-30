@@ -196,10 +196,8 @@ function dynamicExportCanvasSize(select, widthInput, heightInput, max = DYNAMIC_
   const height = Number(heightInput?.value);
   if (!Number.isInteger(width) || width < min || width > max
     || !Number.isInteger(height) || height < min || height > max) {
-    throw new Error(MaweProjectSave.translatedEditorText(
-      max === 8192 && min === 1 ? '自定义图片尺寸需要 1–8192 之间的整数宽高'
-        : max === 8192 ? '自定义图片尺寸需要 16–8192 之间的整数宽高' : '自定义合成尺寸需要 16–7680 之间的整数宽高',
-    ));
+    throw new Error((max === 8192 && min === 1 ? MAWE_I18N.t('ui.custom.image.width.and.height.must.be.integers.from')
+        : max === 8192 ? MAWE_I18N.t('ui.custom.image.size.needs.integer.width.and.height.between') : MAWE_I18N.t('ui.custom.canvas.size.needs.integer.width.and.height.between')));
   }
   return { width, height };
 }
@@ -639,7 +637,7 @@ document.getElementById('download-gap-removed-video')?.addEventListener('click',
       && currentAudioTrack() === selectedAudioTrack))
     && (config.gapRemovedMediaKind === 'audio') === isAudio && config.gapRemovedVideoExportUrl === exportUrl
     && config.requestToken === requestToken && MaweProjectLoad?.projectBindingEpoch === projectBindingEpoch;
-  MaweHint.flashHint(tr(isAudio ? '按保留区域精确裁切音频，导出为 WAV。' : '按保留区域重组视频；切点可能受关键帧影响。'), 'info');
+  MaweHint.flashHint((isAudio ? MAWE_I18N.t('ui.cut.the.kept.audio.intervals.precisely.and.export.as') : MAWE_I18N.t('ui.reconstruct.the.kept.video.intervals.cuts.may.be.affected')), 'info');
 
   let handle;
   try {
@@ -664,7 +662,7 @@ document.getElementById('download-gap-removed-video')?.addEventListener('click',
     return;
   }
   if (!handle.name.toLowerCase().endsWith(outputExtension)) {
-    MaweHint.flashHint(tr(isAudio ? '音频导出请使用 .wav 扩展名' : '保存文件扩展名需要与源视频一致'), 'warning');
+    MaweHint.flashHint((isAudio ? MAWE_I18N.t('ui.use.the.wav.extension.for.audio.export') : MAWE_I18N.t('ui.the.output.extension.must.match.the.source.video')), 'warning');
     return;
   }
 
@@ -707,7 +705,7 @@ document.getElementById('download-gap-removed-video')?.addEventListener('click',
     else progressBar.value = Math.max(0, Math.min(1, value));
   };
   const durationValue = value => typeof value === 'number' && Number.isFinite(value) && value >= 0
-    ? tr('{seconds} 秒').replace('{seconds}', (value / 1000).toFixed(3)) : tr('未知');
+    ? MAWE_I18N.t('ui.seconds.seconds').replace('{seconds}', (value / 1000).toFixed(3)) : MAWE_I18N.t('ui.unknown');
   const diagnosticReasons = {
     hevc_cra: '此处为 CRA 切点，暂不用于安全切割',
     h264_recovery: '此处为开放 GOP 或恢复入口，尚未确认可安全拼接',
@@ -740,7 +738,7 @@ document.getElementById('download-gap-removed-video')?.addEventListener('click',
       ['requestedRemovedMs', '计划删除'], ['actualRemovedMs', '实际可删'], ['retainedGapMs', '仍保留'],
     ]) {
       const value = removalSummary.querySelector(`[data-removal-value="${field}"]`);
-      value.textContent = timeline ? durationValue(timeline[field]) : tr(state.stage === 'preparing' ? '计算中…' : '未知');
+      value.textContent = timeline ? durationValue(timeline[field]) : (state.stage === 'preparing' ? MAWE_I18N.t('ui.calculating') : MAWE_I18N.t('ui.unknown'));
       value.setAttribute('aria-label', `${tr(label)} ${value.textContent}`);
     }
     const gaps = Array.isArray(timeline?.gaps) ? timeline.gaps.filter(gap => (
@@ -754,8 +752,8 @@ document.getElementById('download-gap-removed-video')?.addEventListener('click',
     const internal = timeline?.internalUnremovedGapCount;
     removalDetailsTitle.textContent = typeof count === 'number' && Number.isSafeInteger(count) && count >= 0
       ? (Number.isSafeInteger(internal) && internal >= 0
-        ? tr('未完全移除的空隙（{count} 段，内部 {internal} 段）').replace('{internal}', String(internal))
-        : tr('未完全移除的空隙（{count} 段）')).replace('{count}', String(count)) : tr('空隙处理详情');
+        ? MAWE_I18N.t('ui.partially.or.fully.retained.gaps.count.internal.internal').replace('{internal}', String(internal))
+        : MAWE_I18N.t('ui.partially.or.fully.retained.gaps.count')).replace('{count}', String(count)) : MAWE_I18N.t('ui.gap.handling.details');
     removalDetailsLimit.hidden = timeline?.gapDetailsTruncated !== true;
     removalGapRows = gaps;
     renderRemovalDetails();
@@ -771,21 +769,21 @@ document.getElementById('download-gap-removed-video')?.addEventListener('click',
       interval.className = 'gap-video-job-gap-range';
       const positionLabel = { leading: '开头空隙', internal: '内部空隙', trailing: '结尾空隙' }[gap.position];
       interval.textContent = (positionLabel ? `${tr(positionLabel)} · ` : '')
-        + tr('源区间：{start} — {end}').replace('{start}', durationValue(gap.sourceStartMs))
+        + MAWE_I18N.t('ui.source.interval.start.end').replace('{start}', durationValue(gap.sourceStartMs))
         .replace('{end}', durationValue(gap.sourceEndMs));
       const retained = document.createElement('div');
-      retained.textContent = tr('仍保留：{duration}').replace('{duration}', durationValue(gap.retainedGapMs));
+      retained.textContent = MAWE_I18N.t('ui.still.retained.duration').replace('{duration}', durationValue(gap.retainedGapMs));
       const reasons = document.createElement('div');
       reasons.className = 'gap-video-job-gap-reason';
       const codes = Array.isArray(gap.reasons) ? gap.reasons : [];
       reasons.textContent = [...new Set(codes.map(code => tr(diagnosticReasons[code] || '未提供具体原因')))].join('；')
-        || tr('未提供具体原因');
+        || MAWE_I18N.t('ui.no.specific.reason.was.provided');
       item.append(interval, retained, reasons);
       removalDetailsList.append(item);
     }
     if (!removalGapRows.length && !removalDetails.hidden) {
       const item = document.createElement('li');
-      item.textContent = tr('暂未提供源区间详情');
+      item.textContent = MAWE_I18N.t('ui.source.interval.details.are.not.available.yet');
       removalDetailsList.append(item);
     }
   };
@@ -793,8 +791,8 @@ document.getElementById('download-gap-removed-video')?.addEventListener('click',
     if (!panel) return;
     panel.dataset.completed = 'true';
     if (withoutOutput) panel.dataset.noOutput = 'true';
-    setProgress(tr(withoutOutput ? '未能安全移除空隙，未生成视频' : isAudio
-      ? '去空隙音频已重组并保存' : '去空隙视频已重组并保存'), withoutOutput ? null : 1);
+    setProgress((withoutOutput ? MAWE_I18N.t('ui.no.gaps.could.be.removed.safely.no.video.was') : isAudio
+      ? MAWE_I18N.t('ui.the.gap.removed.audio.was.reconstructed.and.saved') : MAWE_I18N.t('ui.the.gap.removed.video.was.reconstructed.and.saved')), withoutOutput ? null : 1);
     progressBar.hidden = withoutOutput;
     stopButton.removeEventListener('click', requestStop);
     stopButton.remove();
@@ -804,7 +802,7 @@ document.getElementById('download-gap-removed-video')?.addEventListener('click',
     if (srt !== null && srt !== undefined) {
       const saveSrt = document.createElement('button');
       saveSrt.id = 'gap-video-job-save-srt';
-      saveSrt.textContent = tr('保存匹配字幕（SRT）');
+      saveSrt.textContent = MAWE_I18N.t('ui.save.matching.subtitles.srt');
       saveSrt.addEventListener('click', async () => {
         saveSrt.disabled = true;
         try {
@@ -817,7 +815,7 @@ document.getElementById('download-gap-removed-video')?.addEventListener('click',
     }
     const close = document.createElement('button');
     close.id = 'gap-video-job-close';
-    close.textContent = tr('关闭');
+    close.textContent = MAWE_I18N.t('ui.close');
     close.addEventListener('click', () => panel.remove(), { once: true });
     actions.append(close);
     panel.append(actions);
@@ -830,7 +828,7 @@ document.getElementById('download-gap-removed-video')?.addEventListener('click',
       let deadlineTimer;
       const timeout = new Promise((_, reject) => {
         deadlineTimer = setTimeout(() => {
-          reject(new Error(tr('无法确认导出已停止，请重试')));
+          reject(new Error(MAWE_I18N.t('ui.could.not.confirm.the.export.has.stopped.please.retry')));
           controller.abort();
         }, 30000);
       });
@@ -843,13 +841,13 @@ document.getElementById('download-gap-removed-video')?.addEventListener('click',
           body: JSON.stringify({ requestToken, admissionToken: task.admissionToken }),
         });
         const state = await reply.json();
-        if (!reply.ok) throw new Error(state.error || tr('无法确认导出已停止，请重试'));
+        if (!reply.ok) throw new Error(state.error || MAWE_I18N.t('ui.could.not.confirm.the.export.has.stopped.please.retry'));
         if (state.cleanupComplete === true) return;
-        if (state.cleanupError) throw new Error(tr('导出已结束，但临时文件清理失败，请重试'));
+        if (state.cleanupError) throw new Error(MAWE_I18N.t('ui.the.export.has.ended.but.temporary.files.could.not'));
         if (state.state === 'failed') {
           throw new Error(state.cleanupError
-            ? tr('导出已结束，但临时文件清理失败，请重试')
-            : tr('无法确认导出已停止，请重试'));
+            ? MAWE_I18N.t('ui.the.export.has.ended.but.temporary.files.could.not')
+            : MAWE_I18N.t('ui.could.not.confirm.the.export.has.stopped.please.retry'));
         }
         if (['cancelled', 'completed'].includes(state.state) && state.cleanupComplete !== false) return;
         await pause();
@@ -867,7 +865,7 @@ document.getElementById('download-gap-removed-video')?.addEventListener('click',
     let deadlineTimer;
     const timeout = new Promise((_, reject) => {
       deadlineTimer = setTimeout(() => {
-        reject(new Error(tr('文件已保存，但无法确认临时文件已清理，请重试')));
+        reject(new Error(MAWE_I18N.t('ui.the.file.was.saved.but.temporary.file.cleanup.could')));
         controller.abort();
       }, 30000);
     });
@@ -878,12 +876,12 @@ document.getElementById('download-gap-removed-video')?.addEventListener('click',
             headers: { 'X-MAW-Request-Token': requestToken }, signal: controller.signal,
           });
           const state = await reply.json();
-          if (!reply.ok) throw new Error(tr('文件已保存，但无法确认临时文件已清理，请重试'));
-          if (state.cleanupError) throw new Error(tr('导出已结束，但临时文件清理失败，请重试'));
+          if (!reply.ok) throw new Error(MAWE_I18N.t('ui.the.file.was.saved.but.temporary.file.cleanup.could'));
+          if (state.cleanupError) throw new Error(MAWE_I18N.t('ui.the.export.has.ended.but.temporary.files.could.not'));
           if (state.cleanupComplete === true) return;
           // Old servers do not report disposal; retain their terminal contract.
           if (state.cleanupComplete === undefined && ['completed', 'cancelled'].includes(state.state)) return;
-          if (state.state === 'failed') throw new Error(tr('文件已保存，但无法确认临时文件已清理，请重试'));
+          if (state.state === 'failed') throw new Error(MAWE_I18N.t('ui.the.file.was.saved.but.temporary.file.cleanup.could'));
           await pause();
         }
       })(), timeout]);
@@ -950,7 +948,7 @@ document.getElementById('download-gap-removed-video')?.addEventListener('click',
           title.textContent = tr(label);
           const value = document.createElement('dd');
           value.dataset.removalValue = field;
-          value.textContent = tr('计算中…');
+          value.textContent = MAWE_I18N.t('ui.calculating');
           metric.append(title, value);
           removalSummary.append(metric);
         }
@@ -958,10 +956,10 @@ document.getElementById('download-gap-removed-video')?.addEventListener('click',
         removalDetails.id = 'gap-video-job-removal-details';
         removalDetails.hidden = true;
         removalDetailsTitle = document.createElement('summary');
-        removalDetailsTitle.textContent = tr('空隙处理详情');
+        removalDetailsTitle.textContent = MAWE_I18N.t('ui.gap.handling.details');
         removalDetailsLimit = document.createElement('div');
         removalDetailsLimit.className = 'gap-video-job-explanation';
-        removalDetailsLimit.textContent = tr('仅展示部分明细，计数包含全部空隙。');
+        removalDetailsLimit.textContent = MAWE_I18N.t('ui.only.some.details.are.shown.the.counts.include.all');
         removalDetailsLimit.hidden = true;
         removalDetailsList = document.createElement('ul');
         removalDetails.append(removalDetailsTitle, removalDetailsLimit, removalDetailsList);
@@ -969,13 +967,13 @@ document.getElementById('download-gap-removed-video')?.addEventListener('click',
         progressBar.before(removalSummary, removalDetails);
         expansionLabel = document.createElement('div');
         expansionLabel.id = 'gap-video-job-expansion';
-        expansionLabel.textContent = tr('累积偏移时长：计算中…');
+        expansionLabel.textContent = MAWE_I18N.t('ui.cumulative.expansion.calculating');
         expansionNotice = document.createElement('div');
         expansionNotice.className = 'gap-video-job-explanation';
         expansionNotice.hidden = true;
         const explanation = document.createElement('div');
         explanation.className = 'gap-video-job-explanation';
-        explanation.textContent = tr('关键帧扩展增加的保留时长；按合并后区间计算，实际文件可能有帧或音频包级差异。');
+        explanation.textContent = MAWE_I18N.t('ui.extra.retained.duration.after.merging.keyframe.expanded.intervals.the');
         progressBar.before(expansionLabel, explanation, expansionNotice);
       }
       document.body.append(panel);
@@ -1002,10 +1000,10 @@ document.getElementById('download-gap-removed-video')?.addEventListener('click',
         if (expansionLabel) {
           const expansion = state.videoTimeline?.keyframeExpansionMs;
           expansionLabel.textContent = Number.isFinite(expansion) && expansion >= 0
-            ? tr('累积偏移时长：{seconds} 秒').replace('{seconds}', (expansion / 1000).toFixed(3))
-            : tr(state.stage === 'preparing' ? '累积偏移时长：计算中…' : '累积偏移时长：不可用');
+            ? MAWE_I18N.t('ui.cumulative.expansion.seconds.seconds').replace('{seconds}', (expansion / 1000).toFixed(3))
+            : (state.stage === 'preparing' ? MAWE_I18N.t('ui.cumulative.expansion.calculating') : MAWE_I18N.t('ui.cumulative.expansion.unavailable'));
           expansionNotice.hidden = state.noOutput === true || state.videoTimeline?.noGapsRemoved !== true;
-          expansionNotice.textContent = state.noOutput === true ? '' : tr('安全关键帧扩展后未移除空隙，将保留完整媒体。');
+          expansionNotice.textContent = state.noOutput === true ? '' : MAWE_I18N.t('ui.no.gaps.remain.removable.after.expansion.to.safe.keyframes');
         }
         if (!isAudio && state.noOutput === true && state.state === 'completed') {
           videoTimeline = state.videoTimeline;
@@ -1059,7 +1057,7 @@ document.getElementById('download-gap-removed-video')?.addEventListener('click',
     }
     const contentType = (response.headers.get('Content-Type') || '').split(';', 1)[0].trim().toLowerCase();
     if (contentType !== outputMime) {
-      throw new Error(tr(isAudio ? '导出文件格式不符合预期，请重试' : '服务器返回的视频格式与源视频不一致'));
+      throw new Error((isAudio ? MAWE_I18N.t('ui.the.exported.file.format.is.unexpected.please.retry') : MAWE_I18N.t('ui.the.server.returned.a.video.format.that.differs.from')));
     }
     if (!response.body?.getReader) throw new Error(mediaText('当前浏览器不支持流式保存视频'));
     const expectedLength = Number(response.headers.get('Content-Length'));
@@ -1149,9 +1147,8 @@ MaweGapRemovedMediaExport = Object.freeze({
     const knownAudio = /\.(wav|mp3|m4a|aac|flac|ogg|opus|wma|aiff?|ape)$/i.test(mediaName);
     const audio = config?.gapRemovedMediaKind === 'audio'
       || (!config?.gapRemovedMediaKind && (knownAudio || (!knownVideo && hasPlayerSource && player?.tagName === 'AUDIO')));
-    const translate = (text) => MAWE_I18N?.translateText?.(text) || text;
-    button.textContent = translate(audio ? '重组后音频' : '重组后视频');
-    button.title = translate(audio ? '按保留区域精确裁切音频，导出为 WAV。' : '按保留区域重组视频；切点可能受关键帧影响。');
+    button.textContent = (audio ? MAWE_I18N.t('ui.reconstructed.audio') : MAWE_I18N.t('ui.reconstructed.video'));
+    button.title = (audio ? MAWE_I18N.t('ui.cut.the.kept.audio.intervals.precisely.and.export.as') : MAWE_I18N.t('ui.reconstruct.the.kept.video.intervals.cuts.may.be.affected'));
     // 烧录需要视频画面；音频工程隐藏去空隙菜单里的烧录入口。
     const burnItem = document.getElementById('download-gap-removed-burn-video');
     if (burnItem) burnItem.hidden = audio || !config?.canBurnVideoExport || !config?.burnVideoJobsUrl

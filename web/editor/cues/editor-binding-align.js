@@ -60,7 +60,7 @@ export function selectCueByClick(idx) {
       (segment) => segment.id === pending.extensionId,
     ) ?? -1;
     if (extensionIndex < 0) {
-      MaweHint.flashHint('副字幕已不存在，绑定已取消', 'warning');
+      MaweHint.flashHint(MAWE_I18N.t('ui.the.secondary.subtitle.no.longer.exists.so.its.link'), 'warning');
       return;
     }
     // selectOnly 会清空副轨选择，因此先完成主轨选择，再恢复待绑定的副轨选择。
@@ -125,9 +125,9 @@ export function beginPendingExtensionBinding(index, track = MaweMultiSubtitleCor
   MaweSelection.pendingExtensionBinding = { trackId: track.id, extensionId: extension.id };
   selectOnlyExtension(index, track);
   if (overlapping.length) {
-    MaweHint.flashHint('重叠的主字幕已有绑定，请点击主字幕后替换绑定；按 Esc 取消', 'warning');
+    MaweHint.flashHint(MAWE_I18N.t('ui.the.overlapping.main.subtitle.is.already.bound.click.a'), 'warning');
   } else {
-    MaweHint.flashHint('请点击一条主字幕完成绑定；按 Esc 或点击空白处取消');
+    MaweHint.flashHint(MAWE_I18N.t('ui.click.a.main.subtitle.to.complete.the.binding.or'));
   }
 }
 
@@ -136,7 +136,7 @@ export function beginPendingExtensionBinding(index, track = MaweMultiSubtitleCor
 export function bindSelectedSubtitlePair({ successMessage = null } = {}) {
   if (!MaweMultiSubtitleCore.multiSubtitleVisible()) return;
   if (MaweSelection.selectedIdxs.size !== 1 || MaweSelection.selectedExtensionIdxs.size !== 1) {
-    MaweHint.flashHint('请分别选中一条主字幕和一条副字幕后再绑定', 'invalid');
+    MaweHint.flashHint(MAWE_I18N.t('ui.select.one.main.subtitle.and.one.secondary.subtitle.before'), 'invalid');
     return;
   }
   const mainIndex = [...MaweSelection.selectedIdxs][0];
@@ -190,7 +190,7 @@ export function unbindSelectedSubtitlePair() {
       || ids.has(binding.target?.segment_id)
   ));
   if (!removed.length) {
-    MaweHint.flashHint('当前选中字幕没有绑定关系', 'invalid');
+    MaweHint.flashHint(MAWE_I18N.t('ui.the.selected.subtitle.has.no.link'), 'invalid');
     return;
   }
   return MaweCommands.run('解绑双语字幕', (command) => {
@@ -323,15 +323,15 @@ export function alignExtensionToMainTimeRanges(
 
   if (!targets.length) {
     if (showHint) {
-      if (skippedInvalid && !skippedUnbound) MaweHint.flashHint('主字幕时间范围无效，无法对齐', 'warning');
+      if (skippedInvalid && !skippedUnbound) MaweHint.flashHint(MAWE_I18N.t('ui.the.main.subtitle.s.time.range.is.invalid.and'), 'warning');
       else if (batch || uniqueIndices.length > 1) {
         MaweHint.flashHint(skippedUnbound
-          ? '选中的副字幕中没有可对齐的绑定关系'
-          : '选中的副字幕已经与各自主字幕时间范围一致');
+          ? MAWE_I18N.t('ui.none.of.the.selected.secondary.subtitles.has.a.binding')
+          : MAWE_I18N.t('ui.the.selected.secondary.subtitles.already.match.their.main.subtitle'));
       } else if (skippedUnbound) {
-        MaweHint.flashHint('请先绑定副字幕，才能对齐主字幕时间范围', 'invalid');
+        MaweHint.flashHint(MAWE_I18N.t('ui.link.the.secondary.subtitle.first.to.align.it.with'), 'invalid');
       } else {
-        MaweHint.flashHint('副字幕已经与主字幕时间范围一致');
+        MaweHint.flashHint(MAWE_I18N.t('ui.the.secondary.subtitle.already.matches.the.main.subtitle.range'));
       }
     }
     return false;
@@ -388,7 +388,7 @@ export function alignSelectedExtensionSubtitleRanges() {
   const track = MaweMultiSubtitleCore.getActiveExtensionTrack();
   const indices = alignmentIndices();
   if (!indices.length) {
-    MaweHint.flashHint('请先选中至少一条副字幕', 'invalid');
+    MaweHint.flashHint(MAWE_I18N.t('ui.select.at.least.one.secondary.subtitle.first'), 'invalid');
     return false;
   }
   return alignExtensionToMainTimeRanges(indices, track, {

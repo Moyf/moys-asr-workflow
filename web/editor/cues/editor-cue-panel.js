@@ -393,7 +393,7 @@ export function initMaweCuePanel() {
       ? segments[idx + 1].start
       : Math.min(MaweCoreState.waveformEditor?.cueEditLimitMs() ?? oldEnd, Number.MAX_SAFE_INTEGER);
     if (nextStart - previousEnd < minimumDurationMs) {
-      MaweHint.flashHint('相邻字幕之间不足 100ms，无法调整当前字幕', 'warning');
+      MaweHint.flashHint(MAWE_I18N.t('ui.there.is.less.than.100.ms.between.adjacent.subtitles'), 'warning');
       renderCurrentCuePanel();
       MaweCuePanelState.resetCuePanelEditState();
       return false;
@@ -401,7 +401,7 @@ export function initMaweCuePanel() {
     newStart = Math.max(previousEnd, Math.min(requestedStart, nextStart - minimumDurationMs));
     newEnd = Math.min(nextStart, newStart + Math.max(minimumDurationMs, requestedDuration));
     if (newEnd - newStart < minimumDurationMs) {
-      MaweHint.flashHint('字幕时长不能小于 100ms', 'warning');
+      MaweHint.flashHint(MAWE_I18N.t('ui.a.subtitle.must.be.at.least.100.ms.long'), 'warning');
       renderCurrentCuePanel();
       MaweCuePanelState.resetCuePanelEditState();
       return false;
@@ -447,7 +447,7 @@ export function initMaweCuePanel() {
   } else if (target.kind === 'extension') {
     if (timingChanged) {
       const blocked = MaweMultiSubtitleCore.constrainBoundExtensionPanelEdit(seg, target.track, oldStart, oldEnd);
-      if (blocked) MaweHint.flashHint('主字幕轨道已无可用空间，已限制副字幕时间', 'warning');
+      if (blocked) MaweHint.flashHint(MAWE_I18N.t('ui.the.main.track.has.no.free.space.the.secondary'), 'warning');
     }
   }
   if (target.kind === 'overlay') {
@@ -531,20 +531,20 @@ export function initMaweCuePanel() {
     const current = linked && snapshotKey(linked) === snapshotKey(entry.style);
 
     const mixed = segments.some(item => item.cue_style_id !== segment.cue_style_id);
-    const label = batch ? translate(`ASS 样式 · ${segments.length} 条` + (skipped ? `，跳过 ${skipped} 条` : '')) : translate('单句 ASS 样式');
+    const label = batch ? translate(`ASS 样式 · ${segments.length} 条` + (skipped ? `，跳过 ${skipped} 条` : '')) : MAWE_I18N.t('ui.cue.ass.style');
     document.getElementById('cue-ass-style-label').textContent = label;
     select.setAttribute('aria-label', label);
     select.disabled = !segment;
     select.replaceChildren();
-    addOption('', translate('继承轨道样式'));
+    addOption('', MAWE_I18N.t('ui.inherit.track.style'));
     if (mixed) {
-      addOption('__mixed', translate('多种样式'));
+      addOption('__mixed', MAWE_I18N.t('ui.ass.styles.mixed'));
       select.options[select.options.length - 1].disabled = true;
     } else if (entry && !current) {
-      addOption(':saved', styleLabel(entry.style) + translate(entry.library_id ? '（跟随，使用工程副本）' : '（固定）'));
+      addOption(':saved', styleLabel(entry.style) + (entry.library_id ? MAWE_I18N.t('ui.linked.using.project.copy') : MAWE_I18N.t('ui.pinned')));
     }
-    styles.forEach(style => addOption(style.id, styleLabel(style) + translate('（跟随）')));
-    if (!mixed && !batch && entry?.library_id) addOption(':pin', translate('固定此句当前样式'));
+    styles.forEach(style => addOption(style.id, styleLabel(style) + MAWE_I18N.t('ui.linked')));
+    if (!mixed && !batch && entry?.library_id) addOption(':pin', MAWE_I18N.t('ui.pin.current.style.for.this.cue'));
     select.value = mixed ? '__mixed' : current ? linked.id : entry ? ':saved' : '';
   }
 
@@ -577,9 +577,9 @@ export function initMaweCuePanel() {
     speakerField = document.createElement('label');
     speakerField.className = 'cue-panel-speaker';
     const text = document.createElement('span');
-    text.textContent = '说话人';
+    text.textContent = MAWE_I18N.t('ui.speaker');
     const select = document.createElement('select');
-    select.setAttribute('aria-label', '说话人');
+    select.setAttribute('aria-label', MAWE_I18N.t('ui.speaker'));
     select.addEventListener('change', () => {
       const current = getCurrentCuePanelTarget();
       if (!current) return;
@@ -665,7 +665,7 @@ export function initMaweCuePanel() {
     MaweDom.cuePanelTotalLength.textContent = '0';
     MaweDom.cuePanelCharsPerSecond.textContent = '0.00';
     MaweDom.cuePanelSticker.replaceChildren();
-    MaweDom.cuePanelSticker.textContent = MAWE_I18N?.translateText?.('未选择') || '未选择';
+    MaweDom.cuePanelSticker.textContent = MAWE_I18N.t('ui.not.selected');
     return;
   }
   if (document.activeElement !== MaweDom.cuePanelText || !MaweCuePanelState.cuePanelUndoPushed) MaweDom.cuePanelText.value = seg.text || '';
@@ -684,17 +684,17 @@ export function initMaweCuePanel() {
     const image = document.createElement('img');
     image.src = stickerUrl(stickerView.sticker);
     image.alt = stickerView.sticker.name || '表情包';
-    MaweDom.cuePanelSticker.title = '点击替换；右键移除';
+    MaweDom.cuePanelSticker.title = MAWE_I18N.t('ui.sticker.replace.right');
     MaweDom.cuePanelSticker.appendChild(image);
   } else if (stickerView.sticker_ref) {
     const ref = document.createElement('span');
     ref.className = 'ref';
     ref.textContent = `↑ ${stickerView.sticker_ref.name || '表情包'}`;
-    MaweDom.cuePanelSticker.title = '点击选择表情包；右键移除引用';
+    MaweDom.cuePanelSticker.title = MAWE_I18N.t('ui.sticker.choose.remove.reference');
     MaweDom.cuePanelSticker.appendChild(ref);
   } else {
-    MaweDom.cuePanelSticker.textContent = MAWE_I18N?.translateText?.('暂无表情包') || '暂无表情包';
-    MaweDom.cuePanelSticker.title = MAWE_I18N?.translateText?.('点击添加表情包') || '点击添加表情包';
+    MaweDom.cuePanelSticker.textContent = MAWE_I18N.t('ui.no.stickers.yet');
+    MaweDom.cuePanelSticker.title = MAWE_I18N.t('ui.click.to.add.a.sticker');
   }
   const segments = target.kind === 'main' ? AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments : target.track.segments;
   const previous = AsrEditorUtils.findAdjacentCueIndex(segments, idx, -1, MaweDom.hideDisabled);

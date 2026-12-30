@@ -212,7 +212,7 @@ export function initMaweCommandPalette(fileActions) {
     }
     if (showRecent) {
       const badge = document.createElement('small');
-      badge.textContent = translate('最近使用');
+      badge.textContent = MAWE_I18N.t('ui.recent');
       option.append(badge);
     }
     if (shortcut) {
@@ -299,7 +299,7 @@ export function initMaweCommandPalette(fileActions) {
       // Invoke before awaiting to preserve native picker/fullscreen user activation.
       if (await command.run() !== false && !command.subject) registry.markUsed(command.id);
     } catch (error) {
-      MaweHint.flashHint(translate('无法执行命令'), 'warning', { error });
+      MaweHint.flashHint(MAWE_I18N.t('ui.unable.to.run.command'), 'warning', { error });
     }
   }
 
@@ -307,7 +307,7 @@ export function initMaweCommandPalette(fileActions) {
   function refreshShortcutBadge() {
     const shortcuts = MaweShortcuts.bindings(paletteShortcut).map(MaweShortcuts.displayChord);
     const keyLabel = shortcuts.join(' / ');
-    button.title = keyLabel ? `${translate('搜索命令')} (${keyLabel})` : translate('搜索命令');
+    button.title = keyLabel ? `${MAWE_I18N.t('ui.search.commands')} (${keyLabel})` : MAWE_I18N.t('ui.search.commands');
     if (shortcuts.length) button.setAttribute('aria-keyshortcuts', shortcuts.map(shortcut =>
       shortcut.replace(/^Cmd\+/, 'Meta+').replace(/^Ctrl\+/, 'Control+')).join(' '));
     else button.removeAttribute('aria-keyshortcuts');

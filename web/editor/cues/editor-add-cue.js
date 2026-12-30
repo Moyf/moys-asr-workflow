@@ -1,3 +1,4 @@
+import { MAWE_I18N } from '../../shared/editor-i18n.js';
 import { MaweBoot } from '../boot/editor-boot.js';
 import { MaweCommands } from '../state/editor-commands.js';
 import { MaweCoreState } from '../state/editor-core-state.js';
@@ -34,15 +35,15 @@ export function addExtensionRangeFromWaveform(
 ) {
   if (initialText !== null && (typeof initialText !== 'string' || !initialText.trim())) return;
   const duration = MaweCoreState.waveformEditor?.durationMs || (Number.isFinite(MaweCoreState.player.duration) ? MaweCoreState.player.duration * 1000 : 0);
-  if (!duration) { MaweHint.flashHint('媒体时长尚未加载', 'invalid'); return; }
-  if (!track?.segments) { MaweHint.flashHint('当前没有可用的副字幕轨', 'invalid'); return; }
+  if (!duration) { MaweHint.flashHint(MAWE_I18N.t('ui.media.duration.has.not.loaded.yet'), 'invalid'); return; }
+  if (!track?.segments) { MaweHint.flashHint(MAWE_I18N.t('ui.no.secondary.subtitle.track.is.available'), 'invalid'); return; }
   requestedStart = timelineFrameAlignedMilliseconds(requestedStart);
   requestedEnd = timelineFrameAlignedMilliseconds(requestedEnd);
   const start = Math.min(requestedStart, requestedEnd);
   const end = Math.max(requestedStart, requestedEnd);
   if (!Number.isFinite(start) || !Number.isFinite(end)) return;
   if (track.segments.some((segment) => start < segment.end && end > segment.start)) {
-    MaweHint.flashHint('拖动范围包含已有副字幕，无法新增副字幕', 'warning');
+    MaweHint.flashHint(MAWE_I18N.t('ui.a.secondary.subtitle.already.occupies.part.of.the.dragged'), 'warning');
     return;
   }
   const insertAt = track.segments.findIndex((segment) => segment.start > start);
@@ -51,7 +52,7 @@ export function addExtensionRangeFromWaveform(
   const nextStart = index < track.segments.length ? Number(track.segments[index].start) : duration;
   const { safeStart, safeEnd } = waveformCreationRange(start, end, previousEnd, nextStart, duration);
   if (safeEnd - safeStart < MaweMultiSubtitleCore.SUBTITLE_MIN_DURATION_MS) {
-    MaweHint.flashHint('该空白区域不足 100ms，无法新增副字幕', 'warning');
+    MaweHint.flashHint(MAWE_I18N.t('ui.this.space.is.shorter.than.100.ms.a.secondary'), 'warning');
     return;
   }
   commitCuePanelEdit();
@@ -106,7 +107,7 @@ export function addCueRangeFromWaveform(requestedStart, requestedEnd, clickX, cl
     return addOverlayRangeFromWaveform(requestedStart, requestedEnd, clickX, clickY, options);
   }
   const duration = MaweCoreState.waveformEditor?.durationMs || (Number.isFinite(MaweCoreState.player.duration) ? MaweCoreState.player.duration * 1000 : 0);
-  if (!duration) { MaweHint.flashHint('媒体时长尚未加载', 'invalid'); return; }
+  if (!duration) { MaweHint.flashHint(MAWE_I18N.t('ui.media.duration.has.not.loaded.yet'), 'invalid'); return; }
   requestedStart = timelineFrameAlignedMilliseconds(requestedStart);
   requestedEnd = timelineFrameAlignedMilliseconds(requestedEnd);
   const start = Math.min(requestedStart, requestedEnd);
@@ -114,8 +115,8 @@ export function addCueRangeFromWaveform(requestedStart, requestedEnd, clickX, cl
   if (!Number.isFinite(start) || !Number.isFinite(end)) return;
   if (AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments.some((segment) => start < segment.end && end > segment.start)) {
     MaweHint.flashHint(getOverlayTrack()?.enabled === true
-      ? '拖动范围包含已有字幕，无法新增字幕'
-      : '拖动范围包含已有字幕，无法新增字幕。如果你需要重叠字幕，请先开启「重叠」功能。', 'warning');
+      ? MAWE_I18N.t('ui.the.dragged.range.contains.an.existing.subtitle.cannot.create')
+      : MAWE_I18N.t('ui.the.dragged.range.contains.an.existing.subtitle.cannot.create.2'), 'warning');
     return;
   }
   const insertAt = AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments.findIndex((segment) => segment.start > start);
@@ -124,7 +125,7 @@ export function addCueRangeFromWaveform(requestedStart, requestedEnd, clickX, cl
   const nextStart = index < AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments.length ? AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments[index].start : duration;
   const { safeStart, safeEnd } = waveformCreationRange(start, end, previousEnd, nextStart, duration);
   if (safeEnd - safeStart < 100) {
-    MaweHint.flashHint('该空白区域不足 100ms，无法新增字幕', 'warning');
+    MaweHint.flashHint(MAWE_I18N.t('ui.the.blank.range.is.shorter.than.100.ms.cannot'), 'warning');
     return;
   }
   commitCuePanelEdit();
@@ -161,10 +162,10 @@ export function addCueRangeFromWaveform(requestedStart, requestedEnd, clickX, cl
 
 export function addCueAtWaveformTime(timeMs, clickX, clickY) {
   const duration = MaweCoreState.waveformEditor?.durationMs || (Number.isFinite(MaweCoreState.player.duration) ? MaweCoreState.player.duration * 1000 : 0);
-  if (!duration) { MaweHint.flashHint('媒体时长尚未加载', 'invalid'); return; }
+  if (!duration) { MaweHint.flashHint(MAWE_I18N.t('ui.media.duration.has.not.loaded.yet'), 'invalid'); return; }
   timeMs = timelineFrameAlignedMilliseconds(timeMs);
   if (MaweContextMenus.findWaveformCueAtTime(timeMs) >= 0) {
-    MaweHint.flashHint('当前位置已有字幕，请使用“按音频位置拆分当前字幕”', 'invalid');
+    MaweHint.flashHint(MAWE_I18N.t('ui.there.is.already.a.subtitle.here.use.split.current'), 'invalid');
     return;
   }
   const insertAt = AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments.findIndex((segment) => segment.start > timeMs);
@@ -172,12 +173,12 @@ export function addCueAtWaveformTime(timeMs, clickX, clickY) {
   const previousEnd = index > 0 ? AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments[index - 1].end : 0;
   const nextStart = index < AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments.length ? AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments[index].start : duration;
   if (timeMs < previousEnd) {
-    MaweHint.flashHint('当前位置已有字幕，请使用“按音频位置拆分当前字幕”', 'invalid');
+    MaweHint.flashHint(MAWE_I18N.t('ui.there.is.already.a.subtitle.here.use.split.current'), 'invalid');
     return;
   }
   const gap = nextStart - previousEnd;
   if (gap < 100) {
-    MaweHint.flashHint('这里没有足够的空白区域', 'warning');
+    MaweHint.flashHint(MAWE_I18N.t('ui.there.is.not.enough.blank.space.here'), 'warning');
     return;
   }
   const start = Math.max(previousEnd, Math.min(Math.round(timeMs / 10) * 10, nextStart - 100));
@@ -190,10 +191,10 @@ export function addCueAtWaveformTime(timeMs, clickX, clickY) {
 
 export function addExtensionAtWaveformTime(timeMs, clickX, clickY, track = MaweMultiSubtitleCore.getActiveExtensionTrack()) {
   const duration = MaweCoreState.waveformEditor?.durationMs || (Number.isFinite(MaweCoreState.player.duration) ? MaweCoreState.player.duration * 1000 : 0);
-  if (!duration) { MaweHint.flashHint('媒体时长尚未加载', 'invalid'); return; }
+  if (!duration) { MaweHint.flashHint(MAWE_I18N.t('ui.media.duration.has.not.loaded.yet'), 'invalid'); return; }
   timeMs = timelineFrameAlignedMilliseconds(timeMs);
   if (!track || !Array.isArray(track.segments)) {
-    MaweHint.flashHint('当前没有可用的副字幕轨', 'invalid');
+    MaweHint.flashHint(MAWE_I18N.t('ui.no.secondary.subtitle.track.is.available'), 'invalid');
     return;
   }
   const insertAt = track.segments.findIndex((segment) => Number(segment.start) > timeMs);
@@ -201,19 +202,19 @@ export function addExtensionAtWaveformTime(timeMs, clickX, clickY, track = MaweM
   const previousEnd = index > 0 ? Number(track.segments[index - 1].end) : 0;
   const nextStart = index < track.segments.length ? Number(track.segments[index].start) : duration;
   if (timeMs < previousEnd || timeMs > nextStart) {
-    MaweHint.flashHint('当前位置已有副字幕，请先调整相邻字幕时间', 'invalid');
+    MaweHint.flashHint(MAWE_I18N.t('ui.there.is.already.a.secondary.subtitle.here.adjust.the'), 'invalid');
     return;
   }
   const gap = nextStart - previousEnd;
   if (gap < 100) {
-    MaweHint.flashHint('这里没有足够的空白区域', 'warning');
+    MaweHint.flashHint(MAWE_I18N.t('ui.there.is.not.enough.blank.space.here'), 'warning');
     return;
   }
   const start = Math.max(previousEnd, Math.min(Math.round(timeMs / 10) * 10, nextStart - 100));
   const end = Math.min(nextStart, start + 1000);
   const adjustedStart = end - start >= 100 ? start : Math.max(previousEnd, nextStart - 1000);
   if (end - adjustedStart < 100) {
-    MaweHint.flashHint('这里没有足够的空白区域', 'warning');
+    MaweHint.flashHint(MAWE_I18N.t('ui.there.is.not.enough.blank.space.here'), 'warning');
     return;
   }
   return MaweCommands.run('新增副字幕', (command) => {

@@ -239,7 +239,7 @@ export function initMaweAiStructureTasks() {
         beforeComplete: async (isCurrent, result, onWait) => {
           if (!current() || !await MaweAiTextTasks.waitForTaskApply(context, isCurrent, onWait) || !current()) return true;
           if (result.useLocal || !['', ' '].includes(result.separator)) {
-            MaweHint.flashHint(MAWE_I18N.translateText('AI 未给出判断，已按原规则合并。'), 'warning');
+            MaweHint.flashHint(MAWE_I18N.t('ui.ai.jev.fallback'), 'warning');
             return true;
           }
           const join = AsrEditorUtils.joinSegmentTextsMassFold(sources, result.separator, rule);
@@ -251,30 +251,30 @@ export function initMaweAiStructureTasks() {
         },
       });
     }).catch(() => {
-      if (current()) MaweHint.flashHint(MAWE_I18N.translateText('AI 未给出判断，已按原规则合并。'), 'warning');
+      if (current()) MaweHint.flashHint(MAWE_I18N.t('ui.ai.jev.fallback'), 'warning');
     });
     return true;
   }
 
   function runSmartMerge(targets = [], spacingOnly = false) {
     if (!MaweAiSettings.serverAvailable()) {
-      MaweHint.flashHint('AI 功能仅在本地服务器版编辑器可用（当前通过 file:// 打开）', 'invalid');
+      MaweHint.flashHint(MAWE_I18N.t('ui.ai.features.are.only.available.in.the.local.server'), 'invalid');
       return;
     }
     if (MaweAiTasks.active || MaweAiPreview?.hasPending()) {
-      MaweHint.flashHint('已有 AI 任务进行中，请等它完成或取消后再试', 'invalid');
+      MaweHint.flashHint(MAWE_I18N.t('ui.an.ai.task.is.already.running.wait.for.it'), 'invalid');
       return;
     }
     const indexes = normalizeTargets(targets);
     if (indexes.length < 2) {
-      MaweHint.flashHint('请至少选择两条字幕进行合并', 'invalid');
+      MaweHint.flashHint(MAWE_I18N.t('ui.select.at.least.two.subtitles.to.merge'), 'invalid');
       return;
     }
     const plan = MaweSegmentOps.previewMerge(indexes, true);
     if (!plan) return;
     const cues = collectCues(indexes, { withTime: true });
     if (cues.length !== indexes.length) {
-      MaweHint.flashHint('选中的字幕缺少可合并的文本', 'invalid');
+      MaweHint.flashHint(MAWE_I18N.t('ui.selected.subtitles.have.no.text.to.merge'), 'invalid');
       return;
     }
     const parts = cues.map(cue => cue.text);
@@ -297,15 +297,15 @@ export function initMaweAiStructureTasks() {
     }, (result, context) => {
       const separator = spacingOnly ? result?.separator : undefined;
       if (spacingOnly && (!['', ' '].includes(separator) || MaweSegmentOps.previewMerge(indexes)?.snapshot !== plan.snapshot)) {
-        throw new Error(tr('智能判断失败，字幕未修改。'));
+        throw new Error(MAWE_I18N.t('ui.ai.jev.failed'));
       }
       const after = spacingOnly ? MaweSegmentOps.previewMerge(indexes, false, separator).merged.text : String(result?.texts?.[id] || '');
       const secondary = plan.mergedExtension;
-      const decision = spacingOnly ? tr(separator ? '插入一个空格' : '不添加空格') : '';
+      const decision = spacingOnly ? (separator ? MAWE_I18N.t('ui.ai.jev.space') : MAWE_I18N.t('ui.ai.jev.join')) : '';
       const rows = [{
         id, index: indexes[0], start, end, before: parts.join('\n'), after,
-        structure: secondary ? tr('副字幕') + ' ' + plan.secondaryCount + ' → 1\n' + secondary.text
-          + (plan.sync ? '\n' + tr('副字幕时长将随主字幕调整。') : '') : '',
+        structure: secondary ? MAWE_I18N.t('ui.secondary.subtitle') + ' ' + plan.secondaryCount + ' → 1\n' + secondary.text
+          + (plan.sync ? '\n' + MAWE_I18N.t('ui.ai.lab.structure.sync') : '') : '',
         structuralChange: true, checked: true,
       }];
       const refresh = drafts => drafts.map(row => {
@@ -337,12 +337,12 @@ export function initMaweAiStructureTasks() {
 
   function runSuggestSplit(targets = []) {
     if (!MaweAiSettings.serverAvailable()) {
-      MaweHint.flashHint('AI 功能仅在本地服务器版编辑器可用（当前通过 file:// 打开）', 'invalid');
+      MaweHint.flashHint(MAWE_I18N.t('ui.ai.features.are.only.available.in.the.local.server'), 'invalid');
       return;
     }
     const cues = collectCues(targets, { withTime: true });
     if (!cues.length) {
-      MaweHint.flashHint('选中字幕没有可处理的文本', 'invalid');
+      MaweHint.flashHint(MAWE_I18N.t('ui.selected.cues.have.no.text.to.process'), 'invalid');
       return;
     }
     const lang = MaweAiTextTasks.detectTaskLang(cues);
@@ -403,7 +403,7 @@ export function initMaweAiStructureTasks() {
       if (matches.length === 1 && !sharedTarget && activeBinding?.id === matches[0].id
         && MaweDom.multiSubtitleSplitModal) {
         if (MaweSplitCore.pendingLinkedSplit || MaweDom.multiSubtitleSplitModal.classList.contains('show')) {
-          MaweHint.flashHint('请先关闭当前拆分窗口，再重试 AI 拆分建议', 'warning');
+          MaweHint.flashHint(MAWE_I18N.t('ui.close.the.current.split.dialog.before.retrying.the.ai'), 'warning');
           return [];
         }
         const state = MaweSplitCore.linkedSplitState(row.index, { mainOffset: row.offset });
@@ -496,17 +496,17 @@ export function initMaweAiStructureTasks() {
 
   function runTimecodeItems(targets = [], missingOnly = false) {
     if (!MaweAiSettings.serverAvailable()) {
-      MaweHint.flashHint('AI 功能仅在本地服务器版编辑器可用（当前通过 file:// 打开）', 'invalid');
+      MaweHint.flashHint(MAWE_I18N.t('ui.ai.features.are.only.available.in.the.local.server'), 'invalid');
       return;
     }
     const config = MaweBoot.SERVER_CONFIG || {};
     if (!config.sourceMediaId || MaweProjectMediaInputs?.currentMediaBlobUrl) {
-      MaweHint.flashHint('当前编辑器没有绑定媒体，无法做时间码对齐', 'invalid');
+      MaweHint.flashHint(MAWE_I18N.t('ui.the.editor.has.no.bound.media.timecode.alignment.is'), 'invalid');
       return;
     }
     const cues = collectCues(missingOnly ? missingTimingTargets(targets) : targets, { withTime: true });
     if (!cues.length) {
-      MaweHint.flashHint(missingOnly ? '选中字幕均已有字词时间码或没有有效文本' : '选中字幕缺少有效的文本与时间范围', 'invalid');
+      MaweHint.flashHint(missingOnly ? MAWE_I18N.t('ui.ai.lab.timing.complete') : MAWE_I18N.t('ui.selected.cues.lack.valid.text.and.time.ranges'), 'invalid');
       return;
     }
     beginStructureTask('ai-timecode-items', {
@@ -548,10 +548,9 @@ export function initMaweAiStructureTasks() {
     }
     const timedCount = rows.filter(({ segment }) => segment.items?.length).length;
     if (timedCount) {
-      const message = MAWE_I18N?.translateText?.('将替换 {count} 条字幕已有的字词时间码。是否继续？')
-        || '将替换 {count} 条字幕已有的字词时间码。是否继续？';
+      const message = MAWE_I18N.t('ui.replace.existing.word.timestamps.on.count.subtitles');
       if (!window.confirm(message.replace('{count}', String(timedCount)))) {
-        MaweHint.flashHint('已取消应用 AI 字词时间码', 'warning');
+        MaweHint.flashHint(MAWE_I18N.t('ui.ai.word.timing.was.not.applied'), 'warning');
         return [];
       }
     }

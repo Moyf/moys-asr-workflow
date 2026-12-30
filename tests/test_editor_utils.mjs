@@ -54,7 +54,7 @@ test('translates word-timing audition, editing history and synced text feedback'
   assert.equal(i18n.translateText('已删除 2 条副字幕，已解除 1 组绑定，主字幕已保留', 'en'), 'Deleted 2 secondary subtitles and removed 1 binding. Main subtitles were kept.');
   assert.equal(i18n.translateText('已删除 2 条叠加字幕', 'en'), 'Deleted 2 overlay subtitles');
   assert.equal(i18n.translateText('已撤销：删除 2 条叠加字幕（剩 1 步）', 'en'), 'Undone: Delete 2 overlay subtitles (1 step(s) remaining)');
-  assert.equal(i18n.translateText('请先导入媒体，然后才能试听', 'en'), 'Import media before auditioning');
+  assert.equal(i18n.translateText('导入媒体后才能试听', 'en'), 'Import media before auditioning');
   assert.equal(i18n.translateText('调整字词时间码', 'en'), 'Adjust word timings');
   assert.equal(i18n.translateText('已修改 3 行，其中 2 行的字词时间码文字已同步', 'en'), 'Modified 3 row(s); word-timing text synced in 2 row(s)');
   assert.equal(i18n.translateText('已修改 3 行', 'en'), 'Modified 3 row(s)');
@@ -2117,12 +2117,12 @@ test('translates editor project controls and dynamic save messages to English', 
   assert.equal(i18n.translateText('切换空隙的启用/禁用状态', 'en'), 'Toggle whether the gap is enabled');
   assert.equal(i18n.translateText('添加新的移除空隙', 'en'), 'Add a new removed gap');
   assert.equal(
-    i18n.translateText('点击「扫描静音」按当前参数扫描并替换检测结果', 'en'),
-    'Click “Scan for silence” to scan with the current parameters and replace the results',
+    i18n.translateText('「扫描静音」会按当前参数替换检测结果', 'en'),
+    '“Scan for silence” replaces the results using the current settings.',
   );
   assert.equal(
-    i18n.translateText('点击「进一步收缩空隙」在现有结果上继续收缩', 'en'),
-    'Click “Shrink gaps further” to shrink the current gaps again',
+    i18n.translateText('「进一步收缩空隙」基于现有结果收缩', 'en'),
+    '“Shrink gaps further” works from the current results.',
   );
   assert.equal(
     i18n.translateText('在空隙上右键选择「清理空隙」 清除当前空隙', 'en'),

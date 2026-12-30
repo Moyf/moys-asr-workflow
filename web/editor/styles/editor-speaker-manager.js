@@ -103,7 +103,7 @@ export function initMaweSpeakerManager() {
     hex.addEventListener('change', () => {
       if (!/^#[0-9a-f]{6}$/i.test(hex.value)) {
         hex.value = color.value;
-        MaweHint.flashHint('颜色格式无效；请使用 #RRGGBB 十六进制格式', 'warning');
+        MaweHint.flashHint(MAWE_I18N.t('ui.invalid.color.use.a.hexadecimal.value.in.rrggbb.format'), 'warning');
         return;
       }
       perform(() => MaweSpeakerLabels.updateIdentity(speaker.id, { color: hex.value }));
@@ -195,7 +195,7 @@ export function initMaweSpeakerManager() {
     mode.setAttribute('aria-label', ui('用颜色分配说话人', 'Use colors to assign speakers'));
     mode.closest('label').title = ui('开启后，色块和数字键分配说话人；关闭后用于普通颜色标记。',
       'Color buttons and number keys assign speakers when enabled, or ordinary color marks when disabled.');
-    newName.placeholder = MAWE_I18N.translateText('留空自动命名');
+    newName.placeholder = MAWE_I18N.t('ui.leave.blank.for.an.automatic.name');
     toggle.setAttribute('aria-expanded', String(!panel.hidden));
     if (projectEpoch !== MaweState.projectEpoch) {
       projectEpoch = MaweState.projectEpoch;
@@ -208,7 +208,7 @@ export function initMaweSpeakerManager() {
     toggle.textContent = ui('管理说话人', 'Manage speakers');
     if (panel.hidden || (!opening && panel.closest('[aria-hidden="true"]'))) return;
     modeHint.hidden = mode.checked;
-    modeHint.textContent = MAWE_I18N.translateText('当前数字键标记颜色。开启「用颜色分配说话人」后，以下绑定生效。');
+    modeHint.textContent = MAWE_I18N.t('ui.speaker.mode.hint');
     if (!colorPicked) suggestColor();
     const counts = new Map();
     for (const track of project.tracks) for (const cue of track.segments) {
@@ -225,17 +225,17 @@ export function initMaweSpeakerManager() {
       if (document.activeElement !== record.hex && record.hex.value !== speaker.color) record.hex.value = speaker.color;
       const languageChanged = record.language !== MAWE_I18N.language;
       if (record.index !== index || languageChanged) {
-        record.name.setAttribute('aria-label', MAWE_I18N.formatText('说话人 {0} 姓名', [index + 1]));
-        record.color.setAttribute('aria-label', MAWE_I18N.formatText('说话人 {0} 显示颜色', [index + 1]));
+        record.name.setAttribute('aria-label', MAWE_I18N.t('ui.speaker.manager.name', index + 1));
+        record.color.setAttribute('aria-label', MAWE_I18N.t('ui.speaker.manager.color', index + 1));
         record.hex.setAttribute('aria-label', record.color.getAttribute('aria-label') + ' HEX');
-        record.mergeTarget.setAttribute('aria-label', MAWE_I18N.formatText('将说话人 {0} 合并到', [index + 1]));
+        record.mergeTarget.setAttribute('aria-label', MAWE_I18N.t('ui.speaker.manager.merge', index + 1));
         record.index = index;
         record.language = MAWE_I18N.language;
       }
       const count = counts.get(speaker.id) || 0;
       if (record.total !== count || languageChanged) {
-        record.count.textContent = MAWE_I18N.formatText('归属字幕：{0} 条', [count]);
-        record.mergeButton.title = MAWE_I18N.formatText('将这 {0} 条字幕和快捷槽位改归目标说话人', [count]);
+        record.count.textContent = MAWE_I18N.t('ui.speaker.manager.count', count);
+        record.mergeButton.title = MAWE_I18N.t('ui.speaker.manager.merge.info', count);
         record.total = count;
       }
       fillPeople(record.mergeTarget, speaker.id);
@@ -252,7 +252,7 @@ export function initMaweSpeakerManager() {
       record.label.classList.toggle('folded', folded);
       record.title.textContent += folded ? ui('（已收起）', ' (collapsed)') : '';
       fillPeople(record.select);
-      record.select.setAttribute('aria-label', MAWE_I18N.formatText('快捷键 {0} 说话人', [slot]));
+      record.select.setAttribute('aria-label', MAWE_I18N.t('ui.speaker.manager.slot', slot));
     }
     const settings = document.getElementById('subtitle-speaker-settings');
     settings.querySelectorAll('[data-speaker-i18n-zh]').forEach(node => {

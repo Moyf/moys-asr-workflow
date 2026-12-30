@@ -1,3 +1,4 @@
+import { MAWE_I18N } from '../../shared/editor-i18n.js';
 import { AsrGapRemoveCore } from '../../shared/gap-remove-core.js';
 import { MaweBoot } from '../boot/editor-boot.js';
 import { MaweCueElements } from '../cues/editor-cue-elements.js';
@@ -95,7 +96,7 @@ function previewGapAt(index, timeMs) {
   }
   MaweCuePanelState.gapPreviewRange = { start: gap.start, end: gap.end };
   MaweGapPlayback?.refresh();
-  MaweHint.flashHint('正在预览此空隙；播放头离开后恢复跳过');
+  MaweHint.flashHint(MAWE_I18N.t('ui.previewing.this.gap.skipping.resumes.when.the.playhead.leaves'));
 }
 
 

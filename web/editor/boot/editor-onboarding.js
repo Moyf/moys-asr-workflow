@@ -122,7 +122,7 @@ function saveOnboardingStatus(status) {
 function refreshQuickStartHighlight() {
   const unread = !completedInPage && readOnboardingStatus() !== 'completed';
   helpOnboardingButton?.toggleAttribute('data-unread', unread);
-  if (unread) helpOnboardingButton?.setAttribute('aria-description', onboardingText('快速上手尚未完成'));
+  if (unread) helpOnboardingButton?.setAttribute('aria-description', MAWE_I18N.t('ui.quick.start.not.yet.completed'));
   else helpOnboardingButton?.removeAttribute('aria-description');
 }
 
@@ -228,13 +228,13 @@ function onboardingSplitDescription() {
     '"': '&quot;',
     "'": '&#39;',
   }[char]));
-  return onboardingText('双击字幕列表中的字幕，光标会自动放置在点击位置，按 {key} 即可拆分。')
+  return MAWE_I18N.t('ui.double.click.a.subtitle.in.the.subtitle.list.the')
     .replace('{key}', `<kbd>${key}</kbd>`);
 }
 
 function onboardingSettingsTip() {
-  return onboardingText('编辑字幕时，也可以选择用 Enter 直接拆分——在{settingsButton}中可修改按键')
-    .replace('{settingsButton}', `<button type="button" id="onboarding-split-settings">${onboardingText('设置')}</button>`);
+  return MAWE_I18N.t('ui.while.editing.subtitles.you.can.also.split.directly.with')
+    .replace('{settingsButton}', `<button type="button" id="onboarding-split-settings">${MAWE_I18N.t('ui.settings')}</button>`);
 }
 
 function onboardingSetStatus(parts) {
@@ -256,13 +256,13 @@ function refreshOnboardingSplitKeyOptions() {
 function renderOnboardingDemo() {
   if (!onboardingDemo) return;
   if (onboardingState.mode === 'empty') {
-    onboardingDemo.innerHTML = `<div class="onboarding-empty-demo">📂 <span>${onboardingText('打开一个工程后，这里会带你熟悉最常用的字幕操作。')}</span></div>`;
+    onboardingDemo.innerHTML = `<div class="onboarding-empty-demo">📂 <span>${MAWE_I18N.t('ui.open.a.project.and.this.space.will.guide.you')}</span></div>`;
     return;
   }
   if (onboardingState.step === 0) {
     const activeKey = onboardingState.lastMoveKey || '';
     onboardingDemo.innerHTML = `
-      <div class="onboarding-key-grid" aria-label="${onboardingText('WASD 键位示意')}">
+      <div class="onboarding-key-grid" aria-label="${MAWE_I18N.t('ui.wasd.key.layout')}">
         <span></span><span class="onboarding-key ${activeKey === 'w' ? 'active' : ''}">W</span><span></span><span></span>
         <span class="onboarding-key ${activeKey === 'a' ? 'active' : ''}">A</span>
         <span class="onboarding-key ${activeKey === 's' ? 'active' : ''}">S</span>
@@ -272,34 +272,34 @@ function renderOnboardingDemo() {
   }
   if (onboardingState.step === 1) {
     if (onboardingState.phase === 'merge-complete') {
-      onboardingDemo.innerHTML = `<div class="onboarding-undo-demo"><span>${onboardingText('已撤销')}</span><span class="mini-check">✓</span></div>`;
+      onboardingDemo.innerHTML = `<div class="onboarding-undo-demo"><span>${MAWE_I18N.t('ui.undone')}</span><span class="mini-check">✓</span></div>`;
       return;
     }
     const merged = onboardingState.phase === 'await-undo';
     const selectedCount = Math.max(1, Math.min(3, selectedIdxs.size));
     onboardingDemo.innerHTML = merged
-      ? `<div class="onboarding-mini-cues"><div class="onboarding-mini-cue merged"><b>01</b><span>${onboardingText('连续字幕已合并')}</span><span class="mini-check">✓</span></div></div>`
+      ? `<div class="onboarding-mini-cues"><div class="onboarding-mini-cue merged"><b>01</b><span>${MAWE_I18N.t('ui.adjacent.subtitles.merged')}</span><span class="mini-check">✓</span></div></div>`
       : `<div class="onboarding-mini-cues">
-          <div class="onboarding-mini-cue ${selectedCount >= 1 ? 'selected' : ''}"><b>01</b><span>${onboardingText('第一条字幕')}</span></div>
-          <div class="onboarding-mini-cue ${selectedCount >= 2 ? 'selected' : ''}"><b>02</b><span>${onboardingText('第二条字幕')}</span></div>
-          <div class="onboarding-mini-cue ${selectedCount >= 3 ? 'selected' : ''}"><b>03</b><span>${onboardingText('第三条字幕')}</span></div>
+          <div class="onboarding-mini-cue ${selectedCount >= 1 ? 'selected' : ''}"><b>01</b><span>${MAWE_I18N.t('ui.first.subtitle')}</span></div>
+          <div class="onboarding-mini-cue ${selectedCount >= 2 ? 'selected' : ''}"><b>02</b><span>${MAWE_I18N.t('ui.second.subtitle')}</span></div>
+          <div class="onboarding-mini-cue ${selectedCount >= 3 ? 'selected' : ''}"><b>03</b><span>${MAWE_I18N.t('ui.third.subtitle')}</span></div>
         </div>`;
     return;
   }
   if (onboardingState.phase === 'split-live') {
-    onboardingDemo.innerHTML = `<div class="onboarding-undo-demo"><span>${onboardingText('高亮字幕')}</span><kbd>${onboardingSplitKey()}</kbd><span>${onboardingText('真实拆分')}</span></div>`;
+    onboardingDemo.innerHTML = `<div class="onboarding-undo-demo"><span>${MAWE_I18N.t('ui.highlighted.subtitle')}</span><kbd>${onboardingSplitKey()}</kbd><span>${MAWE_I18N.t('ui.real.split')}</span></div>`;
     return;
   }
   if (onboardingState.phase === 'complete') {
     onboardingDemo.innerHTML = `
       <ul class="onboarding-extra-tips" id="onboarding-extra-tips">
-        <li>${onboardingText('你也可以右键点击字幕后选择拆分')}</li>
-        <li>${onboardingText('鼠标在波形区时，可以右键拆分，也可以按 {splitKey} 在鼠标位置拆分').replaceAll('{splitKey}', `<kbd>${onboardingShortcutSplitKey()}</kbd>`)}</li>
+        <li>${MAWE_I18N.t('ui.you.can.also.right.click.a.subtitle.and.choose')}</li>
+        <li>${MAWE_I18N.t('ui.when.the.mouse.is.over.the.waveform.right.click').replaceAll('{splitKey}', `<kbd>${onboardingShortcutSplitKey()}</kbd>`)}</li>
         <li>${onboardingSettingsTip()}</li>
       </ul>`;
     return;
   }
-  onboardingDemo.innerHTML = `<div class="onboarding-split-demo"><span class="onboarding-split-piece">${onboardingText('今天的天气很好')}</span><span class="onboarding-split-caret" aria-hidden="true"></span><span class="onboarding-split-piece right">${onboardingText('我们去散步吧')}</span></div>`;
+  onboardingDemo.innerHTML = `<div class="onboarding-split-demo"><span class="onboarding-split-piece">${MAWE_I18N.t('ui.the.weather.is.nice.today')}</span><span class="onboarding-split-caret" aria-hidden="true"></span><span class="onboarding-split-piece right">${MAWE_I18N.t('ui.let.s.go.for.a.walk')}</span></div>`;
 }
 
 function renderOnboarding() {
@@ -320,12 +320,12 @@ function renderOnboarding() {
 
   if (onboardingState.mode === 'empty') {
     onboardingGlyph.textContent = '↗';
-    onboardingEyebrow.textContent = onboardingText('快速上手');
-    onboardingTitle.textContent = onboardingText('打开工程后开始快速上手');
-    onboardingDescription.textContent = onboardingText('先打开一个包含字幕的工程；编辑器会用 3 个短练习带你熟悉最常用的操作。');
+    onboardingEyebrow.textContent = MAWE_I18N.t('ui.quick.start');
+    onboardingTitle.textContent = MAWE_I18N.t('ui.open.a.project.to.start.the.quick.start.guide');
+    onboardingDescription.textContent = MAWE_I18N.t('ui.open.a.project.with.subtitles.first.the.editor.will');
     onboardingSetStatus('');
-    onboardingPrimary.textContent = onboardingText('打开工程');
-    onboardingSecondary.textContent = onboardingText('稍后再试');
+    onboardingPrimary.textContent = MAWE_I18N.t('ui.open.project');
+    onboardingSecondary.textContent = MAWE_I18N.t('ui.try.later');
     onboardingSecondary.hidden = false;
     renderOnboardingDemo();
     requestOnboardingPosition();
@@ -334,15 +334,15 @@ function renderOnboarding() {
 
   if (onboardingState.phase === 'complete') {
     onboardingGlyph.textContent = '✓';
-    onboardingEyebrow.textContent = onboardingText('快速上手完成');
-    onboardingTitle.textContent = onboardingText('完成！');
+    onboardingEyebrow.textContent = MAWE_I18N.t('ui.quick.start.complete');
+    onboardingTitle.textContent = MAWE_I18N.t('ui.done');
     onboardingDescription.textContent = onboardingSentence([
       '已掌握基础操作。',
       '可以在右上角的【帮助】中随时查看。',
     ]);
     onboardingSetStatus('');
-    onboardingPrimary.textContent = onboardingText('打开完整帮助');
-    onboardingSecondary.textContent = onboardingText('结束引导');
+    onboardingPrimary.textContent = MAWE_I18N.t('ui.open.full.help');
+    onboardingSecondary.textContent = MAWE_I18N.t('ui.finish.guide');
     onboardingSecondary.hidden = false;
     renderOnboardingDemo();
     requestOnboardingPosition();
@@ -351,72 +351,72 @@ function renderOnboarding() {
 
   if (onboardingState.step === 0) {
     onboardingGlyph.textContent = 'W';
-    onboardingEyebrow.textContent = onboardingText('像玩游戏一样编辑');
-    onboardingTitle.textContent = onboardingText('使用 WASD 选择前后字幕——就像游戏一样！');
-    onboardingDescription.textContent = onboardingText('先选中任意一条字幕，然后用 WASD 在前后字幕之间移动。移动 3 次后点击下一步。');
+    onboardingEyebrow.textContent = MAWE_I18N.t('ui.edit.like.a.game');
+    onboardingTitle.textContent = MAWE_I18N.t('ui.use.wasd.to.move.through.subtitles.just.like.a');
+    onboardingDescription.textContent = MAWE_I18N.t('ui.select.any.subtitle.then.move.through.nearby.subtitles.with');
     if (onboardingDescriptionNote) {
-      onboardingDescriptionNote.textContent = onboardingText('在字幕列表，用 W 和 S 「上下」选择字幕，在波形区，用 A 和 D 「左右」选择字幕——取决于你观看的视角 😏');
+      onboardingDescriptionNote.textContent = MAWE_I18N.t('ui.in.the.subtitle.list.use.w.and.s.to');
       onboardingDescriptionNote.hidden = false;
     }
     const navigationComplete = onboardingState.phase === 'navigation-complete';
     onboardingSetStatus(navigationComplete
-      ? ['<span>', onboardingText('已选择'), '</span> <b>', String(onboardingState.moves), '</b> / 3 <span>', onboardingText('次'), '</span> · ', onboardingText('已完成，点击下一步')]
-      : ['<span>', onboardingText('已选择'), '</span> <b>', String(onboardingState.moves), '</b> / 3 <span>', onboardingText('次'), '</span>']);
+      ? ['<span>', MAWE_I18N.t('ui.selected'), '</span> <b>', String(onboardingState.moves), '</b> / 3 <span>', MAWE_I18N.t('ui.times'), '</span> · ', MAWE_I18N.t('ui.complete.click.next')]
+      : ['<span>', MAWE_I18N.t('ui.selected'), '</span> <b>', String(onboardingState.moves), '</b> / 3 <span>', MAWE_I18N.t('ui.times'), '</span>']);
     onboardingPrimary.hidden = !navigationComplete;
-    onboardingPrimary.textContent = onboardingText('下一步');
+    onboardingPrimary.textContent = MAWE_I18N.t('ui.next');
     onboardingPrimary.disabled = false;
   } else if (onboardingState.step === 1) {
     onboardingGlyph.textContent = 'C';
-    onboardingEyebrow.textContent = onboardingText('常见操作');
+    onboardingEyebrow.textContent = MAWE_I18N.t('ui.common.operations');
     onboardingPrimary.hidden = true;
     if (onboardingState.phase === 'merge-complete') {
-      onboardingTitle.textContent = onboardingText('合并已撤销');
-      onboardingDescription.textContent = onboardingText('操作已恢复，点击下一步进入拆分。');
-      onboardingSetStatus(onboardingText('已完成，点击下一步'));
+      onboardingTitle.textContent = MAWE_I18N.t('ui.merge.undone');
+      onboardingDescription.textContent = MAWE_I18N.t('ui.the.edit.has.been.undone.click.next.to.move');
+      onboardingSetStatus(MAWE_I18N.t('ui.complete.click.next'));
       onboardingPrimary.hidden = false;
-      onboardingPrimary.textContent = onboardingText('下一步');
+      onboardingPrimary.textContent = MAWE_I18N.t('ui.next');
     } else if (onboardingState.phase === 'await-undo') {
       const titleSeparator = onboardingIsEnglish() ? ': ' : '：';
-      onboardingTitle.textContent = `${onboardingModKey()}+Z${titleSeparator}${onboardingText('撤销刚才的合并')}`;
+      onboardingTitle.textContent = `${onboardingModKey()}+Z${titleSeparator}${MAWE_I18N.t('ui.undo.the.merge.you.just.made')}`;
       onboardingDescription.textContent = onboardingSentence([
         '已合并。现在按', `${onboardingModKey()}+Z`, '撤销刚才的合并。',
       ]);
       onboardingSetStatus([
-        '<span>', onboardingText('已合并'), '</span> <b>', String(onboardingState.mergeSelectedCount), '</b> <span>',
-        onboardingText('条'), ' · ', onboardingText('请按'), '</span> <b>', onboardingModKey(), '+Z</b>',
+        '<span>', MAWE_I18N.t('ui.merged'), '</span> <b>', String(onboardingState.mergeSelectedCount), '</b> <span>',
+        MAWE_I18N.t('ui.subtitles'), ' · ', MAWE_I18N.t('ui.press'), '</span> <b>', onboardingModKey(), '+Z</b>',
       ]);
-      onboardingPrimary.textContent = onboardingText('等待撤销');
+      onboardingPrimary.textContent = MAWE_I18N.t('ui.waiting.for.undo');
       onboardingPrimary.disabled = true;
     } else if (onboardingState.phase === 'merge-ready') {
-      onboardingTitle.textContent = onboardingText('按 C 合并字幕');
-      onboardingDescription.textContent = onboardingText('已选中连续字幕，现在按 C 合并。');
+      onboardingTitle.textContent = MAWE_I18N.t('ui.press.c.to.merge.subtitles');
+      onboardingDescription.textContent = MAWE_I18N.t('ui.adjacent.subtitles.are.selected.now.press.c.to.merge');
       onboardingSetStatus([
-        '<span>', onboardingText('已选'), '</span> <b>', String(onboardingState.mergeSelectedCount), '</b> <span>',
-        onboardingText('条'), ' · ', onboardingText('请按'), '</span> <b>C</b>',
+        '<span>', MAWE_I18N.t('ui.selected.2'), '</span> <b>', String(onboardingState.mergeSelectedCount), '</b> <span>',
+        MAWE_I18N.t('ui.subtitles'), ' · ', MAWE_I18N.t('ui.press'), '</span> <b>C</b>',
       ]);
     } else {
-      onboardingTitle.textContent = onboardingText('Shift + WASD：扩展选择');
-      onboardingDescription.textContent = onboardingText('按住 Shift，用 WASD 扩展选择，选中至少两条连续字幕。');
+      onboardingTitle.textContent = MAWE_I18N.t('ui.shift.wasd.extend.the.selection');
+      onboardingDescription.textContent = MAWE_I18N.t('ui.hold.shift.and.use.wasd.to.select.at.least');
       onboardingSetStatus([
-        '<span>', onboardingText('已选'), '</span> <b>', String(selectedIdxs.size), '</b> <span>', onboardingText('条'), '</span>',
+        '<span>', MAWE_I18N.t('ui.selected.2'), '</span> <b>', String(selectedIdxs.size), '</b> <span>', MAWE_I18N.t('ui.subtitles'), '</span>',
       ]);
     }
   } else {
     onboardingGlyph.textContent = '↪';
-    onboardingEyebrow.textContent = onboardingText('编辑时间线');
-    onboardingTitle.textContent = onboardingText('最后：在光标处拆分字幕');
+    onboardingEyebrow.textContent = MAWE_I18N.t('ui.edit.the.timeline');
+    onboardingTitle.textContent = MAWE_I18N.t('ui.finally.split.a.subtitle.at.the.cursor');
     if (onboardingState.phase === 'split-live') {
       onboardingDescription.innerHTML = onboardingSplitDescription();
-      onboardingSetStatus(['<span>', onboardingText('请按'), '</span> <b>', onboardingSplitKey(), '</b> <span>', onboardingText('完成真实拆分'), '</span>']);
+      onboardingSetStatus(['<span>', MAWE_I18N.t('ui.press'), '</span> <b>', onboardingSplitKey(), '</b> <span>', MAWE_I18N.t('ui.to.complete.the.real.split'), '</span>']);
       onboardingPrimary.hidden = true;
       onboardingPrimary.disabled = true;
-      onboardingSecondary.textContent = onboardingText('跳过实际拆分');
+      onboardingSecondary.textContent = MAWE_I18N.t('ui.skip.real.split');
       onboardingSecondary.hidden = false;
     } else {
       onboardingDescription.innerHTML = onboardingSplitDescription();
       onboardingSetStatus('');
       onboardingPrimary.hidden = true;
-      onboardingSecondary.textContent = onboardingText('跳过实际拆分');
+      onboardingSecondary.textContent = MAWE_I18N.t('ui.skip.real.split');
       onboardingSecondary.hidden = false;
     }
   }
@@ -517,7 +517,7 @@ function startOnboardingMerge() {
 function prepareOnboardingSplit() {
   const targetIdx = findOnboardingSplitTarget();
   if (targetIdx < 0) {
-    flashHint(onboardingText('当前工程没有足够长的字幕可用于拆分练习'), 'invalid');
+    flashHint(MAWE_I18N.t('ui.this.project.does.not.have.a.subtitle.long.enough'), 'invalid');
     finishOnboarding('skipped');
     return;
   }
@@ -561,7 +561,7 @@ function onboardingObserveRender() {
   }
   if (onboardingState.step === 1 && onboardingState.phase === 'await-undo'
       && AsrEditorUtils.getMainTrack(DATA).segments.length === onboardingState.mergeBeforeCount) {
-    flashHint(onboardingText('已撤销这次体验，请点击下一步学习拆分'), 'success');
+    flashHint(MAWE_I18N.t('ui.the.practice.edit.was.undone.click.next.to.learn'), 'success');
     onboardingState.phase = 'merge-complete';
     onboardingState.started = false;
     renderOnboarding();
@@ -574,7 +574,7 @@ function onboardingObserveRender() {
     onboardingState.started = false;
     saveOnboardingStatus('completed');
     renderOnboarding();
-    flashHint(onboardingText('拆分已完成；需要回退时可以使用撤销'), 'success');
+    flashHint(MAWE_I18N.t('ui.split.complete.use.undo.if.you.need.to.roll'), 'success');
   }
 }
 

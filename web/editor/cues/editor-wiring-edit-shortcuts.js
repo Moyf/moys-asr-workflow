@@ -1,3 +1,4 @@
+import { MAWE_I18N } from '../../shared/editor-i18n.js';
 import { MaweAiTasks } from '../ai/editor-ai-tasks.js';
 import { MaweBoot } from '../boot/editor-boot.js';
 import { MaweGapPlayback } from '../media/editor-gap-playback.js';
@@ -113,7 +114,7 @@ document.addEventListener('keydown', (e) => {
       if (!wasPlaying) {
         MaweJklPlayback.jklPlaybackRate = 1;
         MaweCoreState.player.playbackRate = 1;
-        if (MaweJklPlayback.playJklForward()) MaweHint.flashHint('正放: 1×');
+        if (MaweJklPlayback.playJklForward()) MaweHint.flashHint(MAWE_I18N.t('ui.forward.1'));
         return;
       }
       MaweJklPlayback.stopJklReversePlayback({ render: false });
@@ -124,11 +125,11 @@ document.addEventListener('keydown', (e) => {
       MawePlaybackLoop.update();
       MaweCoreState.waveformEditor?.updatePlayback();
       MaweMediaPlayback.syncMediaControls();
-      MaweHint.flashHint('已停止播放');
+      MaweHint.flashHint(MAWE_I18N.t('ui.playback.stopped'));
       return;
     }
     if (!MaweMediaPlayback.hasLoadedMedia()) {
-      MaweHint.flashHint('请先导入媒体，然后才能预览', 'invalid');
+      MaweHint.flashHint(MAWE_I18N.t('ui.import.media.before.previewing'), 'invalid');
       return;
     }
     MaweJklPlayback.jklPlaybackRate = MaweJklPlayback.nextJklDirectionRate(MaweJklPlayback.jklPlaybackRate, k === 'j' ? -1 : 1);
@@ -336,7 +337,7 @@ document.addEventListener('keydown', (e) => {
   const overlay = MaweState.selection.indices('overlay').size > 0;
   const idxs = overlay ? [...MaweState.selection.indices('overlay')] : MaweSelection.activeMainIndices();
   if (!idxs.length) {
-    if (MaweSelection.selectedExtensionIdxs.size) MaweHint.flashHint('请直接选中主字幕或叠加字幕，再分配表情包', 'warning');
+    if (MaweSelection.selectedExtensionIdxs.size) MaweHint.flashHint(MAWE_I18N.t('ui.sticker.select.track'), 'warning');
     return;
   }
   e.preventDefault();
@@ -616,7 +617,7 @@ document.addEventListener('keydown', (e) => {
   if (e.ctrlKey || e.altKey || e.metaKey || e.shiftKey) return;
   const reference = MaweNavPreview.keyboardOperationReference();
   if (!reference) {
-    MaweHint.flashHint('无有效的快捷键时间基准', 'invalid');
+    MaweHint.flashHint(MAWE_I18N.t('ui.no.valid.shortcut.timebase.is.available'), 'invalid');
     return;
   }
   e.preventDefault();
@@ -675,7 +676,7 @@ document.addEventListener('keydown', (e) => {
     e.preventDefault();
     e.stopPropagation();
     if (!binding) {
-      MaweHint.flashHint('当前副字幕没有绑定关系', 'invalid');
+      MaweHint.flashHint(MAWE_I18N.t('ui.this.secondary.subtitle.is.not.linked'), 'invalid');
       return;
     }
     unbindSelectedSubtitlePair();
@@ -886,7 +887,7 @@ document.addEventListener('keydown', (e) => {
         MaweMultiSubtitleCore.getExtensionTrack(operationReference.trackId), { splitTextMode });
       return;
     }
-    MaweHint.flashHint('指针位置没有可拆分字幕', 'invalid');
+    MaweHint.flashHint(MAWE_I18N.t('ui.there.is.no.subtitle.to.split.at.the.pointer'), 'invalid');
     return;
   }
   // 3) 播放头位置
@@ -905,7 +906,7 @@ document.addEventListener('keydown', (e) => {
     MaweSplitCore.openExtensionSplitModal(extensionIndex, timeMs, extensionTrack, { splitTextMode });
     return;
   }
-  MaweHint.flashHint('播放头位置没有可拆分字幕', 'invalid');
+  MaweHint.flashHint(MAWE_I18N.t('ui.there.is.no.subtitle.to.split.at.the.playhead'), 'invalid');
 });
 
 // 点击输入框外 -> 完成内联编辑。使用 pointerdown 捕获阶段，确保字幕行、

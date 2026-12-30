@@ -202,8 +202,7 @@ export function appendSubtitleRoleActions(mainIndices, secondaryIndices, track, 
         : planRoles(main, track, project.bindings, pairs, kind, cues);
       if (!plan) return MaweHint.flashHint(local('换轨后字幕会重叠，请先调整时间范围',
         'The move would overlap other cues. Adjust timing first.'), 'warning');
-      if (plan.reason === 'speaker') return MaweHint.flashHint(local(
-        '不同说话人的字幕不能合并，请先统一归属', 'Assign both subtitles to the same speaker before merging.'), 'warning');
+      if (plan.reason === 'speaker') return MaweHint.flashHint(MAWE_I18N.t('ui.subtitles.with.different.speakers.cannot.be.merged.assign.them'), 'warning');
       if (plan.reason) return MaweHint.flashHint(plan.reason === 'visibility'
         ? local('主副字幕的启用状态不同，请先统一后再合并', 'Turn both cues on or both off before merging.')
         : local('合并会改变行内特效或整句动效，请先调整样式标记', 'Merging would change inline effects or cue animation. Adjust the style markers first.'), 'warning');

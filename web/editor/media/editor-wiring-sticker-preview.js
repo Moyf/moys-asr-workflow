@@ -1,3 +1,4 @@
+import { MAWE_I18N } from '../../shared/editor-i18n.js';
 import { MaweBoot } from '../boot/editor-boot.js';
 import { MaweCoreState } from '../state/editor-core-state.js';
 import { MaweHistory } from '../state/editor-history.js';
@@ -18,7 +19,11 @@ MaweStickerOverlay.stickerOverlayLayer.id = 'sticker-overlay-layer';
 MaweStickerOverlay.stickerOverlayLayer.className = 'geo-box';
 MaweStickerOverlay.stickerOverlayLayer.tabIndex = 0;
 MaweStickerOverlay.stickerOverlayLayer.setAttribute('role', 'group');
-MaweStickerOverlay.stickerOverlayLayer.setAttribute('aria-label', '表情包预览位置。可拖动调整；方向键移动，按住 Shift 加速，按住 {alt} 配合方向键调整大小，Enter 显示控制点，Esc 退出。');
+function refreshStickerPreviewLabel() {
+  MaweStickerOverlay.stickerOverlayLayer.setAttribute('aria-label', MAWE_I18N.t('ui.sticker.preview.position.drag.to.adjust.arrow.keys.move'));
+}
+refreshStickerPreviewLabel();
+document.addEventListener('mawe:languagechange', refreshStickerPreviewLabel);
 
 MaweStickerOverlay.stickerOverlayContent.className = 'sticker-overlay-content';
 MaweStickerOverlay.stickerOverlayLayer.appendChild(MaweStickerOverlay.stickerOverlayContent);

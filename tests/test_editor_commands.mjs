@@ -102,7 +102,7 @@ test('panel history restores only edited text and labels and promotes timing edi
   let dirtyEvents = 0;
   state.onProjectDirtyChange(() => { dirtyEvents++; });
   const context = vm.createContext({
-    createScopedUndoNotice, queueMicrotask,
+    createScopedUndoNotice, queueMicrotask, MAWE_I18N: { t: id => id },
     AsrEditorUtils: { ...projectModel, ...createHistory(createData({})), refreshSubtitleGroupViews() {} },
     MaweBoot: { DATA: project }, MaweState: state, isNewExtensionDraft, markNewExtensionDraft,
     MaweProjectLoad: { projectBindingEpoch: 0 }, MaweServerSave: { projectFileHandle: null },

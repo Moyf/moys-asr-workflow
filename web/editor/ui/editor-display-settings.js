@@ -1,3 +1,4 @@
+import { MAWE_I18N } from '../../shared/editor-i18n.js';
 import { MaweBoot } from '../boot/editor-boot.js';
 import { MaweCueElements } from '../cues/editor-cue-elements.js';
 import { MaweCueListAnchor } from '../cues/editor-cue-list-anchor.js';
@@ -311,8 +312,8 @@ export function initMaweDisplaySettings() {
       && AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments.length > 0 && (track?.segments || []).length > 0;
     MaweDom.multiSubtitleSwapButton.disabled = !canSwap;
     MaweDom.multiSubtitleSwapButton.title = canSwap
-      ? '交换主字幕和副字幕的文本、时间与绑定关系'
-      : '需要已开启双语字幕且主副轨都有字幕';
+      ? MAWE_I18N.t('ui.swap.the.text.timing.and.bindings.between.the.main')
+      : MAWE_I18N.t('ui.bilingual.subtitles.must.be.enabled.with.subtitles.on.both');
   }
   if (MaweDom.multiSubtitleWaveformControls) MaweDom.multiSubtitleWaveformControls.hidden = !enabled;
   if (MaweDom.multiSubtitleAlignButton) MaweDom.multiSubtitleAlignButton.hidden = !enabled;

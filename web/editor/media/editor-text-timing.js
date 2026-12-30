@@ -26,7 +26,6 @@ export function initMaweTextTiming() {
   const history = byId('text-timing-history');
   const preview = byId('text-timing-pointer');
   const waveform = byId('waveform-scroll');
-  const translate = text => MAWE_I18N?.translateText(text) ?? text;
   let lines = [];
   let cursor = 0;
   let session = 0;
@@ -43,37 +42,33 @@ export function initMaweTextTiming() {
     const state = !lines.length ? 'empty' : remaining === 0 ? 'done' : active ? 'armed' : 'ready';
     const shortcut = MaweShortcuts.bindings(undo).map(MaweShortcuts.displayChord).join(' / ');
     footer.textContent = shortcut
-      ? translate('左键拖动划出时间 · {shortcut} 撤销 · Esc 关闭').replace('{shortcut}', shortcut)
-      : translate('左键拖动划出时间 · 撤销按钮 · Esc 关闭');
+      ? MAWE_I18N.t('ui.drag.to.place.shortcut.undo.esc.close').replace('{shortcut}', shortcut)
+      : MAWE_I18N.t('ui.drag.to.place.undo.button.esc.close');
     panel.dataset.state = state;
     input.readOnly = active;
     toggle.disabled = remaining === 0;
     split.disabled = active || !input.value.trim();
     toggle.setAttribute('aria-pressed', String(active));
-    if (toggleLabel) toggleLabel.textContent = translate(active ? '暂停连续输入' : '开始连续输入');
-    else toggle.textContent = translate(active ? '暂停连续输入' : '开始连续输入');
+    if (toggleLabel) toggleLabel.textContent = (active ? MAWE_I18N.t('ui.pause.continuous.input') : MAWE_I18N.t('ui.start.continuous.input'));
+    else toggle.textContent = (active ? MAWE_I18N.t('ui.pause.continuous.input') : MAWE_I18N.t('ui.start.continuous.input'));
     if (toggleHint) {
       toggleHint.textContent = state === 'done'
         ? (shortcut
-          ? translate('可按 {shortcut} 撤销最后一句或粘贴新文稿').replace('{shortcut}', shortcut)
-          : translate('可点击撤销按钮撤销最后一句或粘贴新文稿'))
-        : translate(active ? '点击暂停后可继续编辑文稿' : '在波形上左键拖动划出时间');
+          ? MAWE_I18N.t('ui.press.shortcut.to.undo.or.paste.a.new.script').replace('{shortcut}', shortcut)
+          : MAWE_I18N.t('ui.click.the.undo.button.to.undo.or.paste.a.new'))
+        : (active ? MAWE_I18N.t('ui.pause.to.edit.the.remaining.script') : MAWE_I18N.t('ui.drag.on.the.waveform.to.time.each.line'));
     }
     if (badge) {
-      badge.textContent = translate(
-        state === 'armed' ? '打轴中'
-          : state === 'done' ? '已完成'
-            : state === 'ready' ? '就绪'
-              : '待粘贴',
-      );
+      badge.textContent = (state === 'armed' ? MAWE_I18N.t('ui.live')
+          : state === 'done' ? MAWE_I18N.t('ui.done.3')
+            : state === 'ready' ? MAWE_I18N.t('ui.ready')
+              : MAWE_I18N.t('ui.waiting'));
     }
     if (stageLabel) {
-      stageLabel.textContent = translate(
-        state === 'armed' ? '即将上屏'
-          : state === 'done' ? '全部打轴完成'
-            : state === 'ready' ? '下一句'
-              : '准备文稿',
-      );
+      stageLabel.textContent = (state === 'armed' ? MAWE_I18N.t('ui.up.next')
+          : state === 'done' ? MAWE_I18N.t('ui.all.lines.placed')
+            : state === 'ready' ? MAWE_I18N.t('ui.next.line')
+              : MAWE_I18N.t('ui.prepare.script'));
     }
     if (nextText) {
       const head = lines[cursor] || '';
@@ -81,9 +76,7 @@ export function initMaweTextTiming() {
         nextText.textContent = head;
         nextText.title = head;
       } else {
-        nextText.textContent = translate(
-          state === 'done' ? '当前队列已全部上屏，可撤销调整或粘贴新文稿' : '在下方粘贴多行文稿，开启后拖动波形即可依次上屏',
-        );
+        nextText.textContent = (state === 'done' ? MAWE_I18N.t('ui.all.queued.lines.are.placed.undo.to.adjust.or.paste') : MAWE_I18N.t('ui.paste.a.multi.line.script.below.then.drag.on.the'));
         nextText.removeAttribute('title');
       }
     }
@@ -92,13 +85,13 @@ export function initMaweTextTiming() {
       progressFill.style.width = `${pct}%`;
     }
     if (queueHint) {
-      queueHint.textContent = translate(active ? '队列锁定 · 暂停可编辑' : '空行自动跳过');
+      queueHint.textContent = (active ? MAWE_I18N.t('ui.locked.pause.to.edit') : MAWE_I18N.t('ui.blank.lines.skipped'));
     }
     status.textContent = remaining > 0
-      ? `${translate('剩余')} ${remaining} / ${lines.length}`
+      ? `${MAWE_I18N.t('ui.left.2')} ${remaining} / ${lines.length}`
       : lines.length
         ? `${cursor} / ${lines.length}`
-        : translate('0 行');
+        : MAWE_I18N.t('ui.0.lines');
     waveform.classList.toggle('text-timing-active', active);
     if (!active) preview.hidden = true;
     if (!preview.hidden) showTextPreview();
@@ -170,7 +163,7 @@ export function initMaweTextTiming() {
   split.addEventListener('click', () => {
     const symbols = new Set(MaweSettings.EDITOR_SETTINGS.splitTrimSymbols);
     if (!symbols.size) {
-      MaweHint.flashHint('请先在全局设置的「拆分合并」中配置要移除的标点符号', 'warning');
+      MaweHint.flashHint(MAWE_I18N.t('ui.choose.punctuation.to.trim.in.editor.settings.split.merge.first'), 'warning');
       return;
     }
     const digit = /[0-9]/u;
@@ -193,7 +186,7 @@ export function initMaweTextTiming() {
     }
     const editor = MaweCoreState.waveformEditor;
     if (!editor?.durationMs) {
-      MaweHint.flashHint('请先打开可用的时间轴', 'warning');
+      MaweHint.flashHint(MAWE_I18N.t('ui.open.a.timeline.first'), 'warning');
       return;
     }
     armed = true;

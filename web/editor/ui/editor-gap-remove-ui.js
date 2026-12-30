@@ -178,13 +178,13 @@ export function initMaweGapRemoveUi() {
     const gaps = MaweGapRemoveData.getGapRemoveGaps();
     MaweDom.gapRemoveList.replaceChildren();
     if (state?.detector === 'legacy_subtitle_gap') {
-      MaweDom.gapRemoveList.textContent = '此工程含有旧版按字幕间隔识别的结果。为避免误删，旧结果已停用；请按当前波形重新扫描。';
+      MaweDom.gapRemoveList.textContent = MAWE_I18N.t('ui.this.project.contains.older.results.detected.from.subtitle.intervals');
       return;
     }
     if (!gaps.length) {
       const message = document.createElement('div');
       message.className = 'gap-remove-total';
-      message.textContent = '未能找到符合门限的静音空隙；尝试提高「音量阈值」来检测更多静音。';
+      message.textContent = MAWE_I18N.t('ui.no.silence.gaps.matched.the.current.thresholds.try.increasing');
       MaweDom.gapRemoveList.appendChild(message);
       return;
     }
@@ -280,7 +280,7 @@ export function initMaweGapRemoveUi() {
       MawePreviewAudio?.active ? MaweBoot.DATA : null,
     );
     if (!waveform) {
-      MaweHint.flashHint('波形数据尚不可用，无法按音量判断空隙。', 'invalid');
+      MaweHint.flashHint(MAWE_I18N.t('ui.waveform.data.is.unavailable.silence.detection.requires.audio.peaks'), 'invalid');
       return;
     }
     const previousState = MaweGapRemoveData.getGapRemoveData(false);
@@ -345,13 +345,13 @@ export function initMaweGapRemoveUi() {
       state?.provenance?.sources?.audio_gate,
     );
     if (!state || !audioGaps.length) {
-      MaweHint.flashHint('当前没有可收缩的静音空隙', 'invalid');
+      MaweHint.flashHint(MAWE_I18N.t('ui.there.are.no.silence.gaps.to.shrink'), 'invalid');
       return;
     }
     const { leadInMs, leadOutMs } = readGapRemoveLeadPadding();
     const nextAudioGaps = AsrEditorUtils.shrinkGapRemoveGaps(audioGaps, leadInMs, leadOutMs);
     if (JSON.stringify(nextAudioGaps) === JSON.stringify(audioGaps)) {
-      MaweHint.flashHint('当前空隙无法按预留量继续收缩', 'invalid');
+      MaweHint.flashHint(MAWE_I18N.t('ui.the.current.gap.cannot.be.shortened.further.with.the'), 'invalid');
       return;
     }
     MaweHistory.pushGapRemoveUndo('按预留量收缩空隙');
@@ -496,7 +496,7 @@ export function initMaweGapRemoveUi() {
     MaweHistory.pushGapRemoveUndo(removed ? '人工移除范围' : '人工恢复范围');
     state.detector = 'audio_gate';
     commitManualGapRemoveChange(state, overrides);
-    MaweHint.flashHint(removed ? '已人工移除所选范围' : '已人工恢复所选范围', 'success');
+    MaweHint.flashHint(removed ? MAWE_I18N.t('ui.removed.audio.in.the.selected.range') : MAWE_I18N.t('ui.restored.audio.in.the.selected.range'), 'success');
   }
 
 
@@ -504,7 +504,7 @@ export function initMaweGapRemoveUi() {
   function addGapAtWaveformTime(timeMs) {
     const duration = gapRemoveMediaDurationMs();
     if (!duration) {
-      MaweHint.flashHint('媒体时长尚不可用；请先导入媒体再添加空隙', 'invalid');
+      MaweHint.flashHint(MAWE_I18N.t('ui.media.duration.is.unavailable.import.media.before.adding.a'), 'invalid');
       return false;
     }
     const point = Number(timeMs);
@@ -517,12 +517,12 @@ export function initMaweGapRemoveUi() {
     const start = Math.min(snappedPoint, Math.max(0, duration - length));
     const end = Math.min(duration, start + length);
     if (end - start < 10) {
-      MaweHint.flashHint('媒体时长不足，无法添加空隙', 'warning');
+      MaweHint.flashHint(MAWE_I18N.t('ui.the.media.is.too.short.to.add.a.gap'), 'warning');
       return false;
     }
     const nextGaps = AsrEditorUtils.applyGapRemoveRange(sourceGaps, start, end, true);
     if (JSON.stringify(nextGaps) === JSON.stringify(sourceGaps)) {
-      MaweHint.flashHint('该位置已经是已移除的空隙', 'invalid');
+      MaweHint.flashHint(MAWE_I18N.t('ui.this.position.is.already.inside.a.removed.gap'), 'invalid');
       return false;
     }
     MaweHistory.pushGapRemoveUndo('右键添加空隙');
@@ -539,7 +539,7 @@ export function initMaweGapRemoveUi() {
   function fillEntireMediaGap() {
     const duration = gapRemoveMediaDurationMs();
     if (!duration) {
-      MaweHint.flashHint('媒体时长尚不可用；请先导入媒体再铺满空隙', 'invalid');
+      MaweHint.flashHint(MAWE_I18N.t('ui.media.duration.is.unavailable.import.media.before.filling.the.entire'), 'invalid');
       return;
     }
     applyManualGapRange(0, duration, true);
@@ -565,7 +565,7 @@ export function initMaweGapRemoveUi() {
       state.provenance = result.provenance;
       state.manual_corrections = result.provenance.manual_overrides.length > 0;
       setGapRemoveData(state, { provenance: result.provenance });
-      MaweHint.flashHint('已整体偏移空隙', 'success');
+      MaweHint.flashHint(MAWE_I18N.t('ui.all.gaps.shifted'), 'success');
       return true;
     }
     if (mode !== 'copy') return false;
@@ -607,7 +607,7 @@ export function initMaweGapRemoveUi() {
     state.provenance = result.provenance;
     state.manual_corrections = result.provenance.manual_overrides.length > 0;
     setGapRemoveData(state, { provenance: result.provenance });
-    MaweHint.flashHint('已人工调整空隙边界', 'success');
+    MaweHint.flashHint(MAWE_I18N.t('ui.gap.boundary.manually.adjusted'), 'success');
   }
 
 
@@ -621,7 +621,7 @@ export function initMaweGapRemoveUi() {
     MaweHistory.pushGapRemoveUndo('清理全部空隙区段');
     state.gaps = [];
     setGapRemoveData(state, { clearProvenance: true });
-    MaweHint.flashHint('已清理全部空隙区段', 'success');
+    MaweHint.flashHint(MAWE_I18N.t('ui.all.gap.regions.cleared'), 'success');
   }
 
 
@@ -859,9 +859,8 @@ export function initMaweGapRemoveUi() {
       MaweDom.gapRemovedExportDropdown.classList.remove('open');
       const button = document.getElementById('gap-removed-export-btn');
       if (button) {
-        button.textContent = MAWE_I18N?.translateText?.('去空隙媒体与数据 ▾') || '去空隙媒体与数据 ▾';
-        button.title = MAWE_I18N?.translateText?.('导出当前去空隙时间线专有的重组媒体与保留区域数据')
-          || '导出当前去空隙时间线专有的重组媒体与保留区域数据';
+        button.textContent = MAWE_I18N.t('ui.gap.removed.media.data');
+        button.title = MAWE_I18N.t('ui.export.reconstructed.media.and.kept.region.data.specific.to');
       }
     }
     updateGapExportTooltip();
@@ -871,7 +870,7 @@ export function initMaweGapRemoveUi() {
     if (resolve) {
       resolve.textContent = MAWE_I18N?.translateText?.(enabled ? 'Resolve JSON（仅原始时间线）' : 'Resolve JSON')
         || (enabled ? 'Resolve JSON（仅原始时间线）' : 'Resolve JSON');
-      resolve.title = MAWE_I18N?.translateText?.(enabled ? 'Resolve JSON 仅支持原始时间线' : '导出颜色与表情包的 Resolve JSON，供兼容执行脚本批量导入')
+      resolve.title = (enabled ? MAWE_I18N.t('ui.resolve.json.supports.only.the.original.timeline') : MAWE_I18N.t('ui.export.color.and.sticker.resolve.json.for.compatible.import'))
         || (enabled ? 'Resolve JSON 仅支持原始时间线' : '导出颜色与表情包的 Resolve JSON，供兼容执行脚本批量导入');
     }
     // 常规 OTIO / OTIOZ 由同一个工具栏开关选择完整或压缩时间线，不能在压缩时仍提示“完整”。
@@ -895,19 +894,19 @@ export function initMaweGapRemoveUi() {
   function fillGapRangeAtWaveformTime(timeMs) {
     const gaps = MaweGapRemoveData.getGapRemoveGaps();
     if (!gaps.some((gap) => gap.removed !== false)) {
-      MaweHint.flashHint('当前没有已激活的空隙，无法填充区间空隙', 'invalid');
+      MaweHint.flashHint(MAWE_I18N.t('ui.no.active.gaps.available.nothing.to.fill'), 'invalid');
       return false;
     }
     const range = AsrEditorUtils.resolveGapFillRange(gaps, timeMs, MaweGapRemoveUi.gapRemoveMediaDurationMs());
     if (!range) {
-      MaweHint.flashHint('媒体时长尚不可用；请先导入媒体再填充区间空隙', 'invalid');
+      MaweHint.flashHint(MAWE_I18N.t('ui.media.duration.is.unavailable.import.media.before.filling.the'), 'invalid');
       return false;
     }
     const state = MaweGapRemoveData.getGapRemoveData(true);
     const sourceGaps = AsrGapRemoveCore.normalizeGapRemoveGaps(state.gaps);
     const nextGaps = AsrEditorUtils.applyGapRemoveRange(sourceGaps, range.start, range.end, true);
     if (JSON.stringify(nextGaps) === JSON.stringify(sourceGaps)) {
-      MaweHint.flashHint('该位置已经是已移除的空隙', 'invalid');
+      MaweHint.flashHint(MAWE_I18N.t('ui.this.position.is.already.inside.a.removed.gap'), 'invalid');
       return false;
     }
     MaweHistory.pushGapRemoveUndo('填充区间空隙');

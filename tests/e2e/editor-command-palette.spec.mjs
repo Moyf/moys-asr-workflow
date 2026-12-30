@@ -316,7 +316,7 @@ test('palette requires media to audition, plays the selected interval and adds a
   await page.locator('#command-palette-query').fill('试听');
   const preview = page.locator('[data-command-id="edit.preview"]');
   await expect(preview).toHaveAttribute('aria-disabled', 'true');
-  await expect(preview).toContainText('请先导入媒体');
+  await expect(preview).toContainText('导入媒体后才能试听');
   await page.keyboard.press('Escape');
   const audio = join(directory, 'palette-preview.wav');
   generateWav(audio, 5);

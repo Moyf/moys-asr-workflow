@@ -1,3 +1,4 @@
+import { MAWE_I18N } from '../../shared/editor-i18n.js';
 import { MawePlaybackLoop } from '../media/editor-playback-loop.js';
 import { MawePreviewGeometry } from '../media/editor-preview-geometry.js';
 import { MaweHistory } from '../state/editor-history.js';
@@ -31,7 +32,7 @@ MaweColors.subtitleColorPaletteEnabledInput?.addEventListener('change', () => {
   MaweSettings.updateEditorSettings({ subtitleColorPaletteEnabled: MaweColors.subtitleColorPaletteEnabledInput.checked });
   MaweColors.syncSubtitleColorPaletteControls();
   MaweColors.refreshSubtitleColorPalettePresentation();
-  if (!MaweColors.subtitleColorPaletteEnabledInput.checked) MaweHint.flashHint('已恢复内置字幕颜色', 'success');
+  if (!MaweColors.subtitleColorPaletteEnabledInput.checked) MaweHint.flashHint(MAWE_I18N.t('ui.built.in.subtitle.colors.restored'), 'success');
 });
 
 

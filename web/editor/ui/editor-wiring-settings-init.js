@@ -1,3 +1,4 @@
+import { MAWE_I18N } from '../../shared/editor-i18n.js';
 import { writeEditorPreference } from '../boot/editor-preferences.js';
 import { MaweSelection } from '../cues/editor-selection.js';
 import { editorDialogs } from '../../shared/editor-dialogs.js';
@@ -108,7 +109,7 @@ getMaweDomPanels().overlayTrackToggle?.addEventListener('change', () => {
     command.commit({ cueList: true, waveform: 'full' });
   });
   if (next) {
-    MaweHint.flashHint('已允许字幕重叠；在已有主字幕的时间范围内，按住 {mod} 在波形空白处拖动，或用右键菜单创建叠加字幕', 'success');
+    MaweHint.flashHint(MAWE_I18N.t('ui.overlapping.subtitles.enabled.to.create.an.overlay.subtitle.hold'), 'success');
   }
 });
 

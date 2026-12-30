@@ -78,7 +78,7 @@ export function wireLearning(enabled, documentsChanged) {
     const count = candidates().length;
     badge.hidden = button.hidden = count === 0;
     badge.textContent = String(count);
-    button.textContent = tr('待确认') + ' · ' + count;
+    button.textContent = MAWE_I18N.t('ui.ai.personal.pending') + ' · ' + count;
   }
   function reset() {
     session++;
@@ -114,7 +114,7 @@ export function wireLearning(enabled, documentsChanged) {
     close.disabled = busy === 'save';
     ignore.disabled = save.disabled = !!busy || !count;
     ai.disabled = !!busy || !count || count > 24 || !provider()?.model;
-    el('learning-model').textContent = (provider() && MaweAiSettings.modelLabel(provider()) || tr('请检查 AI 设置'))
+    el('learning-model').textContent = (provider() && MaweAiSettings.modelLabel(provider()) || MAWE_I18N.t('ui.ai.lab.check.settings'))
       + ' · ' + count + ' / 24';
   }
   function rowFor(item) {
@@ -126,26 +126,26 @@ export function wireLearning(enabled, documentsChanged) {
     const pair = item.before + ' → ' + item.after;
     label.append(check, pair + '  × ' + item.count);
     const kind = document.createElement('select'), value = document.createElement('input');
-    kind.setAttribute('aria-label', tr('保存位置') + ' · ' + pair);
-    value.setAttribute('aria-label', tr('保存内容') + ' · ' + pair);
+    kind.setAttribute('aria-label', MAWE_I18N.t('ui.ai.personal.kind') + ' · ' + pair);
+    value.setAttribute('aria-label', MAWE_I18N.t('ui.ai.personal.content') + ' · ' + pair);
     value.type = 'text';
     value.maxLength = 140;
     if (!item.habit) {
       const topics = projectWords().topics;
-      if (topics.length) kind.add(new Option(tr('工程热词'), 'project'));
-      for (const topic of topics) kind.add(new Option(tr('专题热词') + ' · ' + topic, 'topic:' + topic));
-      kind.add(new Option(tr('全局热词'), 'hotword'));
-      if (!topics.length) kind.add(new Option(tr('工程热词'), 'project'));
-      kind.add(new Option(tr('核验词库'), 'rule'));
+      if (topics.length) kind.add(new Option(MAWE_I18N.t('ui.ai.topic.project'), 'project'));
+      for (const topic of topics) kind.add(new Option(MAWE_I18N.t('ui.ai.topic.topic') + ' · ' + topic, 'topic:' + topic));
+      kind.add(new Option(MAWE_I18N.t('ui.ai.personal.words'), 'hotword'));
+      if (!topics.length) kind.add(new Option(MAWE_I18N.t('ui.ai.topic.project'), 'project'));
+      kind.add(new Option(MAWE_I18N.t('ui.ai.personal.store'), 'rule'));
     }
-    kind.add(new Option(tr('个人记忆'), 'memory'));
-    kind.add(new Option(tr('忽略'), 'ignore'));
+    kind.add(new Option(MAWE_I18N.t('ui.ai.personal.preference'), 'memory'));
+    kind.add(new Option(MAWE_I18N.t('ui.ai.personal.ignore'), 'ignore'));
     function setKind(key, note = '') {
       kind.value = key;
       if (!kind.value) kind.value = 'ignore';
       value.disabled = kind.value === 'ignore' || kind.value === 'rule';
       value.value = (['hotword', 'project'].includes(kind.value) || kind.value.startsWith('topic:')) ? item.after + ' | ' + item.before
-        : kind.value === 'ignore' ? tr('不保存这条修改') : note || pair;
+        : kind.value === 'ignore' ? MAWE_I18N.t('ui.ai.personal.skip') : note || pair;
     }
     kind.onchange = () => { setKind(kind.value); check.checked = true; sync(); };
     value.oninput = () => { check.checked = true; sync(); };
@@ -179,11 +179,11 @@ export function wireLearning(enabled, documentsChanged) {
     try {
       if (action === 'ai') {
         const edits = group.map(({ item: { before, after, count } }) => ({ before, after, count }));
-        const result = await MaweAiTasks.begin('ai-memory', { edits, topics: projectWords().topics }, tr('记忆整理'), { includeContext: false });
+        const result = await MaweAiTasks.begin('ai-memory', { edits, topics: projectWords().topics }, MAWE_I18N.t('ui.ai.personal.organize'), { includeContext: false });
         if (!valid()) return;
         if (!current(group)) { show(); return; }
         result.suggestions.forEach(({ kind, note, topic }, i) => group[i].setKind(kind === 'topic' ? 'topic:' + topic : kind, note));
-        status.textContent = tr('AI 已整理，请核对后保存。');
+        status.textContent = MAWE_I18N.t('ui.ai.personal.done');
         return;
       }
       if (action === 'save') {
@@ -194,7 +194,7 @@ export function wireLearning(enabled, documentsChanged) {
           const doc = kind === 'project' ? { text: projectWords().words } : await aiLibrary('get_' + kind);
           if (!valid() || !current(picked)) return;
           const lines = picked.map(row => row.value.value.trim());
-          if (lines.some(line => !line)) throw new Error(tr('请填写保存内容。'));
+          if (lines.some(line => !line)) throw new Error(MAWE_I18N.t('ui.ai.personal.required'));
           const existing = new Set(doc.text.split('\n'));
           const additions = new Set(lines.map((line, i) => {
             const target = picked[i].kind.value;
@@ -204,7 +204,7 @@ export function wireLearning(enabled, documentsChanged) {
           const merged = [doc.text, ...[...additions].filter(line => !existing.has(line))].filter(Boolean).join('\n');
           if (merged !== doc.text) {
             if (kind === 'project') {
-              if (merged.length > 2000) throw new Error(tr('本期补充热词最多 2000 字。'));
+              if (merged.length > 2000) throw new Error(MAWE_I18N.t('ui.ai.topic.limit'));
               setProjectWords({ ...projectWords(), words: merged });
               documentsChanged([]);
             } else {

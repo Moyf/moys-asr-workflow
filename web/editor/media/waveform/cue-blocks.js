@@ -1,3 +1,4 @@
+import { MAWE_I18N } from '../../../shared/editor-i18n.js';
 // cue-blocks: waveform class methods with explicit dependencies.
 import { handleSpeechDrag } from './speech-range.js';
 export function createWaveformModule(dependencies) {
@@ -216,7 +217,7 @@ export function createWaveformModule(dependencies) {
         block.setAttribute('aria-label', block.title);
         const label = document.createElement('span');
         label.className = 'waveform-gap-label';
-        label.textContent = gap.removed === false ? '空隙（未激活）' : '空隙';
+        label.textContent = gap.removed === false ? MAWE_I18N.t('ui.gap.inactive') : MAWE_I18N.t('ui.gap');
         block.appendChild(label);
         if (boundaryEnabled) {
           if (gap.start >= startMs) {
@@ -651,7 +652,7 @@ export function createWaveformModule(dependencies) {
         zone.dataset.leftIdx = String(index);
         zone.style.left = `${((seamMs - startMs) / duration) * 100}%`;
         zone.classList.toggle('at-row-end', seamMs === endMs);
-        zone.title = '拖动调整贴合边界（两侧一起移动）';
+        zone.title = MAWE_I18N.t('ui.drag.to.adjust.the.shared.boundary.moves.both.sides');
         zone.addEventListener('pointerdown', (event) => this.beginSharedBoundaryZoneDrag(event, index, row, track));
         row.appendChild(zone);
         // 加宽相接侧手柄：中缝区只占中间 8px，加宽后两侧手柄保留约 7px
@@ -703,8 +704,8 @@ export function createWaveformModule(dependencies) {
       const next = document.createElement('span');
       next.className = 'waveform-binding-marker';
       next.textContent = '🔗';
-      next.title = '已绑定字幕';
-      next.setAttribute('aria-label', '已绑定字幕');
+      next.title = MAWE_I18N.t('ui.linked.subtitles');
+      next.setAttribute('aria-label', MAWE_I18N.t('ui.linked.subtitles'));
       block.appendChild(next);
     }
 

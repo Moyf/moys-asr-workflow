@@ -3,6 +3,7 @@ import test from 'node:test';
 import { createWaveformModule } from '../web/editor/media/waveform/render.js';
 import { createWaveformModule as createMarkerModule } from '../web/editor/media/waveform/markers.js';
 import { initEditorUtils } from '../web/shared/editor-utils.js';
+import { initEditorI18n } from '../web/shared/editor-i18n.js';
 
 test('forced multi-row redraw retains a focused marker draft', () => {
   const document = { activeElement: null };
@@ -50,6 +51,10 @@ test('forced multi-row redraw retains a focused marker draft', () => {
 
 test('after redraw the actual marker Enter handler commits once and closes', t => {
   initEditorUtils();
+  const previousWindow = globalThis.window;
+  globalThis.window = {};
+  try { initEditorI18n(); }
+  finally { globalThis.window = previousWindow; }
   const oldDocument = globalThis.document;
   const oldObserver = globalThis.ResizeObserver;
   t.after(() => { globalThis.document = oldDocument; globalThis.ResizeObserver = oldObserver; });

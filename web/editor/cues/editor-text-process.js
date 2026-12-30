@@ -145,7 +145,7 @@ export function initMaweTextProcess() {
     } else {
       const hint = document.createElement('p');
       hint.className = 'modal-hint';
-      hint.textContent = '如需使用特殊文本样式（MASS），请先启用 ASS 字幕样式。';
+      hint.textContent = MAWE_I18N.t('ui.enable.ass.subtitle.styles.to.use.mass.text.styles');
       host.append(hint);
     }
   }
@@ -192,10 +192,10 @@ export function initMaweTextProcess() {
         const options = document.createElement('div');
         options.className = 'processing-controls processing-replace-options';
         options.setAttribute('role', 'group');
-        options.setAttribute('aria-label', '选项');
+        options.setAttribute('aria-label', MAWE_I18N.t('ui.options'));
         const optionLabel = document.createElement('span');
         optionLabel.className = 'text-process-control-label';
-        optionLabel.textContent = '选项';
+        optionLabel.textContent = MAWE_I18N.t('ui.options');
         options.append(optionLabel,
           input('区分大小写', step.caseSensitive, (value) => { step.caseSensitive = value; }, 'checkbox'),
           input('正则', step.regex, (value) => { step.regex = value; }, 'checkbox'));
@@ -208,9 +208,9 @@ export function initMaweTextProcess() {
       } else if (step.type === 'punctuationWidth') {
         fields.className = 'processing-controls';
         const label = document.createElement('label');
-        label.textContent = '转换方向';
+        label.textContent = MAWE_I18N.t('ui.direction');
         const select = document.createElement('select');
-        select.setAttribute('aria-label', '转换方向');
+        select.setAttribute('aria-label', MAWE_I18N.t('ui.direction'));
         for (const [value, title] of [['full', '转为全角'], ['half', '转为半角']]) {
           const option = document.createElement('option'); option.value = value; option.textContent = title; select.append(option);
         }
@@ -218,7 +218,7 @@ export function initMaweTextProcess() {
         select.addEventListener('change', () => { step.direction = select.value; schedulePreview(); });
         label.append(select); fields.append(label);
         const hint = document.createElement('p'); hint.className = 'modal-hint';
-        hint.textContent = '转换逗号、句号、问号、感叹号、分号、冒号和括号；保留网址、小数与时间。';
+        hint.textContent = MAWE_I18N.t('ui.convert.commas.periods.question.marks.exclamation.marks.semicolons.colons.and');
         row.append(fields, hint);
       } else if (step.type === 'wrap') {
         fields.className = 'processing-wrap-fields';
@@ -276,13 +276,13 @@ export function initMaweTextProcess() {
     /** @type {HTMLButtonElement} */ ($('text-preset-rename')).disabled = !available || !saved;
     /** @type {HTMLButtonElement} */ ($('text-preset-delete')).disabled = !available || !saved;
     presetDefault.disabled = !available || !saved;
-    presetDefault.textContent = saved && selectedPreset === defaultPresetId ? '取消默认' : '设为默认';
+    presetDefault.textContent = saved && selectedPreset === defaultPresetId ? MAWE_I18N.t('ui.clear.default') : MAWE_I18N.t('ui.set.as.default');
     /** @type {HTMLButtonElement} */ ($('text-process-project-save')).disabled = !valid;
     const override = projectOverride('text');
     /** @type {HTMLButtonElement} */ ($('text-process-project-reset')).disabled = !available || override === undefined;
     /** @type {HTMLButtonElement} */ ($('text-process-project-empty')).disabled = Array.isArray(override) && !override.length;
-    projectStatus.textContent = override === undefined ? '工程内继承默认预设'
-      : override.length ? '已保存当前工程默认处理' : '工程内默认留空';
+    projectStatus.textContent = override === undefined ? MAWE_I18N.t('ui.inherit.my.default.preset')
+      : override.length ? MAWE_I18N.t('ui.using.steps.saved.in.this.project') : MAWE_I18N.t('ui.start.with.no.steps');
   }
 
   function renderPresets() {
@@ -528,7 +528,7 @@ export function initMaweTextProcess() {
     });
     toggle.className = 'text-process-preview-toggle';
     function syncExpandLabel() {
-      toggle.textContent = details.every((node) => node.open) ? '全部收缩' : '全部展开';
+      toggle.textContent = details.every((node) => node.open) ? MAWE_I18N.t('ui.collapse.all') : MAWE_I18N.t('ui.expand.all');
     }
     if (details.length) controls.append(toggle);
     syncExpandLabel();
@@ -556,11 +556,11 @@ export function initMaweTextProcess() {
     const missingSelection = selectedOnly.checked && !rows.length;
     $('text-process-selected-only-hint').hidden = !selectedOnly.disabled && !missingSelection;
     if (missingSelection) {
-      preview.textContent = '需要先选中至少1条字幕才可启用';
+      preview.textContent = MAWE_I18N.t('ui.select.at.least.one.subtitle.first.to.enable.this');
       return;
     }
     const hasSteps = !hasUntouchedPrefill() && steps.some((step) => step.enabled !== false);
-    preview.textContent = hasSteps ? '正在生成预览…' : emptyPreview;
+    preview.textContent = hasSteps ? MAWE_I18N.t('ui.preparing.preview') : emptyPreview;
     if (!hasSteps) return;
     const controller = new AbortController();
     previewController = controller;
@@ -616,7 +616,7 @@ export function initMaweTextProcess() {
   async function openTextProcessModal({ replaceSelection, replacementDraft } = {}) {
     if (replacementDraft && modal.classList.contains('show')) return;
     if (!AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments.length && !MaweMultiSubtitleCore.getActiveExtensionTrack()?.segments?.length) {
-      MaweHint.flashHint('当前没有可处理的字幕', 'invalid');
+      MaweHint.flashHint(MAWE_I18N.t('ui.there.are.no.subtitles.to.process'), 'invalid');
       return;
     }
     if (MaweInlineEdit.editingState) finishEdit(true);
@@ -747,7 +747,7 @@ export function initMaweTextProcess() {
   });
   const currentScope = () => selectedOnly.checked ? 'selected' : 'all';
   $('text-preset-save-as').addEventListener('click', () => {
-    const name = editorDialogs.prompt('预设名称')?.trim();
+    const name = editorDialogs.prompt(MAWE_I18N.t('ui.preset.name'))?.trim();
     if (!name) return;
     const id = crypto.randomUUID();
     const recipe = structuredClone(steps);
@@ -763,12 +763,12 @@ export function initMaweTextProcess() {
   $('text-preset-rename').addEventListener('click', () => {
     const id = selectedPreset;
     const current = MaweProcessing.library.presets.find((preset) => preset.id === id);
-    const name = editorDialogs.prompt('预设名称', current.name)?.trim();
+    const name = editorDialogs.prompt(MAWE_I18N.t('ui.preset.name'), current.name)?.trim();
     if (name) void saveLibrary((draft) => { draft.presets.find((preset) => preset.id === id).name = name; });
   });
   $('text-preset-delete').addEventListener('click', () => {
     const id = selectedPreset;
-    if (!editorDialogs.confirm('删除这个预设？')) return;
+    if (!editorDialogs.confirm(MAWE_I18N.t('ui.delete.this.preset'))) return;
     void saveLibrary((draft) => {
       draft.presets = draft.presets.filter((preset) => preset.id !== id);
       if (draft.defaultPresetId === id) draft.defaultPresetId = null;
@@ -807,14 +807,14 @@ export function initMaweTextProcess() {
       title.textContent = row.name + (kind === 'library' && row.id === defaultPresetId ? ' ★' : '');
       const scope = document.createElement('small');
       scope.className = 'text-preset-import-scope';
-      scope.textContent = row.scope === 'selected' ? '仅处理选中字幕' : '全部字幕';
+      scope.textContent = row.scope === 'selected' ? MAWE_I18N.t('ui.process.selected.subtitles.only') : MAWE_I18N.t('ui.all.subtitles');
       item.append(title, scope);
       if (row.steps.length) {
         const recipe = document.createElement('ol');
         for (const step of row.steps) {
           const line = document.createElement('li');
           line.append(document.createTextNode(stepLabels[step.type]));
-          if (step.enabled === false) line.append(' · ', translate('已停用'));
+          if (step.enabled === false) line.append(' · ', MAWE_I18N.t('ui.disabled.2'));
           if (step.type === 'replace' || step.type === 'wrap') {
             const values = document.createElement('code');
             values.dataset.markerProjectContent = '';
@@ -828,21 +828,21 @@ export function initMaweTextProcess() {
                 return left === undefined && right === undefined ? label : label + ' ' + pair;
               }).join(' → ');
             if (values.textContent) line.append('　', values);
-            if (step.regex) line.append(' · ', translate('正则'));
-            if (step.caseSensitive) line.append(' · ', translate('区分大小写'));
+            if (step.regex) line.append(' · ', MAWE_I18N.t('ui.regex'));
+            if (step.caseSensitive) line.append(' · ', MAWE_I18N.t('ui.case.sensitive'));
           }
           recipe.append(line);
         }
         item.append(recipe);
       } else {
         const empty = document.createElement('p');
-        empty.textContent = '无处理步骤';
+        empty.textContent = MAWE_I18N.t('ui.no.processing.steps');
         item.append(empty);
       }
       list.append(item);
     }
     if (kind === 'single' || rows.length) importPreview.replaceChildren(list);
-    else importPreview.textContent = '此文件不含预设。确认后会清空现有预设库。';
+    else importPreview.textContent = MAWE_I18N.t('ui.this.file.contains.no.presets.confirming.will.clear.the');
   }
 
   // 导出优先走系统的「另存为」对话框（可选路径和文件名）；环境不支持或失败时
@@ -887,11 +887,11 @@ export function initMaweTextProcess() {
     pendingImport = undefined;
     importPreview.replaceChildren();
     importPreview.hidden = true;
-    importTitle.textContent = translate('导入处理预设');
+    importTitle.textContent = MAWE_I18N.t('ui.import.processing.presets');
     importWarning.hidden = true;
     importConfirm.hidden = true;
     importConfirm.disabled = true;
-    importStatus.textContent = '正在核验预设文件…';
+    importStatus.textContent = MAWE_I18N.t('ui.validating.preset.file');
     importDialog.showModal();
     try {
       if (file.size > 1024 * 1024) throw new Error('文件过大');
@@ -901,11 +901,11 @@ export function initMaweTextProcess() {
       const imported = validateImport(parsed);
       if (request !== importRequest) return;
       const single = imported.kind === 'single';
-      importTitle.textContent = translate(single ? '导入单条处理预设' : '导入处理预设');
-      importWarning.textContent = translate(single
-        ? '确认后会作为新预设加入当前预设库，不会改动现有预设和默认设置。'
-        : '确认后会替换现有预设库和默认预设设置。');
-      importConfirm.textContent = translate(single ? '加入预设库' : '确认替换预设库');
+      importTitle.textContent = (single ? MAWE_I18N.t('ui.import.a.single.processing.preset') : MAWE_I18N.t('ui.import.processing.presets'));
+      importWarning.textContent = (single
+        ? MAWE_I18N.t('ui.confirming.will.add.it.to.the.current.preset.library')
+        : MAWE_I18N.t('ui.confirming.will.replace.the.current.preset.library.and.its'));
+      importConfirm.textContent = (single ? MAWE_I18N.t('ui.add.to.preset.library') : MAWE_I18N.t('ui.replace.preset.library'));
       renderImport(imported);
       pendingImport = imported;
       importStatus.textContent = '';
@@ -926,7 +926,7 @@ export function initMaweTextProcess() {
     if (!pendingImport || writing) return;
     const request = importRequest;
     importConfirm.disabled = true;
-    importStatus.textContent = '正在保存预设库…';
+    importStatus.textContent = MAWE_I18N.t('ui.saving.preset.library');
     let status;
     if (pendingImport.kind === 'single') {
       const preset = {
@@ -1018,7 +1018,7 @@ export function initMaweTextProcess() {
     if (MaweInlineEdit.editingState) finishEdit(true);
     const targets = resolveWrapCharTargets(scope);
     if (!targets.length) {
-      if (scope?.kind === 'overlay' || scope?.kind === 'selection') MaweHint.flashHint('请先选择要处理的字幕', 'invalid');
+      if (scope?.kind === 'overlay' || scope?.kind === 'selection') MaweHint.flashHint(MAWE_I18N.t('ui.select.subtitles.to.process.first'), 'invalid');
       return;
     }
     const { wrapCharsAroundText } = AsrEditorUtils;
@@ -1029,7 +1029,7 @@ export function initMaweTextProcess() {
     }));
     const skipped = previews.filter((row) => row.skipped).length;
     if (!previews.some((row) => row.changed)) {
-      MaweHint.flashHint(skipped ? '选中字幕已包裹相同符号，未重复添加' : '没有可添加字符的字幕', 'invalid');
+      MaweHint.flashHint(skipped ? MAWE_I18N.t('ui.the.selected.subtitles.are.already.wrapped.with.the.same') : MAWE_I18N.t('ui.no.subtitle.to.add.characters.to'), 'invalid');
       return;
     }
     return MaweCommands.run(label, (command) => {
@@ -1063,7 +1063,7 @@ export function initMaweTextProcess() {
       ? scope
       : [...(Array.isArray(scope) ? scope : MaweSelection.selectedIdxs)];
     if (!resolveWrapCharTargets(targets).length) {
-      MaweHint.flashHint('请先选择要处理的字幕', 'invalid');
+      MaweHint.flashHint(MAWE_I18N.t('ui.select.subtitles.to.process.first'), 'invalid');
       return;
     }
     wrapCharsScope = targets;

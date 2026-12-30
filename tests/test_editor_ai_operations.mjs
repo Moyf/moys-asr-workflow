@@ -335,7 +335,7 @@ test('real sticker root queue settles after failed read and accepts a later dire
     STICKERS: [{ name: 'old', rel: 'old.png' }], SERVER_CONFIG: { stickerRootUrl: '/root', stickerRevision: 'rev1' } };
   let stored = 'old', releaseSlow, signalStarted;
   const slowStarted = new Promise(resolve => { signalStarted = resolve; });
-  const context = vm.createContext({ Promise, document: { getElementById(id) {
+  const context = vm.createContext({ Promise, MAWE_I18N: { t: id => id }, document: { getElementById(id) {
     if (!nodes.has(id)) nodes.set(id, {}); return nodes.get(id);
   } }, MaweBoot: boot, MaweHost: { storage: { getItem: () => stored, setItem: (_key, val) => { stored = val; } },
     server: { fetch: async (_url, options) => {

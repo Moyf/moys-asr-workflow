@@ -1,3 +1,4 @@
+import { MAWE_I18N } from '../../shared/editor-i18n.js';
 import { MaweBoot } from '../boot/editor-boot.js';
 import { MaweCoreState } from '../state/editor-core-state.js';
 import { MaweMultiSubtitleCore } from '../state/editor-multi-subtitle-core.js';
@@ -81,7 +82,7 @@ export function initMaweSplitContext() {
         MaweMultiSubtitleCore.getMainSubtitleSplitMode(segment),
       );
       if (!Number.isInteger(cursorOffset)) {
-        MaweHint.flashHint('这条字幕没有可拆分的文字边界', 'invalid');
+        MaweHint.flashHint(MAWE_I18N.t('ui.this.subtitle.has.no.text.boundary.where.it.can'), 'invalid');
         return false;
       }
       // 波形来源不再激活行内编辑：把切点显式交给拆分核心执行（刀光反馈仍按

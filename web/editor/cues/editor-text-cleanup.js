@@ -1,3 +1,4 @@
+import { MAWE_I18N } from '../../shared/editor-i18n.js';
 import { AsrGapRemoveCore } from '../../shared/gap-remove-core.js';
 import { MaweBoot } from '../boot/editor-boot.js';
 import { MaweMediaPlayback } from '../media/editor-media-playback.js';
@@ -81,7 +82,7 @@ export function initMaweTextCleanup() {
       return true;
     }
     MaweNavPreview.seekWarned = true;
-    MaweHint.flashHint('媒体尚不可 seek；请等待加载完成或用 file:// 直接打开 HTML', 'warning');
+    MaweHint.flashHint(MAWE_I18N.t('ui.media.is.not.seekable.yet.wait.until.it.loads'), 'warning');
   }
   try {
     MaweMediaPlayback.setPlayerCurrentTime(Math.max(0, timeSec));

@@ -98,7 +98,7 @@ function connectNativeBurn() {
     }).catch(() => {
       try { window.sessionStorage.removeItem(BURN_SESSION_KEY); }
       catch (_) { /* Storage is unavailable. */ }
-      if (grant) MaweHint.flashHint(burnVideoText('启动器编辑器会话无效，请从启动器重新打开'), 'warning');
+      if (grant) MaweHint.flashHint(MAWE_I18N.t('ui.the.launcher.editor.session.is.unavailable.reopen.the.editor'), 'warning');
       return null;
     });
 }
@@ -133,7 +133,7 @@ function burnVideoSafeError(error, fallback) {
   // 流式写盘慢于服务端 socket 兜底超时（慢盘/杀软/同步目录）会主动断流，
   // 浏览器侧只抛「network error / Failed to fetch」；换成人能看懂的提示。
   if (typeof message === 'string' && (/^network error$/i.test(message) || /^failed to fetch$/i.test(message))) {
-    return burnVideoText('与本地服务的连接中断，请重试');
+    return MAWE_I18N.t('ui.the.connection.to.the.local.server.was.interrupted.please');
   }
   if (typeof message !== 'string' || !message || message.length > 240
       || /extract_extradata|No start code|Invalid data found|[\\/]|maw-media-job-/i.test(message)) {
@@ -145,13 +145,13 @@ function burnVideoSafeError(error, fallback) {
 function burnProgressText(state) {
   const { encoder, attempts } = state.burnDiagnostic || {};
   if (state.stage === 'burning' && encoder && attempts?.some(attempt => attempt.encoder !== encoder)) {
-    return `${burnVideoText('上一次编码失败，正在换编码器重新烧录…')} (${encoder.toUpperCase()})`;
+    return `${MAWE_I18N.t('ui.the.previous.encoder.failed.retrying.with.another.encoder')} (${encoder.toUpperCase()})`;
   }
   return burnVideoText(BURN_VIDEO_STAGES[state.stage] || '正在准备导出…');
 }
 
 function burnResponseError(message, status, code) {
-  return Object.assign(new Error(message || `${burnVideoText('HTTP 请求失败')} (${status})`),
+  return Object.assign(new Error(message || `${MAWE_I18N.t('ui.http.request.failed')} (${status})`),
     { burnMessage: true, status, code });
 }
 
@@ -162,13 +162,13 @@ function showBurnVideoFailure(error, { stage, mode, jobId, diagnostic, received,
   const kind = failure?.kind || error?.code;
   const showKnownSubtitleError = stage === 'subtitles' && BURN_ASS_LAYOUT_ERRORS.has(kind);
   const summary = kind === 'disk-full' || error?.name === 'QuotaExceededError'
-    ? tr('磁盘空间或配额不足，请释放空间或换一个保存位置')
+    ? MAWE_I18N.t('ui.not.enough.disk.space.or.quota.free.up.space')
     : kind === 'permission' || ['NotAllowedError', 'SecurityError'].includes(error?.name)
-      ? tr('没有访问权限，请检查文件或保存位置的权限')
+      ? MAWE_I18N.t('ui.access.denied.check.permissions.for.the.file.or.save')
       : kind === 'native-write-unconfirmed'
-        ? tr('与本地服务的连接中断，无法确认保存结果，请先检查目标文件')
+        ? MAWE_I18N.t('ui.the.local.connection.was.interrupted.check.the.destination.file')
         : kind === 'local-connection' || (stage === 'download' && error?.name === 'TypeError')
-          ? tr(stage === 'download' ? '视频传输中断，请重试' : '与本地服务的连接中断，请重试')
+          ? (stage === 'download' ? MAWE_I18N.t('ui.the.video.transfer.was.interrupted.please.retry') : MAWE_I18N.t('ui.the.connection.to.the.local.server.was.interrupted.please'))
           : error?.burnMessage || showKnownSubtitleError
             ? burnVideoSafeError(error, '没有可显示的错误摘要')
             : tr({
@@ -176,7 +176,7 @@ function showBurnVideoFailure(error, { stage, mode, jobId, diagnostic, received,
               picker: '无法打开视频保存位置选择器',
               subtitles: '无法准备字幕内容',
             }[stage] || '没有可显示的错误摘要');
-  const stageTitle = `${tr('烧录视频导出失败')} · ${tr(BURN_FAILURE_STAGES[stage] || '准备导出')}`;
+  const stageTitle = `${MAWE_I18N.t('ui.burned.video.export.failed')} · ${tr(BURN_FAILURE_STAGES[stage] || '准备导出')}`;
   const headline = `${stageTitle}：${summary}`;
   // Only include structured fields, never arbitrary JS exceptions, request
   // metadata, names, paths, tokens, or the subtitle payload.
@@ -194,12 +194,12 @@ function showBurnVideoFailure(error, { stage, mode, jobId, diagnostic, received,
   const lines = [stageTitle];
   const appendReasons = ({ reasons, stderrPresent }) => {
     if (reasons?.length) lines.push(...reasons);
-    else if (stderrPresent === false) lines.push(tr('FFmpeg 未输出错误详情'));
-    else if (stderrPresent) lines.push(tr('FFmpeg 有输出，但没有可安全分享的已知报错'));
+    else if (stderrPresent === false) lines.push(MAWE_I18N.t('ui.ffmpeg.produced.no.error.details'));
+    else if (stderrPresent) lines.push(MAWE_I18N.t('ui.ffmpeg.produced.output.but.no.recognized.error.could.be'));
   };
   for (const [i, attempt] of (diagnostic?.attempts || []).entries()) {
     const { encoder, exitCode, elapsedMs, exception } = attempt;
-    lines.push(`\n${i + 1}. ${encoder} · ${elapsedMs} ms · ${tr('退出码')}: ${exitCode ?? '—'}${exception ? ` · ${exception}` : ''}`);
+    lines.push(`\n${i + 1}. ${encoder} · ${elapsedMs} ms · ${MAWE_I18N.t('ui.exit.code')}: ${exitCode ?? '—'}${exception ? ` · ${exception}` : ''}`);
     if (exitCode !== 0) appendReasons(attempt);
   }
   if (failure && !diagnostic.attempts?.length) appendReasons(failure);
@@ -213,7 +213,7 @@ function showBurnVideoFailure(error, { stage, mode, jobId, diagnostic, received,
       const details = document.createElement('details');
       details.className = 'hint-burn-detail';
       const toggle = document.createElement('summary');
-      toggle.textContent = tr('查看诊断详情');
+      toggle.textContent = MAWE_I18N.t('ui.view.diagnostic.details');
       const text = document.createElement('pre');
       text.className = 'hint-burn-report';
       text.textContent = report;
@@ -222,14 +222,14 @@ function showBurnVideoFailure(error, { stage, mode, jobId, diagnostic, received,
       actions.className = 'hint-burn-actions';
       const copy = document.createElement('button');
       copy.type = 'button';
-      copy.textContent = tr('复制诊断');
+      copy.textContent = MAWE_I18N.t('ui.copy.diagnostics');
       copy.addEventListener('click', async () => {
         try {
           await navigator.clipboard.writeText(report);
-          copy.textContent = tr('已复制');
+          copy.textContent = MAWE_I18N.t('ui.copied');
         } catch (_) {
           details.open = true;
-          copy.textContent = tr('复制失败，请手动选中诊断文字');
+          copy.textContent = MAWE_I18N.t('ui.could.not.copy.diagnostics.select.and.copy.the.text');
         }
       });
       actions.append(copy);
@@ -261,12 +261,12 @@ function showBurnVideoSuccess(message, name, open = null, syncWarning = false) {
             action.disabled = true;
             try {
               const result = await open(folder);
-              if (result.openRequested !== true) throw new Error(tr('无法打开已保存的烧录视频'));
-              if (!expired) MaweHint.flashHint(tr('已向系统发出打开请求'), 'info');
+              if (result.openRequested !== true) throw new Error(MAWE_I18N.t('ui.could.not.open.the.saved.video'));
+              if (!expired) MaweHint.flashHint(MAWE_I18N.t('ui.open.request.sent.to.the.system'), 'info');
             } catch (error) {
               if (error?.code === 'burn_open_expired') {
                 if (!expired) {
-                  const detail = tr('打开操作已过期，请从保存位置手动打开');
+                  const detail = MAWE_I18N.t('ui.this.open.action.has.expired.open.it.manually.from');
                   title.textContent += ` · ${detail}`;
                   MaweHint.flashHint(detail, 'warning');
                 }
@@ -286,14 +286,14 @@ function showBurnVideoSuccess(message, name, open = null, syncWarning = false) {
       if (!open || syncWarning) {
         const detail = document.createElement('div');
         detail.className = 'hint-burn-detail';
-        detail.textContent = tr(syncWarning
-          ? '无法确认保存位置的更新已同步到磁盘。'
-          : '当前环境无法直接打开已保存的文件或文件夹，请在保存位置手动打开。');
+        detail.textContent = (syncWarning
+          ? MAWE_I18N.t('ui.could.not.confirm.that.the.save.location.was.synced')
+          : MAWE_I18N.t('ui.this.environment.cannot.open.the.saved.file.or.folder'));
         card.append(detail);
       }
       const close = document.createElement('button');
       close.type = 'button';
-      close.textContent = tr('关闭');
+      close.textContent = MAWE_I18N.t('ui.close');
       close.addEventListener('click', () => MaweHint.dismissHintCard(card));
       actions.appendChild(close);
       card.append(actions);
@@ -351,8 +351,8 @@ function openBurnEncodingDialog(options) {
   find('[data-save-defaults]').addEventListener('click', () => {
     if (!form.reportValidity()) return;
     status.hidden = false;
-    try { MaweHost.storage.setItem(defaultsKey, JSON.stringify(values())); status.textContent = tr('已保存为默认参数'); }
-    catch (_) { status.textContent = tr('无法保存默认参数'); }
+    try { MaweHost.storage.setItem(defaultsKey, JSON.stringify(values())); status.textContent = MAWE_I18N.t('ui.saved.as.defaults'); }
+    catch (_) { status.textContent = MAWE_I18N.t('ui.could.not.save.defaults'); }
   });
   find('[data-cancel]').addEventListener('click', () => dialog.close());
   dialog.addEventListener('close', () => dialog.remove(), { once: true });
@@ -361,7 +361,7 @@ function openBurnEncodingDialog(options) {
     const encoding = values();
     dialog.close();
     if (!burnVideoBindingCurrent(config, binding) || options.stillCurrent?.() === false) {
-      MaweHint.flashHint(tr('工程或媒体绑定已变更，请重新发起视频烧录'), 'warning');
+      MaweHint.flashHint(MAWE_I18N.t('ui.the.project.or.media.binding.changed.start.the.burn'), 'warning');
       return;
     }
     void runBurnVideoJob({ ...options, encoding });
@@ -383,7 +383,7 @@ async function runBurnVideoJob({
   if (!burnVideoMediaCurrent(config, greenScreen) || !Number.isSafeInteger(config.bindingGeneration) || config.bindingGeneration < 1
       || typeof config.sourceMediaId !== 'string' || !config.sourceMediaId
       || typeof config.burnVideoSourceName !== 'string' || !config.burnVideoSourceName) {
-    MaweHint.flashHint(tr('请从启动器打开关联源媒体的工程，再烧录视频'), 'warning');
+    MaweHint.flashHint(MAWE_I18N.t('ui.open.a.project.with.bound.source.media.from.the'), 'warning');
     return;
   }
   const requestToken = config.requestToken;
@@ -401,7 +401,7 @@ async function runBurnVideoJob({
     stage, mode, jobId: undefined, diagnostic: undefined, received: undefined, expected: undefined,
   });
   if (!isBindingCurrent()) {
-    MaweHint.flashHint(tr('工程或媒体绑定已变更，请重新发起视频烧录'), 'warning');
+    MaweHint.flashHint(MAWE_I18N.t('ui.the.project.or.media.binding.changed.start.the.burn'), 'warning');
     return;
   }
   if (!nativeSession && !MaweHost.files.hasSavePicker()) {
@@ -459,7 +459,7 @@ async function runBurnVideoJob({
       });
       if (handle.cancelled) return;
       if (typeof handle.nativeTarget !== 'string' || typeof handle.name !== 'string') {
-        throw new Error(tr('导出状态异常，请重试'));
+        throw new Error(MAWE_I18N.t('ui.the.export.status.is.invalid.please.retry'));
       }
     } else {
       handle = await MaweHost.files.pickSaveFile({
@@ -477,7 +477,7 @@ async function runBurnVideoJob({
   // A source replacement can also invalidate the font lookup started for the
   // original project. Reject the stale picker before waiting on that lookup.
   if (!isBindingCurrent()) {
-    MaweHint.flashHint(tr('工程或媒体绑定已变更，请重新发起视频烧录'), 'warning');
+    MaweHint.flashHint(MAWE_I18N.t('ui.the.project.or.media.binding.changed.start.the.burn'), 'warning');
     return;
   }
   if (deferRequest) {
@@ -489,7 +489,7 @@ async function runBurnVideoJob({
       return;
     }
     if (!isBindingCurrent()) {
-      MaweHint.flashHint(tr('工程或媒体绑定已变更，请重新发起视频烧录'), 'warning');
+      MaweHint.flashHint(MAWE_I18N.t('ui.the.project.or.media.binding.changed.start.the.burn'), 'warning');
       return;
     }
     try { prepareRequest(); }
@@ -500,11 +500,11 @@ async function runBurnVideoJob({
     if (!request) return;
   }
   if (!nativeSession && handle.name.toLowerCase() === sourceName.toLowerCase()) {
-    MaweHint.flashHint(tr('保存目标不能与源视频同名'), 'warning');
+    MaweHint.flashHint(MAWE_I18N.t('ui.the.output.name.must.differ.from.the.source.video'), 'warning');
     return;
   }
   if (!handle.name.toLowerCase().endsWith('.mp4')) {
-    MaweHint.flashHint(tr('烧录视频请使用 .mp4 扩展名'), 'warning');
+    MaweHint.flashHint(MAWE_I18N.t('ui.burned.video.output.requires.the.mp4.extension'), 'warning');
     return;
   }
 
@@ -547,7 +547,7 @@ async function runBurnVideoJob({
       let deadlineTimer;
       const timeout = new Promise((_, reject) => {
         deadlineTimer = setTimeout(() => {
-          reject(new Error(tr('无法确认导出已停止，请重试')));
+          reject(new Error(MAWE_I18N.t('ui.could.not.confirm.the.export.has.stopped.please.retry')));
           controller.abort();
         }, 30000);
       });
@@ -560,13 +560,13 @@ async function runBurnVideoJob({
             body: JSON.stringify({ requestToken, admissionToken, ...sessionFields }),
           });
           const state = await reply.json();
-          if (!reply.ok) throw new Error(state.error || tr('无法确认导出已停止，请重试'));
+          if (!reply.ok) throw new Error(state.error || MAWE_I18N.t('ui.could.not.confirm.the.export.has.stopped.please.retry'));
           if (state.cleanupComplete === true) return;
-          if (state.cleanupError) throw new Error(tr('导出已结束，但临时文件清理失败，请重试'));
+          if (state.cleanupError) throw new Error(MAWE_I18N.t('ui.the.export.has.ended.but.temporary.files.could.not'));
           if (state.state === 'failed') {
             throw new Error(state.cleanupError
-              ? tr('导出已结束，但临时文件清理失败，请重试')
-              : tr('无法确认导出已停止，请重试'));
+              ? MAWE_I18N.t('ui.the.export.has.ended.but.temporary.files.could.not')
+              : MAWE_I18N.t('ui.could.not.confirm.the.export.has.stopped.please.retry'));
           }
           if (['cancelled', 'completed'].includes(state.state) && state.cleanupComplete !== false) return;
           await pause();
@@ -584,7 +584,7 @@ async function runBurnVideoJob({
     let deadlineTimer;
     const timeout = new Promise((_, reject) => {
       deadlineTimer = setTimeout(() => {
-        reject(new Error(tr('文件已保存，但无法确认临时文件已清理，请重试')));
+        reject(new Error(MAWE_I18N.t('ui.the.file.was.saved.but.temporary.file.cleanup.could')));
         controller.abort();
       }, 30000);
     });
@@ -595,11 +595,11 @@ async function runBurnVideoJob({
             headers: statusHeaders, signal: controller.signal,
           });
           const state = await reply.json();
-          if (!reply.ok) throw new Error(tr('文件已保存，但无法确认临时文件已清理，请重试'));
-          if (state.cleanupError) throw new Error(tr('导出已结束，但临时文件清理失败，请重试'));
+          if (!reply.ok) throw new Error(MAWE_I18N.t('ui.the.file.was.saved.but.temporary.file.cleanup.could'));
+          if (state.cleanupError) throw new Error(MAWE_I18N.t('ui.the.export.has.ended.but.temporary.files.could.not'));
           if (state.cleanupComplete === true) return;
           if (state.cleanupComplete === undefined && ['completed', 'cancelled'].includes(state.state)) return;
-          if (state.state === 'failed') throw new Error(tr('文件已保存，但无法确认临时文件已清理，请重试'));
+          if (state.state === 'failed') throw new Error(MAWE_I18N.t('ui.the.file.was.saved.but.temporary.file.cleanup.could'));
           await pause();
         }
       })(), timeout]);
@@ -614,20 +614,20 @@ async function runBurnVideoJob({
     // If publication already won the server's race with cancel, keep its
     // response so the file still gets a success card.
     if (!task.nativeSaving) task.controller.abort();
-    const error = new Error(tr('视频烧录已停止'));
+    const error = new Error(MAWE_I18N.t('ui.video.burn.stopped'));
     error.name = 'AbortError';
     rejectStop(error);
-    setProgress(tr('正在停止烧录…'));
+    setProgress(MAWE_I18N.t('ui.stopping.the.burn'));
     if (stopButton) stopButton.disabled = true;
     void stopBackend().catch(() => {});
   };
   const ensureCurrent = () => {
     if (!isBindingCurrent() || config.burnVideoJobsUrl !== jobsUrl) {
       requestStop();
-      throw new Error(tr('工程或媒体绑定已变更，请重新发起视频烧录'));
+      throw new Error(MAWE_I18N.t('ui.the.project.or.media.binding.changed.start.the.burn'));
     }
     if (task?.stopRequested) {
-      const error = new Error(tr('视频烧录已停止'));
+      const error = new Error(MAWE_I18N.t('ui.video.burn.stopped'));
       error.name = 'AbortError';
       throw error;
     }
@@ -649,12 +649,12 @@ async function runBurnVideoJob({
     progressBar.setAttribute('aria-label', tr(label));
     stopButton = document.createElement('button');
     stopButton.id = 'burn-video-job-stop';
-    stopButton.textContent = tr('停止视频烧录');
+    stopButton.textContent = MAWE_I18N.t('ui.stop.video.burn');
     stopButton.addEventListener('click', requestStop);
     panel.append(statusLabel, progressBar, stopButton);
     document.body.append(panel);
     window.addEventListener('pagehide', requestStop);
-    setProgress(tr('正在准备导出…'));
+    setProgress(MAWE_I18N.t('ui.preparing.the.export'));
     // 客户端令牌让取消在服务器返回任务 ID 之前也安全（含页面关闭）。
     const admission = await raceStop(burnFetch(jobsUrl, {
       method: 'POST', headers: { 'Content-Type': 'application/json', 'X-MAW-Request-Token': requestToken },
@@ -667,11 +667,11 @@ async function runBurnVideoJob({
     }));
     let state = await raceStop(admission.json());
     if (!admission.ok) throw burnResponseError(stickerRevisionError(state.error, MAWE_I18N?.language) || state.error, admission.status, state.code);
-    if (typeof state.jobId !== 'string' || !state.jobId) throw new Error(tr('导出状态异常，请重试'));
+    if (typeof state.jobId !== 'string' || !state.jobId) throw new Error(MAWE_I18N.t('ui.the.export.status.is.invalid.please.retry'));
     task.id = state.jobId;
     if (htmlLayers) {
       failureStage = 'subtitles';
-      const message = tr('正在生成 HTML 字幕图层…');
+      const message = MAWE_I18N.t('ui.rendering.html.subtitle.layers');
       setProgress(message, 0);
       await raceStop(htmlLayers.upload(async (index, png) => {
         ensureCurrent();
@@ -696,15 +696,15 @@ async function runBurnVideoJob({
       ensureCurrent();
       if (state.jobId !== task.id || state.bindingGeneration !== bindingGeneration
           || state.sourceMediaId !== sourceMediaId) {
-        throw new Error(tr('导出状态异常，请重试'));
+        throw new Error(MAWE_I18N.t('ui.the.export.status.is.invalid.please.retry'));
       }
       diagnostic = state.burnDiagnostic || diagnostic;
       if (state.state === 'ready') break;
       if (state.state === 'failed') {
         failureStage = state.stage || failureStage;
-        throw burnResponseError(state.error || tr('导出状态异常，请重试'));
+        throw burnResponseError(state.error || MAWE_I18N.t('ui.the.export.status.is.invalid.please.retry'));
       }
-      if (['failed', 'cancelled', 'completed'].includes(state.state)) throw new Error(state.error || tr('导出状态异常，请重试'));
+      if (['failed', 'cancelled', 'completed'].includes(state.state)) throw new Error(state.error || MAWE_I18N.t('ui.the.export.status.is.invalid.please.retry'));
       const percent = state.stage === 'burning' && typeof state.progress === 'number' ? state.progress : null;
       setProgress(burnProgressText(state)
         + (percent === null ? '' : ` ${Math.round(percent * 100)}%`), percent);
@@ -720,12 +720,12 @@ async function runBurnVideoJob({
       const jobUrl = `${jobsUrl}/${encodeURIComponent(task.id)}`;
       task.nativeSaving = true;
       failureStage = 'write';
-      setProgress(tr('正在写入烧录视频…'));
+      setProgress(MAWE_I18N.t('ui.writing.the.burned.video'));
       let saved;
       try {
         saved = await nativeBurnPost(`${jobUrl}/native-save`, requestToken, sessionFields);
       } catch (error) {
-        if (task.stopRequested) throw Object.assign(new Error(tr('视频烧录已停止')), { name: 'AbortError' });
+        if (task.stopRequested) throw Object.assign(new Error(MAWE_I18N.t('ui.video.burn.stopped')), { name: 'AbortError' });
         throw error;
       }
       transferComplete = true;
@@ -737,7 +737,7 @@ async function runBurnVideoJob({
       return;
     }
     failureStage = 'download';
-    const savingLabel = tr('烧录完成，正在下载并保存…');
+    const savingLabel = MAWE_I18N.t('ui.burn.complete.downloading.and.saving');
     setProgress(savingLabel, 0);
     response = await raceStop(burnFetch(`${jobsUrl}/${encodeURIComponent(task.id)}/download`, {
       headers: { 'X-MAW-Request-Token': requestToken }, signal: task.controller.signal,
@@ -783,7 +783,7 @@ async function runBurnVideoJob({
     ensureCurrent();
     committing = true;
     if (stopButton) stopButton.disabled = true;
-    setProgress(tr('正在完成保存…'), 1);
+    setProgress(MAWE_I18N.t('ui.finishing.the.save'), 1);
     await writable.close();
     writable = null;
     transferComplete = true;
@@ -794,7 +794,7 @@ async function runBurnVideoJob({
     if (task?.stopRequested && error?.name === 'AbortError') {
       try {
         await stopBackend();
-        MaweHint.flashHint(tr('视频烧录已停止'));
+        MaweHint.flashHint(MAWE_I18N.t('ui.video.burn.stopped'));
       } catch (cleanupError) {
         warnCleanup(cleanupError);
       }

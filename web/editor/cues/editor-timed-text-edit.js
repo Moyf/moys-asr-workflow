@@ -151,8 +151,8 @@ export function initMaweTimedTextEdit() {
     // badge 文案与 title 只写中文原文，i18n 的 MutationObserver 会按当前语言翻译。
     const badge = document.createElement('span');
     badge.className = 'timed-text-edit-estimated-badge';
-    badge.textContent = '估算';
-    badge.title = '缺少可靠时间码，新时间范围基于字数估算。';
+    badge.textContent = MAWE_I18N.t('ui.est');
+    badge.title = MAWE_I18N.t('ui.no.reliable.timecodes.available.the.new.time.range.is');
     return badge;
   }
 
@@ -228,7 +228,7 @@ export function initMaweTimedTextEdit() {
     if (reportRow.deleted) {
       const deleted = document.createElement('div');
       deleted.className = 'timed-text-edit-deleted-label';
-      deleted.textContent = '整句删除（时间码已转移到其他字幕）';
+      deleted.textContent = MAWE_I18N.t('ui.entire.sentence.deleted.timings.transferred.to.other.subtitles');
       timingElement.appendChild(deleted);
     }
   }
@@ -288,7 +288,7 @@ export function initMaweTimedTextEdit() {
     if (!rows.length) {
       const empty = document.createElement('div');
       empty.className = 'modal-hint';
-      empty.textContent = filter ? '当前筛选没有修改内容。' : '还没有修改内容。';
+      empty.textContent = filter ? MAWE_I18N.t('ui.no.changes.match.the.current.filter') : MAWE_I18N.t('ui.no.changes.yet');
       MaweDom.timedTextEditChangeList.appendChild(empty);
       MaweDom.timedTextEditChangeDetails.open = Boolean(filter && filter !== 'unchanged');
       return;
@@ -315,7 +315,7 @@ export function initMaweTimedTextEdit() {
       if (row.deleted) {
         const deleted = document.createElement('div');
         deleted.className = 'timed-text-edit-deleted-label';
-        deleted.textContent = '整句删除（时间码已转移到其他字幕）';
+        deleted.textContent = MAWE_I18N.t('ui.entire.sentence.deleted.timings.transferred.to.other.subtitles');
         item.appendChild(deleted);
       }
       MaweDom.timedTextEditChangeList.appendChild(item);
@@ -343,7 +343,7 @@ export function initMaweTimedTextEdit() {
       ));
       const row = document.createElement('div');
       row.className = `timed-text-edit-row${rowReport?.deleted ? ' deleted' : ''}${rowIncludesDisabled ? ' disabled' : ''}`;
-      if (rowIncludesDisabled) row.title = '已禁用字幕';
+      if (rowIncludesDisabled) row.title = MAWE_I18N.t('ui.disabled.subtitle');
       row.dataset.index = String(index);
       const meta = document.createElement('div');
       meta.className = 'timed-text-edit-row-meta';
@@ -580,7 +580,7 @@ export function initMaweTimedTextEdit() {
 
     if (timedTextEditSearchError) {
       timedTextEditSearchError.textContent = result.error
-        ? `${MAWE_I18N?.translateText?.('正则表达式无效') || '正则表达式无效'}：${result.error}` : '';
+        ? `${MAWE_I18N.t('ui.invalid.regular.expression')}：${result.error}` : '';
       timedTextEditSearchError.hidden = !result.error;
     }
     if (timedTextEditSearchCount) {
@@ -877,7 +877,7 @@ export function initMaweTimedTextEdit() {
       });
     }
     MaweDom.timedTextEditShowAll.hidden = !MaweDom.timedTextEditDraft.filter;
-    MaweDom.timedTextEditShowAll.textContent = '显示全部';
+    MaweDom.timedTextEditShowAll.textContent = MAWE_I18N.t('ui.show.all');
 
     MaweDom.timedTextEditReportHint.classList.remove('warning');
     if (report.structure && !report.structure.valid && report.structure.error) {
@@ -887,19 +887,19 @@ export function initMaweTimedTextEdit() {
       MaweDom.timedTextEditReportHint.classList.add('warning');
       MaweDom.timedTextEditReportHint.textContent = `有 ${stats.estimatedTimingCues} 条字幕缺少可复用的字词时间码，应用后将按原字幕范围/文字长度自动估算时间；不会伪造精确字词时间码。`;
     } else if (!stats.changedSegments) {
-      MaweDom.timedTextEditReportHint.textContent = '修改后会保持当前字幕段的开始、结束时间不变。';
+      MaweDom.timedTextEditReportHint.textContent = MAWE_I18N.t('ui.the.subtitle.segment.start.and.end.times.stay.unchanged');
     } else if (stats.lostMappedCues) {
       MaweDom.timedTextEditReportHint.classList.add('warning');
-      MaweDom.timedTextEditReportHint.textContent = '部分字幕无法可靠映射原字词时间码；应用后只保留字幕段整体时间范围。';
+      MaweDom.timedTextEditReportHint.textContent = MAWE_I18N.t('ui.some.subtitles.cannot.reliably.map.their.original.word.timings');
     } else if (stats.partialMappedCues) {
       MaweDom.timedTextEditReportHint.classList.add('warning');
-      MaweDom.timedTextEditReportHint.textContent = '修改范围内的字词会合并为较粗的时间码，未受影响的字词仍会保留。';
+      MaweDom.timedTextEditReportHint.textContent = MAWE_I18N.t('ui.words.in.the.changed.range.are.merged.into.coarser');
     } else if (stats.boundaryMoves) {
-      MaweDom.timedTextEditReportHint.textContent = '检测到相邻字幕之间的开头/结尾移动；对应字词时间码会一起转移，并更新字幕段范围。';
+      MaweDom.timedTextEditReportHint.textContent = MAWE_I18N.t('ui.a.start.end.move.between.adjacent.subtitles.was.detected');
     } else if (stats.structureMappedCues) {
-      MaweDom.timedTextEditReportHint.textContent = '检测到字幕行结构变化；应用后会按字词时间码拆分、合并或删除字幕行，并解除受影响的多字幕绑定。';
+      MaweDom.timedTextEditReportHint.textContent = MAWE_I18N.t('ui.a.subtitle.row.structure.change.was.detected.applying.it');
     } else {
-      MaweDom.timedTextEditReportHint.textContent = '当前修改可以完整复用原字词时间码；字幕段整体时间范围不会改变。';
+      MaweDom.timedTextEditReportHint.textContent = MAWE_I18N.t('ui.the.current.edits.can.fully.reuse.the.original.word');
     }
 
     // renderTimedTextEditRows 按 index 顺序 append，行数与草稿不一致时整体重建
@@ -950,7 +950,7 @@ export function initMaweTimedTextEdit() {
     MaweDom.timedTextEditSingleHint.textContent = singleHint;
     MaweDom.timedTextEditSingleHint.hidden = MaweDom.timedTextEditDraft.view !== 'single' || !singleHint;
     if (!MaweDom.timedTextEditDraft.sourceSegments.length && MaweDom.timedTextEditDraft.allSourceSegments.length) {
-      MaweDom.timedTextEditReportHint.textContent = '当前没有显示中的字幕；打开“显示已禁用字幕”后才能编辑。';
+      MaweDom.timedTextEditReportHint.textContent = MAWE_I18N.t('ui.no.visible.subtitles.enable.show.disabled.subtitles.to.edit');
     }
     MaweDom.timedTextEditApply.disabled = !report.valid;
     refreshTimedTextEditSearch({ preserveIndex: true });
@@ -1226,7 +1226,7 @@ export function initMaweTimedTextEdit() {
       syncTimedTextEditDraftFromDom();
       flushTimedTextEditReport();
       if (!draft.report?.valid) {
-        MaweHint.flashHint('无法应用文本修改，请检查编辑报告；草稿已保留', 'warning');
+        MaweHint.flashHint(MAWE_I18N.t('ui.cannot.apply.text.changes.check.the.edit.report.the'), 'warning');
         return false;
       }
       const targetSegments = timedTextEditSegments(draft.kind);
@@ -1237,11 +1237,11 @@ export function initMaweTimedTextEdit() {
       const snapshotJson = segments => JSON.stringify(segments, (key, value) => key === '_dirty' ? undefined : value);
       const currentMatchesSnapshot = snapshotJson(targetSegments) === snapshotJson(snapshotSegments);
       if (!currentMatchesSnapshot) {
-        MaweHint.flashHint('字幕在编辑窗口打开后发生了变化，草稿仍保留；请先复制需要保留的草稿，再关闭窗口并重新打开', 'warning');
+        MaweHint.flashHint(MAWE_I18N.t('ui.the.subtitles.changed.while.the.editor.was.open.the'), 'warning');
         return false;
       }
       if (!draft.report.stats.changedSegments) {
-        if (!allowUnchanged) MaweHint.flashHint('当前没有文本修改，未作改动', 'invalid');
+        if (!allowUnchanged) MaweHint.flashHint(MAWE_I18N.t('ui.there.are.no.text.changes.to.apply'), 'invalid');
         return 'unchanged';
       }
       const effectiveTexts = timedTextEditEffectiveTexts();
@@ -1251,7 +1251,7 @@ export function initMaweTimedTextEdit() {
         { reservedSegments: [...AsrEditorUtils.iterSegments(MaweBoot.DATA)], rule: MaweSettings.EDITOR_SETTINGS.assSpecialSymbolRule },
       );
       if (!nextSegments) {
-        MaweHint.flashHint('无法应用文本修改：字幕行结构发生了变化', 'warning');
+        MaweHint.flashHint(MAWE_I18N.t('ui.cannot.apply.text.changes.the.subtitle.rows.changed'), 'warning');
         return false;
       }
       let refreshFailed = false;
@@ -1294,17 +1294,17 @@ export function initMaweTimedTextEdit() {
         }
       });
       closeTimedTextEdit();
-      if (refreshFailed) MaweHint.flashHint('文本修改已应用，但界面刷新失败；请保存后重新打开工程', 'warning');
+      if (refreshFailed) MaweHint.flashHint(MAWE_I18N.t('ui.text.edits.were.applied.but.the.view.could.not'), 'warning');
       return 'applied';
     } catch (_) {
-      MaweHint.flashHint('无法应用文本修改，草稿已保留，工程未保存', 'warning');
+      MaweHint.flashHint(MAWE_I18N.t('ui.cannot.apply.text.changes.the.draft.was.kept.and'), 'warning');
       return false;
     }
   }
 
   function requestCloseTimedTextEdit() {
     if (timedTextEditHasUnappliedChanges()
-        && !editorDialogs.confirm('当前有未应用的文本修改，确定关闭编辑窗口吗？')) return false;
+        && !editorDialogs.confirm(MAWE_I18N.t('ui.you.have.unapplied.text.changes.close.the.editing.window'))) return false;
     closeTimedTextEdit();
     return true;
   }
@@ -1330,7 +1330,7 @@ export function initMaweTimedTextEdit() {
 
   function openTimedTextEdit() {
     if (!AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments.length && !MaweMultiSubtitleCore.getActiveExtensionTrack()?.segments?.length) {
-      MaweHint.flashHint('当前没有可编辑的字幕', 'invalid');
+      MaweHint.flashHint(MAWE_I18N.t('ui.there.are.no.subtitles.to.edit'), 'invalid');
       return;
     }
     if (MaweInlineEdit.editingState) finishEdit(true);

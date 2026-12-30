@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
+import en from '../web/shared/locales/editor/en.json' with { type: 'json' };
 
 const source = readFileSync(new URL('../web/editor/boot/editor-startup.js', import.meta.url), 'utf8');
 const decision = source.slice(source.indexOf('let windowCloseOperation = null;'), source.indexOf('\nexport function initMaweStartup()'))
@@ -28,7 +29,7 @@ function setup({ dirty = true, save = async () => true } = {}) {
   }
   const context = { MaweServerSave: server, MaweState: {}, MaweCoreState: {}, MaweAssCuePosition: {},
     MaweHint: { flashHint(message) { state.hints.push(message); } }, timedTextEditHasUnappliedChanges: () => false,
-    MaweAssStorageWiring: { flushBeforeWindowClose: async () => true }, MAWE_I18N: { language: 'en' },
+    MaweAssStorageWiring: { flushBeforeWindowClose: async () => true }, MAWE_I18N: { language: 'en', t: id => en[id] },
     MaweProjectSave: { saveCurrentProject: async () => { state.saves++; return save(state); } },
     flushEditorPreferences: async () => {}, MaweAiSettings: { flushPreferences: async () => {} },
     document: { addEventListener() {}, body: { inert: false, append() {} }, createElement: element }, console, setTimeout, clearTimeout };

@@ -88,8 +88,8 @@ export function wireMoyAssistant(openSettings) {
         control.type = 'button';
         control.className = 'moy-chat-action';
         const withinSelection = action.scope === 'selection';
-        control.textContent = action.type === 'find' ? tr('查找字幕') + ' · ' + action.find
-          : tr(withinSelection ? '预览选区替换' : '预览全文替换') + ' · ' + action.find + ' → ' + action.replacement;
+        control.textContent = action.type === 'find' ? MAWE_I18N.t('ui.ai.personal.tool.find') + ' · ' + action.find
+          : (withinSelection ? MAWE_I18N.t('ui.ai.personal.tool.selection') : MAWE_I18N.t('ui.ai.personal.tool.all')) + ' · ' + action.find + ' → ' + action.replacement;
         control.onclick = () => {
           if (MaweState.projectLoadPending || !MaweAiSettings.aiEnabled()) return;
           if (action.type === 'find') {
@@ -109,7 +109,7 @@ export function wireMoyAssistant(openSettings) {
       if (entry.references?.length) {
         const details = document.createElement('details');
         const summary = document.createElement('summary');
-        summary.textContent = tr('查看相关指南');
+        summary.textContent = MAWE_I18N.t('ui.ai.lab.chat.guides');
         details.append(summary);
         for (const ref of entry.references) {
           const heading = document.createElement('strong');
@@ -164,9 +164,9 @@ export function wireMoyAssistant(openSettings) {
     button('submit').setAttribute('aria-label', tr(pending ? '等待回复…' : modes[mode][1]));
     el('max-field').hidden = !input('resegment').checked;
     el('disclosure').textContent = chat
-      ? tr('发送问题、最近四轮对话和相关指南，不发送字幕或工程上下文。')
-      : tr('发送所选字幕与处理要求。修改使用当前核对设置，结构变更始终先预览。')
-        + ' ' + tr(share ? '包含工程 AI 上下文。' : '不包含工程 AI 上下文。');
+      ? MAWE_I18N.t('ui.ai.lab.chat.privacy')
+      : MAWE_I18N.t('ui.ai.lab.edit.privacy')
+        + ' ' + (share ? MAWE_I18N.t('ui.ai.lab.context.on') : MAWE_I18N.t('ui.ai.lab.context.off'));
     if (!chat && cues.length > 80) text('status', '一次最多选择 80 条主字幕。');
     else if (!enabled && !chat) text('status', '请先在主轨选中要处理的字幕。');
   }
@@ -193,7 +193,7 @@ export function wireMoyAssistant(openSettings) {
     try {
       const { presets } = await aiLibrary('list_combo_presets');
       if (ticket !== presetRead) return;
-      preset.replaceChildren(new Option(tr('选择工作流预设'), ''));
+      preset.replaceChildren(new Option(MAWE_I18N.t('ui.ai.lab.preset.choose'), ''));
       for (const item of presets) {
         const option = new Option(item.name, item.name);
         option.dataset.aiPreviewContent = '';
@@ -230,7 +230,7 @@ export function wireMoyAssistant(openSettings) {
     try {
       let saved = await aiLibrary('save_combo_preset', data);
       if (saved.code === 'exists') {
-        if (!window.confirm(tr('此名称已存在，覆盖与启动器共用的预设？'))) return;
+        if (!window.confirm(MAWE_I18N.t('ui.ai.lab.preset.overwrite'))) return;
         saved = await aiLibrary('save_combo_preset', { ...data, overwrite: true });
       }
       await refreshPresets(saved.name);
@@ -330,7 +330,7 @@ export function wireMoyAssistant(openSettings) {
       draft.chat = '';
       if (mode === 'chat') editor.value = '';
       renderChat();
-      if (dialog.hidden) MaweHint.flashHint('小墨同学已回复，打开助手查看。', 'success');
+      if (dialog.hidden) MaweHint.flashHint(MAWE_I18N.t('ui.ai.lab.assistant.reply'), 'success');
     } catch (error) {
       if (version === token) notify(error);
     } finally {
@@ -359,7 +359,7 @@ export function wireMoyAssistant(openSettings) {
   }
   function showModel() {
     const item = MaweAiSettings.selectedProvider(undefined, mode === 'chat' ? 'chat' : 'edit');
-    el('model-name').textContent = item && MaweAiSettings.modelLabel(item) || tr('请检查 AI 设置');
+    el('model-name').textContent = item && MaweAiSettings.modelLabel(item) || MAWE_I18N.t('ui.ai.lab.check.settings');
   }
   document.addEventListener('mawe:ai-settings-updated', () => {
     if (dialog.hidden) return;
@@ -384,7 +384,7 @@ export function wireMoyAssistant(openSettings) {
     if (follow && mode !== 'chat') text('status', '');
     scopeKey = key;
     binding = MaweAiTextTasks.captureTaskContext();
-    el('count').textContent = tr('已选主字幕') + ' · ' + cues.length;
+    el('count').textContent = MAWE_I18N.t('ui.ai.lab.selected') + ' · ' + cues.length;
     showModel();
     el('excerpt').textContent = cues.slice(0, 3).map(cue => cue.text).join('\n').slice(0, 220)
       + (cues.length > 3 ? '…' : '');

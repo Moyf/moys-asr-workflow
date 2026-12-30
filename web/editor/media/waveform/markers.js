@@ -78,7 +78,7 @@ export function createWaveformModule(dependencies) {
       const shape = document.createElement('span');
       shape.className = 'waveform-marker-point-shape';
       const label = document.createElement('span');
-      label.textContent = MAWE_I18N?.translateText('双击添加') || '双击添加';
+      label.textContent = MAWE_I18N.t('ui.add.double.click');
       preview.append(shape, label);
       track.addEventListener('pointermove', event => {
         if (event.target !== track || event.buttons || this.markerDrag || this.markerCreateDrag || !markerEditingEnabled()) {
@@ -149,7 +149,7 @@ export function createWaveformModule(dependencies) {
       const timeLabel = isRegion
         ? `${marker.start} → ${marker.end}`
         : String(marker.start);
-      const kindLabel = MAWE_I18N?.translateText(isRegion ? '区段' : '标记') || (isRegion ? '区段' : '标记');
+      const kindLabel = (isRegion ? MAWE_I18N.t('ui.region') : MAWE_I18N.t('ui.marker'));
       element.title = `${marker.name || kindLabel} · ${timeLabel}${marker.note ? `\n${marker.note}` : ''}`;
       element.setAttribute('aria-label', element.title);
       element.dataset.markerProjectReason = 'true';
@@ -166,13 +166,13 @@ export function createWaveformModule(dependencies) {
         if (marker.start >= startMs) {
           const leftHandle = document.createElement('span');
           leftHandle.className = 'waveform-marker-handle left';
-          leftHandle.title = '拖动调整区段起点';
+          leftHandle.title = MAWE_I18N.t('ui.drag.to.adjust.region.start');
           element.appendChild(leftHandle);
         }
         if (marker.end <= endMs) {
           const rightHandle = document.createElement('span');
           rightHandle.className = 'waveform-marker-handle right';
-          rightHandle.title = '拖动调整区段终点';
+          rightHandle.title = MAWE_I18N.t('ui.drag.to.adjust.region.end');
           element.appendChild(rightHandle);
         }
       }
@@ -239,12 +239,12 @@ export function createWaveformModule(dependencies) {
       const nameField = document.createElement('label');
       nameField.className = 'markers-edit-field';
       const nameCaption = document.createElement('span');
-      nameCaption.textContent = '名称';
+      nameCaption.textContent = MAWE_I18N.t('ui.name');
       const nameInput = document.createElement('input');
       nameInput.type = 'text';
       nameInput.value = marker.name || '';
       nameInput.maxLength = utils.MARKER_NAME_MAX_LENGTH;
-      nameInput.placeholder = utils.markerKind(marker) === 'region' ? '区段名称' : '标记名称';
+      nameInput.placeholder = utils.markerKind(marker) === 'region' ? MAWE_I18N.t('ui.region.name') : MAWE_I18N.t('ui.marker.name');
       // change 提交保持原有语义（blur 或浏览器在移除输入框时触发 change
       // 都走这里）；命名以便 Enter 路径提交后摘除，避免重复提交。
       let savedName = nameInput.value;
@@ -319,7 +319,7 @@ export function createWaveformModule(dependencies) {
       const deleteButton = document.createElement('button');
       deleteButton.type = 'button';
       deleteButton.className = 'danger';
-      deleteButton.textContent = '删除';
+      deleteButton.textContent = MAWE_I18N.t('ui.delete');
       deleteButton.addEventListener('click', () => {
         if (!current()) return;
         this.options.onMarkerQuickEditDelete?.(markerId);
@@ -728,7 +728,7 @@ export function createWaveformModule(dependencies) {
         if (range.region) {
           const label = document.createElement('span');
           label.className = 'waveform-marker-label';
-          label.textContent = drag.mode === 'create' ? '新区段' : (drag.original?.name || '');
+          label.textContent = drag.mode === 'create' ? MAWE_I18N.t('ui.new.region') : (drag.original?.name || '');
           if (drag.mode !== 'create') label.dataset.markerProjectContent = 'true';
           preview.appendChild(label);
         }

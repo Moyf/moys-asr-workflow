@@ -425,7 +425,7 @@ function mergeOverlayForSpeakerTest(segments, colors = [], projectFields = {}) {
     assert.equal(result, false);
     assert.deepEqual(plain(project), before);
     assert.equal(history, 0);
-    assert.deepEqual(hints, ['不同说话人的字幕不能合并，请先统一归属']);
+    assert.deepEqual(hints, ['请先统一说话人归属再合并字幕']);
   } else {
     assert.equal(result, true);
     assert.equal(track.segments.length, 1);

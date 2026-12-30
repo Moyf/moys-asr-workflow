@@ -84,7 +84,7 @@ export function initMaweContextMenus() {
             || (!overlay && linked.has(i) !== MaweState.selection.isPassiveExtension(i)))
           || indices.some((i, k) => track.segments[i] !== cues[k] || MaweSelection.isHiddenDisabled(i, track)
             || Boolean(cues[k].disabled) !== disabled[k])) {
-        MaweHint.flashHint('字幕或选区已变更，请重新打开菜单', 'warning');
+        MaweHint.flashHint(MAWE_I18N.t('ui.menu.reopen.changed'), 'warning');
         return;
       }
       fn();
@@ -208,7 +208,7 @@ export function initMaweContextMenus() {
     const fill = fillEntireGap(event);
     if (showingFill === fill) return;
     showingFill = fill;
-    gapLabel.textContent = fill ? '铺满空隙' : '添加空隙';
+    gapLabel.textContent = fill ? MAWE_I18N.t('ui.fill.entire.media.with.a.gap') : MAWE_I18N.t('ui.add.gap');
     const rect = MaweDom.ctxmenu.getBoundingClientRect();
     const nx = clickX + rect.width > window.innerWidth ? window.innerWidth - rect.width - 4 : clickX;
     const ny = clickY + rect.height > window.innerHeight ? window.innerHeight - rect.height - 4 : clickY;
@@ -311,7 +311,7 @@ export function initMaweContextMenus() {
     const clear = document.createElement('button');
     clear.type = 'button';
     clear.className = 'item';
-    clear.textContent = '清除说话人';
+    clear.textContent = MAWE_I18N.t('ui.clear.speaker');
     clear.addEventListener('click', () => {
       MaweDom.ctxmenu.classList.remove('show');
       MaweSpeakerLabels.assignIdentity(refs, null);
@@ -320,7 +320,7 @@ export function initMaweContextMenus() {
     const manage = document.createElement('button');
     manage.type = 'button';
     manage.className = 'item';
-    manage.textContent = '管理说话人';
+    manage.textContent = MAWE_I18N.t('ui.manage.speakers');
     manage.addEventListener('click', () => {
       MaweDom.ctxmenu.classList.remove('show');
       MaweSpeakerManager.open();
@@ -331,7 +331,7 @@ export function initMaweContextMenus() {
     const selectAll = document.createElement('button');
     selectAll.type = 'button';
     selectAll.className = 'item';
-    selectAll.textContent = '选择此人在当前轨道的全部字幕';
+    selectAll.textContent = MAWE_I18N.t('ui.select.this.speaker.s.subtitles.in.this.track');
     selectAll.addEventListener('click', () => {
       MaweDom.ctxmenu.classList.remove('show');
       commitCuePanelEdit();
@@ -452,7 +452,7 @@ export function initMaweContextMenus() {
       if (preset.sentenceLevel) {
         const badge = document.createElement('span');
         badge.className = 'ctxmenu-sentence-badge';
-        badge.textContent = '整句';
+        badge.textContent = MAWE_I18N.t('ui.sentence');
         nameGroup.appendChild(badge);
       }
       entry.appendChild(nameGroup);
@@ -470,7 +470,7 @@ export function initMaweContextMenus() {
     custom.className = 'item';
     custom.style.cssText = 'padding:5px 10px;border-radius:var(--radius-sm);';
     const customName = document.createElement('span');
-    customName.textContent = '自定义…';
+    customName.textContent = MAWE_I18N.t('ui.custom.2');
     custom.appendChild(customName);
     custom.addEventListener('click', (e) => {
       e.stopPropagation();
@@ -497,7 +497,7 @@ export function initMaweContextMenus() {
   const convertWords = document.createElement('button');
   convertWords.type = 'button';
   convertWords.className = 'item danger';
-  convertWords.textContent = '字词拆成字幕…';
+  convertWords.textContent = MAWE_I18N.t('ui.split.words.into.subtitles');
   convertWords.addEventListener('click', () => {
     MaweDom.ctxmenu.classList.remove('show');
     MaweWordTiming.openConversion(targetIdxs);
@@ -506,7 +506,7 @@ export function initMaweContextMenus() {
     const convertOverlay = document.createElement('button');
     convertOverlay.type = 'button';
     convertOverlay.className = 'item';
-    convertOverlay.textContent = ids.length > 1 ? `转为叠加字幕 ${ids.length} 条` : '转为叠加字幕';
+    convertOverlay.textContent = ids.length > 1 ? `转为叠加字幕 ${ids.length} 条` : MAWE_I18N.t('ui.convert.to.overlay.subtitle');
     convertOverlay.addEventListener('click', () => {
       MaweDom.ctxmenu.classList.remove('show');
       convertMainCuesToOverlay(ids);
@@ -517,7 +517,7 @@ export function initMaweContextMenus() {
   const adjustTime = document.createElement('button');
   adjustTime.type = 'button';
   adjustTime.className = 'item';
-  adjustTime.textContent = '调整时间…';
+  adjustTime.textContent = MAWE_I18N.t('ui.adjust.timing');
   adjustTime.addEventListener('click', () => {
     MaweDom.ctxmenu.classList.remove('show');
     MaweSegmentOps.openSubtitleTimeOffsetModal(targetIdxs);
@@ -566,7 +566,7 @@ export function initMaweContextMenus() {
     const head = document.createElement('div');
     head.style.cssText = 'display:flex;align-items:center;';
     const lbl = document.createElement('span');
-    lbl.textContent = MaweBoot.DATA.annotation_mode === 'speaker' ? '分配说话人槽位' : '标记颜色';
+    lbl.textContent = MaweBoot.DATA.annotation_mode === 'speaker' ? MAWE_I18N.t('ui.assign.speaker.slot') : MAWE_I18N.t('ui.mark.color');
     head.appendChild(lbl);
     const rangeHint = document.createElement('kbd');
     rangeHint.textContent = colorRangeHintText();
@@ -724,7 +724,7 @@ export function initMaweContextMenus() {
     const align = document.createElement('button');
     align.type = 'button';
     align.className = 'item';
-    align.textContent = '仅补缺失的字词时间码…';
+    align.textContent = MAWE_I18N.t('ui.ai.lab.fill.missing');
     align.addEventListener('click', () => {
       MaweDom.ctxmenu.classList.remove('show');
       MaweAi.fillTiming(targetIdxs);
@@ -982,7 +982,7 @@ export function showOverlayContextMenu(x, y, index) {
   const colorHead = document.createElement('div');
   colorHead.style.cssText = 'display:flex;align-items:center;';
   const colorLabel = document.createElement('span');
-  colorLabel.textContent = MaweBoot.DATA.annotation_mode === 'speaker' ? '分配说话人槽位' : '标记颜色';
+  colorLabel.textContent = MaweBoot.DATA.annotation_mode === 'speaker' ? MAWE_I18N.t('ui.assign.speaker.slot') : MAWE_I18N.t('ui.mark.color');
   colorHead.appendChild(colorLabel);
   const colorRangeHint = document.createElement('kbd');
   colorRangeHint.textContent = colorRangeHintText();

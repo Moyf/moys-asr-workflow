@@ -44,8 +44,8 @@ export function wirePersonal(changed) {
   const status = el('personal-status');
   const panel = el('personal-scope');
   const picker = hotwords.picker(panel, field, {
-    count: () => tr('生效热词'), missing: () => tr('词库中未找到'),
-    empty: () => tr('在上方输入「[原神] 芙宁娜」即可创建专题。'),
+    count: () => MAWE_I18N.t('ui.ai.topic.count'), missing: () => MAWE_I18N.t('ui.ai.topic.missing'),
+    empty: () => MAWE_I18N.t('ui.ai.topic.empty'),
   });
   const episode = /** @type {HTMLInputElement} */ (el('personal-episode'));
   const episodeLabel = el('personal-episode-label');
@@ -68,8 +68,8 @@ export function wirePersonal(changed) {
   function render(purpose) {
     const active = personalRevisions(MaweAiSettings.selectedProvider(undefined, purpose));
     for (const kind of kinds) el('moy-' + kind).classList.toggle('is-shared', !!active[kind]);
-    el('moy-sharing').textContent = tr(active.memory && active.hotwords ? '附带记忆和相关热词'
-      : active.memory ? '发送时附带记忆' : active.hotwords ? '按需附带相关热词' : '未附带个人资料');
+    el('moy-sharing').textContent = (active.memory && active.hotwords ? MAWE_I18N.t('ui.ai.personal.both')
+      : active.memory ? MAWE_I18N.t('ui.ai.personal.note') : active.hotwords ? MAWE_I18N.t('ui.ai.personal.terms') : MAWE_I18N.t('ui.ai.personal.off'));
   }
   function count() {
     el('personal-count').textContent = field.value.length + ' / ' + field.maxLength;
@@ -101,25 +101,25 @@ export function wirePersonal(changed) {
     const edit = MaweAiSettings.selectedProvider();
     const scope = provider?.personalScope, editScope = edit?.personalScope;
     const separate = scope !== editScope;
-    el('personal-share-label').textContent = tr(separate ? '问答时发送给此模型' : '随小墨问答和内置字幕处理发送给此模型');
+    el('personal-share-label').textContent = (separate ? MAWE_I18N.t('ui.ai.personal.chat.share') : MAWE_I18N.t('ui.ai.personal.share'));
     el('personal-edit-label').hidden = !separate;
     el('personal-edit-model').textContent = separate && edit ? MaweAiSettings.modelLabel(edit) : '';
     shareEdit.disabled = true;
     shareEdit.checked = false;
-    el('personal-title').textContent = memory ? tr('小墨的记忆') : tr('全局热词') + ' · ' + tr('专题热词');
+    el('personal-title').textContent = memory ? MAWE_I18N.t('ui.ai.personal.title') : MAWE_I18N.t('ui.ai.personal.words') + ' · ' + MAWE_I18N.t('ui.ai.topic.topic');
     el('personal-file').textContent = memory ? 'xiaomo/Memory.md' : 'xiaomo/global-hotwords.txt';
     el('personal-help').textContent = (memory
-      ? tr('跨工程保存在本机。可以记录用户 ID、口癖、排版和剪辑偏好。请勿填写密钥。')
-      : tr('每行一个词。用「[专题名] 标准词 | 误写」添加专题词，不带方括号的词全局共用。'));
-    field.placeholder = (memory ? tr('例如，我叫阿墨。保留“好家伙”，英文缩写用大写。') : tr('例如，达芬奇'));
-    el('personal-model').textContent = provider && MaweAiSettings.modelLabel(provider) || tr('请检查 AI 设置');
+      ? MAWE_I18N.t('ui.ai.personal.help')
+      : MAWE_I18N.t('ui.ai.topic.library'));
+    field.placeholder = memory ? MAWE_I18N.t('ui.ai.personal.example') : MAWE_I18N.t('ui.ai.personal.word');
+    el('personal-model').textContent = provider && MaweAiSettings.modelLabel(provider) || MAWE_I18N.t('ui.ai.lab.check.settings');
     field.disabled = share.disabled = save.disabled = true;
     share.checked = false;
     field.value = '';
     count();
     el('personal-suggest-field').hidden = !memory;
     suggest.checked = choices().suggest !== false;
-    status.textContent = tr('正在读取…');
+    status.textContent = MAWE_I18N.t('ui.ai.personal.loading');
     dialog.showModal();
     try {
       const doc = await aiLibrary('get_' + kind);
@@ -139,7 +139,7 @@ export function wirePersonal(changed) {
         syncEpisode();
       }
       count();
-      status.textContent = addition ? tr(append ? '已填入草稿，确认写法后再保存。' : '这条内容已经记住了。') : '';
+      status.textContent = addition ? (append ? MAWE_I18N.t('ui.ai.personal.draft') : MAWE_I18N.t('ui.ai.personal.same')) : '';
       field.focus();
       if (append) field.setSelectionRange(field.value.length - addition.length, field.value.length);
       if (memory || append) field.scrollTop = field.scrollHeight;
@@ -148,7 +148,7 @@ export function wirePersonal(changed) {
         if (saving || !dialog.open || ticket !== request) return;
         if ((share.checked && scope !== MaweAiSettings.selectedProvider(undefined, 'chat')?.personalScope)
             || ((shareEdit.checked || (!separate && share.checked)) && editScope !== MaweAiSettings.selectedProvider()?.personalScope)) {
-          status.textContent = tr('AI 配置已更新，请确认后重试。');
+          status.textContent = MAWE_I18N.t('ui.ai.settings.changed');
           return;
         }
         saving = true;
@@ -172,7 +172,7 @@ export function wirePersonal(changed) {
           dialog.close();
           done();
           changed();
-          MaweHint.flashHint((changedProject ? tr('已更新工程热词，请保存工程。') : tr('已保存到本机')), 'success');
+          MaweHint.flashHint((changedProject ? MAWE_I18N.t('ui.ai.topic.changed') : MAWE_I18N.t('ui.ai.jev.saved')), 'success');
         } catch (error) {
           status.textContent = tr(error.message);
         } finally {

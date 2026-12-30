@@ -71,7 +71,7 @@ function presentTranscription(context, range, overlay, result) {
       MaweSelection.clearSelection({ silent: true });
       command.commit({ cueList: true, waveform: 'full' });
       clearSpeechRange();
-      MaweHint.flashHint('已新增 ' + done.length + ' 条字幕', 'success');
+      MaweHint.flashHint(MAWE_I18N.t('ui.ai.lab.range.inserted', done.length), 'success');
       return done;
     });
   };
@@ -105,7 +105,7 @@ export function wireEditorSpeechRange() {
     field('terms-field').hidden = !model?.hotwords;
     const overlap = collisionCount(trackField.value === 'overlay');
     field('overlaps').textContent = overlap ? '此轨有 ' + overlap + ' 条字幕与选区重叠。仅可写入空白处，原字幕会保留。'
-      : '转写完成后逐条核对，应用后可撤销。';
+      : MAWE_I18N.t('ui.ai.lab.range.review');
     const note = !model ? '' : model.local ? '使用本机已安装的模型，仅提取所选音频。'
       : '仅将所选音频和填写的热词发送给所选服务，使用启动器中的配置，可能产生费用。';
     field('note').textContent = [MAWE_I18N.translateText(note), MAWE_I18N.language === 'zh' && model?.note].filter(Boolean).join(' ');
@@ -116,15 +116,15 @@ export function wireEditorSpeechRange() {
     if (!selection) return;
     const current = MaweAiTextTasks.captureTaskContext();
     if (!current.sourceMediaId || current.localMedia || !MaweBoot.SERVER_CONFIG?.requestToken) {
-      MaweHint.flashHint('请先将本地媒体关联到工程，再转写选区。', 'invalid');
+      MaweHint.flashHint(MAWE_I18N.t('ui.ai.lab.range.bind'), 'invalid');
       return;
     }
     if (MaweAiTasks.active || MaweAiPreview.hasPending() || hasAiReview()) {
-      MaweHint.flashHint('请先处理已有的 AI 任务或建议。', 'invalid');
+      MaweHint.flashHint(MAWE_I18N.t('ui.ai.lab.range.busy'), 'invalid');
       return;
     }
     context = current;
-    field('import').textContent = (MaweBoot.DATA.hotword_scope ? MAWE_I18N.translateText('填入生效热词') : MAWE_I18N.translateText('填入全局热词'));
+    field('import').textContent = (MaweBoot.DATA.hotword_scope ? MAWE_I18N.t('ui.ai.topic.fill') : MAWE_I18N.t('ui.ai.personal.import'));
     field('group').hidden = true;
     field('group').replaceChildren();
     startField.value = (selection.startMs / 1000).toFixed(3);
@@ -133,7 +133,7 @@ export function wireEditorSpeechRange() {
     modelField.replaceChildren();
     sync();
     dialog.showModal();
-    field('status').textContent = '正在读取转写模型…';
+    field('status').textContent = MAWE_I18N.t('ui.ai.lab.range.loading');
     try {
       const response = await MaweHost.server.fetch('/api/ai/asr-models', { cache: 'no-store' });
       const body = await response.json();
@@ -149,7 +149,7 @@ export function wireEditorSpeechRange() {
       modelField.selectedIndex = index != null && index >= 0 ? index : Math.max(0, models.findIndex(model => model.preferred));
       sync();
     } catch {
-      if (current === context) field('status').textContent = '读取转写模型失败，请检查本地服务。';
+      if (current === context) field('status').textContent = MAWE_I18N.t('ui.ai.lab.range.unavailable');
     }
   };
   field('transcribe').addEventListener('click', open);
@@ -163,9 +163,9 @@ export function wireEditorSpeechRange() {
       const group = /** @type {HTMLSelectElement} */ (field('group'));
       const first = group.hidden, previousGroup = group.value;
       const words = linked ? hotwords.effective(text, projectWords())
-        : hotwords.selection(text, group, MAWE_I18N.translateText('全部分组'), MAWE_I18N.translateText('未分组'));
+        : hotwords.selection(text, group, MAWE_I18N.t('ui.ai.personal.all'), MAWE_I18N.t('ui.ai.personal.ungrouped'));
       if (!linked && ((first && !group.hidden) || previousGroup !== group.value)) {
-        field('status').textContent = MAWE_I18N.translateText('请选择分组，再点「填入全局热词」。');
+        field('status').textContent = MAWE_I18N.t('ui.ai.personal.choose');
         group.focus();
         return;
       }
@@ -187,11 +187,11 @@ export function wireEditorSpeechRange() {
     const model = models[modelField.selectedIndex];
     const selected = range();
     if (!model || !MaweAiTextTasks.taskContextCurrent(binding)) {
-      field('status').textContent = '工程或媒体已切换';
+      field('status').textContent = MAWE_I18N.t('ui.the.project.or.media.changed');
       return;
     }
     if (!(selected.startMs >= 0 && selected.startMs < selected.endMs && selected.endMs <= duration())) {
-      field('status').textContent = '请选择媒体范围内有效的起止时间。';
+      field('status').textContent = MAWE_I18N.t('ui.ai.lab.range.invalid');
       return;
     }
     lastUsed = model;

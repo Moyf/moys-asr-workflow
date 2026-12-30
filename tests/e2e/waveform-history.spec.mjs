@@ -682,7 +682,7 @@ test('Ctrl+dragging an existing cue is rejected without a preview', async ({ pag
 
   await expect.poll(() => page.evaluate(() => AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments.length)).toBe(6);
   await expect(page.locator('#hint-stack .hint-card.hint-warning', {
-    hasText: '该位置已有字幕，无法新增字幕',
+    hasText: '此处已有字幕，无法新增',
   })).toBeVisible();
 });
 

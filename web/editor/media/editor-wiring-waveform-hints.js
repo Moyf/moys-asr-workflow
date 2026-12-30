@@ -1,3 +1,4 @@
+import { MAWE_I18N } from '../../shared/editor-i18n.js';
 import { MaweHint } from '../ui/editor-hint.js';
 export function initMaweWaveformHintsWiring() {
 // === Hint ===
@@ -26,6 +27,6 @@ document.addEventListener('asr:waveform-scale-limit', (event) => {
 });
 
 document.addEventListener('asr:waveform-loudness-unavailable', () => {
-  MaweHint.flashHint('当前媒体没有响度缓存，无法按响度适配', 'warning');
+  MaweHint.flashHint(MAWE_I18N.t('ui.no.loudness.cache.for.this.media.cannot.fit.by'), 'warning');
 });
 }

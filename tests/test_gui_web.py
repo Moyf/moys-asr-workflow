@@ -7130,7 +7130,7 @@ class LauncherAssetContractTests(CompactContainerAssertions, unittest.TestCase):
         script = (ROOT / "web" / "launcher" / "postprocess.js").read_text(encoding="utf-8")
         launcher_script = launcher_sources_text(ROOT)
 
-        self.assertIn('auto_summary_empty: "请在下方「处理步骤」中勾选需要的工序。"', launcher_script)
+        self.assertIn('auto_summary_empty: "请在「处理步骤」中勾选工序。"', launcher_script)
         self.assertIn('"asr_summary_empty": "请选择处理步骤"', launcher_script)
         self.assertIn('summary.textContent = t(batchMode ? "auto_summary_empty" : "asr_summary_empty")', script)
         self.assertIn('if ($("autoPostprocessEnabled").checked) setAutoStepsExpanded(true);', script)

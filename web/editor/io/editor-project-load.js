@@ -1,3 +1,4 @@
+import { MAWE_I18N } from '../../shared/editor-i18n.js';
 import { MaweTextTiming } from '../media/editor-text-timing.js';
 import { MaweBoot } from '../boot/editor-boot.js';
 import { MaweHost } from '../boot/editor-host.js';
@@ -52,7 +53,7 @@ export function initMaweProjectLoad() {
     const mediaNameEl = document.getElementById('media-name');
     if (!mediaNameEl) return;
     if (!mediaName) {
-      mediaNameEl.textContent = '未导入媒体';
+      mediaNameEl.textContent = MAWE_I18N.t('ui.no.media.loaded');
       mediaNameEl.title = '';
       mediaNameEl.classList.add('empty');
       mediaNameEl.onclick = null;
@@ -224,7 +225,7 @@ function applyPreparedProject(data, filename, { repaired, loadGeneration, recove
   // 不再经过服务器 helper；服务器绑定的旧工程在创建成功后解除保存，避免串写。
   async function createProjectCheckpoint(project, suggestedName) {
     if (MaweServerSave.projectCheckpointInFlight || MaweServerSave.projectSaveInFlight) {
-      MaweHint.flashHint('工程正在保存，请稍候再试', 'warning');
+      MaweHint.flashHint(MAWE_I18N.t('ui.the.project.is.saving.try.again.shortly'), 'warning');
       return false;
     }
     const generation = MaweState.beginProjectLoad();
@@ -436,7 +437,7 @@ function applyPreparedProject(data, filename, { repaired, loadGeneration, recove
     const jsonEl = document.getElementById('json-name');
     if (jsonEl) {
       jsonEl.textContent = `导入字幕：${displayName}`;
-      jsonEl.title = '导入的字幕只能通过导出下载保存为工程文件';
+      jsonEl.title = MAWE_I18N.t('ui.imported.subtitles.can.only.be.saved.as.a.project');
       jsonEl.classList.add('empty');
       if (jsonEl instanceof HTMLButtonElement) jsonEl.disabled = true;
     }

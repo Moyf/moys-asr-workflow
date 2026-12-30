@@ -420,7 +420,7 @@ export function forcedSplitRetryHint(explicitOnly = false) {
 export function armForcedSplit(state) {
   if (!state) return false;
   if (!Number.isFinite(state.forceCutMs)) {
-    MaweHint.flashHint('字幕总时长不足 200ms，无法让拆分后的两侧都达到 100ms', 'warning');
+    MaweHint.flashHint(MAWE_I18N.t('ui.the.subtitle.is.shorter.than.200.ms.so.both'), 'warning');
     return false;
   }
   if (state.forceSplitArmed) return true;
@@ -833,7 +833,7 @@ export function linkedSplitState(mainIndex, initial = {}) {
   // （降级也无从谈起）才提前给出原因。
   const linkedMinSpanMs = MaweMultiSubtitleCore.SUBTITLE_MIN_DURATION_MS * 2;
   if (main.end - main.start < linkedMinSpanMs) {
-    MaweHint.flashHint('主字幕总时长不足 200ms，无法联动拆分', 'warning');
+    MaweHint.flashHint(MAWE_I18N.t('ui.the.main.subtitle.is.shorter.than.200ms.so.a'), 'warning');
     return null;
   }
   const mainMode = MaweMultiSubtitleCore.getMainSubtitleSplitMode(main);
@@ -931,7 +931,7 @@ export function extensionOnlySplitState(extensionIndex, track, initial = {}) {
   // 副字幕独立拆分同样要求总时长能容纳两侧各 100ms；不足时提交必然失败，
   // 直接提示原因，不再打开只会静默失败的弹窗。
   if (extension.end - extension.start < MaweMultiSubtitleCore.SUBTITLE_MIN_DURATION_MS * 2) {
-    MaweHint.flashHint('副字幕总时长不足 200ms，无法拆分', 'warning');
+    MaweHint.flashHint(MAWE_I18N.t('ui.the.secondary.subtitle.is.shorter.than.200ms.so.it'), 'warning');
     return null;
   }
   const extensionMode = MaweMultiSubtitleCore.getExtensionSubtitleSplitMode(track, extension);
@@ -1152,7 +1152,7 @@ export function flashSplitLaneBlockedFeedback(lane) {
       textEl.classList.remove('lane-move-blocked');
     }, { once: true });
   }
-  MaweHint.flashHint('请先按空格解除锁定，然后再进行移动', 'invalid');
+  MaweHint.flashHint(MAWE_I18N.t('ui.press.space.to.unlock.before.moving'), 'invalid');
 }
 
 
@@ -1365,19 +1365,19 @@ export function renderSplitLane(state, lane) {
     }
   }
   if (timestampLocked) {
-    textEl.setAttribute('aria-label', '主字幕按时间码拆分位置，不可交互');
+    textEl.setAttribute('aria-label', MAWE_I18N.t('ui.main.subtitle.timecode.split.position.not.interactive'));
     textEl.setAttribute('aria-readonly', 'true');
     textEl.setAttribute('aria-disabled', 'true');
     textEl.setAttribute('tabindex', '-1');
-    textEl.title = '主字幕按时间码拆分于此处，不可交互';
+    textEl.title = MAWE_I18N.t('ui.the.main.subtitle.splits.here.by.timecode.not.interactive');
     textEl.onmousemove = null;
     textEl.onclick = null;
   } else {
     textEl.removeAttribute('aria-readonly');
     textEl.removeAttribute('aria-disabled');
     textEl.setAttribute('tabindex', '0');
-    textEl.setAttribute('aria-label', isMain ? '选择主字幕拆分点' : '选择副字幕断点');
-    textEl.title = '鼠标移动选择拆分点，左键点击锁定；也可用 WASD/方向键移动，空格确认或取消';
+    textEl.setAttribute('aria-label', isMain ? MAWE_I18N.t('ui.choose.a.main.subtitle.split.point') : MAWE_I18N.t('ui.choose.a.secondary.subtitle.split.point.2'));
+    textEl.title = MAWE_I18N.t('ui.move.the.pointer.to.choose.a.split.point.and');
     textEl.onmousemove = (event) => {
       if (splitLaneLocked(pendingLinkedSplit, lane)) return;
       const target = event.target;
@@ -1421,16 +1421,16 @@ export function renderLinkedSplitText(state) {
   }
   if (MaweDom.multiSubtitleSplitTitle) {
     MaweDom.multiSubtitleSplitTitle.textContent = state.splitMerge
-      ? (state.splitMerge.direction === 'previous' ? '拆分后将左半句并入上一条' : '拆分后将右半句并入下一条')
+      ? (state.splitMerge.direction === 'previous' ? MAWE_I18N.t('ui.split.merge.into.previous') : MAWE_I18N.t('ui.split.merge.into.next'))
       : state.kind === 'main'
-      ? '选择主字幕拆分点'
+      ? MAWE_I18N.t('ui.choose.a.main.subtitle.split.point')
       : state.kind === 'extension'
-        ? '选择副字幕拆分点'
+        ? MAWE_I18N.t('ui.choose.a.secondary.subtitle.split.point')
         : state.kind === 'overlay'
-          ? '选择叠加字幕拆分点'
+          ? MAWE_I18N.t('ui.split.overlay')
           : state.mainInteractive
-            ? '分别选择主字幕和副字幕拆分点'
-            : '主字幕按时间码定位，选择副字幕拆分点';
+            ? MAWE_I18N.t('ui.split.both')
+            : MAWE_I18N.t('ui.main.subtitle.positioned.by.timecode.choose.the.secondary.subtitle');
   }
   renderSplitLane(state, 'main');
   renderSplitLane(state, 'extension');
@@ -1466,10 +1466,10 @@ export function updateLinkedSplitLockVisual() {
     const timestampLocked = splitLaneUsesMainTimestamp(state, lane);
     textEl.classList.toggle('locked', !timestampLocked && splitLaneLocked(state, lane));
     textEl.title = timestampLocked
-      ? '主字幕按时间码拆分于此处，不可交互'
+      ? MAWE_I18N.t('ui.the.main.subtitle.splits.here.by.timecode.not.interactive')
       : splitLaneLocked(state, lane)
-        ? '拆分点已锁定，点击或按空格解锁'
-        : '鼠标移动选择拆分点，左键点击锁定；也可用 WASD/方向键移动，空格确认或取消';
+        ? MAWE_I18N.t('ui.split.locked')
+        : MAWE_I18N.t('ui.move.the.pointer.to.choose.a.split.point.and');
     textEl.querySelectorAll('.multi-subtitle-split-gap').forEach((gap) => {
       gap.classList.toggle(
         'locked',
@@ -1681,16 +1681,16 @@ export function updateLinkedSplitPreview(offset, lane = 'extension') {
     }
     if (!mainValid || !extensionValid) {
       const error = document.createElement('div');
-      error.textContent = '当前断点无法形成两段合法文本';
+      error.textContent = MAWE_I18N.t('ui.both.parts.must.be.valid.text.at.the.split');
       MaweDom.multiSubtitleSplitPreview.appendChild(error);
     }
   }
   if (MaweDom.multiSubtitleSplitError) {
     MaweDom.multiSubtitleSplitError.textContent = valid ? '' : (state.mainOnlyFallbackEligible
-      ? '副字幕无法在当前切点形成合法拆分；确认后只拆分主字幕，并解除与副字幕的绑定。'
+      ? MAWE_I18N.t('ui.split.mainOnly')
       : extensionOnly
-        ? '副字幕切点必须为两侧各留至少 100ms。'
-        : '主字幕和副字幕切点都必须为两侧各留至少 100ms。');
+        ? MAWE_I18N.t('ui.split.minimumSecondary')
+        : MAWE_I18N.t('ui.split.minimumBoth'));
   }
   if (MaweDom.multiSubtitleSplitConfirm) {
     MaweDom.multiSubtitleSplitConfirm.disabled = !valid && !state.mainOnlyFallbackEligible;
@@ -1698,7 +1698,7 @@ export function updateLinkedSplitPreview(offset, lane = 'extension') {
   const autoSubmit = MaweDom.multiSubtitleSplitAutoSubmit?.closest('label');
   if (autoSubmit) autoSubmit.hidden = Boolean(state.splitMerge);
   if (MaweDom.multiSubtitleSplitConfirm) {
-    MaweDom.multiSubtitleSplitConfirm.textContent = state.splitMerge ? '拆分后合并（Enter / B）' : '拆分（Enter / B）';
+    MaweDom.multiSubtitleSplitConfirm.textContent = state.splitMerge ? MAWE_I18N.t('ui.split.and.merge.keys') : MAWE_I18N.t('ui.split.enter.b');
   }
   // 拆分选项控件可能缺席，使用时再查找。
   const multiSubtitleSplitDuplicate = /** @type {HTMLButtonElement} */ (document.getElementById('multi-subtitle-split-duplicate'));
@@ -1736,7 +1736,7 @@ export function openMainWaveformSplitModal(mainIndex, timeMs, { splitTextMode = 
   const state = mainWaveformSplitState(mainIndex, { timeMs });
   if (state) state.splitTextMode = splitTextMode;
   if (!state) {
-    MaweHint.flashHint('这条字幕没有可用的文字边界', 'invalid');
+    MaweHint.flashHint(MAWE_I18N.t('ui.this.subtitle.has.no.usable.text.boundary'), 'invalid');
     return false;
   }
   state.feedbackPoint = MaweCoreState.waveformEditor?.getSplitPointAtTime?.(timeMs, 'main') || null;
@@ -1756,7 +1756,7 @@ export function openExtensionSplitModal(
 ) {
   const state = extensionOnlySplitState(extensionIndex, track, { timeMs, ...initial });
   if (!state) {
-    MaweHint.flashHint('这条副字幕没有可用的文字边界', 'invalid');
+    MaweHint.flashHint(MAWE_I18N.t('ui.this.secondary.subtitle.has.no.usable.text.boundary'), 'invalid');
     return false;
   }
   state.feedbackPoint = state.feedbackPoint
@@ -1817,7 +1817,7 @@ function openSplitThenMerge(trackKind, index, direction, { timeMs = null, textOf
     ? mainWaveformSplitState(index, initial)
     : extensionOnlySplitState(index, track, initial);
   if (!state) {
-    MaweHint.flashHint('这条字幕没有可用的文字边界', 'invalid');
+    MaweHint.flashHint(MAWE_I18N.t('ui.this.subtitle.has.no.usable.text.boundary'), 'invalid');
     return false;
   }
   state.kind = trackKind;
@@ -1838,7 +1838,7 @@ function splitMergeLiveTarget(state) {
   // The preview reads mainIndex. Reject moved/replaced cues before updating
   // it, so a cached index can never supply another cue's cut position.
   if (index < 0 || (kind === 'main' && index !== state.mainIndex)) {
-    MaweHint.flashHint('字幕已变更，请重新选择拆分点', 'warning');
+    MaweHint.flashHint(MAWE_I18N.t('ui.split.merge.choose.again'), 'warning');
     return null;
   }
   const target = splitMergeTarget(kind, segments, index, state.splitMerge.direction, track);
@@ -1859,7 +1859,7 @@ function commitSplitThenMerge(state, { cue, neighbor, neighborIndex, track, segm
     main ? state.mainCutMs : state.extensionCutMs, cue.id, true, mode,
     { preserveCutMs: Number.isFinite(state.fixedCutMs), headIndex: index });
   if (!pair) {
-    MaweHint.flashHint('此断点无法保留最短时长，请调整断点或检查字词时间码', 'warning');
+    MaweHint.flashHint(MAWE_I18N.t('ui.split.minimum.duration'), 'warning');
     return false;
   }
   const previous = direction === 'previous';
@@ -1882,7 +1882,7 @@ function commitSplitThenMerge(state, { cue, neighbor, neighborIndex, track, segm
     _dirty: true };
   if ((cue.items?.length && (!kept.items?.length || !moved.items?.length))
       || (neighbor.items?.length && !nextNeighbor.items?.length)) {
-    MaweHint.flashHint('此断点会丢失字词时间码，无法安全合并', 'warning');
+    MaweHint.flashHint(MAWE_I18N.t('ui.split.merge.word.timing'), 'warning');
     return false;
   }
   const before = neighborIndex < index ? nextNeighbor : nextCue;
@@ -1900,7 +1900,7 @@ function commitSplitThenMerge(state, { cue, neighbor, neighborIndex, track, segm
     && nextNeighbor.start < item.end && item.start < nextNeighbor.end
   ));
   if (before.end > after.start || crossesOtherCue) {
-    MaweHint.flashHint('相邻字幕时间重叠，无法安全合并', 'warning');
+    MaweHint.flashHint(MAWE_I18N.t('ui.split.merge.time.overlap'), 'warning');
     return false;
   }
   return MaweCommands.run('拆分后合并', (command) => {
@@ -1921,7 +1921,7 @@ function commitSplitThenMerge(state, { cue, neighbor, neighborIndex, track, segm
       setCuePanelTarget('overlay', index);
     }
     MaweViewUpdates.invalidate({ preview: 'update' });
-    MaweHint.flashHint(previous ? '已将左半句合并至上一条' : '已将右半句合并至下一条', 'success');
+    MaweHint.flashHint(previous ? MAWE_I18N.t('ui.split.merged.previous') : MAWE_I18N.t('ui.split.merged.next'), 'success');
     return true;
   }, { captureView: true });
 }
@@ -1944,7 +1944,7 @@ export function commitMainWaveformSplit(
     ? forceSplitCutForSegments([main], state.cutMs)
     : state.cutMs;
   if (!Number.isFinite(splitMs)) {
-    MaweHint.flashHint('字幕总时长不足 200ms，无法让拆分后的两侧都达到 100ms', 'warning');
+    MaweHint.flashHint(MAWE_I18N.t('ui.the.subtitle.is.shorter.than.200.ms.so.both'), 'warning');
     return false;
   }
   const splitAlignmentOptions = {
@@ -2009,7 +2009,7 @@ export function commitLinkedSplitMainOnly(state, { duplicateText = false } = {})
   if (!state.mainTimingValid) {
     const mainForceCutMs = forceSplitCutForSegments([main], state.mainCutMs);
     if (!Number.isFinite(mainForceCutMs)) {
-      MaweHint.flashHint('字幕总时长不足 200ms，无法让拆分后的两侧都达到 100ms', 'warning');
+      MaweHint.flashHint(MAWE_I18N.t('ui.the.subtitle.is.shorter.than.200.ms.so.both'), 'warning');
       return false;
     }
     if (!state.forceSplitArmed) {
@@ -2024,7 +2024,7 @@ export function commitLinkedSplitMainOnly(state, { duplicateText = false } = {})
   const committed = commitMainWaveformSplit(state, { force, duplicateText, successMessage: null });
   if (!committed) return false;
   MaweMultiSubtitleCore.markMultiSubtitleDirty();
-  MaweHint.flashHint('由于副字幕无法在当前切点形成合法拆分，为了拆分主字幕，已解除绑定', 'warning');
+  MaweHint.flashHint(MAWE_I18N.t('ui.the.secondary.subtitle.cannot.be.split.at.this.position'), 'warning');
   return true;
 }
 
@@ -2042,7 +2042,7 @@ export function commitExtensionSplit(
     ? forceSplitCutForSegments([extension], state.extensionCutMs)
     : state.extensionCutMs;
   if (!Number.isFinite(splitMs)) {
-    MaweHint.flashHint('字幕总时长不足 200ms，无法让拆分后的两侧都达到 100ms', 'warning');
+    MaweHint.flashHint(MAWE_I18N.t('ui.the.subtitle.is.shorter.than.200.ms.so.both'), 'warning');
     return false;
   }
   const splitAlignmentOptions = {
@@ -2113,7 +2113,7 @@ export function confirmLinkedSplit({ duplicateText = false } = {}) {
   if (!state) return;
   if (state.onAiBeforeCommit && !state.onAiBeforeCommit()) {
     closeLinkedSplitModal();
-    MaweHint.flashHint('字幕已修改，请重新查看 AI 建议', 'warning');
+    MaweHint.flashHint(MAWE_I18N.t('ui.the.subtitle.changed.review.the.ai.suggestion.again'), 'warning');
     return;
   }
   const previewLane = state.kind === 'main' ? 'main' : 'extension';
@@ -2126,7 +2126,7 @@ export function confirmLinkedSplit({ duplicateText = false } = {}) {
   const previewValid = updateLinkedSplitPreview(previewOffset, previewLane);
   let force = false;
   if (duplicateText && !state.duplicateTimingValid) {
-    MaweHint.flashHint('当前切点会产生不足 100ms 的一侧，无法拆分', 'warning');
+    MaweHint.flashHint(MAWE_I18N.t('ui.one.side.would.be.shorter.than.100.ms.choose'), 'warning');
     return;
   }
   if (!previewValid && !duplicateText) {
@@ -2136,11 +2136,11 @@ export function confirmLinkedSplit({ duplicateText = false } = {}) {
       return;
     }
     if (!state.textValid) {
-      MaweHint.flashHint('当前断点无法把主副字幕文本各拆成两段', 'warning');
+      MaweHint.flashHint(MAWE_I18N.t('ui.this.break.position.cannot.split.both.subtitle.texts.into'), 'warning');
       return;
     }
     if (!state.forceEligible) {
-      MaweHint.flashHint('字幕总时长不足 200ms，无法让拆分后的两侧都达到 100ms', 'warning');
+      MaweHint.flashHint(MAWE_I18N.t('ui.the.subtitle.is.shorter.than.200.ms.so.both'), 'warning');
       return;
     }
     if (!state.forceSplitArmed) {
@@ -2185,7 +2185,7 @@ export function confirmLinkedSplit({ duplicateText = false } = {}) {
   if (!Number.isFinite(sharedCutMs)
       || sharedCutMs !== Number(state.mainCutMs)
       || sharedCutMs !== Number(state.extensionCutMs)) {
-    MaweHint.flashHint('主字幕和副字幕必须使用同一个绝对切点', 'warning');
+    MaweHint.flashHint(MAWE_I18N.t('ui.both.subtitles.must.use.the.same.absolute.split.position'), 'warning');
     return;
   }
   const mainPair = buildSplitPair(
@@ -2208,7 +2208,7 @@ export function confirmLinkedSplit({ duplicateText = false } = {}) {
   );
   if (!mainPair || !extensionPair || extensionIndex < 0) {
     // 前置时长检查已拦截常见不可拆场景；这里兜底提示，避免弹窗内按键完全无反应。
-    MaweHint.flashHint('当前切点无法同时拆分主副字幕，请调整断点位置', 'warning');
+    MaweHint.flashHint(MAWE_I18N.t('ui.this.cut.point.cannot.split.both.subtitles.adjust.the'), 'warning');
     return;
   }
   if (!force && !duplicateText) {
@@ -2332,7 +2332,7 @@ export function splitAtCursor(
 
   if (cursorOffset <= 0 || cursorOffset >= fullText.length) {
     if (!explicitSplit) finishEdit(false);
-    MaweHint.flashHint('光标必须在词与词之间才能拆分', 'invalid');
+    MaweHint.flashHint(MAWE_I18N.t('ui.place.the.cursor.between.words.to.split'), 'invalid');
     return false;
   }
 
@@ -2371,7 +2371,7 @@ export function splitAtCursor(
   }
   if (!leftText || !rightText) {
     if (!explicitSplit) finishEdit(false);
-    MaweHint.flashHint('拆分后任一段为空，已取消', 'warning');
+    MaweHint.flashHint(MAWE_I18N.t('ui.one.part.would.be.empty.the.split.was.canceled'), 'warning');
     return false;
   }
 
@@ -2379,7 +2379,7 @@ export function splitAtCursor(
   // 这和“切点靠边、可通过再次按键强制钳制”的情况不同。
   if (seg.end - seg.start < 200) {
     if (!explicitSplit) finishEdit(false);
-    MaweHint.flashHint('字幕时长不足 200ms，无法拆分', 'warning');
+    MaweHint.flashHint(MAWE_I18N.t('ui.subtitles.shorter.than.200.ms.cannot.be.split'), 'warning');
     return false;
   }
 
@@ -2429,7 +2429,7 @@ export function splitAtCursor(
     const forcedCut = forceSplitCutForSegments([seg], splitMs);
     if (!Number.isFinite(forcedCut)) {
       if (!explicitSplit) finishEdit(false);
-      MaweHint.flashHint('字幕时长不足 200ms，无法让拆分后的两侧都达到 100ms', 'warning');
+      MaweHint.flashHint(MAWE_I18N.t('ui.the.subtitle.is.shorter.than.200.ms.so.both.2'), 'warning');
       return false;
     }
     splitMs = forcedCut;
@@ -2675,12 +2675,12 @@ export function openOverlaySplitModal(index, timeMs, initial = {}) {
   const segment = track?.segments?.[index];
   if (!segment) return false;
   if (segment.end - segment.start < MaweMultiSubtitleCore.SUBTITLE_MIN_DURATION_MS * 2) {
-    MaweHint.flashHint('叠加字幕总时长不足 200ms，无法拆分', 'warning');
+    MaweHint.flashHint(MAWE_I18N.t('ui.the.overlay.subtitle.is.shorter.than.200.ms.and'), 'warning');
     return false;
   }
   const state = extensionOnlySplitState(index, track, { timeMs, ...initial });
   if (!state) {
-    MaweHint.flashHint('这条叠加字幕没有可用的文字边界', 'invalid');
+    MaweHint.flashHint(MAWE_I18N.t('ui.this.overlay.subtitle.has.no.usable.text.boundary'), 'invalid');
     return false;
   }
   state.kind = 'overlay';
@@ -2708,7 +2708,7 @@ function commitOverlaySplit(
     ? forceSplitCutForSegments([segment], state.extensionCutMs)
     : state.extensionCutMs;
   if (!Number.isFinite(splitMs)) {
-    MaweHint.flashHint('字幕总时长不足 200ms，无法让拆分后的两侧都达到 100ms', 'warning');
+    MaweHint.flashHint(MAWE_I18N.t('ui.the.subtitle.is.shorter.than.200.ms.so.both'), 'warning');
     return false;
   }
   const splitAlignmentOptions = {

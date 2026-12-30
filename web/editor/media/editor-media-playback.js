@@ -204,7 +204,7 @@ function togglePlayback() {
       syncMediaControls();
       return;
     }
-    MaweHint.flashHint('请先导入媒体，然后才能预览', 'invalid');
+    MaweHint.flashHint(MAWE_I18N.t('ui.import.media.before.previewing'), 'invalid');
     return;
   }
   if (MaweGapPlayback?.cancelPendingPlayback()) {
@@ -275,9 +275,8 @@ function refreshMediaSeekStepHelp() {
 function refreshMediaSeekControlLabels() {
   const value = MaweTimeline.timelineMediaSeekStepValue();
   const unit = MaweTimeline.timelineIsFrameMode() ? 'F' : 'ms';
-  const language = MAWE_I18N?.language === 'en' ? 'en' : 'zh';
-  const backLabel = language === 'en' ? `Back ${value}${unit}` : (MAWE_I18N?.formatText?.('后退 {0}{1}', [value, unit]) ?? `后退 ${value}${unit}`);
-  const forwardLabel = language === 'en' ? `Forward ${value}${unit}` : (MAWE_I18N?.formatText?.('前进 {0}{1}', [value, unit]) ?? `前进 ${value}${unit}`);
+  const backLabel = MAWE_I18N.t('ui.back.0.1', value, unit);
+  const forwardLabel = MAWE_I18N.t('ui.forward.0.1', value, unit);
   if (MaweDom.mediaStepBack) {
     MaweDom.mediaStepBack.setAttribute('aria-label', backLabel);
     MaweDom.mediaStepBack.title = backLabel;
@@ -417,10 +416,10 @@ function bindAutoLoadedMediaReady(mediaElement, mediaName) {
     if (mediaElement !== MaweCoreState.player) return;
     const conversion = MaweBoot.SERVER_CONFIG?.mp3Conversion;
     if (conversion === 'failed') {
-      MaweHint.flashHint(MaweProjectSave.translatedEditorText('MP3 转 M4A 失败，仍使用原音频，跳转可能不准。请检查 FFmpeg 和磁盘空间。'), 'warning');
+      MaweHint.flashHint(MAWE_I18N.t('ui.mp3.convert.failed'), 'warning');
     } else if (conversion === 'converted') {
       MaweServerSave.projectImportDirty = true;
-      MaweHint.flashMediaSuccessHint(MaweProjectSave.translatedEditorText('MP3 已转为 M4A，保存工程后将使用 M4A。'));
+      MaweHint.flashMediaSuccessHint(MAWE_I18N.t('ui.mp3.converted.unsaved'));
     } else {
       MaweHint.flashMediaSuccessHint(MaweProjectSave.translatedEditorText(`已加载媒体：${mediaName}`));
     }
@@ -601,7 +600,7 @@ function auditionRange(startMs, endMs, skip = null) {
     }
   }
   if (!hasLoadedMedia()) {
-    MaweHint.flashHint('请先导入媒体，然后才能试听', 'invalid');
+    MaweHint.flashHint(MAWE_I18N.t('ui.import.media.before.auditioning'), 'invalid');
     return false;
   }
   const start = Math.max(0, (Number(startMs) || 0) / 1000);

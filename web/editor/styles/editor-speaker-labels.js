@@ -29,7 +29,7 @@ export function initMaweSpeakerLabels() {
 
   function applySpeakerLabelInput(color, { finalize = false } = {}) {
     if (MaweBoot.DATA.annotation_mode === 'speaker') {
-      MaweHint.flashHint('当前工程使用独立说话人身份，不能通过旧颜色姓名映射改名。', 'warning');
+      MaweHint.flashHint(MAWE_I18N.t('ui.this.project.uses.separate.speaker.identities.the.older.color'), 'warning');
       return false;
     }
     const input = MaweDom.subtitleSpeakerLabelInputs[color];

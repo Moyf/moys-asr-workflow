@@ -1,3 +1,4 @@
+import { MAWE_I18N } from '../../shared/editor-i18n.js';
 // The native host accepts only the named, same-origin preview. Ordinary
 // browsers and older hosts keep their player docked, even for a saved layout.
 const target = 'mawe-video-preview';
@@ -14,11 +15,10 @@ function placement(value) {
 export function bindPreviewWindow(editor, handle) {
   if (new URLSearchParams(window.location.search).get('maw-webview') !== '1') return;
   const configure = () => window.pywebview?.api?.configure_video_preview;
-  const translate = editor.options.translate || (value => value);
   const button = document.createElement('button');
   button.type = 'button';
   button.className = 'preview-window-detach';
-  button.textContent = '独立窗口';
+  button.textContent = MAWE_I18N.t('ui.video.preview.detach');
   let bounds = {};
   let child = null;
   let view = null;
@@ -43,7 +43,7 @@ export function bindPreviewWindow(editor, handle) {
   }
   function fail() {
     dock();
-    editor.setStatus(translate('无法打开独立窗口，已保留视频预览区'), 'error');
+    editor.setStatus(MAWE_I18N.t('ui.video.preview.failed'), 'error');
   }
   async function detach(atCursor = false) {
     if (!canDetach() || !configure()) return;
@@ -67,7 +67,7 @@ export function bindPreviewWindow(editor, handle) {
         if (token !== generation) return;
       }
       if (child.closed || !canDetach()) return dock();
-      view = mountPreview(child, editor, translate, dock, async () => {
+      view = mountPreview(child, editor, dock, async () => {
         const next = !bounds.alwaysOnTop;
         if (await configure()?.({ alwaysOnTop: next }) && view) {
           bounds.alwaysOnTop = next;
@@ -122,7 +122,7 @@ export function bindPreviewWindow(editor, handle) {
 // One decoder, one audio clock. Render the primary player's current frame
 // directly into the second window. Overlay elements share the same CSS and
 // dimensions as the source, including letterboxing, ASS and HTML canvases.
-function mountPreview(child, editor, translate, dock, togglePin) {
+function mountPreview(child, editor, dock, togglePin) {
   const doc = child.document;
   const wrap = editor.playerWrap;
   const stage = wrap.querySelector('.player-stage');
@@ -151,12 +151,12 @@ function mountPreview(child, editor, translate, dock, togglePin) {
   toolbar.append(play, clock, seek, pin, back);
   const syncTheme = () => {
     const root = document.documentElement;
-    doc.title = translate('视频预览') + ' · MAWE';
+    doc.title = MAWE_I18N.t('ui.video.preview') + ' · MAWE';
     doc.documentElement.lang = root.lang;
     doc.documentElement.dataset.theme = root.dataset.theme;
     doc.documentElement.dataset.accent = root.dataset.accent;
-    pin.textContent = translate('置顶');
-    back.textContent = '↙ ' + translate('放回');
+    pin.textContent = MAWE_I18N.t('ui.video.preview.pin');
+    back.textContent = '↙ ' + MAWE_I18N.t('ui.video.preview.return');
   };
   syncTheme();
   const themeObserver = new MutationObserver(syncTheme);

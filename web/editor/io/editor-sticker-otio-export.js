@@ -45,10 +45,10 @@ export function initStickerOtioExportModule() {
       return;
     }
     if (!syncStickerOtioExportMode()) {
-      MaweHint.flashHint('当前工程无法导出便携表情包 OTIO 文件夹', 'warning');
+      MaweHint.flashHint(MAWE_I18N.t('ui.this.project.cannot.export.a.portable.sticker.otio.folder'), 'warning');
       return;
     }
-    MaweHint.flashHint('正在生成便携表情包 OTIO 文件夹…');
+    MaweHint.flashHint(MAWE_I18N.t('ui.creating.a.portable.sticker.otio.folder'));
     try {
       const response = await MaweHost.server.fetch(MaweBoot.SERVER_CONFIG.portableStickerExportUrl, {
         method: 'POST',

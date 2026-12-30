@@ -1,3 +1,4 @@
+import { MAWE_I18N } from '../../shared/editor-i18n.js';
 import { editorDialogs } from '../../shared/editor-dialogs.js';
 import { MaweBoot } from '../boot/editor-boot.js';
 import { MaweHost } from '../boot/editor-host.js';
@@ -132,19 +133,19 @@ export function initMaweServerSave() {
     try {
       previewSegments = JSON.parse(JSON.stringify(segments));
     } catch (_) {
-      MaweHint.flashHint('无法准备时间范围修复，请先关闭提示后手动调整字幕边界', 'warning');
+      MaweHint.flashHint(MAWE_I18N.t('ui.could.not.prepare.timing.repair.dismiss.this.message.and'), 'warning');
       return false;
     }
     const preview = AsrEditorUtils.repairSegmentOverlap(previewSegments, currentIndex, mode);
     if (!preview?.changed) {
-      MaweHint.flashHint('当前字幕边界已经发生变化，请重新保存并查看最新的校验提示', 'warning');
+      MaweHint.flashHint(MAWE_I18N.t('ui.subtitle.boundaries.have.changed.save.again.to.see.the'), 'warning');
       return false;
     }
 
     return MaweCommands.run('修复字幕时间重叠', (command) => {
       const result = AsrEditorUtils.repairSegmentOverlap(segments, currentIndex, mode);
       if (!result?.changed) {
-        MaweHint.flashHint('当前字幕边界已经发生变化，修复未应用', 'warning');
+        MaweHint.flashHint(MAWE_I18N.t('ui.subtitle.boundaries.have.changed.the.repair.was.not.applied'), 'warning');
         return false;
       }
       const changedSegments = (result.changedIndices || [])
@@ -241,11 +242,11 @@ export function initMaweServerSave() {
         const header = document.createElement('div');
         header.className = 'hint-project-header';
         const title = document.createElement('strong');
-        title.textContent = '保存失败';
+        title.textContent = MAWE_I18N.t('ui.save.failed');
         const close = document.createElement('button');
         close.type = 'button';
         close.className = 'hint-close';
-        close.setAttribute('aria-label', '关闭提示');
+        close.setAttribute('aria-label', MAWE_I18N.t('ui.dismiss.notification'));
         close.textContent = '×';
         close.addEventListener('click', () => MaweHint.dismissHintCard(card));
         header.append(title, close);
@@ -262,7 +263,7 @@ export function initMaweServerSave() {
 
         const previewLabel = document.createElement('div');
         previewLabel.className = 'hint-project-preview-label';
-        previewLabel.textContent = target.itemIndex === null ? '字幕内容' : 'item 内容';
+        previewLabel.textContent = target.itemIndex === null ? MAWE_I18N.t('ui.subtitle.content') : MAWE_I18N.t('ui.item.content');
         const preview = document.createElement('div');
         preview.className = 'hint-project-preview-value';
         preview.textContent = validationPreviewText(target);
@@ -331,19 +332,19 @@ export function initMaweServerSave() {
     [MaweDom.saveProjectButton, document.getElementById('save-project-menu-btn')].forEach((button) => {
       if (!button) return;
       button.disabled = !enabled;
-      if (!enabled) button.title = '当前服务器未绑定工程；请先导出 .mosp，再重新打开该文件';
+      if (!enabled) button.title = MAWE_I18N.t('ui.the.current.server.has.no.bound.project.export.a');
     });
     if (MaweDom.saveProjectButton && enabled) {
       MaweDom.saveProjectButton.title = draftOnly
-        ? (canPickDraftFile() ? '选择位置并保存为新工程（{mod}+S）' : '记录恢复草稿；工程文件不会被覆盖')
+        ? (canPickDraftFile() ? MAWE_I18N.t('ui.save.draft.as.new.project') : MAWE_I18N.t('ui.record.a.recovery.draft.without.overwriting.the.project.file'))
         : requiresMigrationSaveAs
-        ? '旧工程需要另存为 v2，原文件将保留（{mod}+S）'
-        : '保存回当前工程文件（{mod}+S）';
+        ? MAWE_I18N.t('feedback.save.the.legacy.project.as.v2.to.preserve.the')
+        : MAWE_I18N.t('ui.save.to.the.current.project.file.mod.s');
     }
     MaweProjectSave?.refreshRecoveryStatus?.();
     // 另存为走系统文件对话框，不依赖服务器绑定，始终可用。
     if (MaweDom.saveProjectAsButton) {
-      MaweDom.saveProjectAsButton.title = '另存为工程文件（{mod}+Shift+S）';
+      MaweDom.saveProjectAsButton.title = MAWE_I18N.t('ui.save.as.a.project.file.mod.shift.s');
     }
     MaweStickerOtioExport.syncStickerOtioExportMode();
     MaweExportContext.syncProjectBackupControls();
@@ -491,7 +492,7 @@ export function initMaweServerSave() {
       } catch {
         if (generation === MaweState.projectLoadGeneration) {
           MaweProjectLoad.detachServerProjectSaving();
-          MaweHint.flashHint('无法确认工程切换，请先导出当前工程后刷新页面重试', 'warning');
+          MaweHint.flashHint(MAWE_I18N.t('ui.could.not.confirm.the.project.switch.export.the.current'), 'warning');
         }
         return false;
       }
@@ -587,7 +588,7 @@ export function initMaweServerSave() {
   async function openRecentProject(project) {
     if (!MaweBoot.SERVER_CONFIG?.recentProjectsUrl) return;
     if (hasUnsavedProjectChanges()
-        && !editorDialogs.confirm('当前有未保存的改动，是否确定打开最近工程？将丢失未保存内容。')) {
+        && !editorDialogs.confirm(MAWE_I18N.t('feedback.this.project.has.unsaved.changes.open.the.recent.project'))) {
       return;
     }
     const generation = MaweState.beginProjectLoad();
@@ -703,7 +704,7 @@ export function initMaweServerSave() {
     item.appendChild(label);
     const badge = document.createElement('span');
     badge.className = 'recent-project-badge is-missing';
-    badge.textContent = '已失效';
+    badge.textContent = MAWE_I18N.t('ui.missing');
     item.appendChild(badge);
     item.title = `工程路径失效：${project.path}`;
   }
@@ -744,7 +745,7 @@ export function initMaweServerSave() {
         if (index === 0) {
           const badge = document.createElement('span');
           badge.className = 'recent-project-badge';
-          badge.textContent = '上次打开';
+          badge.textContent = MAWE_I18N.t('ui.last.opened');
           item.appendChild(badge);
         }
         item.title = project.path;
@@ -752,7 +753,7 @@ export function initMaweServerSave() {
       item.addEventListener('click', () => {
         MaweDom.recentProjectsEl.classList.remove('open');
         if (item.classList.contains('is-missing')) {
-          MaweHint.flashHint('工程路径失效，文件可能已被移动或删除', 'warning');
+          MaweHint.flashHint(MAWE_I18N.t('ui.the.project.path.is.no.longer.valid.the.file'), 'warning');
           return;
         }
         openRecentProject(project);

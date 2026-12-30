@@ -111,7 +111,7 @@ export function initMaweAiTasks() {
     const waiting = ['submitting', 'queued', 'starting', 'connecting', 'waiting_provider'].includes(task.stage);
     if (label) {
       const title = [name, active.model, stage].filter(Boolean).join(' · ');
-      const action = active.label === 'AI 校对' ? translate('正在校对字幕') : name;
+      const action = active.label === 'AI 校对' ? MAWE_I18N.t('ui.ai.lab.assistant.proofreading') : name;
       const summary = waiting || !task.stage ? action : [name, stage].filter(Boolean).join(' · ');
       if (label.textContent !== summary) label.textContent = summary;
       label.title = title;
@@ -128,7 +128,7 @@ export function initMaweAiTasks() {
       const translated = translate(action);
       cancel.title = translated;
       cancel.setAttribute('aria-label', translated);
-      const caption = translate(discard ? '丢弃' : '取消');
+      const caption = (discard ? MAWE_I18N.t('ui.discard') : MAWE_I18N.t('ui.cancel'));
       if (cancel.textContent !== caption) cancel.textContent = caption;
     }
     const batch = active.batchProgress;
@@ -226,7 +226,7 @@ export function initMaweAiTasks() {
     if (retry) retry.hidden = true;
     const label = element('ai-task-progress-label');
     box?.classList.add('is-finished');
-    if (label && active) label.title = label.textContent = translate(active.label) + ' · ' + translate('已取消');
+    if (label && active) label.title = label.textContent = translate(active.label) + ' · ' + MAWE_I18N.t('ui.cancelled');
     const percentText = element('ai-task-progress-percent');
     if (percentText) percentText.textContent = '';
     scheduleHide(CANCELLED_HIDE_DELAY_MS);
@@ -326,7 +326,7 @@ export function initMaweAiTasks() {
     const retry = element('ai-task-progress-retry');
     if (retry) {
       retry.hidden = current.phase !== 'disconnected';
-      retry.textContent = MAWE_I18N?.language === 'en' ? 'Reconnect' : '重新连接';
+      retry.textContent = MAWE_I18N?.language === 'en' ? 'Reconnect' : MAWE_I18N.t('ui.reconnect');
     }
   }
 
@@ -407,7 +407,7 @@ export function initMaweAiTasks() {
   function begin(kind, payload = {}, label = 'AI 任务', { beforeComplete = null, includeContext = true, batchProgress = null } = {}) {
     MaweAiSettings.ensureServerAvailable();
     if (active && !active.settled) {
-      return Promise.reject(new Error('已有 AI 任务进行中，请等它完成或取消后再试'));
+      return Promise.reject(new Error(MAWE_I18N.t('ui.an.ai.task.is.already.running.wait.for.it')));
     }
     if (kind !== 'ai-chat' && (MaweAiPreview?.hasPending() || hasAiReview())) {
       return Promise.reject(new Error('请先处理或丢弃已有的 AI 建议'));
@@ -435,7 +435,7 @@ export function initMaweAiTasks() {
             settings.jev.model !== payload.expectedModel ||
             (settings.jev.provider || 'typesafe') !== payload.expectedProvider ||
             (payload.expectedProvider === 'bailian' && settings.jev.bailianHost !== payload.expectedHost)) {
-          throw new Error(MAWE_I18N.translateText('快速判断设置已变更，请重新确认。'));
+          throw new Error(MAWE_I18N.t('ui.ai.jev.changed'));
         }
         current.model = MaweAiSettings.decisionLabel(settings.jev);
         renderTask({ stage: 'submitting', percent: 0 });
@@ -447,10 +447,10 @@ export function initMaweAiTasks() {
         if (current.cancelRequested) { markCancelled(); return; }
         const item = MaweAiSettings.selectedProvider(settings, purpose);
         const model = item && MaweAiSettings.modelLabel(item);
-        if (!model) throw new Error(MAWE_I18N.translateText('请检查 AI 设置'));
+        if (!model) throw new Error(MAWE_I18N.t('ui.ai.lab.check.settings'));
         if (previous && (previous.id !== item.id || previous.model !== item.model || previous.baseUrl !== item.baseUrl ||
             previous.reasoningMode !== item.reasoningMode)) {
-          throw new Error(MAWE_I18N.translateText('AI 配置已更新，请确认后重试。') + ' ' + model);
+          throw new Error(MAWE_I18N.t('ui.ai.settings.changed') + ' ' + model);
         }
         current.model = model;
         renderTask({ stage: 'submitting', percent: 0 });
@@ -556,7 +556,7 @@ export function initMaweAiTasks() {
     addEntry('智能判断合并…', () => structure?.runSmartMerge(targets, true), {
       disabled: !adjacent,
       hint: adjacent && destination
-        ? destination + '\n' + MAWE_I18N.translateText('仅发送交界处两侧各最多 48 个字符，可能计费。应用前可预览。')
+        ? destination + '\n' + MAWE_I18N.t('ui.ai.jev.ask')
         : '请选择相邻两句含文字的主字幕。',
     });
     const timecodeReady = Boolean(MaweBoot.SERVER_CONFIG?.sourceMediaId && !MaweProjectMediaInputs?.currentMediaBlobUrl);

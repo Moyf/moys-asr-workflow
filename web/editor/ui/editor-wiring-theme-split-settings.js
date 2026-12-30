@@ -22,7 +22,7 @@ if (toastPositionSelect) {
     const value = MaweHint.applyHintPosition(toastPositionSelect.value);
     MaweSettings.updateEditorSettings({ toastPosition: value });
     toastPositionSelect.value = value;
-    MaweHint.flashHint('消息提示位置已更新', 'success');
+    MaweHint.flashHint(MAWE_I18N.t('ui.notification.position.updated'), 'success');
   });
 }
 MaweDom.editorThemeOptions.forEach((option) => {

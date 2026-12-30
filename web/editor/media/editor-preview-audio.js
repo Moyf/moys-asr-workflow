@@ -63,7 +63,7 @@ export function initPreviewAudio() {
       const { tracks, defaultTrack } = await json(url, { headers: headers(state), signal: state.list.signal });
       if (!ownsBinding(state) || !Array.isArray(tracks) || tracks.length < 2) return;
       const options = tracks.map(({ index, title, language }) => {
-        const name = `${tr('音轨')} ${index + 1}`;
+        const name = `${MAWE_I18N.t('ui.track')} ${index + 1}`;
         const description = [title, language && language !== 'und' ? language : ''].filter(Boolean).join(' · ');
         const option = new Option(description ? `${name} · ${description}` : name, String(index));
         option.title = option.text;
@@ -75,13 +75,13 @@ export function initPreviewAudio() {
         ?? MaweBoot.DATA.waveform?.audio_track ?? Number(state.active);
       const hasDifferentProjectTrack = projectTrack !== Number(state.active);
       if (hasDifferentProjectTrack) {
-        options.unshift(new Option(tr('原始试听'), ''));
+        options.unshift(new Option(MAWE_I18N.t('ui.original.audio'), ''));
         state.active = '';
       }
       state.originalChoice = state.active;
       menu.replaceChildren(...options);
       menu.value = state.active;
-      label.textContent = hasDifferentProjectTrack ? tr('原始试听') : `${tr('音轨')} ${Number(state.active) + 1}`;
+      label.textContent = hasDifferentProjectTrack ? MAWE_I18N.t('ui.original.audio') : `${MAWE_I18N.t('ui.track')} ${Number(state.active) + 1}`;
       control.hidden = false;
     } catch (_) {
       // The original playback path must work even if probing isn't available.
@@ -129,7 +129,7 @@ export function initPreviewAudio() {
     binding = null;
     control.hidden = true;
     menu.removeAttribute('aria-busy');
-    menu.title = tr('仅切换试听和波形，不更改识别、静音扫描或导出音轨');
+    menu.title = MAWE_I18N.t('ui.playback.and.waveform.only.transcription.silence.detection.and.export.keep');
     status.textContent = '';
     if (!available) return;
     binding = { config, player, generation: config.bindingGeneration, sourceId: config.sourceMediaId,
@@ -201,7 +201,7 @@ export function initPreviewAudio() {
       binding.request = null;
       menu.value = binding.active ?? '';
       menu.removeAttribute('aria-busy');
-      menu.title = tr('仅切换试听和波形，不更改识别、静音扫描或导出音轨');
+      menu.title = MAWE_I18N.t('ui.playback.and.waveform.only.transcription.silence.detection.and.export.keep');
       status.textContent = '';
     }
     return () => {
@@ -220,7 +220,7 @@ export function initPreviewAudio() {
     if (choice === state.active && !state.refresh) {
       state.request = null;
       menu.removeAttribute('aria-busy');
-      menu.title = tr('仅切换试听和波形，不更改识别、静音扫描或导出音轨');
+      menu.title = MAWE_I18N.t('ui.playback.and.waveform.only.transcription.silence.detection.and.export.keep');
       status.textContent = '';
       return;
     }
@@ -236,14 +236,14 @@ export function initPreviewAudio() {
       state.request = null;
       menu.value = state.active;
       menu.removeAttribute('aria-busy');
-      menu.title = tr('仅切换试听和波形，不更改识别、静音扫描或导出音轨');
+      menu.title = MAWE_I18N.t('ui.playback.and.waveform.only.transcription.silence.detection.and.export.keep');
       status.textContent = '';
-      MaweHint.flashHint(tr('无法切换预览音轨，已保留当前音轨'), 'warning');
+      MaweHint.flashHint(MAWE_I18N.t('ui.could.not.switch.preview.audio.kept.the.current.track'), 'warning');
     }, 21 * 60 * 1000);
     let candidate;
     let committed = false;
     menu.setAttribute('aria-busy', 'true');
-    menu.title = status.textContent = tr('正在准备预览音轨…');
+    menu.title = status.textContent = MAWE_I18N.t('ui.preparing.preview.audio');
     try {
       // The original /media binding is always available independently of the
       // preview cache, even when it is too full to generate another variant.
@@ -258,7 +258,7 @@ export function initPreviewAudio() {
         while (current() && result.status === 'pending') {
           const percent = Number.isFinite(result.progress) ? Math.max(0, Math.min(99, Math.floor(result.progress * 100))) : 0;
           if (Math.floor(percent / 10) > Math.floor(lastPercent / 10)) {
-            menu.title = status.textContent = `${tr('正在准备预览音轨…')} ${percent}%`;
+            menu.title = status.textContent = `${MAWE_I18N.t('ui.preparing.preview.audio')} ${percent}%`;
             lastPercent = percent;
           }
           await delay(signal);
@@ -304,7 +304,7 @@ export function initPreviewAudio() {
       MaweCoreState.player = state.player = candidate;
       state.active = choice;
       state.refresh = false;
-      label.textContent = choice === '' ? tr('原始试听') : `${tr('音轨')} ${Number(choice) + 1}`;
+      label.textContent = choice === '' ? MAWE_I18N.t('ui.original.audio') : `${MAWE_I18N.t('ui.track')} ${Number(choice) + 1}`;
       state.overridden = !restoringOriginal;
       committed = true;
       showWaveform(track, waveform, restoringOriginal);
@@ -317,7 +317,7 @@ export function initPreviewAudio() {
       if (shouldPlay || wasReverse) MaweMediaPlayback.togglePlayback();
     } catch (error) {
       if (current()) {
-        const fallback = tr('无法切换预览音轨，已保留当前音轨');
+        const fallback = MAWE_I18N.t('ui.could.not.switch.preview.audio.kept.the.current.track');
         MaweHint.flashHint(error.detail ? `${fallback} · ${tr(error.detail)}` : fallback, 'warning');
       }
     } finally {
@@ -330,7 +330,7 @@ export function initPreviewAudio() {
         state.request = null;
         menu.value = state.active;
         menu.removeAttribute('aria-busy');
-        menu.title = tr('仅切换试听和波形，不更改识别、静音扫描或导出音轨');
+        menu.title = MAWE_I18N.t('ui.playback.and.waveform.only.transcription.silence.detection.and.export.keep');
         status.textContent = '';
         if (!committed && state.refresh && !importOwner && live(state)
             && choice !== state.originalChoice && !signal.aborted) {

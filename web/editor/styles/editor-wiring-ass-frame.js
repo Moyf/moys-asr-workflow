@@ -153,7 +153,7 @@ export function initWiringAssFrameModule() {
     if (placeholder) placeholder.hidden = true;
     const caption = document.getElementById('ass-frame-caption');
     if (caption) {
-      caption.textContent = `${frameClock(frame.timeMs)} · ${frame.width} × ${frame.height} · ${translate('无损 PNG')}`;
+      caption.textContent = `${frameClock(frame.timeMs)} · ${frame.width} × ${frame.height} · ${MAWE_I18N.t('ui.lossless.png')}`;
       caption.hidden = false;
     }
     const warnings = document.getElementById('ass-frame-warnings');
@@ -179,7 +179,7 @@ export function initWiringAssFrameModule() {
     staleEl.hidden = !cached || !floatingPanel.isOpen() || (player?.paused === true && !player?.seeking
       && cached?.key === desired?.key);
     const label = staleEl.querySelector('span');
-    if (label) label.textContent = translate(player?.paused === true ? '画面已过期' : '暂停后重新渲染');
+    if (label) label.textContent = (player?.paused === true ? MAWE_I18N.t('ui.frame.is.out.of.date') : MAWE_I18N.t('ui.re.renders.once.paused'));
   }
 
 
@@ -400,7 +400,7 @@ export function initWiringAssFrameModule() {
         showStageFrame(frame);
       }
     } catch (error) {
-      failureMessage = controller.signal.aborted ? translate('实际画面请求超时；可点击渲染当前帧重试。')
+      failureMessage = controller.signal.aborted ? MAWE_I18N.t('ui.the.actual.frame.request.timed.out.click.render.current')
         : `渲染失败：${error instanceof Error ? error.message : error}`;
       failedKey = request.key;
       setWindowStatus(failureMessage, 'error');

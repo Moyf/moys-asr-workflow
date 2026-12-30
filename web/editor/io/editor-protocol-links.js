@@ -1,3 +1,4 @@
+import { MAWE_I18N } from '../../shared/editor-i18n.js';
 import { MaweBoot } from '../boot/editor-boot.js';
 import { MaweHost } from '../boot/editor-host.js';
 import { seekFromWaveform } from '../cues/editor-text-cleanup.js';
@@ -23,7 +24,7 @@ function isLocalProject() {
 function seekToLinkTime(timeMs) {
   pendingMetadataSeek?.abort();
   if (MaweProjectSave.jsonNameEl?.classList.contains('empty') && !isLocalProject()) {
-    MaweHint.flashHint('尚未打开工程，请先打开工程后重新点击链接', 'warning');
+    MaweHint.flashHint(MAWE_I18N.t('ui.no.project.is.open.open.a.project.and.click.the'), 'warning');
     return;
   }
   const player = MaweCoreState.player;
@@ -37,7 +38,7 @@ function seekToLinkTime(timeMs) {
     function fail() {
       events.abort();
       if (epoch === MaweState.projectEpoch) {
-        MaweHint.flashHint('媒体无法读取，未跳转到链接时间', 'warning');
+        MaweHint.flashHint(MAWE_I18N.t('ui.unable.to.read.the.media.or.seek.to.the.linked'), 'warning');
       }
     }
     const timeout = window.setTimeout(fail, 10_000);
@@ -53,7 +54,7 @@ function seekToLinkTime(timeMs) {
   }
   const durationMs = Math.max(Number(player.duration) * 1000 || 0, waveform?.durationMs || 0);
   if (!(durationMs > 0)) {
-    MaweHint.flashHint('当前工程没有可定位的时间轴', 'warning');
+    MaweHint.flashHint(MAWE_I18N.t('ui.the.current.project.has.no.timeline.to.seek'), 'warning');
     return;
   }
   const targetMs = Math.min(timeMs, durationMs);
@@ -95,7 +96,7 @@ export function initEditorProtocolLinks() {
     item.player.removeEventListener('error', item.onError, true);
     item.player.removeEventListener('loadedmetadata', item.onMetadata);
     if (warn && MaweState.projectEpoch === item.epoch && MaweState.projectLoadGeneration === item.generation) {
-      MaweHint.flashHint('媒体无法读取，未跳转到链接时间', 'warning');
+      MaweHint.flashHint(MAWE_I18N.t('ui.unable.to.read.the.media.or.seek.to.the.linked'), 'warning');
     }
   }
 
@@ -156,21 +157,21 @@ export function initEditorProtocolLinks() {
           ? await MaweProjectSave.saveCurrentProject({ requireConfirmedWrite: true })
           : await MaweProjectSave.saveProjectAsToFile({ requireConfirmedWrite: true });
         if (!saved || MaweServerSave.hasUnsavedProjectChanges() || generation !== MaweState.projectLoadGeneration) {
-          message.textContent = '未切换工程。请保存当前修改后重试，或取消链接。';
+          message.textContent = MAWE_I18N.t('ui.project.unchanged.save.your.edits.and.retry.or.cancel');
           return;
         }
       }
       if (MaweState.projectLoadPending || MaweServerSave.projectSaveInFlight || MaweServerSave.projectCheckpointInFlight) {
-        message.textContent = '另一个工程操作尚未完成，请稍后重试。';
+        message.textContent = MAWE_I18N.t('ui.another.project.operation.is.in.progress.try.again.when.it');
         return;
       }
       switchStarted = true;
-      message.textContent = '正在打开链接中的工程…';
+      message.textContent = MAWE_I18N.t('ui.opening.the.linked.project');
       const result = await MaweServerSave.openProtocolProject(pending.id);
       if (!result) return;
       if (MaweServerSave.hasUnsavedProjectChanges()) {
         MaweProjectLoad.detachServerProjectSaving();
-        MaweHint.flashHint('仍有未保存的修改。请先另存当前工程，再刷新页面。', 'warning');
+        MaweHint.flashHint(MAWE_I18N.t('ui.there.are.unsaved.changes.save.a.copy.of.the.current'), 'warning');
         return;
       }
       if (Number.isSafeInteger(result.timeMs)) {
@@ -309,13 +310,13 @@ export function initEditorProtocolLinks() {
           if (!scope) {
             // Keep the request available to a tab which still owns its binding.
             staleSeekId = link.id;
-            MaweHint.flashHint('无法确认工程切换，请先导出当前工程后刷新页面重试', 'warning');
+            MaweHint.flashHint(MAWE_I18N.t('ui.could.not.confirm.the.project.switch.export.the.current'), 'warning');
             return;
           }
           pending = { ...local, scope };
           file.textContent = `${link.timeMs} ms`;
-          message.textContent = '是否在当前本地工程定位到链接时间？';
-          open.textContent = '跳转到时间';
+          message.textContent = MAWE_I18N.t('ui.seek.to.the.linked.time.in.the.current.local.project');
+          open.textContent = MAWE_I18N.t('ui.seek.to.time');
           dialog.showModal();
           return;
         }
@@ -334,8 +335,8 @@ export function initEditorProtocolLinks() {
       const dirty = MaweServerSave.hasUnsavedProjectChanges();
       pending = link;
       file.textContent = link.file;
-      message.textContent = dirty ? '当前工程有未保存的修改。请先保存，再打开链接中的工程。' : '是否打开链接中的工程？';
-      open.textContent = dirty ? '保存后打开' : '打开工程';
+      message.textContent = dirty ? MAWE_I18N.t('ui.save.the.current.changes.before.opening.the.linked.project') : MAWE_I18N.t('ui.open.the.project.from.this.link');
+      open.textContent = dirty ? MAWE_I18N.t('ui.save.and.open') : MAWE_I18N.t('ui.open.project');
       dialog.showModal();
     } catch {
       // The editor server may have been stopped while this tab was still open.

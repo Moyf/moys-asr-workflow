@@ -262,7 +262,7 @@ function refreshCueStyleCounts() {
   for (const entry of MaweBoot.DATA.cue_styles || []) {
     if (entry.library_id) counts.set(entry.library_id, (counts.get(entry.library_id) || 0) + (usage.get(entry.id) || 0));
   }
-  const label = MAWE_I18N?.translateText?.('跟随句数') || '跟随句数';
+  const label = MAWE_I18N.t('ui.linked.cues');
   for (const badge of assStyleList.querySelectorAll('[data-cue-usage]')) {
     const count = counts.get(badge.dataset.cueUsage) || 0;
     badge.hidden = !count;
@@ -484,10 +484,9 @@ function syncAssProfileForm(profile) {
     const style = AsrEditorUtils.assStyleForId(getAssStyleLibrary(), safeProfile.styleId);
     // 逐字换色不是逐句时钟动画，不在 assAnimationOverrideTags 里；摘要按
     // 片段拼接翻译（整串动态拼接无法命中键），未唱颜色提示取自样式次色。
-    const translate = text => MAWE_I18N?.translateText?.(text) || text;
-    const tagsLabel = tags || translate('无逐句动画');
+    const tagsLabel = tags || MAWE_I18N.t('ui.no.per.cue.animations');
     const karaokeLabel = safeProfile.animations?.karaoke?.enabled === true
-      ? translate('逐字换色（未唱色 = 样式次色；仅有字词时间码的主字幕生效）') : '';
+      ? MAWE_I18N.t('ui.word.by.word.colouring.unsung.style.secondary.colour.only') : '';
     const summary = `${style.name} · ${tagsLabel}${karaokeLabel ? ` · ${karaokeLabel}` : ''}`;
     assProfilePreviewSummary.textContent = summary;
   }
@@ -560,10 +559,10 @@ function syncAssStyleManager({ force = false } = {}) {
     const builtin = selected?.builtin === true;
     assStyleDeleteButton.hidden = builtin;
     assStyleDeleteButton.disabled = !canEdit || !selected;
-    assStyleDeleteButton.title = '删除当前条目';
+    assStyleDeleteButton.title = MAWE_I18N.t('ui.delete.current.entry');
     if (assStyleResetButton) {
       assStyleResetButton.hidden = !builtin;
-      assStyleResetButton.title = '恢复此内置条目的默认值';
+      assStyleResetButton.title = MAWE_I18N.t('ui.restore.this.built.in.entry.to.its.defaults');
     }
     if (assProjectStyleTrackId) {
       assStyleDeleteButton.hidden = true;
@@ -581,7 +580,7 @@ function syncAssStyleManager({ force = false } = {}) {
 
 function createAssStyle() {
   if ((getAssStyleLibrary().styles || []).length >= 65) {
-    MaweHint.flashHint('样式数量已达到上限（65 个）', 'warning');
+    MaweHint.flashHint(MAWE_I18N.t('ui.the.style.limit.has.been.reached.65'), 'warning');
     return;
   }
   const id = assStyleManagerId('style', getAssStyleLibrary().styles);
@@ -598,7 +597,7 @@ function createAssStyle() {
 function duplicateAssStyle() {
   const source = selectedAssStyle();
   if (!source || (getAssStyleLibrary().styles || []).length >= 65) {
-    MaweHint.flashHint('无法复制样式：已达到数量上限', 'warning');
+    MaweHint.flashHint(MAWE_I18N.t('ui.cannot.duplicate.the.style.the.limit.has.been.reached'), 'warning');
     return;
   }
   const id = assStyleManagerId('style', getAssStyleLibrary().styles);
@@ -612,7 +611,7 @@ function duplicateAssStyle() {
 function duplicateAssProfile() {
   const source = selectedAssProfile();
   if (!source || (getAssStyleLibrary().assProfiles || []).length >= 64) {
-    MaweHint.flashHint('无法复制方案：已达到数量上限', 'warning');
+    MaweHint.flashHint(MAWE_I18N.t('ui.cannot.duplicate.the.profile.the.limit.has.been.reached'), 'warning');
     return;
   }
   const id = assStyleManagerId('profile', getAssStyleLibrary().assProfiles);
@@ -628,7 +627,7 @@ function duplicateAssProfile() {
 
 function createAssProfile() {
   if ((getAssStyleLibrary().assProfiles || []).length >= 64) {
-    MaweHint.flashHint('ASS 方案数量已达到上限（64 个）', 'warning');
+    MaweHint.flashHint(MAWE_I18N.t('ui.the.ass.profile.limit.64.has.been.reached'), 'warning');
     return;
   }
   const id = assStyleManagerId('profile', getAssStyleLibrary().assProfiles);
@@ -665,7 +664,7 @@ function deleteSelectedAssEntry() {
   const collection = kind === 'profile' ? getAssStyleLibrary().assProfiles : getAssStyleLibrary().styles;
   const item = collection?.find((candidate) => candidate.id === id);
   if (!item || item.builtin) {
-    MaweHint.flashHint('内置条目不能删除；可以直接修改其参数', 'warning');
+    MaweHint.flashHint(MAWE_I18N.t('ui.built.in.entries.cannot.be.deleted.edit.their.parameters'), 'warning');
     return;
   }
   if (!editorDialogs.confirm(`确定删除“${item.name}”吗？`)) return;
@@ -794,17 +793,17 @@ function saveProjectStyleToLibrary(role) {
   if (!track) return;
   const history = MaweHistory.captureSegmentsRecord('存回工程样式');
   let result = AsrEditorUtils.saveTrackStyleToLibrary(MaweBoot.DATA, track, getAssStyleLibrary());
-  if (result.reason === 'conflict' && editorDialogs.confirm('样式库中已有同名但参数不同的样式。要覆盖它吗？')) {
+  if (result.reason === 'conflict' && editorDialogs.confirm(MAWE_I18N.t('ui.the.library.has.a.style.with.the.same.name'))) {
     result = AsrEditorUtils.saveTrackStyleToLibrary(MaweBoot.DATA, track, getAssStyleLibrary(), { replace: true });
   }
   if (!result.ok) {
-    if (result.reason !== 'conflict') MaweHint.flashHint('无法存回样式库：请检查同名样式或样式数量。', 'warning');
+    if (result.reason !== 'conflict') MaweHint.flashHint(MAWE_I18N.t('ui.cannot.save.to.the.style.library.check.for.a'), 'warning');
     return;
   }
   updateAssStyleManagerLibrary(library => Object.assign(library, result.library), { recordProjectHistory: false });
   MaweHistory.commitRecord(history);
   MaweState.markProjectDirty();
-  MaweHint.flashHint('工程样式已存回样式库', 'success');
+  MaweHint.flashHint(MAWE_I18N.t('ui.project.style.saved.to.the.style.library'), 'success');
 }
 document.getElementById('main-ass-style-save-library')?.addEventListener('click', () => saveProjectStyleToLibrary('main'));
 document.getElementById('extension-ass-style-save-library')?.addEventListener('click', () => saveProjectStyleToLibrary('secondary'));
@@ -836,10 +835,10 @@ assStyleLocalFontScanButton?.addEventListener('click', async () => {
   MaweFontGeometryWiring.rebuildAssFontNameOptions();
   const hintByState = {
     success: () => MaweHint.flashHint(`已读取 ${MaweAppearance.subtitleFontFamilyScanCount} 种本机字体`, 'success'),
-    empty: () => MaweHint.flashHint('未读取到可用的本机字体', 'warning'),
-    unsupported: () => MaweHint.flashHint('当前浏览器不支持该功能', 'warning'),
-    denied: () => MaweHint.flashHint('未获准读取本机字体', 'warning'),
-    failed: () => MaweHint.flashHint('读取本机字体失败，请重试', 'warning'),
+    empty: () => MaweHint.flashHint(MAWE_I18N.t('ui.no.usable.local.fonts.were.returned'), 'warning'),
+    unsupported: () => MaweHint.flashHint(MAWE_I18N.t('ui.this.browser.does.not.support.this.feature'), 'warning'),
+    denied: () => MaweHint.flashHint(MAWE_I18N.t('ui.permission.to.read.local.fonts.was.not.granted'), 'warning'),
+    failed: () => MaweHint.flashHint(MAWE_I18N.t('ui.could.not.read.local.fonts.try.again'), 'warning'),
   };
   hintByState[MaweAppearance.subtitleFontFamilyScanState]?.();
 });
@@ -965,7 +964,7 @@ function syncSubtitleStyleAssControls() {
     styles.forEach(style => appendAssStyleOption(select, style));
     select.value = resolved.libraryStyle?.id || '';
     const status = document.getElementById(`${prefix}-ass-style-status`);
-    if (status) status.textContent = resolved.status === 'linked' ? '与样式库联动' : resolved.style ? '工程样式已分离' : '尚未设置工程样式';
+    if (status) status.textContent = resolved.status === 'linked' ? MAWE_I18N.t('ui.linked.to.style.library') : resolved.style ? MAWE_I18N.t('ui.project.style.is.independent') : MAWE_I18N.t('ui.no.project.style.assigned');
     const save = /** @type {HTMLButtonElement | null} */ (document.getElementById(`${prefix}-ass-style-save-library`));
     if (save) save.disabled = !canEdit || !resolved.style;
   };
@@ -1057,7 +1056,7 @@ assModeToggle?.addEventListener('change', () => {
   syncAssModeControl();
   MawePreviewGeometry.refreshPreviewGeometryEditable();
   MawePlaybackLoop.refreshSubtitlePreview();
-  MaweHint.flashHint(assModeToggle.checked ? '已开启 ASS 字幕模式预览' : '已恢复原有字幕预览', 'success');
+  MaweHint.flashHint(assModeToggle.checked ? MAWE_I18N.t('ui.ass.subtitle.preview.enabled') : MAWE_I18N.t('ui.original.subtitle.preview.restored'), 'success');
 });
 
 document.getElementById('ass-mode-quick-toggle')?.addEventListener('click', () => assModeToggle?.click());

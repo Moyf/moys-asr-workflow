@@ -2,6 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
+import zh from '../web/shared/locales/editor/zh.json' with { type: 'json' };
+import en from '../web/shared/locales/editor/en.json' with { type: 'json' };
 import { createEditorAiOperations } from '../web/editor/ai/editor-ai-operations.js';
 import { createAiBatchController } from '../web/editor/ai/editor-ai-batch.js';
 import { changeCut } from '../web/editor/ai/editor-ai-local-plan.js';
@@ -61,7 +63,10 @@ function fixture() {
     body, createElement: tag => new Element(tag), getElementById: () => null,
   });
   const context = vm.createContext({
-    document, MAWE_I18N: { language: 'en', translateText: value => value }, AsrEditorUtils: {}, URL,
+    document, MAWE_I18N: {
+      language: 'en', translateText: value => value,
+      t(id) { return (this.language === 'en' ? en : zh)[id]; },
+    }, AsrEditorUtils: {}, URL,
     MaweAiPreview: { hasPending: () => false },
     reviewTools: { visible: () => true, risk: () => '', attach() {} },
     MaweMediaPlayback: { seekMediaTo: seconds => { context.seek = seconds; return true; } },
@@ -159,9 +164,9 @@ test('manuscript distinguishes same-second targets, redacts unauthorized rows an
     ? { ...item, status: 'ok', reason: '' }
     : { ...item, status: 'invalid', reason: 'invalid_value', before: '' });
   context.showAiReview(config);
-  click('文稿');
+  click('Manuscript');
   const labels = cls => body.find('span').filter(el => el.className === cls).map(el => el.textContent);
-  assert.deepEqual(labels('aim-role'), ['主轨', '副轨', '叠加轨', '副轨']);
+  assert.deepEqual(labels('aim-role'), ['Main track', 'Secondary track', 'Overlay track', 'Secondary track']);
   assert.deepEqual(body.find('bdi').map(el => el.textContent), ['<fr>', 'a', 'de', 'b']);
   const editor = () => body.find('textarea')[0];
   editor().value = ' ';
@@ -174,7 +179,7 @@ test('manuscript distinguishes same-second targets, redacts unauthorized rows an
   editor().value = 'repaired';
   editor().oninput();
   click('Refresh');
-  click('选用');
+  click('Select');
   assert.equal(calls.length, 0);
   click('Apply 4 selected');
   assert.equal(calls[0][0][0].after, 'repaired');
@@ -187,10 +192,10 @@ test('an empty refreshed manuscript has no editable stale row', () => {
   config.rows = [{ ...row('a', 'ok'), trackRole: 'main' }];
   config.refresh = () => [];
   context.showAiReview(config);
-  click('文稿');
+  click('Manuscript');
   click('Refresh');
   assert.equal(body.find('textarea').length, 0);
-  assert.ok(body.find('p').some(el => el.textContent === '当前没有可显示的建议。'));
+  assert.ok(body.find('p').some(el => el.textContent === 'No suggestions to show.'));
   assert.ok(body.find('button').find(el => el.className === 'air-primary').disabled);
 });
 

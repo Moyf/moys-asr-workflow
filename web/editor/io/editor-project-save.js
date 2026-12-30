@@ -29,7 +29,6 @@ import { MAWE_I18N } from '../../shared/editor-i18n.js';
 // Save As for a server-bound project only accepts a sibling filename.
 export async function promptProjectFilename(message, suggested, operation = null) {
   if (operation?.cancelled || document.querySelector('.project-filename-dialog[open]')) return null;
-  const tr = text => MAWE_I18N?.translateText?.(text) || text;
   const dialog = document.createElement('dialog');
   if (operation) operation.dialog = dialog;
   dialog.id = operation ? 'editor-window-close-save-as' : 'editor-project-save-as';
@@ -47,16 +46,16 @@ export async function promptProjectFilename(message, suggested, operation = null
         <button type="submit" class="primary" value="save"></button>
       </div>
     </form>`;
-  dialog.querySelector('h3').textContent = tr('另存为新工程');
-  dialog.querySelector('label').textContent = tr('工程文件名');
+  dialog.querySelector('h3').textContent = MAWE_I18N.t('ui.save.new.project.title');
+  dialog.querySelector('label').textContent = MAWE_I18N.t('ui.save.new.project.filename');
   dialog.querySelector('p').textContent = message;
   const input = dialog.querySelector('input');
   input.value = suggested;
   const cancel = dialog.querySelector('button.cancel');
-  cancel.textContent = tr('取消');
+  cancel.textContent = MAWE_I18N.t('ui.cancel');
   cancel.addEventListener('click', () => dialog.close('cancel'));
   const save = /** @type {HTMLButtonElement} */ (dialog.querySelector('button.primary'));
-  save.textContent = tr('保存');
+  save.textContent = MAWE_I18N.t('ui.save');
   input.addEventListener('input', () => { save.disabled = !input.value.trim(); });
   document.body.append(dialog);
   const closed = new Promise(resolve => dialog.addEventListener('close', resolve, { once: true }));
@@ -143,7 +142,7 @@ jsonEl.textContent = filename;
 jsonEl.classList.remove('empty');
 }
 updateProjectDirtyIndicator();
-if (!silent) MaweHint.flashHint('保存成功！', 'success');
+if (!silent) MaweHint.flashHint(MAWE_I18N.t('ui.saved'), 'success');
 return true;
 }
 
@@ -165,9 +164,9 @@ if (!jsonEl || jsonEl.classList.contains('empty')) return;
 const filename = String(jsonEl.textContent || '');
 if (!filename.trim()) return;
 const path = boundProjectPath();
-const hint = translatedEditorText(path ? '已复制工程完整路径' : '已复制工程文件名');
+const hint = (path ? MAWE_I18N.t('ui.full.project.path.copied') : MAWE_I18N.t('ui.project.file.name.copied'));
 const copied = () => MaweHint.flashHint(hint, 'success');
-const failed = () => MaweHint.flashHint(translatedEditorText('复制失败，请检查剪贴板权限。'), 'warning');
+const failed = () => MaweHint.flashHint(MAWE_I18N.t('ui.could.not.copy.check.clipboard.permission'), 'warning');
 try {
   const writeText = navigator.clipboard?.writeText;
   if (typeof writeText !== 'function') {
@@ -195,7 +194,7 @@ return { filename, path };
 function copyMediaName() {
 const target = mediaCopyTarget();
 if (!target) return;
-const failed = () => MaweHint.flashHint(translatedEditorText('复制失败，请检查剪贴板权限。'), 'warning');
+const failed = () => MaweHint.flashHint(MAWE_I18N.t('ui.could.not.copy.check.clipboard.permission'), 'warning');
 try {
   const writeText = navigator.clipboard?.writeText;
   if (typeof writeText !== 'function') return failed();
@@ -212,7 +211,7 @@ function updateMediaCopyHint() {
 const mediaEl = document.getElementById('media-name');
 if (!mediaEl) return;
 const target = mediaCopyTarget();
-mediaEl.title = target ? translatedEditorText(target.path ? '点击复制媒体完整路径' : '点击复制媒体文件名') : '';
+mediaEl.title = target ? (target.path ? MAWE_I18N.t('ui.click.to.copy.the.full.media.path') : MAWE_I18N.t('ui.click.to.copy.the.media.file.name')) : '';
 mediaEl.onclick = target ? copyMediaName : null;
 }
 
@@ -311,16 +310,16 @@ function batchDirtyIndicatorUpdates(edit, editedMainCueIndex) {
         const close = document.createElement('button');
         close.type = 'button';
         close.className = 'hint-close';
-        close.setAttribute('aria-label', translatedEditorText('关闭提示'));
+        close.setAttribute('aria-label', MAWE_I18N.t('ui.dismiss.notification'));
         close.textContent = '×';
         close.addEventListener('click', () => MaweHint.dismissHintCard(card));
         header.append(label, close);
         const detail = document.createElement('div');
-        detail.textContent = translatedEditorText('本页改动仍保留，已暂停写回。请另存为新文件，或核对磁盘上的工程。');
+        detail.textContent = MAWE_I18N.t('ui.your.edits.are.still.here.saving.to.the.original.is');
         const action = document.createElement('button');
         action.type = 'button';
         action.className = 'hint-project-action';
-        action.textContent = translatedEditorText('另存副本…');
+        action.textContent = MAWE_I18N.t('ui.save.a.copy');
         action.addEventListener('click', async () => {
           if (blockedSave !== block || !saveBlocked()) return;
           action.disabled = true;
@@ -376,7 +375,7 @@ function batchDirtyIndicatorUpdates(edit, editedMainCueIndex) {
 
   async function saveProjectToServer({ silent = false, backupOnly = false, filename = null, closing = false, draft = null } = {}) {
     if (MaweBoot.SERVER_CONFIG?.sampleSession) {
-      if (!silent && !backupOnly) MaweHint.flashHint('示例工程不会保存，请使用另存为保留修改', 'warning');
+      if (!silent && !backupOnly) MaweHint.flashHint(MAWE_I18N.t('ui.the.sample.project.is.temporary.use.save.as.to.keep'), 'warning');
       return false;
     }
     if (filename === null && saveBlocked(silent || backupOnly)) return false;
@@ -391,7 +390,7 @@ function batchDirtyIndicatorUpdates(edit, editedMainCueIndex) {
     if (MaweState.projectLoadPending) return false;
     if (backupOnly && (MaweServerSave.projectFileHandle || !MaweSettings.EDITOR_SETTINGS.projectBackupEnabled)) return false;
     if (!draft && !MaweServerSave.serverProjectSavingEnabled()) {
-      if (!silent) MaweHint.flashHint('当前服务器未绑定工程；请先导出 .mosp，再重新打开该文件', 'invalid');
+      if (!silent) MaweHint.flashHint(MAWE_I18N.t('ui.the.current.server.has.no.bound.project.export.a'), 'invalid');
       return false;
     }
 if (MaweServerSave.projectSaveInFlight || MaweServerSave.projectCheckpointInFlight) return false;
@@ -485,8 +484,8 @@ try {
         if (!current()) return false;
         const warnings = result.warnings || [];
         markProjectSaved(result.filename, result.backup, { silent: silent || warnings.length > 0, contentFingerprint, epoch: contentEpoch });
-        if (warnings.includes('backup_failed')) MaweHint.flashHint(translatedEditorText('工程已保存，但版本备份未完成。'), 'warning', { durationMs: 8000 });
-        if (warnings.includes('recent_projects_failed')) MaweHint.flashHint(translatedEditorText('工程已保存，但未能更新最近工程。'), 'warning', { durationMs: 8000 });
+        if (warnings.includes('backup_failed')) MaweHint.flashHint(MAWE_I18N.t('ui.project.saved.but.the.version.backup.did.not.finish'), 'warning', { durationMs: 8000 });
+        if (warnings.includes('recent_projects_failed')) MaweHint.flashHint(MAWE_I18N.t('ui.project.saved.but.recent.projects.could.not.be.updated'), 'warning', { durationMs: 8000 });
       }
       return true;
     } catch (error) {
@@ -497,13 +496,13 @@ try {
       // ERR_CONNECTION_REFUSED). Offer a real file save so Ctrl+S never strands
       // completed edits. A download cannot acknowledge or overwrite the original.
       if (!filename && !silent && !closing && error instanceof TypeError
-          && editorDialogs.confirm('无法连接本地编辑器服务器。是否改为导出工程文件，以免丢失改动？')) {
+          && editorDialogs.confirm(MAWE_I18N.t('feedback.the.local.editor.server.is.unavailable.export.the.project'))) {
         prepareGesturesForSave(false);
         flushInlineEditsForSave();
         const saved = await MaweExportTimeline.downloadFile(MaweJsonRepair.buildJson({ forFileExport: true }), projectCopyName(), 'application/json', {
           desc: 'MOSE 工程文件', types: { 'application/json': ['.mosp', '.json'] }
         }, { usePicker: false });
-        if (saved && current()) MaweHint.flashHint('已发起工程副本下载，请检查下载结果。', 'info');
+        if (saved && current()) MaweHint.flashHint(MAWE_I18N.t('ui.project.copy.download.started.please.check.your.downloads'), 'info');
       }
       return false;
     } finally {
@@ -759,7 +758,7 @@ return markProjectSaved(handle.name, null, { silent, contentFingerprint, epoch: 
         if (!draft || !current()) return false;
         if ('error' in draft || !draft.ticket || !draft.name || !draft.path) throw new Error('请选择新的 .mosp 工程文件');
       } catch (error) {
-        if (current()) MaweServerSave.showProjectSaveError(translatedEditorText('写入失败，工程未保存。'), error);
+        if (current()) MaweServerSave.showProjectSaveError(MAWE_I18N.t('ui.write.failed.the.project.was.not.saved'), error);
         return false;
       } finally {
         MaweServerSave.projectSaveInFlight = false;
@@ -767,7 +766,7 @@ return markProjectSaved(handle.name, null, { silent, contentFingerprint, epoch: 
       return saveProjectToServer({ filename: draft.name, draft, closing });
     }
     if (useRecoveryCopy()) {
-      const message = translatedEditorText('新工程会保存在原工程所在的文件夹，不会覆盖已有文件。');
+      const message = MAWE_I18N.t('ui.save.new.project.folder');
       const suffix = MaweServerSave.requiresMigrationSaveAs ? '_v2' : '_copy';
       const suggested = `${MaweBoot.FILENAME_BASE}${suffix}.mosp`;
       let filename;
@@ -809,7 +808,7 @@ return markProjectSaved(handle.name, null, { silent, contentFingerprint, epoch: 
         const existing = await handle.getFile();
         if (!current()) return false;
         if (existing.size > 0) {
-          MaweHint.flashHint('格式升级需要保存到新文件，请选择一个尚不存在的文件名；原工程未修改。', 'warning');
+          MaweHint.flashHint(MAWE_I18N.t('ui.upgrading.requires.a.new.file.choose.a.filename.that'), 'warning');
           return false;
         }
       }
@@ -850,7 +849,7 @@ return markProjectSaved(handle.name, null, { silent, contentFingerprint, epoch: 
   async function saveTimedTextEditFromShortcut({ saveAs = false } = {}) {
     if (MaweState.projectLoadPending || MaweServerSave.projectSaveInFlight
         || MaweServerSave.projectCheckpointInFlight) {
-      MaweHint.flashHint('工程正在处理，草稿已保留，未应用或保存，请稍后重试', 'warning');
+      MaweHint.flashHint(MAWE_I18N.t('ui.the.project.is.busy.the.draft.was.not.applied'), 'warning');
       return;
     }
     const outcome = applyTimedTextEdit({ allowUnchanged: true });

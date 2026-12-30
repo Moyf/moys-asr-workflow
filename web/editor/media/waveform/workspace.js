@@ -1,3 +1,4 @@
+import { MAWE_I18N } from '../../../shared/editor-i18n.js';
 import { bindPreviewWindow } from '../editor-preview-window.js';
 // workspace: waveform class methods with explicit dependencies.
 export function createWaveformModule(dependencies) {
@@ -189,7 +190,7 @@ export function createWaveformModule(dependencies) {
       if (this.showGroupBadgesToggle) this.showGroupBadgesToggle.checked = this.settings.showGroupBadges !== false;
       if (this.dragPlayheadToggle) this.dragPlayheadToggle.checked = this.settings.dragPlayhead === true;
       if (this.layoutEditToggle) {
-        this.layoutEditToggle.textContent = this.settings.layoutEditing ? '完成布局' : '编辑布局';
+        this.layoutEditToggle.textContent = this.settings.layoutEditing ? MAWE_I18N.t('ui.done.editing') : MAWE_I18N.t('ui.edit.layout');
         this.layoutEditToggle.classList.toggle('active', !!this.settings.layoutEditing);
       }
       if (this.layoutResetButton) this.layoutResetButton.hidden = !this.settings.layoutEditing;
@@ -625,7 +626,7 @@ export function createWaveformModule(dependencies) {
       second.className = 'layout-child';
       const divider = document.createElement('div');
       divider.className = `layout-split-divider layout-split-divider-${node.direction}`;
-      divider.title = node.direction === 'row' ? '拖动调整左右区域比例' : '拖动调整上下区域比例';
+      divider.title = node.direction === 'row' ? MAWE_I18N.t('ui.divider.horizontal') : MAWE_I18N.t('ui.divider.vertical');
       first.appendChild(childA);
       second.appendChild(childB);
       split.append(first, divider, second);

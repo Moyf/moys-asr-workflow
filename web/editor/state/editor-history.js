@@ -1,3 +1,4 @@
+import { MAWE_I18N } from '../../shared/editor-i18n.js';
 import { MaweTextTiming } from '../media/editor-text-timing.js';
 import { MaweBoot } from '../boot/editor-boot.js';
 import { MaweProjectLoad } from '../io/editor-project-load.js';
@@ -420,7 +421,7 @@ export function initMaweHistory() {
   }
   if (record.kind === 'layout') {
     if (!MaweCoreState.waveformEditor?.restoreLayoutHistorySnapshot?.(record.layout)) {
-      MaweHint.flashHint('工作区恢复失败：波形模块尚未加载', 'warning');
+      MaweHint.flashHint(MAWE_I18N.t('ui.could.not.restore.the.workspace.the.waveform.module.has'), 'warning');
       return false;
     }
     MaweBoot.DATA.workspace = MaweCoreState.waveformEditor.getLayoutData();
@@ -546,7 +547,7 @@ export function initMaweHistory() {
         try { applyHistoryRecord(current); } catch (rollbackError) { console.error('Undo rollback failed', rollbackError); }
       }
       updateUndoRedoButtons();
-      MaweHint.flashHint('撤销失败', 'warning', { error });
+      MaweHint.flashHint(MAWE_I18N.t('ui.could.not.undo'), 'warning', { error });
       return false;
     }
     editorHistory.popUndo(current);
@@ -593,14 +594,14 @@ export function initMaweHistory() {
   function performUndo() {
     if (cancelActiveTimelineGesture()) { updateUndoRedoButtons(); return; }
     const top = editorHistory.peekUndo();
-    if (!top) { MaweHint.flashHint('没有可撤销的操作', 'invalid'); return; }
+    if (!top) { MaweHint.flashHint(MAWE_I18N.t('ui.there.is.nothing.to.undo'), 'invalid'); return; }
     if (top.kind === 'layout' && typeof MaweCoreState.waveformEditor?.restoreLayoutHistorySnapshot !== 'function') {
-      MaweHint.flashHint('工作区撤销失败：波形模块尚未加载', 'warning');
+      MaweHint.flashHint(MAWE_I18N.t('ui.could.not.undo.the.workspace.change.the.waveform.module'), 'warning');
       return;
     }
     if (MaweInlineEdit.editingState) MaweInlineEdit.finishEdit(false);  // 撤销前丢弃当前编辑（保持快照前后一致）
     const current = snapshotCurrentForKind(top.kind, top.label, top);
-    if (!current && (top.kind === 'panelText' || top.kind === 'annotation')) { MaweHint.flashHint('字幕已变化，无法撤销这次编辑', 'warning'); return; }
+    if (!current && (top.kind === 'panelText' || top.kind === 'annotation')) { MaweHint.flashHint(MAWE_I18N.t('ui.history.undo.changed'), 'warning'); return; }
     const record = editorHistory.popUndo(current);
     if (!record) return;
     applyHistoryRecord(record);
@@ -616,14 +617,14 @@ export function initMaweHistory() {
   function performRedo() {
     if (cancelActiveTimelineGesture()) { updateUndoRedoButtons(); return; }
     const top = editorHistory.peekRedo();
-    if (!top) { MaweHint.flashHint('没有可重做的操作', 'invalid'); return; }
+    if (!top) { MaweHint.flashHint(MAWE_I18N.t('ui.there.is.nothing.to.redo'), 'invalid'); return; }
     if (top.kind === 'layout' && typeof MaweCoreState.waveformEditor?.restoreLayoutHistorySnapshot !== 'function') {
-      MaweHint.flashHint('工作区重做失败：波形模块尚未加载', 'warning');
+      MaweHint.flashHint(MAWE_I18N.t('ui.could.not.redo.the.workspace.change.the.waveform.module'), 'warning');
       return;
     }
     if (MaweInlineEdit.editingState) MaweInlineEdit.finishEdit(false);
     const current = snapshotCurrentForKind(top.kind, top.label, top);
-    if (!current && (top.kind === 'panelText' || top.kind === 'annotation')) { MaweHint.flashHint('字幕已变化，无法重做这次编辑', 'warning'); return; }
+    if (!current && (top.kind === 'panelText' || top.kind === 'annotation')) { MaweHint.flashHint(MAWE_I18N.t('ui.history.redo.changed'), 'warning'); return; }
     const record = editorHistory.popRedo(current);
     if (!record) return;
     applyHistoryRecord(record);

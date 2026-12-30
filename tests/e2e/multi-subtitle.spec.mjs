@@ -2296,7 +2296,7 @@ test('flashes the border and hints when moving a locked split lane', async ({ pa
   await page.keyboard.press('d');
   await expect(mainActiveGap).toHaveAttribute('data-offset', lockedOffset);
   await expect(mainLane).toHaveClass(/lane-move-blocked/);
-  await expect(page.locator('#hint-stack')).toContainText('请先按空格解除锁定，然后再进行移动');
+  await expect(page.locator('#hint-stack')).toContainText('按空格解锁后再移动');
   await expect(mainLane).not.toHaveClass(/lane-move-blocked/);
 
   // 解锁后同一按键恢复移动。

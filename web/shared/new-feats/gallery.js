@@ -489,8 +489,7 @@ export function mountGallery({ surface, version, runtimeVersion, entry, shortcut
         return el('li', '', row);
       });
       filterLabel = el('label', 'maw-feature-filter', el('span', '', labels.archiveFilter), filter);
-      main.append(el('p', 'maw-feature-description', labels.archiveHint),
-        cards.length ? el('ul', 'maw-feature-list', ...rows)
+      main.append(cards.length ? el('ul', 'maw-feature-list', ...rows)
           : el('p', 'maw-feature-empty', availableCards.length ? labels.archiveNoMatches : labels.empty));
       if (pageCount > 1) {
         const previous = pageArrow(-1, labels.archivePrevious, 'archive-previous', archivePage === 0, () => turnArchive(-1));

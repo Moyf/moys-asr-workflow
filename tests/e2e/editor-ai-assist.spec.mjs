@@ -130,7 +130,7 @@ test('智能合并遵守不同说话人不可合并的规则', async ({ page }) 
   await page.evaluate(() => MaweContextMenus.showContextMenu(100, 100, 0));
   await page.locator('.ctxmenu-submenu.ai-actions').hover();
   await page.locator('.ctxmenu-submenu.ai-actions').getByRole('button', { name: 'AI 智能合并…' }).click();
-  await expect(page.locator('#hint-stack')).toContainText('不同说话人的字幕不能合并');
+  await expect(page.locator('#hint-stack')).toContainText('请先统一说话人归属再合并字幕');
   expect(await page.evaluate(() => AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments.length)).toBe(2);
   expect(requested).toBe(false);
 });

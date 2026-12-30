@@ -110,14 +110,14 @@ export function initEditorPerformanceDiagnostics() {
       if (frameGaps !== recording) return;
       fallback.value = '';
       fallback.hidden = true;
-      MaweHint.flashHint(MAWE_I18N.translateText('已复制诊断报告'));
+      MaweHint.flashHint(MAWE_I18N.t('ui.diagnostics.report.copied'));
     } catch {
       if (frameGaps !== recording) return;
       fallback.value = report;
       fallback.hidden = false;
       fallback.focus();
       fallback.select();
-      MaweHint.flashHint(MAWE_I18N.translateText('复制失败，请手动选中诊断文字'));
+      MaweHint.flashHint(MAWE_I18N.t('ui.could.not.copy.diagnostics.select.and.copy.the.text'));
     }
   });
 }

@@ -65,7 +65,7 @@ const CUE_DRAG_OVERLAP_HINT_SEEN = 'maw.editor.cue-drag-overlap-hint-seen.v1';
   let timingCommand = null;
   let boundDrag = null;
   if (!AsrWaveform) {
-    MaweHint.flashHint('波形模块加载失败，字幕编辑仍可使用', 'warning');
+    MaweHint.flashHint(MAWE_I18N.t('ui.the.waveform.module.could.not.load.subtitle.editing.is'), 'warning');
     return;
   }
   MaweCoreState.waveformEditor = AsrWaveform.create({
@@ -163,7 +163,7 @@ const CUE_DRAG_OVERLAP_HINT_SEEN = 'maw.editor.cue-drag-overlap-hint-seen.v1';
         : track === 'overlay' ? getOverlayTrack()?.segments : AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments;
       const segment = segments?.[index];
       if (!segment || offset <= 0 || offset >= String(segment.text || '').length) {
-        MaweHint.flashHint('光标必须在词与词之间才能拆分', 'invalid');
+        MaweHint.flashHint(MAWE_I18N.t('ui.place.the.cursor.between.words.to.split'), 'invalid');
         return false;
       }
       const reopen = (nextIndex) => {
@@ -247,7 +247,7 @@ const CUE_DRAG_OVERLAP_HINT_SEEN = 'maw.editor.cue-drag-overlap-hint-seen.v1';
       const ranges = AsrEditorUtils.wordCharRanges(previousText, segment.items || []);
       const range = ranges?.[itemIndex];
       if (!range) {
-        MaweHint.flashHint('字词与句文本暂无法对应，请从字幕列表编辑该句', 'warning');
+        MaweHint.flashHint(MAWE_I18N.t('ui.word.timing.and.sentence.text.do.not.match.edit'), 'warning');
         return;
       }
       const sourceChars = Array.from(previousText);
@@ -255,7 +255,7 @@ const CUE_DRAG_OVERLAP_HINT_SEEN = 'maw.editor.cue-drag-overlap-hint-seen.v1';
       if (text === previousWord) return;
       // 字词至少保留一个发音字符：清空/仅剩中性符号会让句↔字词映射失效。
       if (!Array.from(text).some((ch) => !AsrEditorUtils.isTimedTextNeutralToken(ch, true))) {
-        MaweHint.flashHint('字词需要保留至少一个发音字符', 'warning');
+        MaweHint.flashHint(MAWE_I18N.t('ui.a.word.must.retain.at.least.one.pronounced.character'), 'warning');
         return;
       }
       MaweCommands.run('编辑字词', () => {
@@ -381,10 +381,10 @@ const CUE_DRAG_OVERLAP_HINT_SEEN = 'maw.editor.cue-drag-overlap-hint-seen.v1';
     // 直接创建叠加字幕；由波形侧改道创建轨道，这里只提供开关状态。
     getOverlayCreateEnabled: () => getOverlayTrack()?.enabled === true,
     onCueCreateRejected: (reason) => {
-      if (reason === 'too-short') MaweHint.flashHint('该空白区域不足 100ms，无法新增字幕', 'warning');
+      if (reason === 'too-short') MaweHint.flashHint(MAWE_I18N.t('ui.the.blank.range.is.shorter.than.100.ms.cannot'), 'warning');
       if (reason === 'occupied') MaweHint.flashHint(getOverlayTrack()?.enabled === true
-        ? '该位置已有字幕，无法新增字幕'
-        : '该位置已有字幕，无法新增字幕。如果你需要重叠字幕，请先开启「重叠」功能。', 'warning');
+        ? MAWE_I18N.t('ui.a.subtitle.already.exists.at.this.position.cannot.create')
+        : MAWE_I18N.t('ui.a.subtitle.already.exists.at.this.position.cannot.create.2'), 'warning');
     },
     // 字词时间码显示时双击波形主字幕块的拦截提示（列表行内编辑不受影响）。
     // 剃刀工具：在波形指针位置安全拆分字幕。复用右键菜单的波形时间拆分路径；
@@ -506,8 +506,8 @@ const CUE_DRAG_OVERLAP_HINT_SEEN = 'maw.editor.cue-drag-overlap-hint-seen.v1';
       MaweViewUpdates.invalidate({ preview: 'update' });
       if (showedMoveNotice) return;
       if (details?.transferred) {
-        MaweHint.flashHint(track === 'main' ? '已转为主字幕'
-          : details.dragImpacts?.some(({ unbound }) => unbound) ? '已转为叠加字幕并解除副字幕绑定' : '已转为叠加字幕');
+        MaweHint.flashHint(track === 'main' ? MAWE_I18N.t('ui.converted.to.main.subtitle')
+          : details.dragImpacts?.some(({ unbound }) => unbound) ? MAWE_I18N.t('ui.converted.to.overlay.subtitle.and.unbound.secondary.subtitles') : MAWE_I18N.t('ui.converted.to.overlay.subtitle'));
         return;
       }
       if (details?.dragImpacts?.length) {

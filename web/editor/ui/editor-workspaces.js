@@ -1,3 +1,4 @@
+import { MAWE_I18N } from '../../shared/editor-i18n.js';
 import { editorDialogs } from '../../shared/editor-dialogs.js';
 // 工作区：内置与服务器工作区选择、导航持久化与库管理。
 // 由 split-cluster codemod 自 editor.js 拆出。
@@ -175,7 +176,7 @@ export function initMaweWorkspaces() {
     if (!MaweCoreState.waveformEditor || !MaweBoot.SERVER_CONFIG?.settingsUrl) return;
     let name = currentServerWorkspaceName;
     if (saveAs) {
-      name = editorDialogs.prompt('请输入工作区名称：', '我的工作区')?.trim() || '';
+      name = editorDialogs.prompt(MAWE_I18N.t('ui.enter.a.workspace.name'), '我的工作区')?.trim() || '';
       if (!name) return;
     }
     if (!name && !currentBuiltinWorkspaceName) return;

@@ -1,3 +1,4 @@
+import { MAWE_I18N } from '../../../shared/editor-i18n.js';
 // media: waveform class methods with explicit dependencies.
 export function createWaveformModule(dependencies) {
   'use strict';
@@ -314,7 +315,7 @@ export function createWaveformModule(dependencies) {
       if (this.payload) return;
       if (this.mediaAvailable) {
         this.setStatus(localizedWaveformMessage('波形暂不可用', 'Waveform unavailable'));
-        this.empty.textContent = '导入媒体后显示波形（大媒体需要先用 MAW 生成波形后拖入）';
+        this.empty.textContent = MAWE_I18N.t('ui.import.media.to.show.the.waveform.for.large.media');
         return;
       }
       this.setStatus(this.durationMs

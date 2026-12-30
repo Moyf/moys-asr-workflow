@@ -3941,7 +3941,6 @@ dialog .dialog-heading > h3 { margin: 0; overflow-wrap: anywhere; }
     box-sizing: border-box; line-height: calc(var(--control-h) - 10px);
     white-space: nowrap;
   }
-  .text-process-modal .text-process-steps-hint { color: var(--amber-hover); font-size: 13px; }
   .text-process-modal .text-process-preview-error {
     color: var(--red-hover); font-size: 13px; overflow-wrap: anywhere;
   }

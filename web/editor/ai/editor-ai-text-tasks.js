@@ -104,7 +104,7 @@ export function initMaweAiTextTasks() {
   function canDiscardPrompts() {
     const dirty = Object.entries(promptFields).some(([kind, id]) =>
       (promptInput(id)?.value || '') !== (customPrompts[kind] || ''));
-    return !dirty || window.confirm(MAWE_I18N.translateText('放弃未保存的提示词修改？'));
+    return !dirty || window.confirm(MAWE_I18N.t('ui.discard.unsaved.prompt.changes'));
   }
 
   const promptsDialog = /** @type {HTMLDialogElement | null} */ (element('ai-prompts-modal'));
@@ -125,7 +125,7 @@ export function initMaweAiTextTasks() {
     }
     saveCustomPrompts();
     closePromptsModal();
-    MaweHint.flashHint('AI 提示词已保存到本机浏览器', 'success');
+    MaweHint.flashHint(MAWE_I18N.t('ui.ai.prompts.saved.to.this.browser'), 'success');
   }
 
 
@@ -133,7 +133,7 @@ export function initMaweAiTextTasks() {
     for (const kind of TEXT_TASK_KINDS) customPrompts[kind] = '';
     saveCustomPrompts();
     fillPromptsModal();
-    MaweHint.flashHint('已恢复内置预设提示词', 'success');
+    MaweHint.flashHint(MAWE_I18N.t('ui.built.in.preset.prompts.restored'), 'success');
   }
 
 
@@ -279,7 +279,7 @@ export function initMaweAiTextTasks() {
       done() {},
     });
     if (receipt.status === 'busy') return false;
-    if (receipt.status === 'rejected' || receipt.status === 'cancelled') MaweHint.flashHint('AI 建议未应用，请检查后重试', 'warning');
+    if (receipt.status === 'rejected' || receipt.status === 'cancelled') MaweHint.flashHint(MAWE_I18N.t('ui.ai.suggestion.not.applied'), 'warning');
     const warningCount = receipt.results.filter(result => result.status === 'applied' && warnings.has(result.id)).length;
     if (warningCount) MaweHint.flashHint(`${warningCount} 条字幕的字词时间码文字未随文本更新，请按需检查`, 'warning');
     return receipt.results.filter(result => result.status === 'applied').map(result => byId.get(result.id)?.cue.id).filter(Boolean);
@@ -466,10 +466,9 @@ export function initMaweAiTextTasks() {
     }
     const timedCount = rows.filter((row) => row.kind === 'update' && row.extension.items?.length).length;
     if (timedCount) {
-      const message = MAWE_I18N?.translateText?.('修改译文将清除 {count} 条副字幕的字词时间码。是否继续？')
-        || '修改译文将清除 {count} 条副字幕的字词时间码。是否继续？';
+      const message = MAWE_I18N.t('ui.changing.the.translation.will.remove.word.timestamps.from.count');
       if (!window.confirm(message.replace('{count}', String(timedCount)))) {
-        MaweHint.flashHint('已取消应用 AI 译文', 'warning');
+        MaweHint.flashHint(MAWE_I18N.t('ui.ai.translation.was.not.applied'), 'warning');
         return [];
       }
     }
@@ -555,14 +554,14 @@ export function initMaweAiTextTasks() {
   function runTextTask(kind, targets = [], { targetLanguage = null, instruction = '', saved = null, checkedTexts = null } = {}) {
     const local = kind === 'ai-terms';
     if (!local && !MaweAiSettings.serverAvailable()) {
-      MaweHint.flashHint('AI 功能仅在本地服务器版编辑器可用（当前通过 file:// 打开）', 'invalid');
+      MaweHint.flashHint(MAWE_I18N.t('ui.ai.features.are.only.available.in.the.local.server'), 'invalid');
       return;
     }
     // 翻译任务同时快照单绑定副字幕，供回写前核对人工改动（#5）。
     const extensionTrack = kind === 'ai-translate' ? MaweMultiSubtitleCore.getActiveExtensionTrack() : null;
     const cues = collectTaskCues(targets, extensionTrack);
     if (!cues.length) {
-      MaweHint.flashHint('选中字幕没有可处理的文本', 'invalid');
+      MaweHint.flashHint(MAWE_I18N.t('ui.selected.cues.have.no.text.to.process'), 'invalid');
       return;
     }
     let scope;
@@ -713,7 +712,7 @@ export function initMaweAiTextTasks() {
         try {
           const texts = Object.fromEntries(edits.map(({ row, value }) => [row.id, value]));
           if (await presentResult({ texts })) MaweAiPreview.open();
-          else MaweHint.flashHint('工程或媒体已切换，已丢弃本次 AI 结果', 'warning');
+          else MaweHint.flashHint(MAWE_I18N.t('ui.the.project.or.media.has.changed.the.ai.results'), 'warning');
         } catch (error) { MaweHint.flashHint(error.message, 'warning'); }
       });
       return;
@@ -722,7 +721,7 @@ export function initMaweAiTextTasks() {
       beforeComplete: (isCurrent, result, onWait) => presentResult(result, isCurrent, onWait),
     }).then(
       async (result) => {
-        if (!presented && !await presentResult(result)) MaweHint.flashHint('工程或媒体已切换，已丢弃本次 AI 结果', 'warning');
+        if (!presented && !await presentResult(result)) MaweHint.flashHint(MAWE_I18N.t('ui.the.project.or.media.has.changed.the.ai.results'), 'warning');
       },
       (error) => MaweHint.flashHint(error.message || 'AI 任务失败', 'invalid'),
     );

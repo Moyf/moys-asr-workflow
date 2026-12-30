@@ -63,7 +63,7 @@ export function initMaweMultiImport() {
       MaweDom.multiSubtitleImportExtension.setAttribute('aria-pressed', String(choice === 'extension'));
     }
     if (MaweDom.multiSubtitleImportResultConfirm) {
-      MaweDom.multiSubtitleImportResultConfirm.textContent = choice === 'open-project' ? '打开' : '导入';
+      MaweDom.multiSubtitleImportResultConfirm.textContent = choice === 'open-project' ? MAWE_I18N.t('ui.open') : MAWE_I18N.t('ui.import.3');
     }
   }
 
@@ -169,15 +169,15 @@ export function initMaweMultiImport() {
     projectMediaFile: options.projectMediaFile || null,
     projectImport,
   };
-  if (MaweDom.multiSubtitleImportDescription) MaweDom.multiSubtitleImportDescription.textContent = '请选择你要执行的行为：';
+  if (MaweDom.multiSubtitleImportDescription) MaweDom.multiSubtitleImportDescription.textContent = MAWE_I18N.t('ui.choose.what.to.do');
   if (MaweDom.multiSubtitleImportReplace) {
     MaweDom.multiSubtitleImportReplace.textContent = projectImport
-      ? '打开工程' : (existingTrack ? '替换副轨' : '替换当前字幕');
+      ? MAWE_I18N.t('ui.open.project') : (existingTrack ? MAWE_I18N.t('ui.replace.secondary.track') : MAWE_I18N.t('ui.replace.current.subtitles'));
   }
   if (MaweDom.multiSubtitleImportExtension) {
     MaweDom.multiSubtitleImportExtension.hidden = projectImport ? false : Boolean(existingTrack);
     MaweDom.multiSubtitleImportExtension.textContent = projectImport
-      ? '使用工程字幕作为副字幕' : '作为副字幕';
+      ? MAWE_I18N.t('ui.use.project.subtitles.as.secondary.subtitles') : MAWE_I18N.t('ui.use.as.secondary.subtitles');
   }
   if (MaweDom.multiSubtitleImportChoiceActions) MaweDom.multiSubtitleImportChoiceActions.hidden = false;
   if (MaweDom.multiSubtitleImportResultActions) MaweDom.multiSubtitleImportResultActions.hidden = false;
@@ -315,11 +315,11 @@ export function initMaweMultiImport() {
   const multi = MaweMultiSubtitleCore.getMultiSubtitleState();
   const track = MaweMultiSubtitleCore.getActiveExtensionTrack();
   if (!track?.enabled) {
-    MaweHint.flashHint('请先开启双语字幕', 'invalid');
+    MaweHint.flashHint(MAWE_I18N.t('ui.enable.bilingual.subtitles.first'), 'invalid');
     return false;
   }
   if (!track?.segments?.length || !AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments.length) {
-    MaweHint.flashHint('主字幕和副字幕都不能为空', 'invalid');
+    MaweHint.flashHint(MAWE_I18N.t('ui.the.main.and.secondary.subtitles.cannot.be.empty'), 'invalid');
     return false;
   }
   // 面板按轨道和索引定位。先向原字幕提交，再交换，避免旧面板写到新轨。
@@ -383,9 +383,7 @@ export function initMaweMultiImport() {
         } catch (error) {
           if (!current()) return false;
           const reason = MAWE_I18N.translateText(error.message || String(error));
-          if (!editorDialogs.confirm(MAWE_I18N.formatText(
-            '无法打开原工程。{0}\n\n要改为打开副本吗？副本不会写回原文件。取消将保留当前工程。', [reason],
-          ))) return false;
+          if (!editorDialogs.confirm(MAWE_I18N.t('ui.open.dropped.project.confirm', reason))) return false;
         }
       }
       const text = await MaweState.waitForProjectLoad(MaweLoadingProgress.readFileTextWithProgress(file), generation);
@@ -419,7 +417,7 @@ export function initMaweMultiImport() {
         MaweProjectMediaInputs.showProjectMediaModal();
       }
       if (nativeOpen) {
-        MaweHint.flashHint('已打开副本。要保留修改，请导出工程。', 'warning');
+        MaweHint.flashHint(MAWE_I18N.t('ui.open.dropped.project.as.copy'), 'warning');
       } else MaweHint.flashHint(expectedName
         ? `已加载工程：${file.name}（${suppressMediaPrompt ? '正在加载关联媒体' : `等待选择关联媒体：${expectedName}`}）`
         : `已加载工程：${file.name}（${AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments.length} 条字幕）`);

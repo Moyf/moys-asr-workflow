@@ -3,7 +3,6 @@ import { MAWE_I18N } from '../../shared/editor-i18n.js';
 import { MaweMediaPlayback } from '../media/editor-media-playback.js';
 import { AsrEditorUtils } from '../../shared/editor-utils.js';
 
-const tr = source => MAWE_I18N.translateText(source);
 
 function part(tag, cls, value = '') {
   const element = document.createElement(tag);
@@ -48,7 +47,7 @@ export function reviewShortcut(event, view, rows) {
 
 export function addReviewAudio(card, head, row, view) {
   if (!Number.isFinite(row.start) || !Number.isFinite(row.end) || row.end <= row.start) return;
-  const audition = control('aim-listen', tr('复听 F'), event => {
+  const audition = control('aim-listen', MAWE_I18N.t('ui.ai.lab.listen'), event => {
     event.preventDefault();
     event.stopPropagation();
     listen(row, view);
@@ -63,13 +62,13 @@ export function reviewViews(view, supported, redraw) {
   const group = part('div', 'aim-views');
   group.setAttribute('data-ai-preview-content', '');
   if (!supported) {
-    group.append(part('span', 'aim-note', tr('本批含非文字操作，请在清单中核对。')));
+    group.append(part('span', 'aim-note', MAWE_I18N.t('ui.ai.review.mixed')));
     return group;
   }
   group.setAttribute('role', 'group');
-  group.setAttribute('aria-label', tr('核对视图'));
+  group.setAttribute('aria-label', MAWE_I18N.t('ui.ai.review.view'));
   for (const manuscript of [false, true]) {
-    const choice = control(manuscript ? 'aim-manuscript' : 'aim-list', tr(manuscript ? '文稿' : '清单'), () => {
+    const choice = control(manuscript ? 'aim-manuscript' : 'aim-list', (manuscript ? MAWE_I18N.t('ui.ai.review.manuscript') : MAWE_I18N.t('ui.ai.review.list')), () => {
       if (view.manuscript === manuscript) return;
       // Review order and the list's F shortcut have independent cursors.
       if (!manuscript) view.audioRow = view.active;
@@ -165,7 +164,7 @@ export function renderManuscript(container, rows, view, {
 }) {
   if (!rows.length) {
     view.active = null;
-    container.replaceChildren(part('p', 'aim-note', tr('当前没有可显示的建议。')));
+    container.replaceChildren(part('p', 'aim-note', MAWE_I18N.t('ui.ai.review.empty')));
     return;
   }
   const paper = part('div', 'aim-paper');
@@ -178,21 +177,21 @@ export function renderManuscript(container, rows, view, {
   editor.disabled = busy;
   const guidance = part('span', 'aim-note');
   const actions = part('div', 'aim-actions');
-  const previous = control('aim-prev', tr('上一句'), () => activate(index - 1));
-  const next = control('aim-next', tr('下一句'), () => activate(index + 1));
-  const accept = control('aim-accept', tr('选用'), () => decide(true));
-  const skip = control('aim-skip', tr('跳过'), () => decide(false));
-  const locate = control('aim-seek', tr('定位到字幕'), () => seek(ordered[index]));
-  const audition = control('aim-listen', tr('复听 F'), () => listen(ordered[index], view));
+  const previous = control('aim-prev', MAWE_I18N.t('ui.ai.review.previous'), () => activate(index - 1));
+  const next = control('aim-next', MAWE_I18N.t('ui.next.line'), () => activate(index + 1));
+  const accept = control('aim-accept', MAWE_I18N.t('ui.ai.review.accept'), () => decide(true));
+  const skip = control('aim-skip', MAWE_I18N.t('ui.skip'), () => decide(false));
+  const locate = control('aim-seek', MAWE_I18N.t('ui.ai.review.seek'), () => seek(ordered[index]));
+  const audition = control('aim-listen', MAWE_I18N.t('ui.ai.lab.listen'), () => listen(ordered[index], view));
   audition.setAttribute('aria-keyshortcuts', 'F');
   actions.append(previous, next, audition);
   if (seek) actions.append(locate);
   actions.append(skip, accept);
   panel.append(guidance, editor, actions);
   let index = -1;
-  const editorLabel = tr('编辑建议文字');
-  const checkedLabel = tr('已勾选'), uncheckedLabel = tr('未勾选');
-  const roles = new Map([['main', tr('主轨')], ['secondary', tr('副轨')], ['overlay', tr('叠加轨')]]);
+  const editorLabel = MAWE_I18N.t('ui.ai.review.edit');
+  const checkedLabel = MAWE_I18N.t('ui.ai.review.checked'), uncheckedLabel = MAWE_I18N.t('ui.ai.review.unchecked');
+  const roles = new Map([['main', MAWE_I18N.t('ui.main.track')], ['secondary', MAWE_I18N.t('ui.secondary.track')], ['overlay', MAWE_I18N.t('ui.ai.review.overlay')]]);
   // The rail shows seconds. Distinguish collisions at that same precision,
   // using only identities from the authorized review rows.
   const key = row => row.trackRole + ':' + (Number.isFinite(row.start) ? clock(row.start) : '');

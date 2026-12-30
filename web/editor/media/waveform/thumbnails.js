@@ -1,3 +1,4 @@
+import { MAWE_I18N } from '../../../shared/editor-i18n.js';
 // The filmstrip shell adds height without changing subtitle/marker lane geometry.
 // Newly loaded pictures fade in over the placeholder grid to avoid popping in.
 import { beginEditorSpan, endEditorSpan } from '../../ui/editor-performance-diagnostics.js';
@@ -124,7 +125,7 @@ export function createWaveformModule(dependencies) {
       if (basic) shell.classList.add('waveform-row-shell-basic');
       const canvas = document.createElement('canvas');
       canvas.className = 'waveform-filmstrip';
-      canvas.setAttribute('aria-label', '视频缩略图导航，点击或拖动定位');
+      canvas.setAttribute('aria-label', MAWE_I18N.t('ui.video.thumbnail.navigation.click.or.drag.to.seek'));
       shell.appendChild(canvas); shell.appendChild(row);
       row._thumbnailShell = shell; row._thumbnailCanvas = canvas;
       canvas.addEventListener('pointerdown', event => {

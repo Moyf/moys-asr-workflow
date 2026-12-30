@@ -21,10 +21,10 @@ export function initMaweShortcutSettingsWiring() {
   const keySearch = document.getElementById('shortcuts-key-search');
   const translate = text => MAWE_I18N.translateText(text);
   // Keep the stored chord stable and localize only the label on the keycap.
-  const displayChord = value => MaweShortcuts.displayChord(value).replace(/\bSpace$/, () => translate('空格'));
+  const displayChord = value => MaweShortcuts.displayChord(value).replace(/\bSpace$/, () => MAWE_I18N.t('ui.space'));
   const savedWarnings = MaweShortcuts.takeSavedBindingWarnings();
   if (savedWarnings.length) {
-    const template = translate('已忽略无效的已保存快捷键设置：{label}（{chord}）：{reason}{detail}；其余有效自定义快捷键已保留。');
+    const template = MAWE_I18N.t('ui.ignored.invalid.saved.shortcut.label.chord.reason.detail.other');
     const notice = savedWarnings.map(warning => template
       .replaceAll('{label}', translate(warning.label))
       .replaceAll('{chord}', warning.chord)
@@ -56,8 +56,8 @@ export function initMaweShortcutSettingsWiring() {
     if (error) MaweHint.flashHint(status.textContent, 'warning', { durationMs: 4000 });
   }
   function keyTitle(entry) {
-    return entry.id === 'edit' ? translate('裸 Enter 固定用于激活字幕编辑区')
-      : translate('默认：') + (entry.defaults.map(displayChord).join(' / ') || translate('未分配'));
+    return entry.id === 'edit' ? MAWE_I18N.t('ui.unmodified.enter.is.reserved.for.activating.the.subtitle.editor')
+      : MAWE_I18N.t('ui.default.2') + (entry.defaults.map(displayChord).join(' / ') || MAWE_I18N.t('ui.unassigned'));
   }
   function focusKey(id) {
     const key = list.querySelector(`[data-shortcut-id="${id}"][data-shortcut-control="key"]`);
@@ -82,7 +82,7 @@ export function initMaweShortcutSettingsWiring() {
     recording = null;
     searching = false;
     keySearch.setAttribute('aria-pressed', 'false');
-    keySearch.textContent = translate('按键检索');
+    keySearch.textContent = MAWE_I18N.t('ui.search.by.key');
     render();
   }
   function mayReload(value) {
@@ -126,11 +126,11 @@ export function initMaweShortcutSettingsWiring() {
       const duplicatePrefix = '拆分快捷键派生组合发生冲突，无法区分三种拆分操作：';
       const altDuplicatePrefix = '键盘快捷键的 Alt 派生组合冲突，无法保留原修饰键语义：';
       message(messageText.startsWith(arrowPrefix)
-        ? translate('方向键保留给原有方向键操作') + '：' + messageText.slice(arrowPrefix.length)
+        ? MAWE_I18N.t('ui.arrow.keys.are.reserved.for.their.original.arrow.key') + '：' + messageText.slice(arrowPrefix.length)
         : messageText.startsWith(clipboardPrefix)
-        ? translate('快捷键保留给复制、粘贴和剪切') + '：' + messageText.slice(clipboardPrefix.length)
+        ? MAWE_I18N.t('ui.shortcut.reserved.for.copy.paste.and.cut') + '：' + messageText.slice(clipboardPrefix.length)
         : messageText.startsWith('快捷键冲突：')
-        ? translate('快捷键冲突：') + translate(messageText.slice(6))
+        ? MAWE_I18N.t('ui.shortcut.conflict') + translate(messageText.slice(6))
         : messageText.startsWith(duplicatePrefix)
             ? translate(duplicatePrefix) + messageText.slice(duplicatePrefix.length)
           : messageText.startsWith(altDuplicatePrefix)
@@ -152,12 +152,12 @@ export function initMaweShortcutSettingsWiring() {
       actions: pending.occupants.map(translate).join(' / '),
       target: translate(entry.label),
     };
-    question.textContent = translate('「{chord}」已被「{actions}」占用。解除冲突的绑定，改派给「{target}」？')
+    question.textContent = MAWE_I18N.t('ui.chord.is.assigned.to.actions.remove.the.conflicting.binding.and')
       .replace(/\{(chord|actions|target)\}/g, (_, key) => fields[key]);
     if (pending.released.some(entry => entry.chords.some(chord => chord !== pending.value))) {
       const released = pending.released.map(entry => translate(entry.label) + '：'
         + entry.chords.map(displayChord).join(' / ')).join('；');
-      question.textContent += ' ' + translate('将实际解除：{bindings}。').replace('{bindings}', released);
+      question.textContent += ' ' + MAWE_I18N.t('ui.bindings.to.remove.bindings').replace('{bindings}', released);
     }
     const actions = document.createElement('div');
     actions.className = 'shortcut-settings-transfer-actions';
@@ -231,13 +231,13 @@ export function initMaweShortcutSettingsWiring() {
         if (customized) {
           const badge = document.createElement('span');
           badge.className = 'shortcut-settings-customized';
-          badge.textContent = translate('已自定义');
+          badge.textContent = MAWE_I18N.t('ui.customized');
           label.append(badge);
         }
         if (MaweShortcuts.effectiveBindings(entry).some(binding => mayReload(binding.chord))) {
           const badge = document.createElement('span');
           badge.className = 'shortcut-settings-customized';
-          badge.textContent = translate('可能刷新页面');
+          badge.textContent = MAWE_I18N.t('ui.may.reload.the.page');
           label.append(badge);
         }
         const controls = document.createElement('div');
@@ -268,7 +268,7 @@ export function initMaweShortcutSettingsWiring() {
             button.className = 'shortcut-settings-key';
             button.title = keyTitle(entry);
           }
-          button.textContent = active ? translate('请按键…') : kind === 'add' ? '+' : title;
+          button.textContent = active ? MAWE_I18N.t('ui.press.a.key') : kind === 'add' ? '+' : title;
           return button;
         }
         current.forEach((value, index) => {
@@ -278,7 +278,7 @@ export function initMaweShortcutSettingsWiring() {
           pair.append(key);
           if (entry.id === 'edit' && value === 'Enter') key.disabled = true;
           else {
-            const clear = control('clear', index, translate('清除') + ' ' + displayChord(value),
+            const clear = control('clear', index, MAWE_I18N.t('ui.clear.2') + ' ' + displayChord(value),
               () => change(entry.id, '', current.filter((_, i) => i !== index)));
             clear.textContent = '×';
             pair.append(clear);
@@ -286,11 +286,11 @@ export function initMaweShortcutSettingsWiring() {
           controls.append(pair);
         });
         controls.append(current.length
-          ? recorder('add', current.length, translate('添加快捷键'))
-          : recorder('key', 0, translate('未分配')));
+          ? recorder('add', current.length, MAWE_I18N.t('ui.shortcut.add'))
+          : recorder('key', 0, MAWE_I18N.t('ui.unassigned')));
         if (customized) {
-          const reset = control('reset', 0, translate('恢复默认'), () => change(entry.id, null));
-          reset.textContent = translate('恢复默认');
+          const reset = control('reset', 0, MAWE_I18N.t('ui.restore.defaults'), () => change(entry.id, null));
+          reset.textContent = MAWE_I18N.t('ui.restore.defaults');
           controls.append(reset);
         }
         row.append(label, controls);
@@ -301,7 +301,7 @@ export function initMaweShortcutSettingsWiring() {
     if (!list.childElementCount) {
       const empty = document.createElement('p');
       empty.className = 'editor-settings-hint';
-      empty.textContent = translate('没有匹配的快捷键');
+      empty.textContent = MAWE_I18N.t('ui.no.matching.shortcuts');
       list.append(empty);
     }
     if (focusId) list.querySelector(`[data-shortcut-id="${focusId}"][data-shortcut-control="${focusKind}"][data-shortcut-index="${focusIndex}"]`)?.focus();
@@ -363,7 +363,7 @@ export function initMaweShortcutSettingsWiring() {
     cancel();
     searching = true;
     keySearch.setAttribute('aria-pressed', 'true');
-    keySearch.textContent = translate('请按键…');
+    keySearch.textContent = MAWE_I18N.t('ui.press.a.key');
     keySearch.focus();
     message('按下要检索的快捷键，Esc 取消');
   });

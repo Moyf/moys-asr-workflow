@@ -108,7 +108,7 @@ export function initJklModule() {
 
   function startJklReversePlayback() {
     if (!MaweMediaPlayback.hasLoadedMedia()) {
-      MaweHint.flashHint('请先导入媒体，然后才能预览', 'invalid');
+      MaweHint.flashHint(MAWE_I18N.t('ui.import.media.before.previewing'), 'invalid');
       return false;
     }
     MaweMediaPlayback.setTimelineCursor(null);
@@ -126,7 +126,7 @@ export function initJklModule() {
 
   function playJklForward() {
     if (!MaweMediaPlayback.hasLoadedMedia()) {
-      MaweHint.flashHint('请先导入媒体，然后才能预览', 'invalid');
+      MaweHint.flashHint(MAWE_I18N.t('ui.import.media.before.previewing'), 'invalid');
       return false;
     }
     stopJklReversePlayback({ render: false });

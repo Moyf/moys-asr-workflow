@@ -1,3 +1,4 @@
+import { MAWE_I18N } from '../../shared/editor-i18n.js';
 import { editorDialogs } from '../../shared/editor-dialogs.js';
 import { MaweBoot } from '../boot/editor-boot.js';
 import { MaweMultiSubtitleCore } from '../state/editor-multi-subtitle-core.js';
@@ -21,7 +22,7 @@ document.getElementById('wrap-chars-confirm')?.addEventListener('click', () => {
   const left = MaweTextProcess.wrapCharsLeftInput?.value || '';
   const right = MaweTextProcess.wrapCharsRightInput?.value || '';
   if (!left && !right) {
-    MaweHint.flashHint('请至少输入一侧字符', 'invalid');
+    MaweHint.flashHint(MAWE_I18N.t('ui.enter.characters.for.at.least.one.side'), 'invalid');
     return;
   }
   MaweTextProcess.applyWrapChars(scope, left, right, '左右添加字符');
@@ -156,7 +157,7 @@ MaweDom.timedTextEditView?.addEventListener('click', (event) => {
   syncTimedTextEditDraftFromDom();
   const nextView = button.dataset.view === 'single' ? 'single' : 'rows';
   if (nextView === 'single' && !timedTextEditCanUseSingleView()) {
-    MaweHint.flashHint('当前字幕包含换行，暂不能切换到整体编辑视图', 'invalid');
+    MaweHint.flashHint(MAWE_I18N.t('ui.the.current.subtitles.contain.line.breaks.so.the.whole'), 'invalid');
     return;
   }
   MaweDom.timedTextEditDraft.view = nextView;
@@ -192,7 +193,7 @@ MaweDom.timedTextEditShowDisabledToggle?.addEventListener('change', () => {
   const nextShowDisabled = MaweDom.timedTextEditShowDisabledToggle.checked;
   if (nextShowDisabled === MaweDom.timedTextEditDraft.showDisabled) return;
   if (timedTextEditHasUnappliedChanges()
-      && !editorDialogs.confirm('切换显示范围会丢弃当前未应用的文本修改，是否继续？')) {
+      && !editorDialogs.confirm(MAWE_I18N.t('ui.changing.the.visible.range.will.discard.unapplied.text.edits'))) {
     MaweDom.timedTextEditShowDisabledToggle.checked = MaweDom.timedTextEditDraft.showDisabled;
     return;
   }
@@ -201,7 +202,7 @@ MaweDom.timedTextEditShowDisabledToggle?.addEventListener('change', () => {
 MaweDom.timedTextEditTrack?.addEventListener('change', () => {
   if (!MaweDom.timedTextEditDraft) return;
   if (timedTextEditHasUnappliedChanges()) {
-    const confirmed = editorDialogs.confirm('切换轨道会丢弃当前未应用的文本修改，是否继续？');
+    const confirmed = editorDialogs.confirm(MAWE_I18N.t('ui.switching.tracks.will.discard.unapplied.text.changes.continue'));
     if (!confirmed) {
       MaweDom.timedTextEditTrack.value = MaweDom.timedTextEditDraft.kind;
       return;

@@ -54,10 +54,10 @@ export function wireSuggestionDrafts(preview) {
     const canSave = Boolean(ready && valid() && active?.draft && !active.rows.some(row => row.textBeforeStructure != null));
     save.hidden = !canSave;
     save.disabled = saving || Boolean(active?.busy);
-    save.textContent = tr(saving ? '正在存草稿…' : attached ? '已存到本机' : '存到本机');
+    save.textContent = (saving ? MAWE_I18N.t('ui.ai.lab.draft.saving') : attached ? MAWE_I18N.t('ui.ai.lab.draft.saved') : MAWE_I18N.t('ui.ai.lab.draft.save'));
     banner.hidden = !valid() || !saved?.draft || Boolean(active);
     if (!banner.hidden) document.getElementById('ai-saved-status').textContent =
-      tr('本机有未完成的 AI 建议') + ' · ' + saved.draft.rows.length;
+      MAWE_I18N.t('ui.ai.lab.draft.pending') + ' · ' + saved.draft.rows.length;
     restore.disabled = remove.disabled = saving;
   }
   // Serialize writes and compare an opaque revision on every save/delete.
@@ -112,16 +112,16 @@ export function wireSuggestionDrafts(preview) {
   }
   save.onclick = () => {
     if (!active?.draft || !ready || !valid() || saving) return;
-    if (saved?.draft && !attached && !confirm(tr('本机已有一份未完成的核对草稿。要用当前建议替换吗？'))) return;
+    if (saved?.draft && !attached && !confirm(MAWE_I18N.t('ui.ai.lab.draft.replace'))) return;
     attached = active.identity;
     persist();
   };
   remove.onclick = () => {
-    if (!saving && saved?.draft && confirm(tr('删除本机保存的核对草稿？工程内容不会改变。'))) update(null);
+    if (!saving && saved?.draft && confirm(MAWE_I18N.t('ui.ai.lab.draft.delete.confirm'))) update(null);
   };
   restore.onclick = async () => {
     if (saving || !saved?.draft || !valid()) return;
-    if (MaweAiTasks.active) return warn(new Error('已有 AI 任务进行中，请等它完成或取消后再试'));
+    if (MaweAiTasks.active) return warn(new Error(MAWE_I18N.t('ui.an.ai.task.is.already.running.wait.for.it')));
     if (preview.hasPending() || hasAiReview()) return warn(new Error('请先处理或丢弃已有的 AI 建议'));
     restore.disabled = remove.disabled = true;
     try {

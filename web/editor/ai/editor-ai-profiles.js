@@ -5,7 +5,6 @@ import { MAWE_I18N } from '../../shared/editor-i18n.js';
 // Only the three task-specific fields are saved. Never copy a key or change
 // the shared provider while browsing models for another purpose.
 export function wireAiProfiles() {
-  const tr = text => MAWE_I18N.translateText(text);
   const field = id => document.getElementById('ai-purpose' + id);
   const purpose = /** @type {HTMLSelectElement} */ (field(''));
   const provider = /** @type {HTMLSelectElement} */ (field('-provider'));
@@ -22,14 +21,14 @@ export function wireAiProfiles() {
     const item = entry();
     if (!item) {
       model.disabled = effort.disabled = refresh.disabled = save.disabled = true;
-      status.textContent = tr('请检查 AI 设置');
+      status.textContent = MAWE_I18N.t('ui.ai.lab.check.settings');
       return;
     }
     const choices = reasoningChoices(item.id, item.baseUrl, model.value, catalog?.efforts);
     syncReasoningSelect(effort, choices, saved, changed);
     model.disabled = effort.disabled = refresh.disabled = busy || !provider.value;
     save.disabled = busy || Boolean(provider.value && !model.value.trim());
-    status.textContent = [item.label, item.baseUrl, item.apiKeyRequired && !item.hasApiKey ? tr('未配置密钥') : ''].filter(Boolean).join(' · ');
+    status.textContent = [item.label, item.baseUrl, item.apiKeyRequired && !item.hasApiKey ? MAWE_I18N.t('ui.no.key.configured') : ''].filter(Boolean).join(' · ');
   }
   function loadModel(profile = null) {
     catalog = null;
@@ -42,12 +41,12 @@ export function wireAiProfiles() {
     if (busy || !settings()) return;
     const key = purpose.value;
     const profile = drafts.has(key) ? drafts.get(key) : settings().profiles?.[key];
-    provider.replaceChildren(new Option(tr('跟随全局设置'), ''),
+    provider.replaceChildren(new Option(MAWE_I18N.t('ui.ai.personal.inherit'), ''),
       ...(settings().providers || []).map(item => new Option(item.label, item.id)));
     provider.value = profile?.providerId || '';
     effort.replaceChildren(...Array.from(document.querySelectorAll('#ai-reasoning-select option'), item => item.cloneNode(true)));
     loadModel(profile);
-    if (profile?.invalid) status.textContent = tr('独立模型配置无效，请在 AI 设置中重新保存。');
+    if (profile?.invalid) status.textContent = MAWE_I18N.t('ui.ai.personal.invalid.profile');
   }
   function rememberDraft() {
     drafts.set(purpose.value, provider.value ? {
@@ -64,11 +63,11 @@ export function wireAiProfiles() {
         rememberDraft();
         await MaweAiSettings.saveSettings({ purpose: purpose.value, profile: drafts.get(purpose.value) });
         drafts.delete(purpose.value);
-        message = tr('已保存到本机');
+        message = MAWE_I18N.t('ui.ai.jev.saved');
       } else {
         catalog = await MaweAiSettings.modelCatalog(provider.value);
         list.replaceChildren(...catalog.models.map(id => new Option(id, id)));
-        message = tr('已拉取模型') + ' · ' + catalog.models.length;
+        message = MAWE_I18N.t('ui.ai.personal.pulled') + ' · ' + catalog.models.length;
       }
     } catch (error) { message = error.message; }
     finally {

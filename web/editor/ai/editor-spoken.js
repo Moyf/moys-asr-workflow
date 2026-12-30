@@ -65,22 +65,22 @@ function proposal(s, gap) {
   const review = message => ({ action: 'add_review', reason: [message, reason].filter(Boolean).join(' ').slice(0, 300) });
   if (kind === 'review') return review('');
   if (!cuts.has(kind)) return { action: 'add_marker', name: tr(names[kind]) + ' · ' + s.title };
-  if (typeof prefix !== 'string' || !row.text.startsWith(prefix + quote) || !quote.trim()) return review(tr('原文不匹配'));
+  if (typeof prefix !== 'string' || !row.text.startsWith(prefix + quote) || !quote.trim()) return review(MAWE_I18N.t('ui.ai.spoken.lost'));
   if (gap) {
-    if (!retakeIntact(s)) return review(tr('下一遍录音有删减，请复听。'));
+    if (!retakeIntact(s)) return review(MAWE_I18N.t('ui.ai.spoken.retakeCut'));
     const wordIds = gapWords(main().segments[row.index], prefix, quote);
     const op = { action: 'add_gap', target: s.ref, wordIds };
     const words = main().segments[row.index].items || [];
     const exact = wordIds.map(id => words[Number(id.slice(1))].text).join('') === quote;
-    if (!exact) return review(tr('无法安全定位声音区段'));
+    if (!exact) return review(MAWE_I18N.t('ui.ai.spoken.gap'));
     const removed = new Set(wordIds);
     const keptMs = words.reduce((ms, word, i) => ms + (removed.has('w' + i) ? 0 : word.end - word.start), 0);
     if ((kind === 'retake' || keptMs >= 100) && inspectOperation(op, s.capture).status === 'ok') return op;
-    return review(tr('无法安全定位声音区段'));
+    return review(MAWE_I18N.t('ui.ai.spoken.gap'));
   }
-  if (kind === 'retake') return review(tr('整句重录仅标记复核'));
+  if (kind === 'retake') return review(MAWE_I18N.t('ui.ai.spoken.whole'));
   const text = (prefix + row.text.slice(prefix.length + quote.length)).trim();
-  return text ? { action: 'replace_text', text } : review(tr('整句重录仅标记复核'));
+  return text ? { action: 'replace_text', text } : review(MAWE_I18N.t('ui.ai.spoken.whole'));
 }
 
 function node(tag, text = '') {
@@ -110,11 +110,11 @@ export function wireSpoken(close, modelKey, busy) {
   function sync() {
     const running = Boolean(batch?.running);
     const n = batch?.remaining.length ? batch.rows.length : selection().length;
-    el('count').textContent = tr('主字幕 {0} 条', n);
+    el('count').textContent = MAWE_I18N.t('ui.ai.spoken.total', n);
     field('scope').disabled = running;
     for (const input of modes) input.disabled = running;
     field('run').disabled = !running && (!n || !modes.some(input => input.checked));
-    el('run').textContent = tr(running ? '停止分析' : batch?.remaining.length ? '继续分析' : '开始分析');
+    el('run').textContent = (running ? MAWE_I18N.t('ui.ai.spoken.stop') : batch?.remaining.length ? MAWE_I18N.t('ui.ai.spoken.resume') : MAWE_I18N.t('ui.ai.spoken.run'));
   }
   function selectTab(show) {
     if (batch?.running && !show) return;
@@ -142,7 +142,7 @@ export function wireSpoken(close, modelKey, busy) {
     field('all').indeterminate = n > 0 && !field('all').checked;
     field('review').disabled = !n;
     field('local').disabled = !n;
-    el('review').textContent = tr('核对 {0} 条建议', n);
+    el('review').textContent = MAWE_I18N.t('ui.ai.spoken.check', n);
   }
   function report() {
     const job = batch;
@@ -151,8 +151,8 @@ export function wireSpoken(close, modelKey, busy) {
     el('report').hidden = !job.results.length;
     if (!job.results.length) return;
     field('method').hidden = !job.results.some(s => cuts.has(s.kind));
-    el('note').textContent = field('method').hidden ? tr('点字幕定位原句，核对后添加标记。') : tr(gap ? '精确匹配字词时间后才可移除声音，无法定位的只标记复核。'
-      : '点字幕定位原句。只删文字会保留声音，整句重录仅标记复核。');
+    el('note').textContent = field('method').hidden ? MAWE_I18N.t('ui.ai.spoken.markNote') : (gap ? MAWE_I18N.t('ui.ai.spoken.gapNote')
+      : MAWE_I18N.t('ui.ai.spoken.textNote'));
     const list = el('list');
     list.replaceChildren();
     let marks = 0, edits = 0;
@@ -176,11 +176,11 @@ export function wireSpoken(close, modelKey, busy) {
       head.append(node('b', tr(names[s.kind])), node('time', '#' + (s.row.index + 1) + ' · ' + clock(s.row.start)));
       const line = node('span');
       line.className = 'activity-change';
-      if (stale) line.textContent = tr('原字幕已修改或删除');
+      if (stale) line.textContent = MAWE_I18N.t('ui.the.source.cue.was.edited.or.deleted');
       else if (op.action === 'replace_text' || op.action === 'add_gap') {
         // An ordinary diff can highlight the second take when both are identical.
         line.append(s.prefix, node('del', s.quote), s.row.text.slice(s.prefix.length + s.quote.length));
-        if (op.action === 'add_gap') line.append(node('small', tr('连同声音移除')));
+        if (op.action === 'add_gap') line.append(node('small', MAWE_I18N.t('ui.ai.scan.cut')));
       }
       else line.textContent = op.name || s.quote;
       jump.append(head, line, node('small', op?.reason || s.reason));
@@ -191,7 +191,7 @@ export function wireSpoken(close, modelKey, busy) {
       card.append(check, jump);
       list.append(card);
     }
-    el('summary').textContent = tr('清理 {0} · 标记 {1} · 复核 {2}', edits, marks,
+    el('summary').textContent = MAWE_I18N.t('ui.ai.spoken.summary', edits, marks,
       job.results.filter(fresh).length - edits - marks);
     updateSelection();
   }
@@ -202,7 +202,7 @@ export function wireSpoken(close, modelKey, busy) {
     report();
   }
   function progress(job) {
-    el('progress').textContent = tr('已分析 {0} / {1} 条', job.offset, job.rows.length);
+    el('progress').textContent = MAWE_I18N.t('ui.ai.spoken.progress', job.offset, job.rows.length);
   }
   function newJob() {
     const rows = selection().map(index => {
@@ -224,7 +224,7 @@ export function wireSpoken(close, modelKey, busy) {
       return;
     }
     if (busy('spoken-error') || !MaweAiSettings.aiEnabled() || MaweState.projectLoadPending) return;
-    if (!MaweAiSettings.selectedProvider()?.model) { el('error').textContent = tr('请检查 AI 设置'); return; }
+    if (!MaweAiSettings.selectedProvider()?.model) { el('error').textContent = MAWE_I18N.t('ui.ai.lab.check.settings'); return; }
     if (!batch?.remaining.length || !available(batch)) batch = newJob();
     const job = batch;
     const reader = createCueReader();
@@ -242,7 +242,7 @@ export function wireSpoken(close, modelKey, busy) {
         const from = Math.max(0, job.offset - 3);
         const rows = job.rows.slice(from, end + 3);
         const unchanged = () => available(job) && rows.every(matches);
-        if (!unchanged()) throw new Error(tr('字幕或模型已变化，请重新分析。'));
+        if (!unchanged()) throw new Error(MAWE_I18N.t('ui.ai.spoken.stale'));
         const cues = rows.map((row, i) => ({ id: 'q' + i, text: row.text,
           contextOnly: from + i < job.offset || from + i >= end,
           breakBefore: i > 0 && row.index !== rows[i - 1].index + 1 }));
@@ -253,8 +253,8 @@ export function wireSpoken(close, modelKey, busy) {
         job.task = MaweAiTasks.active;
         const result = await promise;
         if (batch !== job || !job.running) return;
-        if (!unchanged()) throw new Error(tr('字幕或模型已变化，请重新分析。'));
-        if (!Array.isArray(result.suggestions)) throw new Error(tr('口播建议格式无效，请重试。'));
+        if (!unchanged()) throw new Error(MAWE_I18N.t('ui.ai.spoken.stale'));
+        if (!Array.isArray(result.suggestions)) throw new Error(MAWE_I18N.t('ui.ai.spoken.invalid'));
         for (const suggestion of result.suggestions) {
           const i = cues.findIndex(c => c.id === suggestion.id && !c.contextOnly);
           if (i < 0 || !Object.hasOwn(names, suggestion.kind)) continue;
@@ -269,8 +269,8 @@ export function wireSpoken(close, modelKey, busy) {
         job.offset = end;
         progress(job);
       }
-      if (!job.results.length) el('progress').textContent = tr('分析完成，暂无建议');
-      if (job.skipped) el('error').textContent = tr('已跳过 {0} 条无效建议。', job.skipped);
+      if (!job.results.length) el('progress').textContent = MAWE_I18N.t('ui.ai.spoken.none');
+      if (job.skipped) el('error').textContent = MAWE_I18N.t('ui.ai.spoken.ignored', job.skipped);
     } catch (error) {
       if (batch === job && job.running) {
         el('error').textContent = error.message;
@@ -285,7 +285,7 @@ export function wireSpoken(close, modelKey, busy) {
         if (job.results.length && !job.remaining.length) options(false);
         report();
         if (document.getElementById('moy-dialog').hidden || document.getElementById('moy-check').hidden) {
-          MaweHint.flashHint(tr('全盘检查已结束，打开小墨查看。'));
+          MaweHint.flashHint(MAWE_I18N.t('ui.ai.scan.done'));
         }
       }
     }
@@ -295,7 +295,7 @@ export function wireSpoken(close, modelKey, busy) {
     if (!job || job.running || busy('spoken-error')) return;
     const selected = job.results.filter(s => s.selected);
     if (!selected.length || !available(job) || !selected.every(fresh)) {
-      el('error').textContent = tr('字幕或模型已变化，请重新分析。');
+      el('error').textContent = MAWE_I18N.t('ui.ai.spoken.stale');
       return;
     }
     const refs = referencedIds(MaweBoot.DATA);
@@ -345,7 +345,7 @@ export function wireSpoken(close, modelKey, busy) {
       const check = inspectOperation(op, s.capture);
       const conflict = blocked || !!duplicate || job !== batch || !available(job) || !fresh(s)
         || (op.action === 'add_gap' ? check.status !== 'ok' || !retakeIntact(s) : !['ok', 'warning'].includes(check.status));
-      return { ...row, conflict, reason: conflict ? tr('字幕、标记或绑定已变化，请使用清单核对。') : '' };
+      return { ...row, conflict, reason: conflict ? MAWE_I18N.t('ui.ai.waveform.binding') : '' };
     });
     const local = {
       kind: 'spoken', context: job.context,
@@ -364,7 +364,7 @@ export function wireSpoken(close, modelKey, busy) {
       },
     };
     if (!MaweAiPreview.present({ label: tr(title), rows: refresh(rows), local, refresh, apply: () => [] })) {
-      el('error').textContent = tr('请结束当前编辑后重试。');
+      el('error').textContent = MAWE_I18N.t('ui.ai.scan.busy');
       return;
     }
     close();
@@ -376,7 +376,7 @@ export function wireSpoken(close, modelKey, busy) {
     const selected = job.results.filter(s => s.selected);
     if (!available(job) || !selected.every(fresh)) {
       open();
-      el('error').textContent = tr('字幕或模型已变化，请重新分析。');
+      el('error').textContent = MAWE_I18N.t('ui.ai.spoken.stale');
       return;
     }
     const targets = new Map(), byId = new Map(), operations = [];
@@ -390,7 +390,7 @@ export function wireSpoken(close, modelKey, busy) {
       byId.set(id, s);
       operations.push({ ...op, id, target: s.ref });
     }
-    if (!operations.length) { el('error').textContent = tr('没有可新增的标记'); return; }
+    if (!operations.length) { el('error').textContent = MAWE_I18N.t('ui.ai.scan.noMark'); return; }
     const receipt = submitAiBatch({
       batchId: crypto.randomUUID(), source: 'internal', label: tr(title), review: true, operations,
       scope: { taskId: crypto.randomUUID(), snapshotId: crypto.randomUUID(), trigger: 'direct',
@@ -410,7 +410,7 @@ export function wireSpoken(close, modelKey, busy) {
       },
     });
     if (receipt.status === 'pending') close();
-    else el('error').textContent = tr('请结束当前编辑后重试。');
+    else el('error').textContent = MAWE_I18N.t('ui.ai.scan.busy');
   }
   general.onclick = () => selectTab(false);
   spoken.onclick = () => selectTab(true);

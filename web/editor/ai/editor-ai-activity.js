@@ -92,11 +92,11 @@ export function wireAiActivity() {
       if (!ok || !Array.isArray(calls)) throw new Error();
       if (ticket !== version) return;
       list.replaceChildren();
-      if (!calls.length) { list.append(node('p', 'activity-empty', tr('暂无调用记录'))); return; }
+      if (!calls.length) { list.append(node('p', 'activity-empty', MAWE_I18N.t('ui.ai.scan.noUsage'))); return; }
       const fmt = value => value == null ? '—' : value.toLocaleString();
       const cost = (low, high) => {
         const yuan = n => '¥' + n.toFixed(6).replace(/0{1,4}$/, '');
-        if (low == null) return tr('未估价');
+        if (low == null) return MAWE_I18N.t('ui.ai.scan.noPrice');
         return low === high ? yuan(low) : yuan(low) + ' – ' + yuan(high);
       };
       const sum = key => calls.reduce((total, call) => total + (call[key] ?? 0), 0);
@@ -104,38 +104,38 @@ export function wireAiActivity() {
       const summary = node('div', 'usage-summary');
       summary.append(node('strong', '', fmt(calls.some(c => c.total != null) ? sum('total') : null)
         + ' Token · ' + cost(priced ? sum('low') : null, sum('high'))),
-      node('span', '', MAWE_I18N.formatText('共 {0} 次调用，{1} 次已估价，{2} 次未返回用量', [
+      node('span', '', MAWE_I18N.t('ui.ai.scan.usageSummary',
         calls.length, priced, calls.filter(c => c.total == null).length,
-      ])));
+      )));
       list.append(summary);
       for (const call of calls) {
         const row = node('div', 'usage-call');
         const head = node('div', ''), body = node('div', '');
         head.append(node('strong', '', tr(callLabels[call.kind] || call.kind) + ' · ' + call.model), node('time', '', new Date(call.time).toLocaleString()));
-        const tokens = MAWE_I18N.formatText('输入 {0} · 缓存命中 {1} · 输出 {2}', [
+        const tokens = MAWE_I18N.t('ui.ai.scan.tokens',
           fmt(call.input), fmt(call.cached), fmt(call.output),
-        ]);
+        );
         body.append(node('span', '', tokens), node('b', '', fmt(call.total) + ' Token · ' + cost(call.low, call.high)));
         row.append(head, node('span', '', call.provider), body);
         list.append(row);
       }
     } catch {
-      if (ticket === version) list.replaceChildren(node('p', 'activity-empty', tr('无法读取用量记录')));
+      if (ticket === version) list.replaceChildren(node('p', 'activity-empty', MAWE_I18N.t('ui.ai.scan.usageError')));
     }
   }
   function render(showUsage = false) {
     const ticket = ++version;
     toggle.setAttribute('aria-pressed', String(showUsage));
-    toggle.textContent = tr(showUsage ? '返回处理记录' : 'Token 与费用');
+    toggle.textContent = (showUsage ? MAWE_I18N.t('ui.ai.scan.history') : MAWE_I18N.t('ui.ai.scan.usage'));
     note.textContent = showUsage
-      ? tr('本机最近 500 次编辑器模型调用，跨工程保存。仅统计返回的用量，按公开单价估算，实际费用以账单为准。')
+      ? MAWE_I18N.t('ui.ai.scan.usageNote')
       : tr(historyNote);
     list.replaceChildren();
     list.scrollTop = 0;
     if (showUsage) { void usage(ticket); return; }
     const records = getAiRecords();
     if (!records.length) {
-      list.append(node('p', 'activity-empty', tr('暂无 AI 处理记录')));
+      list.append(node('p', 'activity-empty', MAWE_I18N.t('ui.ai.activity.empty')));
       return;
     }
     const resolve = cueIndex();
@@ -162,13 +162,13 @@ export function wireAiActivity() {
           const state = node('span', 'activity-state', tr(states[status] || status));
           state.dataset.status = status;
           meta.append(state);
-          if (ref && !target) meta.append(node('span', '', tr('字幕已移除或隐藏')));
+          if (ref && !target) meta.append(node('span', '', MAWE_I18N.t('ui.ai.activity.missing')));
           const line = node('span', 'activity-change');
           if (detail && ['replace_text', 'structure'].includes(action)) paintAiChanges(line, detail);
           else if (detail) {
             if (actions[action]) meta.append(node('span', '', tr(actions[action])));
             line.textContent = [detail.before, detail.after !== detail.before && detail.after].filter(Boolean).join(' → ');
-          } else line.textContent = result.reason ? aiReviewReason(result.reason) : tr('未保留文字摘要');
+          } else line.textContent = result.reason ? aiReviewReason(result.reason) : MAWE_I18N.t('ui.ai.activity.no.summary');
           row.append(meta, line);
           row.onclick = () => {
             const current = cueIndex()(ref);

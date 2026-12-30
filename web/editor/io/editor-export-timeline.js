@@ -81,7 +81,7 @@ export function initExportTimelineModule() {
     const colorCount = segments.filter(s => s.resolve_color || s.color?.value).length;
     const stickerCount = groupStickers?.length || segments.filter(s => s.sticker).length;
     if (!colorCount && !stickerCount) {
-      MaweHint.flashHint('没有颜色或表情包配置，无法导出 Resolve JSON', 'invalid');
+      MaweHint.flashHint(MAWE_I18N.t('ui.there.are.no.colors.or.stickers.configured.for.resolve'), 'invalid');
       return null;
     }
     return JSON.stringify({
@@ -384,17 +384,17 @@ export function initExportTimelineModule() {
 } = {}) {
   const removed = gapRemoved ? MaweGapRemoveData.getRemovedGapRanges() : [];
   if (gapRemoved && !removed.length) {
-    MaweHint.flashHint('没有已移除的静音空隙；请先在「静音空隙」中扫描', 'invalid');
+    MaweHint.flashHint(MAWE_I18N.t('ui.no.silent.gaps.removed.yet.open.silent.gaps.and'), 'invalid');
     return null;
   }
    const durationMs = MawePreviewAudio?.originalDurationMs || MaweCoreState.waveformEditor?.sourceDurationMs || Math.round(Number(MaweCoreState.player?.duration) * 1000) || 0;
   if (!durationMs) {
-    MaweHint.flashHint('媒体时长尚不可用；请先导入媒体再导出 OTIO', 'invalid');
+    MaweHint.flashHint(MAWE_I18N.t('ui.media.duration.is.unavailable.import.media.before.exporting.otio'), 'invalid');
     return null;
   }
   const targetUrl = mediaTargetUrl();
   if (!targetUrl) {
-    MaweHint.flashHint('无法获得媒体绝对路径；请用 edit.py / server-editor 打开工程后再导出 OTIO', 'invalid');
+    MaweHint.flashHint(MAWE_I18N.t('ui.an.absolute.media.path.is.required.open.the.project'), 'invalid');
     return null;
   }
   const intervals = gapRemoved
@@ -582,7 +582,7 @@ export function initExportTimelineModule() {
       return null;
     }
     if (!collected.entries.length) {
-      MaweHint.flashHint('没有任何表情包，无法导出 OTIO', 'invalid');
+      MaweHint.flashHint(MAWE_I18N.t('ui.there.are.no.stickers.to.export.as.otio'), 'invalid');
       return null;
     }
     const result = buildStickerOtioTimeline(collected.entries, `${MaweBoot.FILENAME_BASE}_表情包`);
@@ -667,7 +667,7 @@ export function initExportTimelineModule() {
   function buildGapRemovedStickerOtio() {
     const removed = MaweGapRemoveData.getRemovedGapRanges();
     if (!removed.length) {
-      MaweHint.flashHint('没有已移除的静音空隙；请先在「静音空隙」中扫描', 'invalid');
+      MaweHint.flashHint(MAWE_I18N.t('ui.no.silent.gaps.removed.yet.open.silent.gaps.and'), 'invalid');
       return null;
     }
     const collected = collectStickerOtioEntries(removed, undefined, { allGroups: true });
@@ -676,7 +676,7 @@ export function initExportTimelineModule() {
       return null;
     }
     if (!collected.entries.length) {
-      MaweHint.flashHint('没有落在保留区间内的表情包，无法导出去空隙表情包 OTIO', 'invalid');
+      MaweHint.flashHint(MAWE_I18N.t('ui.no.stickers.fall.within.the.kept.ranges.a.gap'), 'invalid');
       return null;
     }
     const result = buildStickerOtioTimeline(collected.entries, `${MaweBoot.FILENAME_BASE}_去空隙表情包`);
@@ -699,10 +699,10 @@ export function initExportTimelineModule() {
     const timeline = JSON.parse(payload);
     const revision = stickerRevisionFields(MaweBoot.SERVER_CONFIG, timelineHasSticker(timeline));
     if (!MaweBoot.SERVER_CONFIG?.canOtozStickerExport || !MaweBoot.SERVER_CONFIG?.otiozStickerExportUrl) {
-      MaweHint.flashHint(tr('当前工程无法导出表情包 OTIOZ（需要以 server-editor 打开并绑定工程文件）'), 'warning');
+      MaweHint.flashHint(MAWE_I18N.t('ui.cannot.export.sticker.otioz.here.requires.server.editor.with'), 'warning');
       return;
     }
-    MaweHint.flashHint(tr('正在生成表情包 OTIOZ 打包工程…'));
+    MaweHint.flashHint(MAWE_I18N.t('ui.generating.sticker.otioz.bundle.2'));
     try {
       const response = await MaweHost.server.fetch(MaweBoot.SERVER_CONFIG.otiozStickerExportUrl, {
         method: 'POST',
@@ -719,7 +719,7 @@ export function initExportTimelineModule() {
         throw new Error(stickerRevisionError(err.error, MAWE_I18N?.language) || err.error || `服务器返回 ${response.status}`);
       }
       const blob = await response.blob();
-      MaweHint.flashHint(tr('OTIOZ 已生成，图片已打包进 zip'), 'success');
+      MaweHint.flashHint(MAWE_I18N.t('ui.otioz.generated.images.are.packed.into.the.zip'), 'success');
       await downloadFile(blob, filename, 'application/zip', {
         desc: description, types: { 'application/zip': ['.otioz'] }
       });
@@ -738,10 +738,10 @@ export function initExportTimelineModule() {
     const timeline = JSON.parse(payload);
     const revision = stickerRevisionFields(MaweBoot.SERVER_CONFIG, timelineHasSticker(timeline));
     if (!MaweBoot.SERVER_CONFIG?.canOtozTimelineExport || !MaweBoot.SERVER_CONFIG?.otiozTimelineExportUrl) {
-      MaweHint.flashHint(tr('当前工程无法导出时间线 OTIOZ（需要以 server-editor 打开并绑定工程文件）'), 'warning');
+      MaweHint.flashHint(MAWE_I18N.t('ui.cannot.export.timeline.otioz.here.requires.server.editor.with'), 'warning');
       return false;
     }
-    MaweHint.flashHint(tr('正在生成时间线 OTIOZ 打包工程…'));
+    MaweHint.flashHint(MAWE_I18N.t('ui.generating.timeline.otioz.bundle'));
     try {
       const response = await MaweHost.server.fetch(MaweBoot.SERVER_CONFIG.otiozTimelineExportUrl, {
         method: 'POST',
@@ -758,12 +758,12 @@ export function initExportTimelineModule() {
         throw new Error(stickerRevisionError(error.error, MAWE_I18N?.language) || error.error || `服务器返回 ${response.status}`);
       }
       const blob = await response.blob();
-      MaweHint.flashHint(tr('时间线 OTIOZ 已生成，媒体已打包进 zip'), 'success');
+      MaweHint.flashHint(MAWE_I18N.t('ui.timeline.otioz.generated.media.is.packed.into.the.zip'), 'success');
       return Boolean(await downloadFile(blob, filename, 'application/zip', {
         desc: description, types: { 'application/zip': ['.otioz'] },
       }));
     } catch (error) {
-      MaweHint.flashHint(`${tr('时间线 OTIOZ 导出失败')}：${error.message || error}`, 'warning', { error });
+      MaweHint.flashHint(`${MAWE_I18N.t('ui.timeline.otioz.export.failed')}：${error.message || error}`, 'warning', { error });
       return false;
     }
   }
@@ -786,7 +786,7 @@ export function initExportTimelineModule() {
       button.setAttribute('aria-disabled', available ? 'false' : 'true');
       button.title = available
         ? button.dataset.originalTitle
-        : MaweProjectSave.translatedEditorText('服务器打包模式不可用：请以 server-editor 打开并绑定工程文件后再导出 OTIOZ');
+        : MAWE_I18N.t('ui.server.packaging.is.unavailable.open.the.project.via.server.2');
     });
   }
 

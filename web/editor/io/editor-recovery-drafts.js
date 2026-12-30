@@ -50,7 +50,7 @@ export function initRecoveryDrafts(serialize, hasPendingInput) {
     const active = isUnbound();
     banner.hidden = !active;
     button.hidden = false;
-    setText(button, text('恢复草稿', 'Recovery drafts'));
+    setText(button, MAWE_I18N.t('ui.recovery.drafts'));
     setText(title, button.textContent);
     setText(policy, text(...disclosure));
     setText(bannerPolicy, MaweServerSave.canPickDraftFile()

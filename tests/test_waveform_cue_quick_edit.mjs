@@ -11,6 +11,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { parse } from 'acorn';
+import { simple } from 'acorn-walk';
 
 
 const root = fileURLToPath(new URL('../', import.meta.url));
@@ -191,9 +193,18 @@ test('接线契约：字词码模式放开字幕块编辑，双击字词块弹�
   assert.ok(wordBlocks.includes('this.openWordQuickEdit(index, itemIndex, block, {'));
   assert.ok(wordBlocks.includes('clientX: lastWordClick.clientX, clientY: lastWordClick.clientY,'));
   assert.ok(wordBlocks.includes('this.openWordQuickEditAtIndex(index, itemIndex, null)'));
-  assert.ok(wiring.includes('onWordQuickEditText: (segmentIndex, itemIndex, text)'));
-  assert.ok(wiring.includes('wordCharRanges(previousText, segment.items || [])'));
-  assert.ok(wiring.includes('MaweWordTiming.syncTextChange(segment, previousText)'));
+  // 字幕块快编也会同步字词，只检查字词快编自己的手动修正调用。
+  let wordEdit;
+  simple(parse(wiring, { sourceType: 'module', ecmaVersion: 'latest' }), {
+    Property({ key, value }) {
+      if (key.name === 'onWordQuickEditText') wordEdit = value;
+    },
+  });
+  assert.ok(wordEdit, '找不到字词快编回调');
+  assert.deepEqual(wordEdit.params.map(param => param.name), ['segmentIndex', 'itemIndex', 'text']);
+  const body = wiring.slice(wordEdit.body.start, wordEdit.body.end);
+  assert.ok(body.includes('wordCharRanges(previousText, segment.items || [])'));
+  assert.ok(body.includes('MaweWordTiming.syncTextChange(segment, previousText, { manual: true })'));
   // 共享工具导出字词字符区间解析（纯函数，句↔字词映射真源）。
   const wordTiming = fs.readFileSync(
     path.join(root, 'web/shared/utils/word-timing.js'), 'utf8');

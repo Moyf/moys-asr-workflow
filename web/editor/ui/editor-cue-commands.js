@@ -1,3 +1,4 @@
+import { MAWE_I18N } from '../../shared/editor-i18n.js';
 import { MaweBoot } from '../boot/editor-boot.js';
 import { MaweSettings } from '../state/editor-settings.js';
 import { MaweState } from '../state/editor-state.js';
@@ -68,7 +69,7 @@ export function cueCommands(translate) {
   edit('preview', '跳转并播放选中字幕', ready && hasMedia, () => {
     const cue = track.segments[first];
     return MaweMediaPlayback.auditionRange(cue.start, cue.end);
-  }, ['试听', '预听', 'audition'], hasMedia ? '请先选择字幕' : '请先导入媒体，然后才能试听');
+  }, ['试听', '预听', 'audition'], hasMedia ? MAWE_I18N.t('ui.palette.select.cues') : MAWE_I18N.t('ui.import.media.before.auditioning'));
   edit('delete', '删除选中字幕', ready, () => {
     if (kind === 'overlay') return deleteOverlayCues(indices);
     if (kind === 'extension' && !selected('main').size) return MaweSegmentOps.deleteExtensionSegments(indices);
@@ -130,7 +131,7 @@ export function cueCommands(translate) {
   }
   people.forEach((speaker, index) => {
     const slot = palette.findIndex((_, i) => project.speaker_shortcuts?.[i + 1] === speaker.id);
-    const name = speaker.name || translate('未命名说话人');
+    const name = speaker.name || MAWE_I18N.t('ui.unnamed.speaker');
     const identity = { subject: speaker, color: speaker.color, keywords: [speaker.id],
       detail: repeated.has(speaker.name) || !speaker.name ? name + '（' + speaker.id + '）' : name };
     if (ready) commands.push({ ...identity, id: 'speaker.assign-' + index, title: '分配说话人', category: '编辑',

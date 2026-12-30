@@ -438,7 +438,7 @@ test('English locale translates the New Project confirmation', async ({ page }) 
 
   await page.locator('#new-project').click();
 
-  expect(await dialogMessage).toBe('There are unsaved changes. Create a new project and discard them?');
+  expect(await dialogMessage).toBe('Creating a project will discard unsaved changes. Create it?');
   expect(await page.evaluate(() => window.__pickerCalls)).toBe(0);
 });
 

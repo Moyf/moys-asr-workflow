@@ -77,14 +77,14 @@ export function wireFullCheck(close, modelKey) {
       const suggestion = filter === '疑似口癖' ? row.edited ?? row.text
         : filter === '多余空格' ? row.clean : row.after ?? row.clean;
       if (suggestion !== row.text) paintAiChanges(line, { before: row.text, after: suggestion });
-      else line.textContent = row.text.trim() || tr('空字幕');
+      else line.textContent = row.text.trim() || MAWE_I18N.t('ui.ai.scan.empty');
       button.append(meta, line);
       button.onclick = () => {
         const main = track();
         const index = main.segments.findIndex(segment => segment.id === row.id);
         if (MaweState.projectLoadPending || !matches(row, main.segments[index])) {
           refresh();
-          el('error').textContent = tr('字幕已变化，检查结果已刷新。');
+          el('error').textContent = MAWE_I18N.t('ui.ai.scan.refresh');
           return;
         }
         jumpToAiCue({ track: main, index, segment: main.segments[index] });
@@ -102,14 +102,14 @@ export function wireFullCheck(close, modelKey) {
     const n = rows.filter(row => row.issues.length).length;
     const total = rows.filter(eligible).length;
     const count = [...counts.values()].reduce((sum, value) => sum + value, 0);
-    el('summary').textContent = !rows.length ? tr('没有启用的主字幕') : n
-      ? tr('{0} 条字幕 · {1} 处待查看', n, count) : tr('暂未发现问题');
-    el('count').textContent = tr('本机检查 · 主轨 {0} 条，跳过已禁用字幕', rows.length);
+    el('summary').textContent = !rows.length ? MAWE_I18N.t('ui.ai.scan.none') : n
+      ? MAWE_I18N.t('ui.ai.scan.summary', n, count) : MAWE_I18N.t('ui.ai.scan.ok');
+    el('count').textContent = MAWE_I18N.t('ui.ai.scan.count', rows.length);
     const filters = el('filters');
     filters.replaceChildren();
     if (!counts.has(filter)) filter = '';
     for (const key of n ? ['', ...counts.keys()] : []) {
-      const chip = node('button', key ? tr(key) : tr('全部'));
+      const chip = node('button', key ? tr(key) : MAWE_I18N.t('ui.all'));
       if (key) chip.append(node('b', String(counts.get(key))));
       chip.setAttribute('aria-pressed', String(filter === key));
       chip.onclick = () => {
@@ -131,9 +131,9 @@ export function wireFullCheck(close, modelKey) {
     el('mark').hidden = !n;
     for (const key of ['clean', 'review', 'rescan', 'filler', 'gap', 'mark']) el(key).toggleAttribute('disabled', Boolean(running));
     el('progress').textContent = answers.size || running
-      ? tr('AI 已校对 {0} / {1} 条', answers.size, total) : tr('错字与专名');
-    el('run').textContent = tr(running ? '停止校对' : answers.size === total && total
-      ? '重新校对' : answers.size ? '继续校对' : 'AI 全文校对');
+      ? MAWE_I18N.t('ui.ai.scan.progress', answers.size, total) : MAWE_I18N.t('ui.ai.scan.names');
+    el('run').textContent = (running ? MAWE_I18N.t('ui.ai.scan.stop') : answers.size === total && total
+      ? MAWE_I18N.t('ui.ai.scan.again') : answers.size ? MAWE_I18N.t('ui.ai.scan.resume') : MAWE_I18N.t('ui.ai.scan.run'));
     el('spoken').toggleAttribute('disabled', Boolean(running));
     el('run').toggleAttribute('disabled', !total);
   }
@@ -146,11 +146,11 @@ export function wireFullCheck(close, modelKey) {
   function busy(errorId = 'mc-error') {
     const output = document.getElementById(errorId);
     if (MaweAiTasks.active) {
-      output.textContent = tr('已有 AI 任务进行中，请等它完成或取消后再试');
+      output.textContent = MAWE_I18N.t('ui.an.ai.task.is.already.running.wait.for.it');
       return true;
     }
     if (!MaweAiPreview.hasPending() && !hasAiReview()) return false;
-    output.textContent = tr('请先处理或丢弃已有的 AI 建议');
+    output.textContent = MAWE_I18N.t('ui.ai.lab.draft.pending.hint');
     return true;
   }
   async function preview(key) {
@@ -160,7 +160,7 @@ export function wireFullCheck(close, modelKey) {
     const segments = track().segments;
     if (!chosen.length || chosen.some(row => !matches(row, segments[row.index]))) {
       refresh();
-      el('error').textContent = tr('字幕已变化，检查结果已刷新。');
+      el('error').textContent = MAWE_I18N.t('ui.ai.scan.refresh');
       return;
     }
     const checkedTexts = Object.fromEntries(chosen.map(row => [row.id, row[key]]));
@@ -179,7 +179,7 @@ export function wireFullCheck(close, modelKey) {
       if (gap ? !row.cut : !row.issues.some(([key]) => !filter || key === filter)) continue;
       if (!matches(row, main.segments[row.index])) {
         refresh();
-        el('error').textContent = tr('字幕已变化，检查结果已刷新。');
+        el('error').textContent = MAWE_I18N.t('ui.ai.scan.refresh');
         return;
       }
       const name = tr(filter || row.issues[0][0]);
@@ -190,11 +190,11 @@ export function wireFullCheck(close, modelKey) {
       operations.push({ id: 'check-' + row.index, target, ...(gap
         ? { action: 'add_gap', text: row.cut } : { action: 'add_marker', name }) });
     }
-    if (!operations.length) { el('error').textContent = tr('没有可新增的标记'); return; }
+    if (!operations.length) { el('error').textContent = MAWE_I18N.t('ui.ai.scan.noMark'); return; }
     const context = MaweAiTextTasks.captureTaskContext();
     const batchId = crypto.randomUUID();
     const receipt = submitAiBatch({
-      batchId, source: 'internal', operations, review: true, label: tr(gap ? '连同声音移除' : '批量标记'),
+      batchId, source: 'internal', operations, review: true, label: (gap ? MAWE_I18N.t('ui.ai.scan.cut') : MAWE_I18N.t('ui.ai.scan.mark')),
       scope: { taskId: batchId, snapshotId: crypto.randomUUID(), trigger: 'direct', targets: operations.map(op => op.target) },
       current: () => MaweAiTextTasks.taskContextCurrent(context),
       capture: ref => captures.get(ref.segment_id),
@@ -205,7 +205,7 @@ export function wireFullCheck(close, modelKey) {
       done: () => {},
     });
     if (receipt.status === 'pending') close();
-    else el('error').textContent = tr('请结束当前编辑后重试。');
+    else el('error').textContent = MAWE_I18N.t('ui.ai.scan.busy');
   }
 
   function stop() {
@@ -217,7 +217,7 @@ export function wireFullCheck(close, modelKey) {
     if (running) { stop(); refresh(); return; }
     if (busy() || !MaweAiSettings.aiEnabled()) return;
     const selected = MaweAiSettings.selectedProvider();
-    if (!selected?.model) { el('error').textContent = tr('请检查 AI 设置'); return; }
+    if (!selected?.model) { el('error').textContent = MAWE_I18N.t('ui.ai.lab.check.settings'); return; }
     refresh();
     const active = rows.filter(eligible);
     if (!active.length) return;
@@ -232,29 +232,29 @@ export function wireFullCheck(close, modelKey) {
     try {
       for (const batch of batches) {
         if (running !== job) return;
-        if (!available()) throw new Error(tr('工程或模型已变化，已停止校对。'));
+        if (!available()) throw new Error(MAWE_I18N.t('ui.ai.scan.changed'));
         const segments = track().segments;
-        if (!batch.every(row => matches(row, segments[row.index]))) throw new Error(tr('字幕已变化，检查结果已刷新。'));
+        if (!batch.every(row => matches(row, segments[row.index]))) throw new Error(MAWE_I18N.t('ui.ai.scan.refresh'));
         // Temporary IDs keep project identifiers and paths out of the request.
         const cues = batch.map((row, index) => ({ id: 'q' + index, text: row.text }));
         const task = MaweAiTasks.begin('ai-proofread', { cues, lang: MaweAiTextTasks.detectTaskLang(cues) },
-          tr('全盘检查'), {
+          MAWE_I18N.t('ui.ai.scan.title'), {
             includeContext: false,
             batchProgress: batch.length < active.length ? { completed: answers.size, total: active.length } : null,
           });
         job.active = MaweAiTasks.active;
         const result = await task;
         if (running !== job) return;
-        if (!available()) throw new Error(tr('工程或模型已变化，已停止校对。'));
+        if (!available()) throw new Error(MAWE_I18N.t('ui.ai.scan.changed'));
         batch.forEach((row, index) => {
           const after = result.texts?.[cues[index].id];
           if (typeof after === 'string' && after.trim() && after.length <= 4000) {
             answers.set(row.id, { original: row, after });
           }
         });
-        el('progress').textContent = tr('AI 已校对 {0} / {1} 条', answers.size, active.length);
+        el('progress').textContent = MAWE_I18N.t('ui.ai.scan.progress', answers.size, active.length);
       }
-      if (answers.size < active.length) el('error').textContent = tr('部分字幕未收到有效结果，可继续校对。');
+      if (answers.size < active.length) el('error').textContent = MAWE_I18N.t('ui.ai.scan.partial');
     } catch (error) {
       if (running === job) el('error').textContent = error.message;
     } finally {
@@ -263,7 +263,7 @@ export function wireFullCheck(close, modelKey) {
         scan();
         if (answers.size === active.length && answers.size) filter = proof;
         render();
-        if (document.getElementById('moy-dialog').hidden || document.getElementById('moy-check').hidden) MaweHint.flashHint(tr('全盘检查已结束，打开小墨查看。'));
+        if (document.getElementById('moy-dialog').hidden || document.getElementById('moy-check').hidden) MaweHint.flashHint(MAWE_I18N.t('ui.ai.scan.done'));
       }
     }
   }

@@ -783,29 +783,14 @@ test('processing columns scroll independently and group replacement and MASS con
   await expect(page.locator('#text-process-confirm')).toBeDisabled();
 });
 
-test('empty custom steps prefill one replace step without fighting the user', async ({ page }) => {
+test('empty custom steps prefill one replace step without fighting the user', async ({ page }, testInfo) => {
   await seed(page);
   await openTextProcess(page);
-  // 打开弹窗：空步骤预填一步「替换文本」，并显示常驻 hint。
+  // 打开弹窗：空步骤预填一步「替换文本」。
   await expect(page.locator('#text-preset-rules > li')).toHaveCount(1);
   await expect(page.locator('#text-preset-rules > li').first()).toContainText('替换文本');
-  const hint = page.locator('.text-process-steps-hint');
-  await expect(hint).toBeVisible();
-  await expect(hint).toHaveCSS('font-size', '13px');
-  const { color, amber, gap } = await hint.evaluate(node => {
-    const sample = document.createElement('span');
-    sample.style.color = 'var(--amber-hover)';
-    node.append(sample);
-    const styles = {
-      color: getComputedStyle(node).color, amber: getComputedStyle(sample).color,
-      gap: node.getBoundingClientRect().top - node.previousElementSibling.getBoundingClientRect().bottom,
-    };
-    sample.remove();
-    return styles;
-  });
-  expect(color).toBe(amber);
-  expect(gap).toBeGreaterThanOrEqual(8);
-  expect(gap).toBeLessThan(24);
+  await expect(page.locator('.text-process-steps-hint')).toHaveCount(0);
+  await page.locator('.text-process-modal').screenshot({ path: testInfo.outputPath('processing-steps.png') });
   // 删除预填步骤后不强制回填。
   await removeTextProcessPrefill(page);
   await expect(page.locator('#text-preset-rules > li')).toHaveCount(0);

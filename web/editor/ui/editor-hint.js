@@ -110,7 +110,7 @@ export function initMaweHint() {
     if (saved) return saved;
     const lane = document.createElement('div');
     lane.className = 'hint-transient';
-    lane.setAttribute('aria-label', '临时通知');
+    lane.setAttribute('aria-label', MAWE_I18N.t('ui.temporary.notifications'));
     lane.setAttribute('role', 'region');
     const state = { hovering: false, focused: false };
     transientStates.set(lane, state);
@@ -264,7 +264,7 @@ export function initMaweHint() {
       const undo = document.createElement('button');
       undo.type = 'button';
       undo.className = 'hint-undo';
-      undo.textContent = MAWE_I18N?.translateText?.('撤销') || '撤销';
+      undo.textContent = MAWE_I18N.t('ui.undo.2');
       undoAction.subscribe(() => { undo.disabled = true; });
       hintUndoActions.set(card, undoAction);
       undo.addEventListener('click', () => {
@@ -282,7 +282,7 @@ export function initMaweHint() {
       close.type = 'button';
       close.className = 'hint-close';
       close.textContent = '×';
-      close.setAttribute('aria-label', MAWE_I18N?.translateText?.('关闭') || '关闭');
+      close.setAttribute('aria-label', MAWE_I18N.t('ui.close'));
       close.addEventListener('click', () => dismissHintCard(card));
       card.appendChild(close);
     }

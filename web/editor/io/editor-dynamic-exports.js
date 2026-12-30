@@ -121,7 +121,7 @@ export function initMaweDynamicExports() {
           document.getElementById('fcp7-export-resolution'), document.getElementById('fcp7-export-custom-width'),
             document.getElementById('fcp7-export-custom-height'), 8192, 1);
         if (size.width * size.height > 33554432) {
-          throw new Error(MaweProjectSave.translatedEditorText('图片尺寸不能超过 33554432 像素'));
+          throw new Error(MAWE_I18N.t('ui.image.size.cannot.exceed.33554432.pixels'));
         }
         const stop = document.getElementById('fcp7-export-stop');
         const controller = new AbortController();
@@ -158,7 +158,7 @@ export function initMaweDynamicExports() {
           showStatus('');
           const success = document.createElement('span');
           success.className = 'fcp7-export-success';
-          success.textContent = MaweProjectSave.translatedEditorText('已保存 {count} 张字幕图片与对应工程 XML 文件')
+          success.textContent = MAWE_I18N.t('ui.saved.count.subtitle.images.and.the.corresponding.xml.project')
             .replace('{count}', String(result.imageCount));
           const folder = document.createElement('button');
           folder.type = 'button';
@@ -171,14 +171,14 @@ export function initMaweDynamicExports() {
               const payload = await response.json();
               if (!response.ok || payload.ok === false) throw new Error(payload.error || '无法打开导出文件夹');
             } catch (error) {
-              MaweHint.flashHint(`${MaweProjectSave.translatedEditorText('无法打开导出文件夹')}：${error.message}`, 'warning', { error });
+              MaweHint.flashHint(`${MAWE_I18N.t('ui.could.not.open.the.export.folder')}：${error.message}`, 'warning', { error });
             }
           });
           status.append(success, document.createElement('br'),
-            document.createTextNode(MaweProjectSave.translatedEditorText('点击打开导出文件夹：')), folder);
+            document.createTextNode(MAWE_I18N.t('ui.click.to.open.the.export.folder')), folder);
           if (result.fontNotices?.length) status.append(document.createTextNode('\n' + result.fontNotices
             .map(message => MaweProjectSave.translatedEditorText(message)).join('\n')));
-          MaweHint.flashHint(MaweProjectSave.translatedEditorText('图片字幕 XML 已保存'), 'success');
+          MaweHint.flashHint(MAWE_I18N.t('ui.image.subtitle.xml.saved'), 'success');
         } catch (error) {
           showStatus(error?.name === 'AbortError' ? '图片字幕导出已停止' : `图片字幕导出失败：${error.message}`);
           if (error?.name === 'AbortError') return;
@@ -210,7 +210,7 @@ export function initMaweDynamicExports() {
       const [message, type] = messages[result.status] || messages.failed;
       MaweHint.flashHint(MaweProjectSave.translatedEditorText(message), type);
     } catch (error) {
-      MaweHint.flashHint(`${MaweProjectSave.translatedEditorText('FCP 7 XML 导出失败')}：${error.message}`, 'warning', { error });
+      MaweHint.flashHint(`${MAWE_I18N.t('ui.fcp.7.xml.export.failed')}：${error.message}`, 'warning', { error });
     } finally {
       MaweDom.fcp7ExportConfirm.disabled = false;
     }
@@ -221,13 +221,12 @@ export function initMaweDynamicExports() {
     const image = format !== 'native';
     document.getElementById('fcp7-export-png-options').hidden = !image;
     document.getElementById('fcp7-export-native-hint').hidden = image;
-    MaweDom.fcp7ExportConfirm.textContent = MaweProjectSave.translatedEditorText(image ? '导出 XML + 图片' : '导出 XML');
-    document.getElementById('fcp7-export-format-hint').textContent = MaweProjectSave.translatedEditorText(format === 'webp'
-      ? '动态部分输出序列帧，静止部分保持单张无损 WebP；字幕与 XML 保存在工程旁的新目录。源媒体使用引用，目标软件需支持 WebP，图片模式不包含贴图。'
-      : '动态部分输出序列帧，静止部分保持单张 PNG 图片；字幕与 XML 保存在工程旁的新目录。源媒体使用引用，图片模式不包含贴图。');
+    MaweDom.fcp7ExportConfirm.textContent = (image ? MAWE_I18N.t('ui.export.xml.images') : MAWE_I18N.t('ui.export.xml'));
+    document.getElementById('fcp7-export-format-hint').textContent = (format === 'webp'
+      ? MAWE_I18N.t('ui.animated.sections.use.image.frames.static.sections.hold.one.2')
+      : MAWE_I18N.t('ui.animated.sections.use.image.frames.static.sections.hold.one'));
     MaweDom.fcp7ExportNativeText.closest('label').style.display = image ? 'none' : '';
-    document.getElementById('fcp7-export-description').textContent = MaweProjectSave.translatedEditorText(
-      '导出 FCP 7 XML 工程文件，供 Premiere、Vegas 等剪辑软件使用。');
+    document.getElementById('fcp7-export-description').textContent = MAWE_I18N.t('ui.export.an.fcp.7.xml.project.for.premiere.vegas');
     MaweDom.fcp7ExportSubtitleTracks.disabled = !image && !MaweDom.fcp7ExportNativeText.checked;
   }
 
@@ -255,7 +254,7 @@ export function initMaweDynamicExports() {
     button.classList.toggle('sticker-disabled', disabled);
     button.setAttribute('aria-disabled', disabled ? 'true' : 'false');
     button.title = disabled
-      ? MaweProjectSave.translatedEditorText('服务器打包模式不可用：请以 server-editor 打开并绑定工程文件后再导出动态字幕')
+      ? MAWE_I18N.t('ui.server.packaging.is.unavailable.open.the.project.via.server')
       : button.dataset.originalTitle;
   }
 
@@ -310,18 +309,14 @@ export function initMaweDynamicExports() {
       if (!Array.isArray(sourceSegments) || !sourceSegments.some((segment) => (
         !segment?.disabled && String(segment?.text || '').trim()
       ))) {
-        throw new Error(MaweProjectSave.translatedEditorText(
-          extension ? '当前副字幕轨没有可导出的字幕' : '当前主轨没有可导出的字幕',
-        ));
+        throw new Error((extension ? MAWE_I18N.t('ui.the.current.secondary.subtitle.track.has.no.exportable.subtitles') : MAWE_I18N.t('ui.the.main.subtitle.track.has.no.exportable.subtitles')));
       }
       const gapRemoved = MaweGapRemoveUi?.usesGapExport?.() === true;
       const exportData = MaweExportSrt.buildDynamicCaptionExportData(sourceSegments, gapRemoved);
       if (!exportData) return;
       const { segments, durationMs } = exportData;
       if (!segments.some((segment) => !segment?.disabled && String(segment?.text || '').trim())) {
-        throw new Error(MaweProjectSave.translatedEditorText(
-          extension ? '当前副字幕轨没有可导出的字幕' : '当前主轨没有可导出的字幕',
-        ));
+        throw new Error((extension ? MAWE_I18N.t('ui.the.current.secondary.subtitle.track.has.no.exportable.subtitles') : MAWE_I18N.t('ui.the.main.subtitle.track.has.no.exportable.subtitles')));
       }
       const size = lottieExportCanvasSize();
       const appearance = extension ? MaweAppearance.getExtensionSubtitleAppearance() : MaweAppearance.getSubtitleAppearance();
@@ -333,7 +328,7 @@ export function initMaweDynamicExports() {
         height: size.height,
         subtitle: { ...MaweAppearance.getPreviewGeometry(), ...appearance },
       });
-      MaweHint.flashHint(MaweProjectSave.translatedEditorText('正在生成动态字幕 .lottie…'));
+      MaweHint.flashHint(MAWE_I18N.t('ui.generating.dynamic.caption.lottie'));
       const response = await MaweHost.server.fetch(MaweBoot.SERVER_CONFIG.lottieExportUrl, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -353,9 +348,9 @@ export function initMaweDynamicExports() {
         'application/zip+dotlottie',
         { desc: 'Lottie 动态字幕', types: { 'application/zip+dotlottie': ['.lottie'] } },
       );
-      if (saved) MaweHint.flashHint(MaweProjectSave.translatedEditorText('动态字幕 .lottie 已生成'), 'success');
+      if (saved) MaweHint.flashHint(MAWE_I18N.t('ui.dynamic.caption.lottie.generated'), 'success');
     } catch (error) {
-      MaweHint.flashHint(`${MaweProjectSave.translatedEditorText('动态字幕 .lottie 导出失败')}：${error.message || error}`, 'warning', { error });
+      MaweHint.flashHint(`${MAWE_I18N.t('ui.dynamic.caption.lottie.export.failed')}：${error.message || error}`, 'warning', { error });
     } finally {
       MaweDom.lottieExportConfirm.disabled = false;
     }
@@ -377,7 +372,7 @@ export function initMaweDynamicExports() {
     button.classList.toggle('sticker-disabled', disabled);
     button.setAttribute('aria-disabled', disabled ? 'true' : 'false');
     button.title = disabled
-      ? MaweProjectSave.translatedEditorText('服务器打包模式不可用：请以 server-editor 打开并绑定工程文件后再导出动态字幕')
+      ? MAWE_I18N.t('ui.server.packaging.is.unavailable.open.the.project.via.server')
       : button.dataset.originalTitle;
   }
 
@@ -432,18 +427,14 @@ export function initMaweDynamicExports() {
       if (!Array.isArray(sourceSegments) || !sourceSegments.some((segment) => (
         !segment?.disabled && String(segment?.text || '').trim()
       ))) {
-        throw new Error(MaweProjectSave.translatedEditorText(
-          extension ? '当前副字幕轨没有可导出的字幕' : '当前主轨没有可导出的字幕',
-        ));
+        throw new Error((extension ? MAWE_I18N.t('ui.the.current.secondary.subtitle.track.has.no.exportable.subtitles') : MAWE_I18N.t('ui.the.main.subtitle.track.has.no.exportable.subtitles')));
       }
       const gapRemoved = MaweGapRemoveUi?.usesGapExport?.() === true;
       const exportData = MaweExportSrt.buildDynamicCaptionExportData(sourceSegments, gapRemoved);
       if (!exportData) return;
       const { segments, durationMs } = exportData;
       if (!segments.some((segment) => !segment?.disabled && String(segment?.text || '').trim())) {
-        throw new Error(MaweProjectSave.translatedEditorText(
-          extension ? '当前副字幕轨没有可导出的字幕' : '当前主轨没有可导出的字幕',
-        ));
+        throw new Error((extension ? MAWE_I18N.t('ui.the.current.secondary.subtitle.track.has.no.exportable.subtitles') : MAWE_I18N.t('ui.the.main.subtitle.track.has.no.exportable.subtitles')));
       }
       const size = ografExportCanvasSize();
       const appearance = extension ? MaweAppearance.getExtensionSubtitleAppearance() : MaweAppearance.getSubtitleAppearance();
@@ -454,7 +445,7 @@ export function initMaweDynamicExports() {
         height: size.height,
         subtitle: { ...MaweAppearance.getPreviewGeometry(), ...appearance },
       });
-      MaweHint.flashHint(MaweProjectSave.translatedEditorText('正在生成动态字幕 .ograf.zip…'));
+      MaweHint.flashHint(MAWE_I18N.t('ui.generating.dynamic.caption.ograf.zip'));
       const response = await MaweHost.server.fetch(MaweBoot.SERVER_CONFIG.ografExportUrl, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -474,9 +465,9 @@ export function initMaweDynamicExports() {
         'application/zip',
         { desc: 'OGraf 动态字幕', types: { 'application/zip': ['.zip'] } },
       );
-      if (saved) MaweHint.flashHint(MaweProjectSave.translatedEditorText('动态字幕 .ograf.zip 已生成；请先解压'), 'success');
+      if (saved) MaweHint.flashHint(MAWE_I18N.t('ui.dynamic.caption.ograf.zip.generated.extract.it.first'), 'success');
     } catch (error) {
-      MaweHint.flashHint(`${MaweProjectSave.translatedEditorText('动态字幕 .ograf.zip 导出失败')}：${error.message || error}`, 'warning', { error });
+      MaweHint.flashHint(`${MAWE_I18N.t('ui.dynamic.caption.ograf.zip.export.failed')}：${error.message || error}`, 'warning', { error });
     } finally {
       MaweDom.ografExportConfirm.disabled = false;
     }

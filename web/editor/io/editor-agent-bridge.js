@@ -38,10 +38,6 @@ export function initEditorAgentBridge(MaweCommandPalette) {
     const panel = document.getElementById(id);
     if (panel) settingsObserver.observe(panel, { attributes: true, attributeFilter: ['hidden', 'aria-hidden', 'class'] });
   }
-  function translateAgentUi() {
-    document.querySelectorAll('[data-agent-en]').forEach(node => { const el = /** @type {HTMLElement} */ (node); el.textContent = bilingual(el.dataset.agentZh, el.dataset.agentEn); });
-  }
-  translateAgentUi();
 
   const dialog = /** @type {HTMLDialogElement} */ (document.getElementById('agent-bridge-dialog'));
   const form = /** @type {HTMLFormElement} */ (document.getElementById('agent-bridge-form'));
@@ -136,13 +132,13 @@ export function initEditorAgentBridge(MaweCommandPalette) {
   function countdown() {
     const timer = document.getElementById('agent-bridge-timer');
     const seconds = connection && !connection.invalid ? Math.max(0, Math.ceil((connection.deadline - Date.now()) / 1000)) : 0;
-    timer.textContent = seconds ? MAWE_I18N.translateText('授权剩余') + ' ' + Math.floor(seconds / 60) + ':'
+    timer.textContent = seconds ? MAWE_I18N.t('ui.ai.lab.grant.time') + ' ' + Math.floor(seconds / 60) + ':'
       + String(seconds % 60).padStart(2, '0') : '';
   }
   function renderGrant() {
     countdown();
     const summary = document.getElementById('agent-bridge-grant-summary');
-    if (connection?.invalid) { summary.textContent = MAWE_I18N.translateText('原授权字幕已失效，请重新配对。'); return; }
+    if (connection?.invalid) { summary.textContent = MAWE_I18N.t('ui.the.originally.authorized.subtitles.are.no.longer.available.pair.again'); return; }
     if (!grantDetails) { summary.textContent = ''; return; }
     const names = grantDetails.permissions.map(value => form.querySelector(`input[value="${value}"]`)?.parentElement?.textContent.trim() || value);
     summary.textContent = `${bilingual('已授权范围', 'Authorized scope')}: ${grantDetails.scope === 'selection' ? bilingual('授权时固定的选区', 'Selection fixed at authorization') + ' (' + grantDetails.count + ')' : bilingual('授权轨道的全部字幕', 'All subtitles in authorized tracks')} · ${grantDetails.includeSecondary ? bilingual('包含指定双语轨', 'Bilingual track allowed') : bilingual('不含双语轨', 'No bilingual track')} · ${bilingual('权限', 'Permissions')} ${names.length}: ${names.join('、') || bilingual('只读', 'Read only')}`;
@@ -264,8 +260,8 @@ export function initEditorAgentBridge(MaweCommandPalette) {
     mcpForm.classList.toggle('is-linked', state === 'linked');
     const client = document.getElementById('agent-bridge-client');
     client.textContent = state === 'linked' && !connection.invalid
-      ? (connection.clientName ? MAWE_I18N.translateText('MCP 客户端（自报）') + ' · ' + connection.clientName
-        : MAWE_I18N.translateText('MCP 客户端未提供名称')) : '';
+      ? (connection.clientName ? MAWE_I18N.t('ui.ai.lab.grant.client') + ' · ' + connection.clientName
+        : MAWE_I18N.t('ui.ai.lab.grant.unknown')) : '';
     mcpStatus.textContent = state && !connection.invalid ? MAWE_I18N.translateText(mcpMessages[state]) : '';
   }
   mcpForm.addEventListener('submit', async event => {
@@ -398,7 +394,7 @@ export function initEditorAgentBridge(MaweCommandPalette) {
   MaweState.observeProjectLoad(() => { pause(); clearAiRecords(); records.replaceChildren(); });
   window.addEventListener('pagehide', () => { active = false; pause(); });
   window.addEventListener('pageshow', () => { active = true; });
-  document.addEventListener('mawe:languagechange', () => { translateAgentUi(); showStatus(); renderTask(); renderGrant(); renderMcp(); });
+  document.addEventListener('mawe:languagechange', () => { showStatus(); renderTask(); renderGrant(); renderMcp(); });
   dialog.addEventListener('close', () => {
     if (!grantDetails) resetForm();
     mcpCode.value = '';

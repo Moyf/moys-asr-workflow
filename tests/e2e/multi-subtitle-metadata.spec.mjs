@@ -84,7 +84,7 @@ async function expectMixedMergeRejected(page) {
     selection: MaweHistory.snapshotEditorSelection() }));
   const before = await state();
   await page.keyboard.press('c');
-  await expect(page.locator('.hint-card').last()).toContainText('不同说话人的字幕不能合并，请先统一归属');
+  await expect(page.locator('.hint-card').last()).toContainText('请先统一说话人归属再合并字幕');
   expect(await state()).toEqual(before);
 }
 

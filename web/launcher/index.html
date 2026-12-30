@@ -240,7 +240,7 @@
           <button id="pickMedia" class="ghost" type="button" data-i18n="choose">选择</button>
         </div>
         <p id="mediaPathError" class="field-error"></p>
-        <p id="mediaPathFlvHint" class="hint warn hidden" data-i18n="flv_media_hint" aria-live="polite">flv 无法预览，将会自动转换成 mp4 格式</p>
+        <p id="mediaPathFlvHint" class="hint warn hidden" data-i18n="flv_media_hint" aria-live="polite">FLV 文件无法预览，将自动转为 MP4 格式。</p>
       </div>
       <div id="audioTrackField" class="field audio-track-field hidden">
         <label for="audioTrack" data-i18n="audio_track">音轨</label>
@@ -550,7 +550,7 @@
       <h2 id="logTitle"><svg class="keycap" aria-hidden="true"><use href="#keycap-4"></use></svg><span data-i18n="logs">日志</span></h2>
       <div id="progress" class="progress hidden" aria-hidden="true"><span></span></div>
       <pre id="log" class="log" role="log" tabindex="0" aria-labelledby="logTitle"></pre>
-      <p class="log-empty hint" data-i18n="workflow_log_empty">暂无日志，任务开始后将在这里显示进度。</p>
+      <p class="log-empty hint" data-i18n="workflow_log_empty">任务开始后将显示日志输出。</p>
       <div class="log-toolbar">
         <button id="jumpToLatestLog" class="inline-link hidden" type="button" data-i18n="workflow_log_latest">回到最新</button>
         <button id="openLogFolder" class="inline-link" type="button" data-i18n="open_log_folder">打开日志文件夹</button>
@@ -725,7 +725,7 @@
       <button id="projectStopServer" class="ghost small hidden" type="button" data-i18n="server_stop">停止服务器</button>
       <button id="projectOpenEditor" class="ghost hidden" type="button"><svg class="i" aria-hidden="true"><use href="#i-external"></use></svg><span data-i18n="project_open_window">打开 MAWE</span></button>
     </section>
-    <p id="projectWebviewStatus" class="hint hidden" role="status" data-i18n="webview_editor_requested">如需从启动器打开另一个工程，请先关闭当前编辑器窗口。</p>
+    <p id="projectWebviewStatus" class="hint hidden" role="status" data-i18n="webview_editor_requested">从启动器打开其他工程前，请关闭当前编辑器窗口。</p>
     <section class="card recent-projects-card" aria-labelledby="recentProjectsTitle">
       <div class="recent-projects-heading">
         <h2 id="recentProjectsTitle" data-i18n="redesign_recent_projects">最近工程</h2>
@@ -782,7 +782,7 @@
             <button id="pickServerMedia" class="ghost" type="button" data-i18n="choose">选择</button>
           </div>
           <p id="serverMediaHint" class="hint warn" data-i18n="server_media_missing">未找到原片或无法确认文件内容，请手动选择原始媒体。</p>
-          <p id="serverMediaFlvHint" class="hint warn hidden" data-i18n="flv_media_hint" aria-live="polite">flv 无法预览，将会自动转换成 mp4 格式</p>
+          <p id="serverMediaFlvHint" class="hint warn hidden" data-i18n="flv_media_hint" aria-live="polite">FLV 文件无法预览，将自动转为 MP4 格式。</p>
           <div id="serverRememberOptions" hidden>
             <label class="check-field" style="margin-top: 8px" for="serverRememberMedia">
               <input id="serverRememberMedia" type="checkbox">
@@ -1198,7 +1198,7 @@
           </div>
           <pre id="toolboxMediaLogText"></pre>
         </div>
-        <p class="toolbox-notice" data-i18n="toolbox_burn_notice">如需强调、逐字动画等完整效果，请先在编辑器导出 ASS 再烧录。</p>
+        <p class="toolbox-notice" data-i18n="toolbox_burn_notice">要保留强调、逐字动画等完整效果，请直接在编辑器中启用 ASS 字幕模式后烧录。</p>
       </section>
 
       <section id="toolboxExtractAudioPanel" class="toolbox-panel hidden toolbox-utility-panel" role="tabpanel" aria-labelledby="toolboxExtractAudioTab">
@@ -1430,7 +1430,7 @@
           <svg class="i" aria-hidden="true"><use href="#i-gear"></use></svg><span data-i18n="auto_configure">配置</span>
         </button>
       </div>
-      <p id="toolboxLlmHint" class="hint toolbox-panel-hint" data-i18n="toolbox_llm_hint">调用大语言模型，对字幕进行翻译、校对等操作，支持自定义提示词。</p>
+      <p id="toolboxLlmHint" class="hint toolbox-panel-hint" data-i18n="toolbox_llm_hint">用大语言模型翻译、校对字幕等，支持自定义提示词。</p>
       <div class="adv-group">
         <div class="toolbox-grid hidden">
           <div class="field">

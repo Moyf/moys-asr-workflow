@@ -394,7 +394,7 @@ export function showAiReview({ batchId, label, source, rows, refresh, apply, can
       renderManuscript(list, rows, view, {
         available: row => !row.readOnly && available(row), edit: editDraft, seek: seekCue,
         hint: row => row.trackRole && ['invalid_value', 'unchanged'].includes(row.reason)
-          ? MAWE_I18N.translateText('修正后请点“重新检查”，再选用这句。') : '',
+          ? MAWE_I18N.t('ui.ai.review.recheck') : '',
         select(row, checked) { editVersion++; row.checked = checked; sync(); },
         reason(row) {
           const status = row.status === 'ok' ? '' : t(...statusNames[row.status]);

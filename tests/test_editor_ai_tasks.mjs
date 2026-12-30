@@ -334,7 +334,7 @@ test('已有 AI 任务时智能合并在写工程前退出', async () => {
     assert.deepEqual(segments.map(segment => segment.text), ['Hello', 'world']);
     assert.equal(state.beginCalls.length, 0);
     assert.equal(win.MaweAiTasks.active, active);
-    assert.ok(state.hints.some(({ message }) => message.includes('已有 AI 任务进行中')));
+    assert.ok(state.hints.some(({ message }) => message.includes('已有 AI 任务运行中')));
   }
 });
 

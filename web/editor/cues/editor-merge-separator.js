@@ -1,3 +1,4 @@
+import { MAWE_I18N } from '../../shared/editor-i18n.js';
 import { MaweBoot } from '../boot/editor-boot.js';
 import { MaweHistory } from '../state/editor-history.js';
 import { MaweCommands } from '../state/editor-commands.js';
@@ -41,6 +42,6 @@ export function showMergeSeparatorNotice(record, correction, track, merged, trac
   };
   const undoAction = MaweHistory.createMergeSeparatorUndo(record, apply);
   if (undoAction) {
-    MaweHint.flashHint(/^ +$/.test(correction.separator) ? '已添加中间空格' : '已添加中间字符', 'info', { undoAction });
+    MaweHint.flashHint(/^ +$/.test(correction.separator) ? MAWE_I18N.t('ui.merge.space.added') : MAWE_I18N.t('ui.merge.character.added'), 'info', { undoAction });
   }
 }

@@ -1,3 +1,4 @@
+import { MAWE_I18N } from '../../shared/editor-i18n.js';
 import { MaweShortcuts } from '../cues/editor-shortcuts.js';
 import { getConfiguredEnterAction } from '../cues/editor-cue-events.js';
 import { cueEditCaretEdges, cueEditEnterAction, cueEditMergeDirection, handleCueFormatShortcut } from '../cues/editor-cue-edit-keys.js';
@@ -64,7 +65,7 @@ document.addEventListener('keydown', (event) => {
   }
   const offset = MaweInlineEdit.caretOffsetInText(state.textEl);
   if (!Number.isFinite(offset) || !track?.segments?.[extension.index]) {
-    MaweHint.flashHint('无法定位副字幕的文字光标', 'warning');
+    MaweHint.flashHint(MAWE_I18N.t('ui.could.not.locate.the.text.cursor.in.the.secondary'), 'warning');
     return;
   }
   finishEdit(true);

@@ -16,7 +16,7 @@ const baseUtils = loaded.window.AsrEditorUtils;
 const plain = value => JSON.parse(JSON.stringify(value));
 const cue = (id, speaker, start = 0, end = start + 1000) => ({ id, start, end, text: id,
   ...(speaker === undefined ? {} : { speaker }), items: [{ text: id, start, end }], vendor: { keep: id } });
-const conflict = '不同说话人的字幕不能合并，请先统一归属';
+const conflict = '请先统一说话人归属再合并字幕';
 const speakerSync = '副字幕说话人已按主字幕统一';
 
 function fixture({ main = [], secondary = [], overlay = [], bindings = [], language = 'zh' } = {}) {
@@ -52,9 +52,8 @@ function fixture({ main = [], secondary = [], overlay = [], bindings = [], langu
     MaweHint: { flashHint(text) { effects.hints.push(text); } },
   };
   context.window = context;
+  context.navigator = { language };
   vm.runInNewContext(initModuleSource('shared/editor-i18n.js'), exposeWindowGlobals(context));
-  const translateText = context.MAWE_I18N.translateText;
-  context.MAWE_I18N.translateText = text => translateText(text, language);
   vm.createContext(exposeWindowGlobals(context));
   vm.runInContext(plainModuleSource('editor/ui/editor-forge.js'), context);
   vm.runInContext(initModuleSource('editor/cues/editor-segment-ops.js'), context);
@@ -171,7 +170,7 @@ for (const overlap of [499, 500]) {
 test('independent secondary speaker conflict uses the existing English translation mechanism', () => {
   const f = fixture({ language: 'en', secondary: [cue('s0', 'a'), cue('s1', 'b', 1000)] });
   rejectsWithoutChanges(f, () => f.api.mergeExtensionSegments([0, 1]),
-    'Subtitles with different speakers cannot be merged; assign them to the same speaker first.');
+    'Assign the subtitles to the same speaker before merging.');
 });
 
 test('independent secondary merge refuses a mixed assigned/unassigned selection', () => {

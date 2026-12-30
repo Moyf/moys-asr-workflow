@@ -1,3 +1,4 @@
+import { MAWE_I18N } from '../../shared/editor-i18n.js';
 import { editorDialogs } from '../../shared/editor-dialogs.js';
 import { MaweBoot } from '../boot/editor-boot.js';
 import { MaweCommands } from '../state/editor-commands.js';
@@ -41,7 +42,7 @@ export function closeStickerModal(modal) {
 
 export function openStickerPicker(idxs, isMulti, { overlay = false } = {}) {
   if (!MaweBoot.STICKERS.length) {
-    MaweHint.flashHint('没有可用的表情包，请先用🦊按钮配置表情包文件夹', 'invalid');
+    MaweHint.flashHint(MAWE_I18N.t('ui.no.stickers.are.available.use.the.button.to.configure'), 'invalid');
     return;
   }
   stickerTargetMode = isMulti ? 'multi' : 'single';
@@ -100,7 +101,7 @@ export function assignSticker(sticker) {
       }
     }
     if (!hadStickers && !MaweSettings.EDITOR_SETTINGS.cueListShowSticker && !MaweSettings.EDITOR_SETTINGS.cueEditorShowSticker
-        && editorDialogs.confirm('Oi！检测到你添加了表情包，是否需要帮你打开「设置」中的字幕列表/编辑区的表情包显示开关？   ヾ(´･ω･｀)ﾉ')) {
+        && editorDialogs.confirm(MAWE_I18N.t('ui.oi.you.added.a.sticker.would.you.like.to'))) {
       MaweSettings.updateEditorSettings({ cueListShowSticker: true, cueEditorShowSticker: true });
       MaweDisplaySettings.applyCueListDisplaySettings();
       MaweDisplaySettings.applyCueEditorDisplaySettings();
@@ -159,7 +160,7 @@ export function expandStickerTime(idxs) {
   const sourceGroupId = sorted.map(i => AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments[i].sticker_group_id).find(Boolean);
   let sourceSticker = MaweBoot.DATA.subtitle_groups?.sticker.find(group => group.id === sourceGroupId)?.value || null;
   if (!sourceSticker) {
-    MaweHint.flashHint('选中范围内没有表情包', 'invalid');
+    MaweHint.flashHint(MAWE_I18N.t('ui.there.are.no.stickers.in.the.selected.range'), 'invalid');
     return;
   }
   return MaweCommands.run('延长表情包', (command) => {

@@ -173,7 +173,7 @@ test('opt-in opens the selected project in desktop mode instead of starting the 
   ]);
   const requestStatus = page.locator('#projectWebviewStatus');
   await expect(requestStatus).toBeVisible();
-  await expect(requestStatus).toHaveText('如需从启动器打开另一个工程，请先关闭当前编辑器窗口。');
+  await expect(requestStatus).toHaveText('从启动器打开其他工程前，请关闭当前编辑器窗口。');
   const spacing = await requestStatus.evaluate(status => ({
     above: status.getBoundingClientRect().top - status.previousElementSibling.getBoundingClientRect().bottom,
     below: status.nextElementSibling.getBoundingClientRect().top - status.getBoundingClientRect().bottom,
@@ -206,7 +206,7 @@ test('opt-in opens the selected project in desktop mode instead of starting the 
   });
   expect(gap).toBeGreaterThanOrEqual(8);
   await page.locator('footer.actions').screenshot({path:testInfo.outputPath('editor-button.png')});
-  await expect(page.locator('#status')).toContainText('请先关闭当前编辑器窗口');
+  await expect(page.locator('#status')).toContainText('请关闭当前编辑器窗口');
 });
 
 test('explicitly opening a blank WebView does not request the selected project or last project', async ({page}) => {

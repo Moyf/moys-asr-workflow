@@ -80,7 +80,7 @@ function preview(line, row, draft) {
   line.replaceChildren();
   if (work.retake) {
     line.append(gap.enabled ? node('del', 'timed-text-edit-diff-part remove', row.before) : row.before);
-    if (!gap.enabled) line.append(node('small', 'arl-tag', tr('仅标记复核')));
+    if (!gap.enabled) line.append(node('small', 'arl-tag', MAWE_I18N.t('ui.ai.waveform.flag')));
   } else if (work.marker) line.textContent = row.after;
   else if (work.removal && parts.length === 1 && parts[0].text === row.after) {
     const { prefix, quote } = work.removal;
@@ -93,7 +93,7 @@ function preview(line, row, draft) {
     formatted(value, part.text);
     line.append(value);
   });
-  if (gap?.enabled) line.append(node('small', 'arl-tag', tr('移除声音') + ' · ' + ((gap.end - gap.start) / 1000).toFixed(2) + ' s'));
+  if (gap?.enabled) line.append(node('small', 'arl-tag', MAWE_I18N.t('ui.ai.waveform.skip') + ' · ' + ((gap.end - gap.start) / 1000).toFixed(2) + ' s'));
 }
 
 function detail(row, line, view, change) {
@@ -103,16 +103,16 @@ function detail(row, line, view, change) {
   const { gap } = draft;
   const panel = node('div', 'arl-detail');
   const head = node('div', 'arl-tools'), note = node('span', 'arl-note');
-  const normal = row.local.retake ? tr('整句重录按字词范围移除。复听播放保留的下一遍，取消移除则仅标记复核。')
-    : parts.some(p => p.unmapped) ? tr('字词未能对齐，保留原时间，请复听。')
-    : row.local.reason || tr('点文字编辑，点时长复听。双击波形增删断点，Alt 拖动微调。');
+  const normal = row.local.retake ? MAWE_I18N.t('ui.ai.waveform.retake')
+    : parts.some(p => p.unmapped) ? MAWE_I18N.t('ui.ai.waveform.timing')
+    : row.local.reason || MAWE_I18N.t('ui.ai.waveform.tips');
   note.textContent = normal;
   head.append(note);
-  if (!gap) head.append(button('arl-link', tr('＋ 空隙'), () => {
+  if (!gap) head.append(button('arl-link', MAWE_I18N.t('ui.ai.waveform.add'), () => {
     const center = parts.length > 1 ? parts[0].end : Math.round((row.start + row.end) / 2);
     change({ ...draft, gap: { start: Math.max(row.start, center - 150), end: Math.min(row.end, center + 150), enabled: true } });
   }));
-  const reset = button('arl-link', tr('恢复 AI 建议'), () => change(initial));
+  const reset = button('arl-link', MAWE_I18N.t('ui.ai.waveform.reset'), () => change(initial));
   reset.hidden = draft === initial;
   head.append(reset);
   const chips = node('div', 'arl-chips');
@@ -123,21 +123,21 @@ function detail(row, line, view, change) {
       const chip = node('div', 'arl-chip');
       const duration = ((part.end - part.start) / 1000).toFixed(2) + ' s';
       const listen = button('arl-duration', duration, () => play(view, row, part.start, part.end));
-      listen.title = tr('单独复听');
+      listen.title = MAWE_I18N.t('ui.ai.waveform.listen');
       const text = button('arl-text', '', () => {
         const field = node('textarea', 'arl-input');
         field.rows = 1;
         field.value = part.text;
         field.maxLength = 4000;
-        field.setAttribute('aria-label', tr('编辑分句') + ' ' + (index + 1));
+        field.setAttribute('aria-label', MAWE_I18N.t('ui.ai.waveform.edit') + ' ' + (index + 1));
         text.replaceWith(field);
         field.focus();
         let next = part;
         function update() {
           next = editPart(part, field.value);
           field.setAttribute('aria-invalid', String(!next));
-          note.textContent = !next ? tr('请保留文字并补齐 ** 标记。')
-            : tr('用 **文字** 加粗 · 回车保存 · Esc 取消');
+          note.textContent = !next ? MAWE_I18N.t('ui.ai.waveform.invalid')
+            : MAWE_I18N.t('ui.ai.waveform.bold');
           if (next) preview(line, row, { ...draft, parts: parts.map((p, n) => n === index ? next : p) });
         }
         field.oninput = update;
@@ -166,7 +166,7 @@ function detail(row, line, view, change) {
           }
         };
       });
-      text.title = tr('点击编辑源文本');
+      text.title = MAWE_I18N.t('ui.ai.waveform.source');
       formatted(text, part.text);
       chip.append(listen, text);
       chips.append(chip);
@@ -177,7 +177,7 @@ function detail(row, line, view, change) {
   else paintChips(parts);
   const deck = node('div', 'arl-deck'), wave = node('div', 'arl-wave');
   const canvas = node('canvas');
-  if (!draw(canvas, row)) wave.append(node('span', 'arl-noaudio', tr('暂无波形')));
+  if (!draw(canvas, row)) wave.append(node('span', 'arl-noaudio', MAWE_I18N.t('ui.ai.waveform.empty')));
   wave.append(canvas);
   const length = row.end - row.start;
   const pct = ms => ((ms - row.start) / length * 100) + '%';
@@ -197,7 +197,7 @@ function detail(row, line, view, change) {
     interval.textContent = timestamp(g.start) + ' – ' + timestamp(g.end);
   }
   function handle(time, index, edge = '') {
-    const label = edge ? tr(edge === 'start' ? '空隙起点' : '空隙终点') : tr('断点') + ' ' + (index + 1);
+    const label = edge ? (edge === 'start' ? MAWE_I18N.t('ui.ai.waveform.start') : MAWE_I18N.t('ui.ai.waveform.end')) : MAWE_I18N.t('ui.ai.waveform.cut') + ' ' + (index + 1);
     const el = button(edge ? 'arl-edge ' + edge : 'arl-handle', '', event => {
       if (!edge && !event.detail) remove();
     });
@@ -207,7 +207,7 @@ function detail(row, line, view, change) {
     function remove() {
       const updated = changeCut(parts, index, null);
       if (updated) change({ ...draft, parts: updated });
-      else note.textContent = tr('无法安全合并字词时间码。');
+      else note.textContent = MAWE_I18N.t('ui.ai.waveform.join');
     }
     if (!edge) el.ondblclick = remove;
     let drag = null;
@@ -240,7 +240,7 @@ function detail(row, line, view, change) {
     el.onpointermove = event => {
       if (!drag || Math.abs(event.clientX - drag.x) < 2 && !drag.next) return;
       const next = move(position(event), event.altKey);
-      if (!next) { note.textContent = tr('此处没有可用的词边界。'); return; }
+      if (!next) { note.textContent = MAWE_I18N.t('ui.ai.waveform.boundary'); return; }
       drag.next = next;
       const ms = edge ? next.gap[edge] : next.parts[index].end;
       el.style.left = pct(ms);
@@ -288,9 +288,9 @@ function detail(row, line, view, change) {
     const index = parts.findIndex(p => ms > p.start && ms < p.end);
     const updated = changeCut(parts, index, ms, event.altKey, true);
     if (updated) change({ ...draft, parts: updated });
-    else note.textContent = tr('这里无法安全拆分，请检查字词时间。');
+    else note.textContent = MAWE_I18N.t('ui.ai.waveform.unsafe');
   };
-  const listen = button('arl-listen', row.local.retake && gap.enabled ? tr('听下一遍 F') : tr('复听 F'), () => {
+  const listen = button('arl-listen', row.local.retake && gap.enabled ? MAWE_I18N.t('ui.ai.waveform.nextTake') : MAWE_I18N.t('ui.ai.lab.listen'), () => {
     if (view.listening === row.id && MaweMediaPlayback.isAuditioning) stopReviewAudio(view);
     else play(view, row);
   });
@@ -300,10 +300,10 @@ function detail(row, line, view, change) {
     const tools = node('div', 'arl-tools'), label = node('label'), check = node('input');
     check.type = 'checkbox'; check.checked = gap.enabled;
     check.onchange = () => change({ ...draft, gap: { ...gap, enabled: check.checked } });
-    label.append(check, tr('移除声音（添加空隙）'));
-    tools.append(label, interval, button('arl-link', tr('只听空隙'), () => play(view, row, gap.start, gap.end, true)));
-    if (!initial.gap) tools.append(button('arl-link', tr('删除空隙'), () => change({ ...draft, gap: null })));
-    else if (!row.local.retake) tools.append(button('arl-link', tr('恢复范围'), () => change({ ...draft, gap: { ...initial.gap, enabled: gap.enabled } })));
+    label.append(check, MAWE_I18N.t('ui.ai.waveform.remove'));
+    tools.append(label, interval, button('arl-link', MAWE_I18N.t('ui.ai.waveform.gapPlay'), () => play(view, row, gap.start, gap.end, true)));
+    if (!initial.gap) tools.append(button('arl-link', MAWE_I18N.t('ui.ai.waveform.delete'), () => change({ ...draft, gap: null })));
+    else if (!row.local.retake) tools.append(button('arl-link', MAWE_I18N.t('ui.ai.waveform.range'), () => change({ ...draft, gap: { ...initial.gap, enabled: gap.enabled } })));
     panel.append(tools);
   }
   return panel;
@@ -314,7 +314,7 @@ export function renderLocalReview(container, rows, view, { change, sync, busy, f
   const categories = new Set(rows.map(row => row.local?.category || '校对'));
   for (const kind of ['', ...categories]) {
     const count = rows.filter(r => !kind || r.local?.category === kind).length;
-    const btn = button('arl-link', (kind ? tr(kind) : tr('全部')) + ' ' + count, () => filter(kind));
+    const btn = button('arl-link', (kind ? tr(kind) : MAWE_I18N.t('ui.all')) + ' ' + count, () => filter(kind));
     btn.setAttribute('aria-pressed', String((view.category || '') === kind));
     bar.append(btn);
   }
@@ -331,7 +331,7 @@ export function renderLocalReview(container, rows, view, { change, sync, busy, f
     redraw();
     if (row) container.querySelector('.arl-active')?.scrollIntoView({ block: 'nearest' });
   }
-  if (!visible.length) list.append(node('p', 'aim-note', tr('当前没有可显示的建议。')));
+  if (!visible.length) list.append(node('p', 'aim-note', MAWE_I18N.t('ui.ai.review.empty')));
   const current = visible.find(r => r.id === view.current);
   const index = visible.indexOf(current);
   const step = n => activate(visible[index < 0 ? (n > 0 ? 0 : visible.length - 1) : index + n] || current);
@@ -363,8 +363,8 @@ export function renderLocalReview(container, rows, view, { change, sync, busy, f
     const state = node('span', 'arl-status');
     function status() {
       group.classList.toggle('arl-yes', !row.conflict && row.checked);
-      state.textContent = row.conflict ? tr('不可应用') : row.checked ? tr('✓ 已选用')
-        : work.decision === 'no' ? tr('保留原句') : tr('待核验');
+      state.textContent = row.conflict ? MAWE_I18N.t('ui.unavailable') : row.checked ? MAWE_I18N.t('ui.ai.waveform.selected')
+        : work.decision === 'no' ? MAWE_I18N.t('ui.ai.waveform.keep') : MAWE_I18N.t('ui.ai.waveform.pending');
     }
 
     status();
@@ -392,11 +392,11 @@ export function renderLocalReview(container, rows, view, { change, sync, busy, f
     list.append(group);
   }
   const controls = [
-    ['w', tr('上一组'), () => step(-1), index === 0],
-    ['s', tr('下一组'), () => step(1), index === visible.length - 1],
-    ['', tr('撤销'), undo, !visible.some(r => r.id === history.at(-1)?.id)],
-    ['r', tr('保留原句'), () => decide(false), !current || current.conflict],
-    ['g', tr('选用并继续'), () => decide(true), !current || current.conflict],
+    ['w', MAWE_I18N.t('ui.ai.waveform.previous'), () => step(-1), index === 0],
+    ['s', MAWE_I18N.t('ui.ai.waveform.next'), () => step(1), index === visible.length - 1],
+    ['', MAWE_I18N.t('ui.undo.2'), undo, !visible.some(r => r.id === history.at(-1)?.id)],
+    ['r', MAWE_I18N.t('ui.ai.waveform.keep'), () => decide(false), !current || current.conflict],
+    ['g', MAWE_I18N.t('ui.ai.waveform.accept'), () => decide(true), !current || current.conflict],
   ];
   const shortcuts = {};
   for (const [key, label, run, disabled] of controls) {

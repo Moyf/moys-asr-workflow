@@ -126,7 +126,7 @@ function createFontFamilyCombobox({ input, toggle, options, getEntries, allowCus
     if (!entries.length) {
       const empty = document.createElement('span');
       empty.className = 'font-combobox-empty';
-      empty.textContent = MAWE_I18N?.translateText?.('无匹配字体') || '无匹配字体';
+      empty.textContent = MAWE_I18N.t('ui.no.matching.fonts');
       options.append(empty);
     }
     entries.forEach((entry, index) => {
@@ -137,7 +137,7 @@ function createFontFamilyCombobox({ input, toggle, options, getEntries, allowCus
       option.className = 'font-combobox-option';
       option.setAttribute('role', 'option');
       option.setAttribute('aria-selected', String(!entry.custom && normalize(entry.label) === selected));
-      const useName = MAWE_I18N?.translateText?.('使用此字体名称') || '使用此字体名称';
+      const useName = MAWE_I18N.t('ui.font.use.name');
       option.textContent = entry.custom ? `${useName}：${entry.label}` : entry.label;
       option.addEventListener('click', () => selectEntry(index));
       options.append(option);
@@ -337,7 +337,7 @@ MaweColors.subtitleColorPaletteNames.forEach((name) => {
   hexInput?.addEventListener('change', () => {
     if (!/^#[0-9a-f]{6}$/iu.test(hexInput.value.trim())) {
       hexInput.value = MaweColors.currentSubtitleColorPalette()[name];
-      MaweHint.flashHint('颜色格式无效；请使用 #RRGGBB 十六进制格式', 'warning');
+      MaweHint.flashHint(MAWE_I18N.t('ui.invalid.color.use.a.hexadecimal.value.in.rrggbb.format'), 'warning');
       return;
     }
     MaweColors.setSubtitleColorPaletteValue(name, hexInput.value);
@@ -348,7 +348,7 @@ MaweColors.subtitleColorPaletteResetButton?.addEventListener('click', () => {
   MaweSettings.updateEditorSettings({ subtitleColorPalette: { ...MaweColors.COLOR_PALETTE_DEFAULTS } });
   MaweColors.syncSubtitleColorPaletteControls();
   MaweColors.refreshSubtitleColorPalettePresentation();
-  MaweHint.flashHint('已恢复内置字幕颜色', 'success');
+  MaweHint.flashHint(MAWE_I18N.t('ui.built.in.subtitle.colors.restored'), 'success');
 });
 
 

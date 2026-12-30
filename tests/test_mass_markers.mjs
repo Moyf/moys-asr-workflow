@@ -302,7 +302,7 @@ test(`${path} merge preserves equal identity and refuses mixed identity without 
     if ((speakers[0] ?? null) !== (speakers[1] ?? null)) {
       assert.deepEqual(plain(context.MaweBoot.DATA), before);
       assert.equal(history, 0);
-      assert.deepEqual(hints, ['不同说话人的字幕不能合并，请先统一归属']);
+      assert.deepEqual(hints, ['请先统一说话人归属再合并字幕']);
       continue;
     }
     const merged = track ? track.segments[0] : h.getMainTrack(context.MaweBoot.DATA).segments[0];

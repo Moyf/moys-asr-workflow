@@ -1,3 +1,4 @@
+import { MAWE_I18N } from '../../shared/editor-i18n.js';
 import { MaweBoot } from '../boot/editor-boot.js';
 import { MaweHost } from '../boot/editor-host.js';
 import { renderAll } from '../cues/editor-cue-panel.js';
@@ -40,7 +41,7 @@ export function initStickerRootModule() {
     defaultBrowse.disabled = picking || defaultInput.disabled;
     projectBrowse.disabled = picking || projectInput.disabled;
     if (!serverEnabled) {
-      defaultStatus.textContent = '便携编辑器保存目录配置；读取本地图片需要 Server 编辑器。';
+      defaultStatus.textContent = MAWE_I18N.t('ui.the.portable.editor.saves.directory.settings.reading.local.images');
       projectStatus.textContent = defaultStatus.textContent;
     }
   }
@@ -60,9 +61,9 @@ export function initStickerRootModule() {
         if (!result || generation !== epoch || input.disabled || input.value !== previous) return;
         if ('error' in result) throw new Error();
         input.value = normalizeRoot(result.path);
-        status.textContent = '点击「应用」读取所选文件夹。';
+        status.textContent = MAWE_I18N.t('ui.click.apply.to.read.the.selected.folder');
       } catch {
-        if (generation === epoch) status.textContent = '无法打开文件夹选择器，请手动输入路径。';
+        if (generation === epoch) status.textContent = MAWE_I18N.t('ui.could.not.open.the.folder.picker');
       } finally {
         picking = false;
         syncControls(false);
@@ -115,7 +116,7 @@ export function initStickerRootModule() {
     // Applying a directory restores both fields to their saved values.
     (scope === 'default' ? projectStatus : defaultStatus).textContent = '';
     let activeRequest = false;
-    busy = true; syncControls(); status.textContent = '正在读取并验证表情包目录…';
+    busy = true; syncControls(); status.textContent = MAWE_I18N.t('ui.reading.and.validating.the.sticker.directory');
     try {
       await enqueue(async () => {
         if (generation !== epoch) return;
@@ -129,7 +130,7 @@ export function initStickerRootModule() {
         else { MaweBoot.DATA.sticker_root = root ? checked : ''; MaweServerSave.projectImportDirty = true; }
         if (active) publish(checked, result);
         syncControls();
-        status.textContent = result ? '目录已应用，读取 ' + result.count + ' 张图片。' : '目录配置已保存。';
+        status.textContent = result ? '目录已应用，读取 ' + result.count + ' 张图片。' : MAWE_I18N.t('ui.directory.settings.saved');
         MaweServerSave.scheduleAutoSave();
       });
     } catch (error) {

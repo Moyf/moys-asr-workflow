@@ -1,5 +1,6 @@
 import { fullAncestor } from 'acorn-walk';
 import MagicString from 'magic-string';
+import zhCatalog from '../../web/shared/locales/editor/zh.json' with { type: 'json' };
 import { analyzeModule } from '../../scripts/refactor-tools/scope-core.mjs';
 import { editorFixtureNamespace, isPrivateFixtureFacade } from './editor-fixture-bindings.mjs';
 
@@ -43,8 +44,13 @@ export function fixtureImports(source, useStub = () => true, forwardedFacade = (
   const edit = new MagicString(source);
   const imported = scopes.scopes.find(scope => scope.type === 'module').set;
   const shorthand = new Set();
+  const messages = new Map();
   fullAncestor(ast, node => {
     if (node.type === 'Property' && node.shorthand) shorthand.add(node.value);
+    if (node.type === 'CallExpression' && node.callee.object?.name === 'MAWE_I18N'
+        && node.callee.property?.name === 't') {
+      messages.set(node.callee.object, node.arguments[0]?.value);
+    }
   });
   for (const statement of ast.body) {
     if (statement.type !== 'ImportDeclaration' || !useStub(statement.source.value)) continue;
@@ -63,6 +69,19 @@ export function fixtureImports(source, useStub = () => true, forwardedFacade = (
         if (preferNamed && importedName !== facade) binding = `(globalThis[${JSON.stringify(importedName)}] ?? ${binding})`;
       }
       for (const { identifier } of imported.get(specifier.local.name).references) {
+        // Isolated VM fixtures may only supply translateText or no i18n at all.
+        // Include only the referenced template, never a catalog per call site.
+        if (importedName === 'MAWE_I18N' && messages.has(identifier)) {
+          const sourceText = JSON.stringify(zhCatalog[messages.get(identifier)]);
+          edit.overwrite(identifier.start, identifier.end, `(${binding}?.t ? ${binding} : {
+            t(id, ...slots) {
+              const text = ${sourceText};
+              return (${binding}?.translateText?.(text) ?? text).replace(/\\{(\\d+)\\}/g,
+                (token, n) => n < slots.length ? String(slots[n]) : token);
+            }
+          })`);
+          continue;
+        }
         const replacement = shorthand.has(identifier) ? `${identifier.name}: ${binding}` : binding;
         edit.overwrite(identifier.start, identifier.end, replacement);
       }

@@ -1,3 +1,4 @@
+import { MAWE_I18N } from '../../shared/editor-i18n.js';
 import { MaweBoot } from '../boot/editor-boot.js';
 import { MaweGapPlayback } from '../media/editor-gap-playback.js';
 import { MaweJklPlayback } from '../media/editor-jkl.js';
@@ -238,7 +239,7 @@ export function handlePointerBoundaryShortcut(event, edge) {
   const context = reference ? { ...reference } : null;
   const target = getPointerBoundaryEditTarget(context);
   if (!reference || !target || !MaweCoreState.waveformEditor?.setCueBoundaryToTime) {
-    if (!reference) MaweHint.flashHint('无有效的快捷键时间基准', 'invalid');
+    if (!reference) MaweHint.flashHint(MAWE_I18N.t('ui.no.valid.shortcut.timebase.is.available'), 'invalid');
     return;
   }
   if (!MaweCoreState.waveformEditor.setCueBoundaryToTime(context.timeMs, edge, target.kind, target.index, target.targets)) return;

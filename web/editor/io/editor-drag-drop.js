@@ -1,3 +1,4 @@
+import { MAWE_I18N } from '../../shared/editor-i18n.js';
 import { editorDialogs } from '../../shared/editor-dialogs.js';
 import { MaweBoot } from '../boot/editor-boot.js';
 import { MaweMediaLoad } from '../media/editor-media-load.js';
@@ -53,17 +54,17 @@ export function initDragDropModule() {
   const subtitleFile = files.find((file) => isSrtFile(file) || isLrcFile(file));
   let stagedSubtitleSegments = null;
   if (!mediaFile && !reapeaksFile && !jsonFile && !subtitleFile) {
-    MaweHint.flashHint('不支持的文件类型（仅支持视频 / 音频 / JSON / SRT / LRC / reapeaks）', 'warning');
+    MaweHint.flashHint(MAWE_I18N.t('ui.unsupported.file.type.supported.video.audio.json.srt.lrc'), 'warning');
     return;
   }
   if (jsonFile) {
     if (isDesktopEditor() && (files.filter(isJsonFile).length > 1 || files.filter(MaweCoreState.isMediaFile).length > 1)) {
-      MaweHint.flashHint('一次请拖入一个工程，最多搭配一个音视频文件。', 'warning');
+      MaweHint.flashHint(MAWE_I18N.t('ui.open.dropped.project.multiple'), 'warning');
       return;
     }
     if (AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments.length > 0) {
       if (MaweServerSave.hasUnsavedProjectChanges()
-          && !editorDialogs.confirm('当前有未保存的改动，是否继续处理此工程文件？选择“打开工程”仍会替换当前工程。')) return;
+          && !editorDialogs.confirm(MAWE_I18N.t('ui.this.project.has.unsaved.changes.continue.with.this.file'))) return;
       try {
         // 桌面打开工程无需在页面读文件。仅在用户选择导入副字幕时解析。
         const segments = isDesktopEditor() ? null : await MaweLoadingProgress.parseSubtitleImportFile(jsonFile);

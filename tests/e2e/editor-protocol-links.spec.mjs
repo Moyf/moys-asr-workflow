@@ -319,7 +319,7 @@ test('local projects confirm time links and cancel without blocking the next req
     });
     await other.bringToFront();
     await expect(dialog).toBeHidden();
-    await expect(other.getByText('尚未打开工程，请先打开工程后重新点击链接', { exact: true })).toBeVisible();
+    await expect(other.getByText('请先打开工程，再点一次链接。', { exact: true })).toBeVisible();
     await other.close();
 
     await page.bringToFront();
@@ -367,7 +367,7 @@ test('local projects confirm time links and cancel without blocking the next req
       buffer: Buffer.from(JSON.stringify(project)) });
     await expect(page.locator('#json-name')).toHaveText('failed-binding.mosp');
     await dispatch(2200);
-    await expect(page.getByText('无法确认工程切换，请先导出当前工程后刷新页面重试', { exact: true })).toBeVisible();
+    await expect(page.locator('#hint-stack .hint-card[data-depth="0"]')).toHaveText('无法确认工程切换，请先导出当前工程后刷新页面重试');
     await expect(dialog).toBeHidden();
   } finally {
     await server?.stop();
@@ -524,7 +524,7 @@ test('MAW links confirm project switches, preserve edits on cancel and seek in m
     await page.bringToFront();
 
     await dispatch('time=625');
-    await expect(page.getByText('尚未打开工程，请先打开工程后重新点击链接', { exact: true })).toBeVisible();
+    await expect(page.getByText('请先打开工程，再点一次链接。', { exact: true })).toBeVisible();
 
     await dispatch(linkFor(original));
     await expect(dialog).toBeVisible();

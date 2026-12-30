@@ -153,7 +153,7 @@ export function initWiringAssCuePositionModule() {
         if (!segment.assOverride?.pos && !String(segment.text ?? '').trim()) continue;
         const anchor = anchorFor(segment, layout);
         if (!anchor) {
-          MaweHint.flashHint('部分字幕无法定位，请检查 ASS 预览后重试', 'warning');
+          MaweHint.flashHint(MAWE_I18N.t('ui.ass.preview.retry'), 'warning');
           sync();
           return;
         }
@@ -162,7 +162,7 @@ export function initWiringAssCuePositionModule() {
       const skipped = scope.segments.length - anchors.size;
       if (skipped) {
         if (!anchors.size) {
-          MaweHint.flashHint('选中的字幕没有可调整的位置', 'warning');
+          MaweHint.flashHint(MAWE_I18N.t('ui.ass.position.none'), 'warning');
           syncValues(scope.segments, true);
           return;
         }

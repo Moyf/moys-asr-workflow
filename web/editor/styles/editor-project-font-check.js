@@ -1,3 +1,4 @@
+import { MAWE_I18N } from '../../shared/editor-i18n.js';
 import { MaweBoot } from '../boot/editor-boot.js';
 import { MaweProjectSave } from '../io/editor-project-save.js';
 import { MaweServerSave } from '../io/editor-server-save.js';
@@ -85,7 +86,7 @@ export function initMaweProjectFontCheck() {
     panel = document.createElement('section');
     panel.className = 'project-font-check';
     panel.setAttribute('role', 'region');
-    panel.setAttribute('aria-label', '工程字体检查');
+    panel.setAttribute('aria-label', MAWE_I18N.t('ui.project.font.check'));
     panel.innerHTML = '<h2>工程字体检查</h2><div class="project-font-check-content"></div>'
       + '<div class="project-font-check-actions"><button type="button" data-action="retry">重新检查</button>'
       + '<button type="button" data-action="continue">暂时继续</button></div>';
@@ -115,7 +116,7 @@ export function initMaweProjectFontCheck() {
         list(result.legacy.map(({ from, to }) => `${from} → ${to}`));
         const button = document.createElement('button');
         button.type = 'button';
-        button.textContent = '确认并替换旧名称';
+        button.textContent = MAWE_I18N.t('ui.confirm.and.replace.old.names');
         button.addEventListener('click', () => {
           if (generation !== MaweState.projectLoadGeneration) return;
           applyReplacements(new Map(result.legacy.map(({ from, to }) => [from, to])));
@@ -129,8 +130,8 @@ export function initMaweProjectFontCheck() {
         paragraph('安装字体后可重新检查；也可以将这些名称统一替换为一个本机字体。');
         const input = document.createElement('input');
         input.type = 'text';
-        input.setAttribute('aria-label', '替换为本机字体');
-        input.placeholder = '输入本机字体名称';
+        input.setAttribute('aria-label', MAWE_I18N.t('ui.replace.with.a.local.font'));
+        input.placeholder = MAWE_I18N.t('ui.enter.a.local.font.name');
         input.setAttribute('list', 'project-font-check-options');
         const options = document.createElement('datalist');
         options.id = 'project-font-check-options';
@@ -141,13 +142,13 @@ export function initMaweProjectFontCheck() {
         }
         const button = document.createElement('button');
         button.type = 'button';
-        button.textContent = '统一替换缺失字体';
+        button.textContent = MAWE_I18N.t('ui.replace.missing.fonts');
         const error = document.createElement('p');
         error.setAttribute('role', 'status');
         button.addEventListener('click', () => {
           if (generation !== MaweState.projectLoadGeneration) return;
           const target = aliases.canonicalFor(input.value);
-          if (!target) { error.textContent = '请选择已匹配的本机字体。'; return; }
+          if (!target) { error.textContent = MAWE_I18N.t('ui.choose.a.matching.local.font'); return; }
           applyReplacements(new Map(result.missing.map(name => [name, target])));
           void check({ generation });
         });
@@ -156,7 +157,7 @@ export function initMaweProjectFontCheck() {
     }
     panel.querySelector('[data-action="retry"]').addEventListener('click', event => {
       event.currentTarget.disabled = true;
-      event.currentTarget.textContent = '正在检查…';
+      event.currentTarget.textContent = MAWE_I18N.t('ui.checking');
       void check({ generation, refresh: true });
     });
     panel.querySelector('[data-action="continue"]').addEventListener('click', () => {

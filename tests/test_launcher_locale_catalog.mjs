@@ -8,6 +8,17 @@ const src = files.map(f => readFileSync(new URL('../web/launcher/' + f + '.js', 
 const { STRINGS, ERROR_TEXT } = vm.runInNewContext(src + '\n;({ STRINGS, ERROR_TEXT });');
 const slots = text => [...text.matchAll(/\{(\w+)\}/g)].map(x => x[1]).sort();
 
+test('Launcher template and new feature prompts reference registered translation keys', () => {
+  const template = readFileSync(new URL('../web/launcher/index.html', import.meta.url), 'utf8');
+  const prompts = readFileSync(new URL('../web/launcher/boot/launcher-new-features.js', import.meta.url), 'utf8');
+  for (const [, id] of template.matchAll(/\bdata-i18n(?:-title|-placeholder|-aria-label)?="([^"]+)"/g)) {
+    assert.ok(Object.hasOwn(STRINGS.zh, id), id);
+  }
+  for (const [, id] of prompts.matchAll(/\bt\(['"]([^'"]+)['"]/g)) {
+    assert.ok(Object.hasOwn(STRINGS.zh, id), id);
+  }
+});
+
 test('all Launcher locales cover every primary UI key with identical parameter names', () => {
   const ids = Object.keys(STRINGS.zh);
   assert.deepEqual(Object.keys(STRINGS.ja).sort(), Object.keys(STRINGS['zh-TW']).sort());

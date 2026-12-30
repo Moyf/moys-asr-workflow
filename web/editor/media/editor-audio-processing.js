@@ -22,7 +22,6 @@ export function initEditorAudioProcessing() {
   let expandedGain = false, customTarget = false;
   let gapPlaybackMuted = false;
   const el = id => document.getElementById(id);
-  const tr = text => MAWE_I18N?.translateText?.(text) || text;
   const finite = value => typeof value === 'number' && Number.isFinite(value);
   const clamp = value => Math.min(MAX_GAIN, Math.max(MIN_GAIN, value));
 
@@ -86,10 +85,10 @@ export function initEditorAudioProcessing() {
     try {
       const source = new URL(sourceOf(activePlayer), global.location.href);
       if (source.protocol !== 'blob:' && !(source.origin === global.location.origin && source.pathname === '/media')) {
-        throw new Error(tr('此媒体来源不支持增益预览，请从启动器打开或导入本地媒体'));
+        throw new Error(MAWE_I18N.t('ui.gain.preview.is.unavailable.for.this.media.source.open'));
       }
       const AudioContextClass = global.AudioContext || global.webkitAudioContext;
-      if (!AudioContextClass) throw new Error(tr('当前浏览器不支持音量增益预览'));
+      if (!AudioContextClass) throw new Error(MAWE_I18N.t('ui.this.browser.does.not.support.gain.preview'));
       if (!audioContext) context = audioContext = new AudioContextClass();
       // A suspended graph would take over the media element and silence it.
       // Resume before creating a source; never capture a new element on load.
@@ -98,7 +97,7 @@ export function initEditorAudioProcessing() {
       const player = activePlayer;
       if (audioContext !== context || player !== MaweCoreState.player || MaweState.projectLoadPending
           || !needsPreview(player)) return;
-      if (audioContext.state !== 'running') throw new Error(tr('请点击播放或音量滑块以启用增益预览'));
+      if (audioContext.state !== 'running') throw new Error(MAWE_I18N.t('ui.click.play.or.the.gain.slider.to.enable.gain'));
       if (!activeRoute) {
         const gate = audioContext.createGain();
         gate.gain.value = gapPlaybackMuted ? 0 : 1;
@@ -117,7 +116,7 @@ export function initEditorAudioProcessing() {
       MaweGapPlayback?.refresh(player);
     } catch (error) {
       if (audioContext !== context) return;
-      previewError = `${tr('增益预览未生效')}：${error?.message || error}`;
+      previewError = `${MAWE_I18N.t('ui.gain.preview.is.not.active')}：${error?.message || error}`;
     }
     render();
   }
@@ -178,7 +177,7 @@ export function initEditorAudioProcessing() {
   }
   function commitGainGesture() {
     if (pendingGainUndo && JSON.stringify(pendingGainUndo) !== JSON.stringify(settings())) {
-      MaweHistory?.commitRecord({ kind: 'audio_processing', label: tr('工程音量'), audioProcessing: pendingGainUndo });
+      MaweHistory?.commitRecord({ kind: 'audio_processing', label: MAWE_I18N.t('ui.project.volume'), audioProcessing: pendingGainUndo });
     }
     pendingGainUndo = null;
   }
@@ -187,7 +186,7 @@ export function initEditorAudioProcessing() {
     if (JSON.stringify(previous) !== JSON.stringify(value)) {
       if (recordHistory) {
         commitGainGesture();
-        MaweHistory?.commitRecord({ kind: 'audio_processing', label: tr('工程音量'), audioProcessing: previous });
+        MaweHistory?.commitRecord({ kind: 'audio_processing', label: MAWE_I18N.t('ui.project.volume'), audioProcessing: previous });
       }
       MaweBoot.DATA.audio_processing = value;
       MaweState.changes.audioProcessingDirty = true;
@@ -236,26 +235,26 @@ export function initEditorAudioProcessing() {
         first = false;
         const result = await response.json();
         if (!isCurrent(captured) || request.signal.aborted) return;
-        if (!response.ok || !result.ok) throw new Error(result.error || tr('响度测量失败'));
+        if (!response.ok || !result.ok) throw new Error(result.error || MAWE_I18N.t('ui.loudness.measurement.failed'));
         if (result.bindingGeneration !== captured.bindingGeneration || result.sourceMediaId !== captured.sourceMediaId) {
-          throw new Error(tr('媒体绑定已改变，请重新测量'));
+          throw new Error(MAWE_I18N.t('ui.the.media.binding.changed.please.measure.again'));
         }
         if (result.status === 'measuring') { await delay(request.signal); continue; }
-        if (!['measured', 'silence', 'no_audio', 'error'].includes(result.status)) throw new Error(tr('响度测量返回无效结果'));
+        if (!['measured', 'silence', 'no_audio', 'error'].includes(result.status)) throw new Error(MAWE_I18N.t('ui.loudness.measurement.returned.an.invalid.result'));
         if (result.status === 'measured' && (!finite(result.integratedLufs) || !finite(result.truePeakDbtp))) {
-          throw new Error(tr('响度测量返回无效结果'));
+          throw new Error(MAWE_I18N.t('ui.loudness.measurement.returned.an.invalid.result'));
         }
         measurement = result;
         measurementSnapshot = captured;
         measurementState = result.status;
-        measurementError = result.status === 'error' ? tr('响度测量失败，请重新测量') : '';
+        measurementError = result.status === 'error' ? MAWE_I18N.t('ui.loudness.measurement.failed.please.try.again') : '';
         return;
       }
     } catch (error) {
       if (!isCurrent(captured) || request.signal.aborted) return;
       measurementState = 'error';
       // Native FFmpeg errors may include local paths. Keep them off the page.
-      measurementError = tr('响度测量失败，请重新测量');
+      measurementError = MAWE_I18N.t('ui.loudness.measurement.failed.please.try.again');
     } finally {
       if (controller === request) {
         controller = null;
@@ -284,12 +283,12 @@ export function initEditorAudioProcessing() {
     if (document.activeElement !== el('audio-target-custom')) /** @type {HTMLInputElement} */ (el('audio-target-custom')).value = String(current.target_lufs);
     const volume = MaweCoreState.player?.volume;
     el('audio-listening-volume-value').textContent = `${Math.round((finite(volume) ? volume : 1) * 100)}%`;
-    let status = serverSource() ? tr('尚未测量') : tr('响度测量需要从启动器打开关联媒体的工程');
-    if (measurementState === 'measuring') status = tr('正在测量整段媒体…');
-    if (measurementState === 'silence') status = tr('静音素材：无可用的整体响度');
-    if (measurementState === 'no_audio') status = tr('媒体没有音轨');
+    let status = serverSource() ? MAWE_I18N.t('ui.not.measured') : MAWE_I18N.t('ui.open.a.media.bound.project.through.the.launcher.to');
+    if (measurementState === 'measuring') status = MAWE_I18N.t('ui.measuring.the.whole.source');
+    if (measurementState === 'silence') status = MAWE_I18N.t('ui.silent.source.integrated.loudness.is.unavailable');
+    if (measurementState === 'no_audio') status = MAWE_I18N.t('ui.the.source.has.no.audio.track');
     if (measurementState === 'error') status = measurementError;
-    el('audio-measurement-status').textContent = measured ? tr('测量完成') : status;
+    el('audio-measurement-status').textContent = measured ? MAWE_I18N.t('ui.measurement.complete') : status;
     el('audio-measurement-status').classList.toggle('measuring', measurementState === 'measuring');
     el('audio-original-lufs').textContent = measured ? `${measurement.integratedLufs.toFixed(1)} LUFS` : '—';
     el('audio-adjusted-lufs').textContent = measured ? `${(measurement.integratedLufs + current.gain_db).toFixed(1)} LUFS` : '—';
@@ -299,13 +298,13 @@ export function initEditorAudioProcessing() {
     /** @type {HTMLButtonElement} */ (el('audio-measure')).disabled = !serverSource() || measurementState === 'measuring';
     let warning = '';
     if (measured && measurement.truePeakDbtp + current.gain_db > PEAK_CEILING + 0.01) {
-      warning = tr('预计峰值超过 -1 dBTP，可能削波；请降低增益。');
+      warning = MAWE_I18N.t('ui.estimated.peak.exceeds.1.dbtp.and.may.clip.reduce');
     }
     const previewStatus = previewError || (current.gain_db !== 0 && !activeRoute
-      ? tr('播放或操作增益滑块后启用增益预览。') : '');
+      ? MAWE_I18N.t('ui.play.the.media.or.use.the.gain.slider.to') : '');
     el('audio-gain-warning').textContent = [warning, previewStatus].filter(Boolean).join(' ');
     el('audio-gain-warning').hidden = !warning && !previewStatus;
-    el('audio-processing-toggle').title = `${tr('工程音量')} · ${current.gain_db.toFixed(1)} dB`;
+    el('audio-processing-toggle').title = `${MAWE_I18N.t('ui.project.volume')} · ${current.gain_db.toFixed(1)} dB`;
   }
   function init() {
     if (initialized || !el('audio-processing-panel')) return;

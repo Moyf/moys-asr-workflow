@@ -15,8 +15,8 @@ export function initEditorI18n(startupStatus = 'ready') {
   const EN = 'en';
   const GENERATED_LANGUAGE = typeof __UI_LANGUAGE_JSON__ === 'undefined' ? null : __UI_LANGUAGE_JSON__;
 
-  // Stable catalog IDs are independent of the wording. Existing controls still
-  // emit Chinese source text; only authored UI is indexed, never project data.
+  // New UI uses t(id, ...slots) or data-i18n. Only legacy messages need
+  // source lookup. Never index project data.
   const catalogs = { zh: zhCatalog, en: enCatalog, 'zh-TW': hantCatalog, ja: jaCatalog };
   const sourceIds = new Map();
   // A redraw may provide the previous locale's already-localized text rather
@@ -132,6 +132,14 @@ export function initEditorI18n(startupStatus = 'ready') {
     return text.replace(/\{(mod|alt)\}/g, (_, key) => key === 'mod'
       ? AsrEditorUtils.modKeyLabel()
       : AsrEditorUtils.altKeyLabel());
+  }
+
+  // Resolve modifiers before substitution. Slot contents are opaque, even
+  // when a file name contains "{mod}", "{0}" or replacement syntax like "$&".
+  function t(id, ...slots) {
+    if (!Object.hasOwn(zhCatalog, id)) return id;
+    const template = formatModifierLabels(catalogs[language]?.[id] ?? zhCatalog[id]);
+    return template.replace(/\{(\d+)\}/g, (token, n) => n < slots.length ? String(slots[n]) : token);
   }
 
   // Format only the authored template; payloads (style, project or media names)
@@ -667,6 +675,32 @@ export function initEditorI18n(startupStatus = 'ready') {
     ]));
   }
 
+  // Bind the original text nodes once, not their containers. A control may
+  // later replace its initial label with a live status or a project name.
+  function bindLabels() {
+    const selector = '[data-i18n], [data-i18n-title], [data-i18n-placeholder], [data-i18n-aria-label]';
+    for (const element of document.body?.querySelectorAll?.(selector) ?? []) {
+      const attributes = {};
+      for (const name of ['title', 'placeholder', 'aria-label']) {
+        const id = element.getAttribute('data-i18n-' + name);
+        const source = element.getAttribute(name);
+        if (!id || source === null) continue;
+        attributes[name] = { source, rendered: source, id };
+        // Tooltip startup moves title to data-title before DOMContentLoaded.
+        if (name === 'title') attributes['data-title'] = attributes[name];
+      }
+      attributeOriginals.set(element, attributes);
+      if (!element.hasAttribute('data-i18n')) continue;
+      const ids = element.getAttribute('data-i18n').split(' ');
+      let index = 0;
+      for (const node of element.childNodes) {
+        if (node.nodeType !== Node.TEXT_NODE || !node.nodeValue.trim()) continue;
+        const id = ids[index++];
+        if (id && id !== '-') textOriginals.set(node, { id, source: node.nodeValue, rendered: node.nodeValue });
+      }
+    }
+  }
+
   function translateTextNode(node) {
     // Chinese is the UI source language. New nodes only need a write for
     // platform modifier labels. Capture their source when first translating.
@@ -692,9 +726,10 @@ export function initEditorI18n(startupStatus = 'ready') {
     }
     const core = source.trim();
     if (!core) return;
-    const next = source.slice(0, source.indexOf(core)) + translateText(core)
+    const id = previous?.rendered === current ? previous.id : null;
+    const next = source.slice(0, source.indexOf(core)) + (id ? t(id) : translateText(core))
       + source.slice(source.indexOf(core) + core.length);
-    textOriginals.set(node, {source, rendered: next});
+    textOriginals.set(node, {source, rendered: next, id});
     // Even assigning an identical value can reset a live text selection.
     if (current !== next) node.nodeValue = next;
   }
@@ -703,18 +738,23 @@ export function initEditorI18n(startupStatus = 'ready') {
     if (element.matches?.('[data-marker-project-reason]')) return;
     // The preview containers have a UI label; their descendants contain project text.
     const previewLabel = element.matches?.('#overlay, #sticker-overlay-layer');
-    if (!previewLabel && element.closest?.(ATTRIBUTE_SKIP_SELECTOR)) return;
+    const protectedContent = !previewLabel && element.closest?.(ATTRIBUTE_SKIP_SELECTOR);
+    // A protected textarea's placeholder is UI. Never translate its value.
+    if (protectedContent && !element.matches?.('textarea[data-i18n-placeholder]')) return;
     if (!attributeOriginals.has(element)) attributeOriginals.set(element, {});
     const originals = attributeOriginals.get(element);
     // data-title 是共享 tooltip 的转存属性：语言切换时气泡文本需同步跟随。
     ['title', 'placeholder', 'aria-label', 'data-title'].forEach((name) => {
       if (previewLabel && name !== 'aria-label') return;
+      if (protectedContent && name !== 'placeholder') return;
       if (!element.hasAttribute?.(name)) { delete originals[name]; return; }
       const current = element.getAttribute(name);
       const prior = originals[name];
       const source = !prior || current !== prior.rendered ? current : prior.source;
-      const next = translateText(source);
-      originals[name] = { source, rendered: next };
+      const id = current === prior?.rendered ? prior.id : null;
+      if (protectedContent && !id) return;
+      const next = id ? t(id) : translateText(source);
+      originals[name] = { source, rendered: next, id };
       if (current !== next) element.setAttribute(name, next);
     });
   }
@@ -786,12 +826,16 @@ export function initEditorI18n(startupStatus = 'ready') {
     applyLanguage,
     exportTag,
     start,
+    t,
     translateText,
     formatText,
     validateTranslationKeys,
   };
 
   if (typeof document === 'undefined') return;
+  // The entry script runs at the end of body. Snapshot before other services
+  // update the initial labels, even if start() must wait for DOMContentLoaded.
+  bindLabels();
   if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', start, { once: true });
   } else {

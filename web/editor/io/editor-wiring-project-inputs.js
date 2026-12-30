@@ -1,3 +1,4 @@
+import { MAWE_I18N } from '../../shared/editor-i18n.js';
 import { MaweShortcuts } from '../cues/editor-shortcuts.js';
 import { editorDialogs } from '../../shared/editor-dialogs.js';
 import { MaweDom } from '../ui/editor-dom.js';
@@ -22,7 +23,7 @@ export function initMaweProjectInputsWiring() {
 
 MaweDom.projectMediaLaterButton.addEventListener('click', () => {
   MaweProjectMediaInputs.closeProjectMediaModal(true);
-  MaweHint.flashHint('可稍后点击“导入媒体”选择关联媒体', 'invalid');
+  MaweHint.flashHint(MAWE_I18N.t('ui.you.can.link.the.media.later.using.import.media'), 'invalid');
 });
 
 MaweDom.projectMediaModal.addEventListener('click', (event) => {
@@ -102,14 +103,14 @@ document.addEventListener('keydown', (event) => {
 
 function newProject() {
   if (MaweServerSave.hasUnsavedProjectChanges()
-      && !editorDialogs.confirm('当前有未保存的改动，是否确定新建工程？将丢失未保存内容。')) return false;
+      && !editorDialogs.confirm(MAWE_I18N.t('ui.there.are.unsaved.changes.create.a.new.project.and'))) return false;
   return MaweProjectLoad.createProjectCheckpoint(MaweProjectLoad.buildBlankProject(), MaweProjectLoad.suggestedProjectName());
 }
 
 const pickProjectFile = bindFileInputAction(MaweProjectMediaInputs.openProjectFileInput, e => {
   const file = e.target.files?.[0];
   if (!file || !MaweDragDrop.isJsonFile(file)) {
-    MaweHint.flashHint('请选择一个 .mosp 或 .json 工程文件。', 'invalid');
+    MaweHint.flashHint(MAWE_I18N.t('ui.choose.a.mosp.or.json.project.file'), 'invalid');
     return false;
   }
   // The toolbar and command palette share this picker. WebView2 accepts its
@@ -118,7 +119,7 @@ const pickProjectFile = bindFileInputAction(MaweProjectMediaInputs.openProjectFi
 });
 
 const openProject = waitForResult => pickProjectFile(waitForResult, () => !MaweServerSave.hasUnsavedProjectChanges()
-  || editorDialogs.confirm('当前有未保存的改动，是否确定打开新工程？将丢失未保存内容。'));
+  || editorDialogs.confirm(MAWE_I18N.t('ui.open.a.new.project.and.discard.the.current.unsaved')));
 document.getElementById('new-project')?.addEventListener('click', newProject);
 document.getElementById('open-project')?.addEventListener('click', () => openProject(false));
 return { newProject, openProject: () => openProject(true) };

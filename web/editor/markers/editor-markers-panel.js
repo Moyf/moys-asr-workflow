@@ -24,14 +24,14 @@ export function initMaweMarkersPanel() {
 
   function renderBatchActions(visible = filteredMarkers()) {
     if (MaweDom.markersBatchSelectButton) {
-      MaweDom.markersBatchSelectButton.textContent = batchMode ? '退出批量选择' : '批量选择';
+      MaweDom.markersBatchSelectButton.textContent = batchMode ? MAWE_I18N.t('ui.exit.batch.selection') : MAWE_I18N.t('ui.batch.select');
       MaweDom.markersBatchSelectButton.setAttribute('aria-pressed', String(batchMode));
     }
     if (MaweDom.markersBatchActions) MaweDom.markersBatchActions.hidden = !batchMode;
     if (MaweDom.markersSelectAllButton) {
       MaweDom.markersSelectAllButton.disabled = !visible.length;
       MaweDom.markersSelectAllButton.textContent = visible.length && visible.every(marker => checkedMarkerIds.has(marker.id))
-        ? '取消全选' : '全选';
+        ? MAWE_I18N.t('ui.deselect.all') : MAWE_I18N.t('ui.select.all');
     }
     if (MaweDom.markersDeleteSelectedButton) MaweDom.markersDeleteSelectedButton.disabled = !checkedMarkerIds.size;
     if (MaweDom.markersSelectionSummary) MaweDom.markersSelectionSummary.textContent = `已选 ${checkedMarkerIds.size} 项`;
@@ -115,7 +115,7 @@ export function initMaweMarkersPanel() {
     select.replaceChildren();
     const allOption = document.createElement('option');
     allOption.value = 'all';
-    allOption.textContent = '全部';
+    allOption.textContent = MAWE_I18N.t('ui.all');
     select.appendChild(allOption);
     for (const color of colors.slice(0, 64)) {
       const option = document.createElement('option');
@@ -140,8 +140,8 @@ export function initMaweMarkersPanel() {
     const summary = utils.markerSummary(list);
     if (!summary.total) {
       MaweDom.markersSummary.textContent = filterActive
-        ? '没有符合当前过滤条件的标记。'
-        : '尚无标记；双击波形顶部标记轨道的空白处可添加标记，横向拖动可创建区段。';
+        ? MAWE_I18N.t('ui.no.markers.match.the.current.filters')
+        : MAWE_I18N.t('ui.no.markers.yet.double.click.empty.space.in.the');
       return;
     }
     const head = filterActive ? `过滤 ${summary.total} 项` : `共 ${summary.total} 项`;
@@ -155,7 +155,7 @@ export function initMaweMarkersPanel() {
     if (marker.review?.status !== 'pending' && marker.review?.status !== 'confirmed') return null;
     const badge = document.createElement('span');
     badge.className = `markers-review-badge ${marker.review.status}`;
-    badge.textContent = marker.review.status === 'pending' ? '待复核' : '已确认';
+    badge.textContent = marker.review.status === 'pending' ? MAWE_I18N.t('ui.pending.review') : MAWE_I18N.t('ui.confirmed');
     if (marker.review.reason) {
       badge.title = marker.review.reason;
       badge.dataset.markerProjectReason = 'true';
@@ -276,13 +276,13 @@ export function initMaweMarkersPanel() {
       const marker = markerEditing.findMarker(markerId);
       const result = marker && MaweGapRemoveUi.toggleAiCleanupReviewMute(marker);
       if (!result?.changed) {
-        MaweHint.flashHint('无法静音此复核区段；请检查起止时间', 'warning');
+        MaweHint.flashHint(MAWE_I18N.t('ui.could.not.mute.this.review.region.check.its.start'), 'warning');
         return;
       }
       MaweHint.flashHint(
         result.automatic
-          ? (result.muted ? '已移除 AI 区段声音' : '已恢复 AI 区段声音')
-          : (result.muted ? '已静音 AI 复核区段' : '已取消 AI 复核静音'),
+          ? (result.muted ? MAWE_I18N.t('ui.removed.audio.in.the.ai.region') : MAWE_I18N.t('ui.restored.audio.in.the.ai.region'))
+          : (result.muted ? MAWE_I18N.t('ui.muted.the.ai.review.region') : MAWE_I18N.t('ui.unmuted.the.ai.review.region')),
         'success',
       );
       refreshAiCleanupReviewMuteButtons();
@@ -345,7 +345,7 @@ export function initMaweMarkersPanel() {
     const nameLabel = document.createElement('label');
     nameLabel.className = 'markers-edit-field';
     const nameSpan = document.createElement('span');
-    nameSpan.textContent = '名称';
+    nameSpan.textContent = MAWE_I18N.t('ui.name');
     const nameInput = document.createElement('input');
     nameInput.type = 'text';
     nameInput.value = marker.name || '';
@@ -360,7 +360,7 @@ export function initMaweMarkersPanel() {
     colorRow.className = 'markers-color-row';
     const colorCaption = document.createElement('span');
     colorCaption.className = 'markers-color-caption';
-    colorCaption.textContent = '颜色';
+    colorCaption.textContent = MAWE_I18N.t('ui.colors');
     colorRow.appendChild(colorCaption);
     const swatches = document.createElement('div');
     swatches.className = 'markers-color-swatches';
@@ -384,11 +384,11 @@ export function initMaweMarkersPanel() {
     hexInput.maxLength = 7;
     hexInput.spellcheck = false;
     hexInput.placeholder = '#RRGGBB';
-    hexInput.title = '自定义颜色（HEX）';
+    hexInput.title = MAWE_I18N.t('ui.custom.color.hex');
     hexInput.addEventListener('change', () => {
       const normalized = utils.normalizeMarkerColor(hexInput.value, '');
       if (!normalized) {
-        MaweHint.flashHint('颜色格式无效；请使用 #RRGGBB 十六进制格式', 'warning');
+        MaweHint.flashHint(MAWE_I18N.t('ui.invalid.color.use.a.hexadecimal.value.in.rrggbb.format'), 'warning');
         hexInput.value = utils.normalizeMarkerColor(marker.color);
         return;
       }
@@ -398,14 +398,14 @@ export function initMaweMarkersPanel() {
     customColor.className = 'markers-custom-color';
     const customCaption = document.createElement('label');
     customCaption.className = 'markers-color-caption';
-    customCaption.textContent = '自定义';
+    customCaption.textContent = MAWE_I18N.t('ui.custom');
     hexInput.id = `markers-color-hex-${marker.id}`;
     customCaption.htmlFor = hexInput.id;
     const colorPicker = document.createElement('input');
     colorPicker.type = 'color';
     colorPicker.className = 'markers-color-picker';
     colorPicker.value = currentColor;
-    colorPicker.setAttribute('aria-label', '自定义颜色');
+    colorPicker.setAttribute('aria-label', MAWE_I18N.t('ui.custom.color'));
     colorPicker.addEventListener('input', () => {
       hexInput.value = colorPicker.value;
     });
@@ -418,12 +418,12 @@ export function initMaweMarkersPanel() {
     const noteLabel = document.createElement('label');
     noteLabel.className = 'markers-edit-field';
     const noteSpan = document.createElement('span');
-    noteSpan.textContent = '备注';
+    noteSpan.textContent = MAWE_I18N.t('ui.note');
     const noteInput = document.createElement('textarea');
     noteInput.rows = 2;
     noteInput.maxLength = utils.MARKER_NOTE_MAX_LENGTH;
     noteInput.value = marker.note || '';
-    noteInput.placeholder = '可选备注';
+    noteInput.placeholder = MAWE_I18N.t('ui.optional.note');
     noteInput.addEventListener('change', () => {
       markerEditing.updateMarkerFields(marker.id, { note: noteInput.value });
     });
@@ -434,7 +434,7 @@ export function initMaweMarkersPanel() {
     const startLabel = document.createElement('label');
     startLabel.className = 'markers-time-field';
     const startSpan = document.createElement('span');
-    startSpan.textContent = '起点 ms';
+    startSpan.textContent = MAWE_I18N.t('ui.start.ms');
     const startInput = document.createElement('input');
     startInput.type = 'number';
     startInput.min = '0';
@@ -444,7 +444,7 @@ export function initMaweMarkersPanel() {
     startInput.addEventListener('change', () => {
       const value = Number(startInput.value);
       if (!Number.isFinite(value) || value < 0) {
-        MaweHint.flashHint('起点必须是不小于 0 的整数毫秒', 'warning');
+        MaweHint.flashHint(MAWE_I18N.t('ui.the.start.must.be.a.nonnegative.whole.number.of'), 'warning');
         startInput.value = String(marker.start);
         return;
       }
@@ -454,13 +454,13 @@ export function initMaweMarkersPanel() {
     const endLabel = document.createElement('label');
     endLabel.className = 'markers-time-field';
     const endSpan = document.createElement('span');
-    endSpan.textContent = '终点 ms';
+    endSpan.textContent = MAWE_I18N.t('ui.end.ms');
     const endInput = document.createElement('input');
     endInput.type = 'number';
     endInput.min = '0';
     endInput.step = '1';
     endInput.inputMode = 'numeric';
-    endInput.placeholder = '单点标记';
+    endInput.placeholder = MAWE_I18N.t('ui.point.marker');
     if (marker.end != null) endInput.value = String(marker.end);
     endInput.addEventListener('change', () => {
       const raw = endInput.value.trim();
@@ -470,7 +470,7 @@ export function initMaweMarkersPanel() {
       }
       const value = Number(raw);
       if (!Number.isFinite(value) || value <= 0) {
-        MaweHint.flashHint('终点必须是正整数毫秒；留空表示单点标记', 'warning');
+        MaweHint.flashHint(MAWE_I18N.t('ui.the.end.must.be.a.positive.whole.number.of'), 'warning');
         endInput.value = marker.end != null ? String(marker.end) : '';
         return;
       }
@@ -481,13 +481,13 @@ export function initMaweMarkersPanel() {
     const durationLabel = document.createElement('label');
     durationLabel.className = 'markers-time-field';
     const durationSpan = document.createElement('span');
-    durationSpan.textContent = '时长 ms';
+    durationSpan.textContent = MAWE_I18N.t('ui.duration.ms');
     const durationInput = document.createElement('input');
     durationInput.type = 'number';
     durationInput.min = '1';
     durationInput.step = '1';
     durationInput.inputMode = 'numeric';
-    durationInput.placeholder = '单点标记';
+    durationInput.placeholder = MAWE_I18N.t('ui.point.marker');
     if (marker.end != null) durationInput.value = String(marker.end - marker.start);
     durationInput.addEventListener('change', () => {
       const raw = durationInput.value.trim();
@@ -497,7 +497,7 @@ export function initMaweMarkersPanel() {
       }
       const value = Number(raw);
       if (!Number.isFinite(value) || value < 1) {
-        MaweHint.flashHint('时长必须是不小于 1 的整数毫秒；留空表示单点标记', 'warning');
+        MaweHint.flashHint(MAWE_I18N.t('ui.duration.must.be.a.whole.number.of.milliseconds.of'), 'warning');
         durationInput.value = marker.end != null ? String(marker.end - marker.start) : '';
         return;
       }
@@ -531,7 +531,7 @@ export function initMaweMarkersPanel() {
     actions.appendChild(reviewActions);
     const locateButton = document.createElement('button');
     locateButton.type = 'button';
-    locateButton.textContent = '定位试听';
+    locateButton.textContent = MAWE_I18N.t('ui.seek.and.listen');
     locateButton.addEventListener('click', () => {
       // 区段到终点暂停；单点从标记位置播放，列表项 / 波形点击仍只定位。
       if (markerEditing.locateMarker(marker.id, { play: true })) {
@@ -542,7 +542,7 @@ export function initMaweMarkersPanel() {
     const deleteButton = document.createElement('button');
     deleteButton.type = 'button';
     deleteButton.className = 'danger';
-    deleteButton.textContent = '删除';
+    deleteButton.textContent = MAWE_I18N.t('ui.delete');
     deleteButton.addEventListener('click', () => markerEditing.deleteMarker(marker.id));
     actions.appendChild(deleteButton);
 
@@ -584,7 +584,7 @@ export function initMaweMarkersPanel() {
       checkbox.type = 'checkbox';
       checkbox.className = 'markers-item-checkbox';
       checkbox.checked = checkedMarkerIds.has(marker.id);
-      checkbox.setAttribute('aria-label', '选择此标记或区段');
+      checkbox.setAttribute('aria-label', MAWE_I18N.t('ui.select.this.marker.or.region'));
       item.classList.toggle('checked', checkbox.checked);
       main.setAttribute('aria-pressed', String(checkbox.checked));
       // Update only this row and the controls so keyboard focus survives a check.
@@ -611,7 +611,7 @@ export function initMaweMarkersPanel() {
       appendSearchHighlightedText(title, marker.name);
       title.dataset.markerProjectContent = 'true';
     } else {
-      title.textContent = isRegion ? '区段' : '标记';
+      title.textContent = isRegion ? MAWE_I18N.t('ui.region') : MAWE_I18N.t('ui.marker');
     }
 
     const time = document.createElement('span');
@@ -648,9 +648,9 @@ export function initMaweMarkersPanel() {
     editButton.type = 'button';
     const isEditing = marker.id === editingMarkerId;
     editButton.className = `markers-item-edit${isEditing ? ' active' : ''}`;
-    editButton.textContent = isEditing ? '完成' : '编辑';
-    editButton.title = isEditing ? '完成' : '展开编辑此标记（名称 / 颜色 / 备注 / 时间 / 复核）';
-    editButton.setAttribute('aria-label', isEditing ? '完成' : `编辑 ${marker.name || (isRegion ? '区段' : '标记')}`);
+    editButton.textContent = isEditing ? MAWE_I18N.t('ui.done.2') : MAWE_I18N.t('ui.edit');
+    editButton.title = isEditing ? MAWE_I18N.t('ui.done.2') : MAWE_I18N.t('ui.edit.this.marker.name.color.note.time.and.review');
+    editButton.setAttribute('aria-label', isEditing ? MAWE_I18N.t('ui.done.2') : `编辑 ${marker.name || (isRegion ? '区段' : '标记')}`);
     // 阻止焦点转移：否则编辑输入的 blur→change→全量重渲染会先摘掉本按钮，
     // 用户要点两次「完成」才能收起编辑框。
     editButton.addEventListener('pointerdown', (event) => {
@@ -705,14 +705,14 @@ export function initMaweMarkersPanel() {
     if (!markers.length) {
       const empty = document.createElement('div');
       empty.className = 'markers-empty';
-      empty.textContent = '尚无标记；双击波形顶部标记轨道的空白处可添加标记，横向拖动可创建区段。';
+      empty.textContent = MAWE_I18N.t('ui.no.markers.yet.double.click.empty.space.in.the');
       list.appendChild(empty);
       return;
     }
     if (!visible.length) {
       const noMatch = document.createElement('div');
       noMatch.className = 'markers-empty';
-      noMatch.textContent = '没有符合当前搜索 / 过滤条件的标记。';
+      noMatch.textContent = MAWE_I18N.t('ui.no.markers.match.the.current.search.or.filters');
       list.appendChild(noMatch);
       return;
     }

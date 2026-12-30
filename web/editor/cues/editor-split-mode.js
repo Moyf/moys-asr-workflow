@@ -1,3 +1,4 @@
+import { MAWE_I18N } from '../../shared/editor-i18n.js';
 // 拆分模式：快捷键提示、合并/接续模式 UI 与主字幕拆分类型绑定。
 import { MaweBoot } from '../boot/editor-boot.js';
 import { MaweCommands } from '../state/editor-commands.js';
@@ -63,8 +64,8 @@ export function initMaweSplitMode() {
     // 按钮 title 给出目标类型的语言说明，帮助用户选择。
     mergeJoinModeSwitch.textContent = `切换为${MaweMultiSubtitleCore.splitModeLabel(other)}`;
     mergeJoinModeSwitch.title = other === 'word'
-      ? '单词型：英语等西文语言，按空格分隔多个单词'
-      : '字符型：中文、日文等按字符拆分的语言';
+      ? MAWE_I18N.t('ui.word.based.latin.script.languages.such.as.english.where')
+      : MAWE_I18N.t('ui.character.based.languages.such.as.chinese.and.japanese.split');
     mergeJoinModeSwitch.dataset.targetMode = other;
   }
 

@@ -238,7 +238,7 @@ export function initMaweColorFilter() {
   // 颜色过滤只作用于主轨字幕列表，这里同样只选中主轨里过滤命中的字幕，
   // 便于配合「批量替换（仅选中）」等按选区工作的工具，例如给不同说话人加前缀。
   if (!colorFilterSelection || colorFilterSuspended()) {
-    MaweHint.flashHint('当前没有生效的颜色过滤', 'invalid');
+    MaweHint.flashHint(MAWE_I18N.t('ui.no.color.filter.is.active'), 'invalid');
     return;
   }
   commitCuePanelEdit();

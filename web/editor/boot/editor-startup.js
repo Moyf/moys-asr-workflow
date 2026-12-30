@@ -75,7 +75,7 @@ async function waitForCloseUser(operation, action) {
   }
 }
 
-async function waitForCloseInternal(operation, action, en) {
+async function waitForCloseInternal(operation, action) {
   let timer = null;
   let finish;
   const interrupted = new Promise(resolve => { finish = resolve; });
@@ -96,7 +96,7 @@ async function waitForCloseInternal(operation, action, en) {
     ]);
     if (result.timedOut && !operation.cancelled) {
       cancelWindowClose(operation.id);
-      MaweHint.flashHint(en ? 'Closing timed out. Your edits are still here; please retry.' : '关闭等待超时，编辑仍保留，请重试。', 'warning');
+      MaweHint.flashHint(MAWE_I18N.t('ui.close.timeout'), 'warning');
     }
     return result.value;
   } finally {
@@ -108,18 +108,17 @@ async function waitForCloseInternal(operation, action, en) {
 }
 
 document.addEventListener('mawe:preference-error', () => {
-  MaweHint.flashHint(MAWE_I18N.translateText('未能保存编辑器偏好，重启后部分设置可能丢失。'), 'warning');
+  MaweHint.flashHint(MAWE_I18N.t('ui.preferences.failed'), 'warning');
 });
 
 async function requestWindowClose(id = Symbol('local close')) {
   if (cancelledWindowCloseIds.has(id)) return false;
-  const en = MAWE_I18N?.language === 'en';
   const busy = () => MaweServerSave.projectSaveInFlight || MaweServerSave.projectCheckpointInFlight
     || MaweState.projectLoadPending || MaweCoreState.waveformEditor?.drag
     || MaweAssCuePosition?.dragging;
   if (MaweServerSave.windowClosePending) return false;
   if (busy()) {
-    MaweHint.flashHint(en ? 'Finish the current operation before closing.' : '请等当前操作结束后再关闭窗口。', 'warning');
+    MaweHint.flashHint(MAWE_I18N.t('ui.close.busy'), 'warning');
     return false;
   }
   MaweServerSave.windowClosePending = true;
@@ -131,12 +130,12 @@ async function requestWindowClose(id = Symbol('local close')) {
     MaweCoreState.waveformEditor?.commitCueQuickEdit?.();
     MaweCoreState.waveformEditor?.markerQuickEdit?.commitName?.();
     if (timedTextEditHasUnappliedChanges()) {
-      MaweHint.flashHint(en ? 'Apply or discard the text editing draft first.' : '请先应用或放弃纯文本编辑草稿。', 'warning');
+      MaweHint.flashHint(MAWE_I18N.t('ui.close.draft'), 'warning');
       return false;
     }
-    if (!await waitForCloseInternal(operation, () => MaweAssStorageWiring.flushBeforeWindowClose(), en)) {
+    if (!await waitForCloseInternal(operation, () => MaweAssStorageWiring.flushBeforeWindowClose())) {
       if (operation.cancelled) return false;
-      MaweHint.flashHint(en ? 'Save or resolve changes to the style library first.' : '请先保存样式库或处理样式冲突。', 'warning');
+      MaweHint.flashHint(MAWE_I18N.t('ui.close.styles'), 'warning');
       return false;
     }
     await Promise.all([flushEditorPreferences(), MaweAiSettings.flushPreferences()]);
@@ -149,14 +148,14 @@ async function requestWindowClose(id = Symbol('local close')) {
       dialog.setAttribute('aria-labelledby', 'editor-window-close-title');
       const title = document.createElement('h3');
       title.id = 'editor-window-close-title';
-      title.textContent = en ? 'Save changes before closing?' : '关闭前保存工程修改？';
+      title.textContent = MAWE_I18N.t('ui.close.confirm');
       const actions = document.createElement('div');
       actions.className = 'actions';
       actions.style.gap = '8px';
       for (const [choice, label, style] of [
-        ['discard', en ? 'Discard' : '不保存', 'danger'],
-        ['cancel', en ? 'Cancel' : '取消', 'cancel'],
-        ['save', en ? 'Save and close' : '保存并关闭', 'primary'],
+        ['discard', MAWE_I18N.t('ui.close.discard'), 'danger'],
+        ['cancel', MAWE_I18N.t('ui.cancel'), 'cancel'],
+        ['save', MAWE_I18N.t('ui.save.and.close'), 'primary'],
       ]) {
         const button = document.createElement('button');
         button.type = 'button';
@@ -182,7 +181,7 @@ async function requestWindowClose(id = Symbol('local close')) {
           shouldContinue: () => !operation.cancelled,
           waitForUser: action => waitForCloseUser(operation, action),
           promptForFilename: (message, suggested) => waitForCloseUser(operation,
-            () => promptProjectFilename(message, suggested, operation)) }), en) !== true
+            () => promptProjectFilename(message, suggested, operation)) })) !== true
             || operation.cancelled
             || MaweServerSave.hasUnsavedProjectChanges()) return false;
       } else if (choice !== 'discard') return false;
@@ -194,7 +193,7 @@ async function requestWindowClose(id = Symbol('local close')) {
     return true;
   } catch (error) {
     console.error('Editor close decision failed', error);
-    if (!operation.cancelled) MaweHint.flashHint(en ? 'Could not finish closing. Your edits are still here; please retry.' : '关闭未完成，编辑仍保留，请重试。', 'warning');
+    if (!operation.cancelled) MaweHint.flashHint(MAWE_I18N.t('ui.close.failed'), 'warning');
     return false;
   } finally {
     dialog?.remove();
@@ -233,6 +232,8 @@ MaweBoot.maweDebug('boot:begin', {
   recentProjects: MaweBoot.SERVER_CONFIG?.recentProjects?.length || 0,
 });
 MaweServerSave.configureServerSaveControls();
+// The tooltip contains the platform's rendered shortcut, not a catalog template.
+document.addEventListener('mawe:languagechange', MaweServerSave.configureServerSaveControls);
 MaweServerSave.configureServerAutoSave();
 MaweServerSave.configureRecentProjects();
 MaweServerSave.configureServerProjectSettings();
@@ -309,7 +310,7 @@ if (!MaweJsonRepair.showTimingRepairs(repairedTimingCount, timingReport)) {
   if (repairedGroupReferenceCount > 0) {
     MaweHint.flashHint(`已自动修复 ${repairedGroupReferenceCount} 处分组引用`, 'warning');
   } else if (startupContentRepaired && repairedTimingCount === 0) {
-    MaweHint.flashHint('已修复工程数据，请保存修复结果', 'warning');
+    MaweHint.flashHint(MAWE_I18N.t('ui.project.data.was.repaired.save.the.repairs'), 'warning');
   }
 }
 void MaweServerConnection.loadServerStartup();
