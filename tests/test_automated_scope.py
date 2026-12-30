@@ -89,6 +89,15 @@ class AutomatedScopeTests(unittest.TestCase):
         with mock.patch.object(os, "name", "nt"):
             self.assertFalse(test_policy.allowed_platform_skip(identity, "Windows console handling"))
 
+    def test_native_window_frame_skip_is_specific_to_non_windows(self):
+        identity = "tests.test_window_frame.WindowFrameTests.test_top_border_and_resize_targets"
+        with mock.patch.object(os, "name", "posix"):
+            self.assertTrue(test_policy.allowed_platform_skip(identity, "Windows non-client frame"))
+            self.assertFalse(test_policy.allowed_platform_skip(identity, "Missing dependency"))
+            self.assertFalse(test_policy.allowed_platform_skip(identity + "_other", "Windows non-client frame"))
+        with mock.patch.object(os, "name", "nt"):
+            self.assertFalse(test_policy.allowed_platform_skip(identity, "Windows non-client frame"))
+
     def test_protocol_skip_only_applies_to_known_native_windows_cases(self):
         reason = "Windows file locks"
         for name in ("test_normal_editor_registration_waits_past_the_dispatch_deadline",
