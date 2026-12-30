@@ -189,7 +189,12 @@ export function initMaweAiSettings() {
     if (catalog?.providerId !== providerId || catalog?.url !== entry?.baseUrl) catalog = null;
     fillModelDatalist(catalog?.models || []);
     syncReasoning(entry?.reasoningMode || 'off');
-    fillBatchSettings(entry, id => MAWE_I18N.t(id.replace('ai_batch_', 'ui.ai.batch.'), '{n}'), refreshGlobal);
+    const batchLabels = {
+      ai_batch_count: MAWE_I18N.t('ui.ai.batch.count', '{n}'),
+      ai_batch_serial: MAWE_I18N.t('ui.ai.batch.serial'),
+      ai_batch_inherit: MAWE_I18N.t('ui.ai.batch.inherit'),
+    };
+    fillBatchSettings(entry, id => batchLabels[id], refreshGlobal);
     const keyStatus = element('ai-api-key-status');
     if (keyStatus) keyStatus.textContent = apiKeyStatusText(entry);
   }
