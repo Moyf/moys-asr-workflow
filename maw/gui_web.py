@@ -4000,18 +4000,21 @@ class LauncherApi:
         setattr(self, cancel_slot, cancel)
         try:
             self.pump.start()
-            run = (partial(self._background_worker, task, target, (*args, cancel), stage)
-                   if task is not None else partial(target, *args, cancel))
+            run, arguments = target, (*args, cancel)
+            if task is not None:
+                run, arguments = self._background_worker, (task, target, arguments, stage)
+            if delivery is not None:
+                def deliver(*worker_args):
+                    result = None
+                    try:
+                        result = run(*worker_args)
+                    finally:
+                        # Also complete when admission was cancelled before target ran.
+                        delivery.set_result(result)
 
-            def deliver():
-                result = None
-                try:
-                    result = run()
-                finally:
-                    # Also complete when admission was cancelled before target ran.
-                    delivery.set_result(result)
-
-            worker = threading.Thread(target=deliver if delivery is not None else run, daemon=True, name=name)
+                worker = threading.Thread(target=deliver, args=arguments, daemon=True, name=name)
+            else:
+                worker = threading.Thread(target=run, args=arguments, daemon=True, name=name)
             setattr(self, slot, worker)
             worker.start()
         except BaseException:
