@@ -10,12 +10,15 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 from collections.abc import Callable, Mapping, Sequence
+from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from dataclasses import dataclass, field
 from threading import Event
 from typing import Final
 
-from .live import TermLive
+from .live import BatchStream, TermLive
+from .score import LENGTH_OVER_LIMIT
 
 from maw.postprocess_llm import (
     LlmClientError,
@@ -158,16 +161,16 @@ def build_settings(
 
 @dataclass
 class FilterCheckpoint:
-    """仅保留当前 Launcher 未完成任务的连续、已校验批次，不保存凭据和原始响应。"""
+    """仅保留当前 Launcher 未完成任务的已校验批次，不保存凭据和原始响应。"""
 
     identity: tuple = ()
     verdicts: dict[str, dict[str, str]] = field(default_factory=dict)
-    additions: list[dict[str, str]] = field(default_factory=list)
+    additions: dict[int, list[dict[str, str]]] = field(default_factory=dict)
 
     def reset(self, identity: tuple = ()) -> None:
         self.identity = identity
         self.verdicts = {}
-        self.additions = []
+        self.additions = {}
 
 
 def filter_candidates(
@@ -176,6 +179,7 @@ def filter_candidates(
     *,
     complete: Complete | None = None,
     batch_size: int = AI_BATCH_SIZE,
+    parallelism: int = 1,
     on_status: Callable[[str], None] | None = None,
     on_progress: Callable[[int, int], None] | None = None,
     extract_phrases: bool = False,
@@ -188,39 +192,34 @@ def filter_candidates(
     """逐批返回原词判定，并在指定时填入有输入原文支撑的增补提议。"""
 
     validate_batch_size(batch_size)
-    transport = complete or _default_transport(
-        settings, schema=VIDEO_SCHEMA if extract_phrases else AI_TERMS_JSON_SCHEMA,
-        cancel_event=cancel_event, live=live,
-    )
+    if type(parallelism) is not int or not 1 <= parallelism <= 10:
+        raise ValueError("AI 并行批次数必须为 1–10 的整数。")
     try:
         batches = _candidate_batches(candidates, batch_size, cancel_event, numbered=extract_phrases)
     except TermAiFilterError:
         if checkpoint is not None:
             checkpoint.reset()
         raise
-    verdicts: dict[str, dict[str, str]] = {}
+    state = checkpoint or FilterCheckpoint()
     if checkpoint is not None:
         signature = hashlib.sha256()
         for rows in batches:
             signature.update(json.dumps(rows, ensure_ascii=False).encode("utf-8"))
         identity = (generation, settings.provider_id, settings.base_url, settings.model,
                     settings.reasoning_mode, signature.digest())
-        if checkpoint.identity != identity:
-            checkpoint.reset(identity)
-        verdicts = checkpoint.verdicts
-        if additions is not None:
-            additions.extend(checkpoint.additions)
-        if verdicts and on_progress:
-            on_progress(len(verdicts), len(candidates))
+        if state.identity != identity:
+            state.reset(identity)
+    verdicts = state.verdicts
+    if verdicts and on_progress:
+        on_progress(len(verdicts), len(candidates))
     prompt = VIDEO_PROMPT if extract_phrases else SYSTEM_PROMPT
-    batch_start = 0
-    for index, rows in enumerate(batches, 1):
+
+    def process(index, rows, stream):
         check_cancelled(cancel_event)
-        batch_start += len(rows)
-        if checkpoint is not None and batch_start <= len(verdicts):
-            continue
-        if on_status is not None:
-            on_status(f"AI 筛选 {batch_start - len(rows) + 1}-{batch_start} / {len(candidates)}")
+        transport = complete or _default_transport(
+            settings, schema=VIDEO_SCHEMA if extract_phrases else AI_TERMS_JSON_SCHEMA,
+            cancel_event=cancel_event, live=stream,
+        )
         sources = {str(text) for row in rows for text in [row["word"], *row["contexts"]]}
         last_error = "响应不是有效的 JSON。"
         for attempt in range(2):
@@ -228,8 +227,8 @@ def filter_candidates(
             system = prompt if not attempt else (
                 f"{prompt}\n\n上一次回复违反协议：{last_error}\n请严格按要求重新输出完整 JSON。"
             )
-            if live:
-                live.batch(index, len(batches), attempt + 1)
+            if stream:
+                stream.batch(index, len(batches), attempt + 1, rows)
             content = transport(system, rows)
             check_cancelled(cancel_event)
             try:
@@ -243,19 +242,87 @@ def filter_candidates(
             except _ProtocolError as error:
                 last_error = str(error)
                 continue
-            verdicts.update(parsed)
-            if checkpoint is not None:
-                checkpoint.additions.extend(proposed)
-            if on_progress:
-                on_progress(batch_start, len(candidates))
-            if additions is not None:
-                additions.extend(proposed)
-            last_error = ""
-            break
-        if last_error:
-            raise TermAiFilterError(f"AI 筛选协议失败（已重试一次）：{last_error}")
-    if checkpoint is not None:
-        checkpoint.reset()
+            return parsed, proposed
+        raise TermAiFilterError(f"AI 筛选协议失败（已重试一次）：{last_error}")
+
+    def record(index, parsed, proposed):
+        verdicts.update(parsed)
+        state.additions[index] = proposed
+        if live:
+            live.finish(index, parsed, proposed)
+        if on_progress:
+            on_progress(len(verdicts), len(candidates))
+
+    # 仅调度空闲槽位。失败后不再开新请求，收齐已发批次，重试只补缺口。
+    pending = []
+    start = 1
+    for index, rows in enumerate(batches, 1):
+        if index in state.additions:
+            if live:
+                live.finish(index, {r["word"]: verdicts[r["word"]] for r in rows}, state.additions[index])
+        else:
+            pending.append((index, rows, start))
+        start += len(rows)
+
+    def begin(index, rows, start):
+        check_cancelled(cancel_event)
+        if on_status:
+            on_status(f"AI 筛选 {start}-{start + len(rows) - 1} / {len(candidates)}")
+        return live.begin(index) if live else None
+
+    try:
+        if parallelism == 1 or len(pending) <= 1:
+            for index, rows, start in pending:
+                record(index, *process(index, rows, begin(index, rows, start)))
+        else:
+            with ThreadPoolExecutor(max_workers=parallelism, thread_name_prefix="ocr-ai") as pool:
+                queue = iter(pending)
+                limited = []
+                limit = parallelism
+                active = {}
+                failure = None
+                while True:
+                    while not failure and not limited and len(active) < limit:
+                        item = next(queue, None)
+                        if item is None:
+                            break
+                        index, rows, start = item
+                        stream = begin(index, rows, start)
+                        active[pool.submit(process, index, rows, stream)] = item
+                    if not active:
+                        break
+                    done, _ = wait(active, return_when=FIRST_COMPLETED)
+                    for future in done:
+                        item = active.pop(future)
+                        index = item[0]
+                        try:
+                            result = future.result()
+                        except (LlmClientError, TermAiFilterError) as error:
+                            # 只对并发时的 HTTP 429 退让一次，避免持续冲击限额。
+                            if getattr(error, "status_code", None) == 429 and limit == parallelism:
+                                limited.append(item)
+                                if live:
+                                    live.throttled(index, max(1, limit // 2))
+                            else:
+                                failure = failure or error
+                                if live:
+                                    live.failed(index)
+                        else:
+                            record(index, *result)
+                    if limited and not active and not failure:
+                        limit = max(1, parallelism // 2)
+                        queue = iter([*limited, *queue])
+                        limited.clear()
+                        if (cancel_event or Event()).wait(1):
+                            check_cancelled(cancel_event)
+                if failure:
+                    raise failure
+    finally:
+        # 并发返回顺序不能影响最终增补词的证据顺序。
+        if additions is not None:
+            for index in sorted(state.additions):
+                additions.extend(state.additions[index])
+    state.reset()
     return verdicts
 
 
@@ -287,7 +354,10 @@ def _candidate_batches(
         check_cancelled(cancel_event)
         row = _candidate_row(candidate)
         if numbered:
-            row["id"] = number
+            # Launcher 用 id 校验完整性，评分明细和帧统计仅供本地审阅。
+            row = {"id": number, "word": row["word"], "contexts": row["contexts"],
+                   **({"variants": row["variants"]} if row["variants"] else {}),
+                   **({"score": row["score"]} if "score" in row else {})}
         row_size = request_data_size(row)
         if row_size + 2 > AI_REQUEST_DATA_BYTES:
             raise TermAiFilterError("单条术语候选的证据超过 24 KiB，无法完整提交 AI 筛选。")
@@ -333,7 +403,7 @@ def _candidate_row(candidate: Mapping[str, object]) -> dict[str, object]:
 def _default_transport(
     settings: LlmSettings, *, schema: Mapping[str, object] = AI_TERMS_JSON_SCHEMA,
     cancel_event: Event | None = None, use_json_format: bool | None = True,
-    live: TermLive | None = None,
+    live: BatchStream | None = None,
 ) -> Complete:
     def transport(system_prompt: str, rows: list[dict[str, object]]) -> str:
         def cancelled() -> bool:
@@ -425,6 +495,18 @@ def _parse_video(content: str, rows: list[dict[str, object]], proposed: list[dic
             if word in source and len(word) < len(source):
                 proposed.append({"word": word, "source": source, "type": item["type"], "reason": item["reason"][:120]})
                 break
+    # 有些模型把整句放进 keep，只在理由里用“作品名…”明确点名。
+    # 仅补回原句中完整出现的名称，不从自由解释或推理流猜词。
+    for item in payload["keep"]:
+        source = by_id[item["id"]]["word"]
+        if len(source) <= LENGTH_OVER_LIMIT or len(proposed) >= 60:
+            continue
+        match = re.fullmatch(r"(?:作品名|人名|角色名|地名|技能名|道具名)[：:\s]*([\w·-]{2,12})", item["reason"].strip())
+        if match and (name := match[1]) in source:
+            # 防止整句作为“长名称”遮住同一句里的多个独立专名。
+            verdicts[source] = {"verdict": "reject", "type": "非术语", "reason": ""}
+            if not any(a["word"] == name and a["source"] == source for a in proposed):
+                proposed.append({"word": name, "source": source, "type": item["type"], "reason": item["reason"]})
     return verdicts
 
 

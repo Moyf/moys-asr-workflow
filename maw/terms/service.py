@@ -102,7 +102,7 @@ def extract_video_terms(
     video: Path, *, cache_root: Path, tools: FfmpegTools | None, runtime_root: str | Path | None,
     model_id: str = OCR_MODEL_ID, region: OcrRegion = OcrRegion(), fps: float = 1.0,
     ai_settings: LlmSettings | None = None, live: TermLive | None = None,
-    checkpoint: FilterCheckpoint | None = None,
+    checkpoint: FilterCheckpoint | None = None, parallelism: int = 1,
     max_frames: int = 20000, min_score: int = 60, rescan: bool = False,
     on_status: Callable[[str, Mapping[str, int]], None] | None = None,
     cancel_event: Event | None = None,
@@ -206,7 +206,7 @@ def extract_video_terms(
             progress(0, len(scored))
             try:
                 verdicts = filter_candidates(
-                    scored, ai_settings, additions=additions, extract_phrases=True,
+                    scored, ai_settings, additions=additions, extract_phrases=True, parallelism=parallelism,
                     checkpoint=checkpoint, generation=f"{source_id}/{result.frames_dir.name}",
                     cancel_event=cancel_event, on_progress=progress, live=live,
                 )

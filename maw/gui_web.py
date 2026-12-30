@@ -2392,6 +2392,7 @@ class LauncherApi:
                 fps=payload.get("fps", 1.0), max_frames=payload.get("maxFrames", 20000),
                 min_score=payload.get("minScore", 60), rescan=payload.get("rescan", False),
                 cache_only=cache_only, live=self._term_live, checkpoint=self._term_checkpoint,
+                parallelism=payload.get("aiParallelism", 1),
                 on_evidence=lambda evidence: setattr(self, "_term_evidence", evidence),
                 on_status=lambda key, details: self._emit({"type": "ocr_terms_status", "key": key, **identity, **details}),
                 cancel_event=cancel,

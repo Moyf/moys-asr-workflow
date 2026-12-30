@@ -149,6 +149,90 @@ class VideoTermsTests(unittest.TestCase):
         both = apply_ai_additions([], [*proposals, longer], blocks, 1, separate_nested=True)
         self.assertEqual({item["word"]: item["eventCount"] for item in both}, {"莱恩斯": 3, "莱恩": 2})
 
+    def test_short_names_only_from_explicit_labels_and_exact_source(self):
+        rows = [dict(id=1, word="我在玩星海传说，里面有个叫霜鸦的怪物", contexts=[])]
+        for reason, expected in [("作品名星海传说", ["星海传说"]), ("角色名：霜鸦", ["霜鸦"]),
+                                 ("人名霜雪", []), ("有人说霜鸦", [])]:
+            proposed = []
+            answer = dict(keep=[dict(id=1, type="其他专名", reason=reason)], reject=[], additions=[])
+            parsed = ai_filter._parse_video(json.dumps(answer), rows, proposed)
+            self.assertEqual(parsed[rows[0]["word"]]["verdict"], "reject" if expected else "keep")
+            self.assertEqual([a["word"] for a in proposed], expected)
+
+    def test_parallel_batches_resume_gaps_without_resending_validated_rows(self):
+        settings = SimpleNamespace(provider_id="example", model="test", base_url="demo", reasoning_mode="low")
+        checkpoint = ai_filter.FilterCheckpoint()
+        inputs = [dict(word=f"第{i}个星港城", score=8, contexts=["前往星港城"], reasons=[dict(key="length")])
+                  for i in range(1, 5)]
+        options = dict(batch_size=1, extract_phrases=True, checkpoint=checkpoint)
+        ready = Event()
+        calls = []
+        progress = []
+
+        def respond(prompt, rows):
+            number = rows[0]["id"]
+            self.assertEqual(set(rows[0]), {"id", "word", "contexts", "score"})
+            calls.append(number)
+            if number == 1 and calls.count(1) == 1:
+                self.assertTrue(ready.wait(3))
+                raise ai_filter.LlmClientError("test failure", category="network")
+            if number == 2:
+                ready.set()
+            return json.dumps(dict(keep=[], reject=[number], additions=[
+                dict(id=number, word="星港城", type="地名", reason=str(number))]))
+
+        with self.assertRaises(ai_filter.LlmClientError):
+            ai_filter.filter_candidates(inputs, settings, complete=respond, parallelism=2,
+                                        on_progress=lambda n, total: progress.append(n), **options)
+        saved = set(checkpoint.additions)
+        self.assertIn(2, saved)
+        self.assertNotIn(1, saved)
+        self.assertEqual(progress[-1], len(saved))
+        added = []
+        result = ai_filter.filter_candidates(inputs, settings, complete=respond, additions=added, **options)
+        self.assertEqual(len(result), 4)
+        self.assertEqual(sorted(calls), [1, 1, 2, 3, 4])
+        self.assertEqual([a["reason"] for a in added], ["1", "2", "3", "4"])
+
+    def test_parallel_limit_and_throttling(self):
+        settings = SimpleNamespace()
+        terms = [dict(word="甲"), dict(word="乙")]
+        calls = []
+
+        def respond(prompt, rows):
+            number = rows[0]["id"]
+            calls.append(number)
+            if number == 1 and calls.count(1) == 1:
+                raise ai_filter.LlmClientError("limited", status_code=429)
+            return json.dumps(dict(keep=[], reject=[number], additions=[]))
+
+        for invalid in (True, 0, 11, 1.5):
+            with self.assertRaises(ValueError):
+                ai_filter.filter_candidates(terms, settings, parallelism=invalid, complete=respond)
+        with patch("maw.terms.ai_filter.Event") as timer:
+            timer.return_value.wait.return_value = False
+            result = ai_filter.filter_candidates(terms, settings, batch_size=1, extract_phrases=True,
+                                                 parallelism=5, complete=respond)
+        self.assertEqual(len(result), 2)
+        self.assertEqual(sorted(calls), [1, 1, 2])
+
+    def test_live_preview_streams_are_isolated_and_retry_discards_unverified_words(self):
+        live = TermLive("example")
+        a, b = live.begin(1), live.begin(2)
+        a.batch(1, 2, 1, [dict(id=1, word="星岛", contexts=["星岛上的霜鸦"])])
+        b.batch(2, 2, 1, [dict(id=2, word="白月城", contexts=[])])
+        a.delta("reasoning", '{"keep":[{"id":1}]}')
+        b.delta("content", '{"keep":[{"id":2},')
+        self.assertEqual([s["preview"] for s in live.read()["streams"]], [[], ["白月城"]])
+        a.delta("content", '{"keep":[{"id":1}],"reject":[],"additions":[{"id":1,"word":"霜')
+        self.assertEqual(live.read()["preview"], ["星岛"])
+        a.delta("content", '鸦"},{"id":1,"word":"虚构"},{"id":2,"word":"星岛"}')
+        self.assertEqual(live.read()["preview"], ["星岛", "霜鸦"])
+        live.finish(2, {"白月城":{"verdict":"keep"}}, [])
+        a.batch(1, 2, 2)
+        self.assertEqual(live.read()["verified"], ["白月城"])
+        self.assertEqual(live.read()["preview"], [])
+
     def test_partial_ai_resumes_only_matching_batches(self):
         self.setup_launcher(TaskLedger(self.root / "tasks"))
         sources = ["星港城" + chr(0x4E30 + i) * 6 for i in range(32)]
@@ -421,6 +505,7 @@ class VideoTermsTests(unittest.TestCase):
             live.read(False)
             self.assertFalse(marker.exists())
             live.scanning(None)
+            live = live.begin(1)
             live.batch(1, 11, 1)
             live.delta("reasoning", "hidden")
             self.assertTrue(live.read()["receiving"])
