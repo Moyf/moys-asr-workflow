@@ -23,11 +23,41 @@ def _revision(text: str) -> str:
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
+def _library_lines(text: str):
+    """Yield (scope, entry, original line). A bare heading changes the scope, an inline tag doesn't."""
+    section = ""
+    for raw in text.splitlines():
+        line = raw.strip()
+        heading = re.fullmatch(r"\[([^\[\]]*)\]", line)
+        if heading:
+            section = heading[1].strip()
+            yield section, None, line
+            continue
+        tag = re.match(r"^\[([^\]\n]+)\]\s*", line)
+        yield (tag[1].strip(), line[tag.end():], line) if tag else (section, line, line)
+
+
 def _normalize(kind: str, value: str) -> str:
     value = value.replace("\r\n", "\n").replace("\r", "\n")
     if kind == "hotwords":
-        words = (line.strip() for line in value.splitlines())
-        value = "\n".join(dict.fromkeys(word for word in words if word))
+        lines, seen = [], set()
+        blank = False
+        for topic, entry, line in _library_lines(value):
+            if not line:
+                blank = True
+                continue
+            if entry is None:
+                # Repeated headings (including []) have meaning. Keep a
+                # single spacer before each section if the author used one.
+                if blank and lines:
+                    lines.append("")
+            elif (topic, entry) in seen:
+                continue
+            else:
+                seen.add((topic, entry))
+            lines.append(line)
+            blank = False
+        value = "\n".join(lines)
     return value.rstrip("\n") if value.strip() else ""
 
 
@@ -109,19 +139,20 @@ def hotword_scope(value: object) -> dict:
             "words": validate_requirements(value["words"]).strip()}
 
 
-def scoped_library(library: str, scope: dict) -> str:
+def scoped_library(library: str, scope: dict, *, source_ranks: dict[str, int] | None = None) -> str:
     """Resolve each spelling once, in project, linked topics, global order."""
     topics = set(scope["topics"])
     layers = [scope["words"].splitlines(), [], []]
-    for line in library.splitlines():
-        tag = re.match(r"^\[([^\]\n]+)\]\s*", line)
-        if tag and tag[1].strip() in topics:
-            layers[1].append(line[tag.end():])
-        elif not tag and scope["include_global"]:
-            layers[2].append(line)
+    for topic, entry, _ in _library_lines(library):
+        if not entry:
+            continue
+        if topic in topics:
+            layers[1].append(entry)
+        elif not topic and scope["include_global"]:
+            layers[2].append(entry)
     result: dict[str, list[str]] = {}
     owners = {}
-    for layer in layers:
+    for rank, layer in enumerate(layers):
         for line in layer:
             name, *aliases = (part.strip() for part in line.split("|"))
             if not name:
@@ -131,6 +162,8 @@ def scoped_library(library: str, scope: dict) -> str:
             if owner != key:
                 continue
             entry = result.setdefault(key, [name])
+            if source_ranks is not None:
+                source_ranks.setdefault(entry[0], rank)
             for alias in aliases:
                 if alias and _fold(alias) not in owners:
                     owners[_fold(alias)] = key
@@ -155,18 +188,23 @@ def _identifier(char: str) -> bool:
     return char.isascii() and (char.isalnum() or char == "_")
 
 
-def relevant_hotwords(library: str, text: str, *, asr: bool = True,
+def relevant_hotwords(library: str, text: str, *, asr: bool = True, scope: dict | None = None,
                       spellings: dict[str, Spelling] | None = None) -> str:
     """Select approved standards. Only observed spellings may accompany proofreading."""
     query = _fold(text)
     if not query.strip():
         return ""
+    source_ranks: dict[str, int] = {}
+    if scope is not None:
+        library = scoped_library(library, scope, source_ranks=source_ranks)
     # For proofreading, reserve the limited context for likely mistakes ahead
     # of names already spelled correctly. Other tasks keep exact hits first.
     exact, alias_hit, close = (2, 0, 1) if spellings is not None else (0, 1, 2)
     names, known, matches, pairs = {}, set(), {}, {}
-    for line in library.splitlines():
-        name, *aliases = (v.strip() for v in re.sub(r"^\[[^\]\n]+\]\s*", "", line).split("|"))
+    for _, entry, _ in _library_lines(library):
+        if not entry:
+            continue
+        name, *aliases = (v.strip() for v in entry.split("|"))
         if not name or len(name) > 100:
             continue
         key = _fold(name)
@@ -185,8 +223,17 @@ def relevant_hotwords(library: str, text: str, *, asr: bool = True,
         priority = 3 if option.weak else close
         matches[option.name] = min(matches.get(option.name, priority), priority)
         pairs[source] = option
+
+    def selection_order(word: str):
+        # Preserve explicit aliases and close corrections first. A weak
+        # project or topic clue can then outrank an already-correct global
+        # word, but not an exact hit from the same source.
+        quality = matches[word]
+        group = min(quality, exact) if spellings is not None else quality
+        return group, source_ranks.get(word, 2), quality, -len(word)
+
     selected, budget = [], 480
-    for name in sorted(matches, key=lambda word: (matches[word], -len(word))):
+    for name in sorted(matches, key=selection_order):
         if len(selected) >= 12:
             break
         if len(name) <= budget:

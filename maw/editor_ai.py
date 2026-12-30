@@ -28,7 +28,7 @@ from pathlib import Path
 from typing import Any
 
 from maw import jev
-from maw.assistant_memory import hotword_scope, relevant_hotwords, scoped_library, selected_references
+from maw.assistant_memory import hotword_scope, relevant_hotwords, selected_references
 from maw.editor_assistant import context_block, run_chat, run_combo, run_memory_review
 from maw.editor_speech import run_speech_range
 from maw.editor_spoken import run_spoken
@@ -239,12 +239,12 @@ def task_llm_settings(env_path: Path, payload: Mapping[str, Any], purpose: str =
         try:
             references = selected_references(payload["personalRevisions"])
             library = references.pop("hotwords", "")
+            scope = None
             if "hotwords" in payload["personalRevisions"]:
                 scope = hotword_scope(payload.get("hotwordScope", {"include_global": True, "topics": [], "words": ""}))
-                library = scoped_library(library, scope)
         except ValueError as error:
             raise LlmClientError(str(error)) from None
-        if library:
+        if library or (scope and scope["words"]):
             if purpose == "chat":
                 query = [str(payload.get("question", ""))]
             elif spellings is not None:
@@ -252,7 +252,8 @@ def task_llm_settings(env_path: Path, payload: Mapping[str, Any], purpose: str =
             else:
                 query = [str(payload.get("instruction", "")), str(payload.get("mergedText", "")),
                          *(str(c.get("text", "")) for c in payload.get("cues", []) if isinstance(c, dict))]
-            words = relevant_hotwords(library, "\n".join(query), asr=spellings is not None, spellings=spellings)
+            words = relevant_hotwords(library, "\n".join(query), asr=spellings is not None,
+                                      scope=scope, spellings=spellings)
             if words:
                 references["hotwords"] = words
         settings = replace(settings, personal_context=references or None)
@@ -493,11 +494,19 @@ def run_ai_text_task(
     if spellings:
         # Short numeric IDs are easier for small models to reproduce and
         # keep project identifiers out of the spelling review.
-        request_cues = attach_spellings(
+        request_cues, multiple_names = attach_spellings(
             [{"id": str(i), "text": cue["text"]} for i, cue in enumerate(cues, 1)], spellings,
         )
+        prompt += "\n先逐条核对 spellings 中的「原文 → 专名」候选。"
+        if multiple_names:
+            prompt += (
+                "结合当前句子判断每个候选所指的实体。"
+                "上下文已经说明原词属于某类人名、语言、认证、游戏等，且原词成立时，必须保留原文。"
+                "如果正在对比同类软件或项目，可参考候选恢复名称。"
+            )
+        else:
+            prompt += "结合上下文判断所指对象。"
         prompt += (
-            "\n先逐条核对 spellings 中的「原文 → 专名」候选。结合上下文判断所指对象。"
             "确定是同一专名时，逐处改为标准拼写，别漏掉重复出现的词。"
             "原文另有所指、有合理含义或证据不足时保留。禁止把候选套用到其他词。"
             "alternative 是待核实的试改稿，先看原句。人名、术语和缩写本来成立时不能改成别的实体。"

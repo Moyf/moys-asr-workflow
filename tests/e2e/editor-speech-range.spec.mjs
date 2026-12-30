@@ -126,7 +126,7 @@ test('range transcription resolves only linked topics and episode words on reque
     MaweBoot.DATA.hotword_scope = { include_global: false, topics: ['节目', '游戏'], words: '本期嘉宾 | 误写' };
   });
   await page.route('**/api/ai/library', route => route.fulfill({
-    json: { ok: true, text: '全局名\n[节目] 主播\n[游戏] 芙宁娜 | 福宁娜\n[别处] 不共享' },
+    json: { ok: true, text: '全局名\n[节目] 主播\n[游戏]\n芙宁娜 | 福宁娜\n[别处]\n不共享' },
   }));
   await page.locator('#waveform-drag-mode').selectOption('range');
   await drag(page, 0.6, 0.22);

@@ -62,6 +62,26 @@ class PersonalContextTests(TestCase):
         self.assertEqual(selected_references({"hotwords": updated["revision"]}), {"hotwords": "剪辑"})
         self.assertFalse(self.memory.exists())
 
+    def test_section_headings_survive_save_and_never_become_shared_words(self):
+        text = ("Moy\nGitHub\n\n[AI 软件]\nOrca\nPaseo\nClaude Code\n\n[游戏]\nSans\n"
+                "[剪辑] PR\nFrisk\nGitHub\n\n[AI 软件]\nGemini\n[]\n小墨\n[]\nObsidian")
+        saved = self.request("save_hotwords", text=text.replace("Orca", "Orca\nOrca"),
+                             revision=self.request("get_hotwords")["revision"])
+        self.assertEqual(saved["text"], text)
+        self.assertEqual(self.request("get_hotwords"), saved)
+        config = self.root / "config"
+        payload = {"personalRevisions": {"hotwords": saved["revision"]},
+                   "question": "AI 软件 游戏 剪辑 Moy GitHub Orca Paseo Claude Code Sans PR Frisk Gemini 小墨 Obsidian"}
+        for topic, expected in [(None, {"Moy", "GitHub", "小墨", "Obsidian"}),
+                                ("AI 软件", {"Orca", "Paseo", "Claude Code", "Gemini"}),
+                                ("游戏", {"Sans", "Frisk", "GitHub"}), ("剪辑", {"PR"})]:
+            with self.subTest(topic=topic):
+                data = dict(payload)
+                if topic:
+                    data["hotwordScope"] = {"include_global": False, "topics": [topic], "words": ""}
+                words = task_llm_settings(config, data, "chat").personal_context["hotwords"]
+                self.assertEqual(set(words.splitlines()), expected)
+
     def test_model_scope_and_unapproved_files(self):
         config = self.root / "settings.txt"
         def scope(model, port):
@@ -124,7 +144,7 @@ class PersonalContextTests(TestCase):
         self.assertIsNone(task_llm_settings(config, {"hotwordScope": scoped, "question": "重名"}, "chat").personal_context)
 
     def test_launcher_link_resolves_for_single_and_multi_asr_and_detects_changes(self):
-        saved = self.request("save_hotwords", text="Moy\n[游戏] 芙宁娜 | 福宁娜\n[别处] 不外发",
+        saved = self.request("save_hotwords", text="Moy\n[游戏]\n芙宁娜 | 福宁娜\n[别处]\n不外发",
                              revision=self.request("get_hotwords")["revision"])
         scope = {"include_global": True, "topics": ["游戏"], "words": "本期嘉宾"}
         media = self.root / "clip.wav"
@@ -166,6 +186,8 @@ class PersonalContextTests(TestCase):
         self.assertEqual(relevant_hotwords("Paseo\nPastel", "Pascal"), "")
         self.assertEqual(relevant_hotwords("Paseo\nPascal", "Pascal"), "Pascal")
         self.assertEqual(relevant_hotwords("Paseo\nOther | Pascal", "Pascal"), "Other")
+        self.assertEqual(relevant_hotwords("Claude Code\nCodex", "打开 Claude Code"), "Claude Code")
+        self.assertEqual(relevant_hotwords("Claude Code\nCodex", "比较 T3 Code 和 Codxe"), "Codex")
 
     def test_candidate_budget_prefers_likely_errors_over_known_spellings(self):
         names = [f"Known{i}" for i in range(15)]
@@ -180,6 +202,50 @@ class PersonalContextTests(TestCase):
         self.assertNotIn("Paseo", selected)
         self.assertEqual(relevant_hotwords(library, "OCA Pascal", asr=False), "")
 
+    def test_linked_topic_wins_over_correct_global_words_without_expanding_the_request(self):
+        global_names = ("GitHub GitLab Figma Chrome Notion Blender Windows Whisper CapCut Photoshop "
+                        "DaVinci Premiere TypeScript Python React Electron Docker Kubernetes Linux "
+                        "Obsidian Discord Android Claude DeepSeek Gemini Codex Cursor VSCode").split()
+        library = "\n".join([*global_names, "[软件]", "Orca", "Paseo"])
+        doc = self.request("save_hotwords", text=library, revision=self.request("get_hotwords")["revision"])
+        text = "、".join(global_names[:13]) + "，OCA 十七万，Pascal 两万七。"
+        payload = {"personalRevisions": {"hotwords": doc["revision"]}, "cues": [{"id": "1", "text": text}]}
+        scope = {"include_global": True, "topics": ["软件"], "words": ""}
+        pairs = {}
+        settings = task_llm_settings(self.root / "config", {**payload, "hotwordScope": scope}, spellings=pairs)
+        terms = settings.personal_context["hotwords"].splitlines()
+        self.assertEqual(terms[:2], ["Orca", "Paseo"])
+        self.assertEqual(len(terms), 12)
+        self.assertEqual(pairs["pascal"].name, "Paseo")
+        self.assertTrue(pairs["pascal"].weak)
+        self.assertNotIn("软件", str(settings.personal_context))
+        unlinked = task_llm_settings(self.root / "config", payload, spellings={})
+        self.assertTrue(set(unlinked.personal_context["hotwords"].splitlines()) <= set(global_names))
+        empty = task_llm_settings(self.root / "config", {
+            **payload, "hotwordScope": scope, "cues": [{"id": "2", "text": "一起吃饭吧"}],
+        }, spellings={})
+        self.assertIsNone(empty.personal_context)
+
+    def test_scope_ranking_preserves_confirmed_aliases_and_the_character_budget(self):
+        globals_ = [("Brand" + str(i)).ljust(90, "x") for i in range(6)]
+        library = "\n".join([*globals_, "CapCut | 剪映", "[工具] Git", "[工具] Paseo", "GIT", "AI"])
+        doc = self.request("save_hotwords", text=library, revision=self.request("get_hotwords")["revision"])
+        text = " ".join([*globals_, "剪映", "Git", "Pascal", "AI"])
+        payload = {"personalRevisions": {"hotwords": doc["revision"]},
+                   "hotwordScope": {"include_global": True, "topics": ["工具"], "words": "AI"},
+                   "cues": [{"id": "1", "text": text}], "question": text}
+        for purpose in ("chat", "edit"):
+            with self.subTest(purpose=purpose):
+                settings = task_llm_settings(self.root / "config", payload, purpose,
+                                             spellings={} if purpose == "edit" else None)
+                words = settings.personal_context["hotwords"]
+                self.assertLessEqual(len(words), 480)
+                if purpose == "edit":
+                    self.assertEqual(words.splitlines()[:4], ["CapCut", "AI", "Git", "Paseo"])
+                else:
+                    self.assertEqual(words.splitlines()[:2], ["AI", "Git"])
+                    self.assertNotIn("Paseo", words)
+
     def test_transliteration_requires_whole_adjacent_syllables_and_unambiguous_readings(self):
         readings = {"欧卡": ["ou", "ka"], "欧卡车": ["ou", "ka", "che"], "偶开": ["ou", "kai"]}
         with patch.dict("sys.modules", {"pypinyin": SimpleNamespace(lazy_pinyin=readings.__getitem__)}):
@@ -190,6 +256,17 @@ class PersonalContextTests(TestCase):
         with patch.dict("sys.modules", {"pypinyin": None}):
             self.assertEqual(relevant_hotwords("Orca | 欧卡", "欧卡"), "Orca")
             self.assertEqual(relevant_hotwords("Orca", "欧卡"), "")
+
+    def test_comparison_context_requires_distinct_candidates_in_the_same_cue(self):
+        from maw.hotword_matching import Spelling, attach_spellings
+
+        options = {"oca": Spelling("Orca"), "欧卡": Spelling("Orca"), "pascal": Spelling("Paseo", weak=True)}
+        split = [{"id": "a", "text": "OCA 和欧卡"}, {"id": "b", "text": "Pascal 两万七"}]
+        rows, comparison = attach_spellings(split, options)
+        self.assertFalse(comparison)
+        self.assertEqual(rows[1]["spellings"], "Pascal → Paseo")
+        _, comparison = attach_spellings([{"id": "a", "text": "OCA 和 Pascal"}], options)
+        self.assertTrue(comparison)
 
     def test_proofreading_only_sends_local_candidates_for_approved_cues(self):
         config = self.root / "config"

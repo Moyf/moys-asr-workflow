@@ -5771,7 +5771,8 @@ dialog .dialog-heading > h3 { margin: 0; overflow-wrap: anywhere; }
   #personal-dialog #personal-status { color: var(--accent); }
   #personal-dialog .actions { gap: 10px; }
   #personal-dialog.is-vocabulary { width: min(540px, 94vw); max-height: 92vh; gap: clamp(8px, 1.1vh, 12px); }
-  #personal-dialog.is-vocabulary #personal-text { height: clamp(110px, 14vh, 150px); }
+  #personal-example { margin-left: auto; flex: none; padding: 4px 9px; font-size: 12px; }
+  #personal-dialog.is-vocabulary #personal-text { height: clamp(140px, 21vh, 180px); line-height: 20px; }
   #personal-scope:not([hidden]) { display: grid; min-width: 0; gap: 10px; padding: 12px; border: 1px solid var(--border); border-radius: 10px; font-size: 13px; }
   #personal-scope .words-topics { display: flex; flex-wrap: wrap; gap: 8px; max-height: 110px; overflow: auto; color: var(--text-secondary); }
   #personal-scope .words-topics label { padding: 5px 9px; border: 1px solid var(--border); border-radius: 16px; overflow-wrap: anywhere; }

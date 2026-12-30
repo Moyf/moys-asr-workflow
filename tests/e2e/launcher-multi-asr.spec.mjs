@@ -9,7 +9,24 @@ test('topic links flow into single and batch jobs without copying shared terms',
   await page.waitForFunction(() => window.MAWLauncher?.config?.providers?.length);
   const open = page.locator('#topicWordsOpen'), dialog = page.locator('#globalWordsDialog');
   await open.click();
-  await page.locator('#globalWordsText').fill('Moy\n[原神] 芙宁娜 | 福宁娜\n[原神] 那维莱特\n[游戏通用] 大招\n[其他] 不共享');
+  const field = page.locator('#globalWordsText'), example = page.locator('#globalWordsExample');
+  await expect(field).toHaveValue('');
+  await expect(example).toBeVisible();
+  expect(await example.evaluate(el => el.getBoundingClientRect().left -
+    document.querySelector('#globalWordsTitle').getBoundingClientRect().right)).toBeGreaterThanOrEqual(8);
+  await dialog.screenshot({ path: info.outputPath('topics-launcher-empty.png') });
+  await example.click();
+  await expect(example).toBeHidden();
+  await expect(field).toHaveValue(await field.getAttribute('placeholder'));
+  await expect(dialog.locator('.words-topics input')).toHaveCount(4);
+  await dialog.locator('input[value="明日方舟"]').check();
+  await expect(dialog.locator('.words-preview')).toHaveText('M3、阿米娅、凯尔希、维什戴尔、Moy、小墨、GitHub、Obsidian');
+  await dialog.screenshot({ path: info.outputPath('topics-launcher-example.png') });
+  await page.locator('#globalWordsClose').click();
+  await open.click();
+  await expect(example).toBeVisible();
+  await expect(field).toHaveValue('');
+  await field.fill('Moy\n[原神]\n芙宁娜 | 福宁娜\n那维莱特\n[游戏通用] 大招\n[其他]\n不共享');
   await dialog.locator('input[value="原神"]').check();
   await dialog.locator('input[value="游戏通用"]').check();
   await dialog.locator('.words-local').fill('本期嘉宾\nMoy');

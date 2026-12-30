@@ -545,7 +545,9 @@ save_local_settings: async ({ runtimePath }) => { state.config.localRuntime = { 
     get_hotwords: async () => globalWords,
     save_hotwords: async ({ text, revision }) => {
       if (revision !== globalWords.revision) return { ok: false, code: "stale" };
-      const normalized = [...new Set(text.split("\n").map(word => word.trim()).filter(Boolean))].join("\n");
+      // Repeated section headers and identical words in separate topics are significant.
+      const normalized = /^\s*\[[^\]\n]*\]\s*$/mu.test(text) ? text.trim()
+        : [...new Set(text.split("\n").map(word => word.trim()).filter(Boolean))].join("\n");
       globalWords = { ok: true, text: normalized, revision: String(Number(revision) + 1) };
       return globalWords;
     },

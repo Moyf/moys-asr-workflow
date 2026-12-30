@@ -1,14 +1,62 @@
 // One grammar for the reusable library, the one-off copy button and linked ASR.
 export function createHotwordTools() {
+  const example = [
+    'Moy', '小墨', 'GitHub', 'Obsidian', '',
+    '[AI 软件]', 'Orca', 'Paseo', 'Codex', 'Claude Code', 'Gemini', '',
+    '[剪辑软件]', 'DaVinci Resolve', '达芬奇', 'PR', 'Premiere Pro', 'AE', 'After Effects', '',
+    '[Undertale]', 'Frisk', 'Sans', 'Undertale', '',
+    '[明日方舟]', 'M3', '阿米娅', '凯尔希', '维什戴尔',
+  ].join('\n');
+  function fillExample(field) {
+    if (field.disabled || field.value.trim()) return;
+    field.value = example;
+    field.focus();
+    field.setSelectionRange(0, 0);
+    field.scrollTop = 0;
+    field.dispatchEvent(new Event('input', { bubbles: true }));
+  }
+  const heading = line => line.match(/^\[([^\[\]]*)\]$/u);
   function entries(text, grouped = true) {
     const rows = [];
+    let section = '';
     for (const raw of text.split(/\r?\n/u)) {
       const line = raw.trim();
+      const header = grouped && heading(line);
+      if (header) {
+        section = header[1].trim();
+        continue;
+      }
       const tag = grouped && line.match(/^\[([^\]\n]+)\]\s*/u);
-      const [name, ...aliases] = line.slice(tag ? tag[0].length : 0).split('|').map(s => s.trim());
-      if (name) rows.push({ group: tag ? tag[1].trim() : '', name, aliases });
+      const value = line.slice(tag ? tag[0].length : 0);
+      const [name, ...aliases] = value.split('|').map(s => s.trim());
+      if (name) rows.push({ group: tag ? tag[1].trim() : section, name, aliases, value });
     }
     return rows;
+  }
+  // Insert before the next heading. Appending an untagged word to the end
+  // of a sectioned library would silently assign it to the last topic.
+  function appendToLibrary(text, additions) {
+    const lines = text ? text.split(/\r?\n/u) : [];
+    const ends = new Map([['', 0]]);
+    let section = '';
+    lines.forEach((raw, i) => {
+      const header = heading(raw.trim());
+      if (header) section = header[1].trim();
+      if (raw.trim()) ends.set(section, i + 1);
+    });
+    const key = (group, value) => JSON.stringify([group, value]);
+    const seen = new Set(entries(text).map(row => key(row.group, row.value)));
+    const insertions = new Map();
+    for (const { group = '', value } of additions) {
+      const id = key(group, value);
+      if (!value || seen.has(id)) continue;
+      seen.add(id);
+      const index = ends.get(group) ?? lines.length;
+      if (!insertions.has(index)) insertions.set(index, []);
+      insertions.get(index).push(ends.has(group) ? value : '[' + group + '] ' + value);
+    }
+    for (const [index, rows] of [...insertions].sort(([a], [b]) => b - a)) lines.splice(index, 0, ...rows);
+    return lines.join('\n');
   }
   function selection(text, select, all, ungrouped) {
     const rows = entries(text);
@@ -93,5 +141,5 @@ export function createHotwordTools() {
     }
     return { reset, read, refresh, words };
   }
-  return { selection, picker, scope, effective };
+  return { selection, picker, scope, effective, appendToLibrary, example, fillExample };
 }

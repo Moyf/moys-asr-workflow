@@ -370,6 +370,9 @@ test('global hotwords preserve local weights, merge once and stay out of file mo
   const dialog = page.locator('#globalWordsDialog');
   await page.locator('#globalWordsAdd').click();
   await expect(page.locator('#globalWordsText')).toHaveValue('MAW\n阿墨');
+  await page.locator('#globalWordsText').fill('Moy\n\n[AI 软件]\nOrca\nPaseo\n\n[明日方舟]\n阿米娅');
+  await page.locator('#globalWordsAdd').click();
+  await expect(page.locator('#globalWordsText')).toHaveValue('Moy\nMAW\n阿墨\n\n[AI 软件]\nOrca\nPaseo\n\n[明日方舟]\n阿米娅');
   await page.locator('#globalWordsText').fill('MAW：10\n热词表\n热词表');
   await page.locator('#globalWordsSave').click();
   await expect(page.locator('#globalWordsText')).toHaveValue('MAW：10\n热词表');

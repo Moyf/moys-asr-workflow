@@ -560,7 +560,24 @@ test('topic references survive saving, follow library edits and accept reviewed 
     await expect(dialog).toBeHidden();
   };
   await open();
-  await page.locator('#personal-text').fill('Moy\n[剪辑] 时间线\n[游戏] 芙宁娜 | 福宁娜\n[另一部] 不共享');
+  const field = page.locator('#personal-text'), example = page.locator('#personal-example');
+  await field.fill('');
+  await expect(example).toBeVisible();
+  await expect(field).toHaveAttribute('placeholder', /Moy\n小墨\nGitHub\nObsidian\n\n\[AI 软件\]/);
+  await expect(dialog.locator('.words-preview')).toHaveText('');
+  expect(await example.evaluate(el => el.getBoundingClientRect().left -
+    document.querySelector('#personal-title').getBoundingClientRect().right)).toBeGreaterThanOrEqual(8);
+  await dialog.screenshot({ path: info.outputPath('topics-editor-empty.png') });
+  await example.click();
+  await expect(field).toHaveValue(await field.getAttribute('placeholder'));
+  await expect(example).toBeHidden();
+  await expect(dialog.locator('.words-preview')).toHaveText('Moy、小墨、GitHub、Obsidian');
+  await expect(dialog.locator('.words-topics input')).toHaveCount(4);
+  await dialog.locator('input[value="AI 软件"]').check();
+  await expect(dialog.locator('.words-preview')).toHaveText('Orca、Paseo、Codex、Claude Code、Gemini、Moy、小墨、GitHub、Obsidian');
+  await dialog.screenshot({ path: info.outputPath('topics-editor-example.png') });
+  await dialog.locator('input[value="AI 软件"]').uncheck();
+  await field.fill('Moy\n[剪辑]\n时间线\n[游戏]\n芙宁娜 | 福宁娜\n[另一部]\n不共享');
   await dialog.locator('input[value="剪辑"]').check();
   await dialog.locator('input[value="游戏"]').check();
   await dialog.locator('.words-local').fill('本期嘉宾 | 本期佳宾');
@@ -632,7 +649,8 @@ test('topic references survive saving, follow library edits and accept reviewed 
   await page.locator('#learning-save').click();
   await expect(page.locator('#learning-dialog')).toBeHidden();
   await open();
-  await expect(page.locator('#personal-text')).toHaveValue(/\[剪辑\] 达芬奇 \| 达分奇/);
+  await expect(field).toHaveValue(/\[剪辑\]\n时间线\n达芬奇 \| 达分奇\n\[游戏\]/);
+  await expect(example).toBeHidden();
   await expect(dialog.locator('.words-preview')).toContainText('达芬奇');
   await expect(page.locator('#personal-share')).not.toBeChecked();
   expect(JSON.parse(readFileSync(path, 'utf8')).hotword_scope).toEqual(scope);

@@ -43,6 +43,8 @@ export function wirePersonal(changed) {
   const save = /** @type {HTMLButtonElement} */ (el('personal-save'));
   const status = el('personal-status');
   const panel = el('personal-scope');
+  const example = el('personal-example');
+  example?.addEventListener('click', () => hotwords.fillExample(field));
   const picker = hotwords.picker(panel, field, {
     count: () => MAWE_I18N.t('ui.ai.topic.count'), missing: () => MAWE_I18N.t('ui.ai.topic.missing'),
     empty: () => MAWE_I18N.t('ui.ai.topic.empty'),
@@ -72,6 +74,7 @@ export function wirePersonal(changed) {
       : active.memory ? MAWE_I18N.t('ui.ai.personal.note') : active.hotwords ? MAWE_I18N.t('ui.ai.personal.terms') : MAWE_I18N.t('ui.ai.personal.off'));
   }
   function count() {
+    if (example) example.hidden = !dialog.classList.contains('is-vocabulary') || field.disabled || !!field.value.trim();
     el('personal-count').textContent = field.value.length + ' / ' + field.maxLength;
     save.disabled = field.disabled || field.value.length > field.maxLength;
   }
@@ -111,7 +114,7 @@ export function wirePersonal(changed) {
     el('personal-help').textContent = (memory
       ? MAWE_I18N.t('ui.ai.personal.help')
       : MAWE_I18N.t('ui.ai.topic.library'));
-    field.placeholder = memory ? MAWE_I18N.t('ui.ai.personal.example') : MAWE_I18N.t('ui.ai.personal.word');
+    field.placeholder = memory ? MAWE_I18N.t('ui.ai.personal.example') : hotwords.example;
     el('personal-model').textContent = provider && MaweAiSettings.modelLabel(provider) || MAWE_I18N.t('ui.ai.lab.check.settings');
     field.disabled = share.disabled = save.disabled = true;
     share.checked = false;
@@ -124,9 +127,12 @@ export function wirePersonal(changed) {
     try {
       const doc = await aiLibrary('get_' + kind);
       if (!dialog.open || ticket !== request) return;
-      const lines = doc.text.split('\n');
-      const append = addition && !lines.includes(addition);
-      field.value = append ? [doc.text, addition].filter(Boolean).join('\n') : doc.text;
+      field.value = doc.text;
+      if (addition && !memory) field.value = hotwords.appendToLibrary(doc.text, [{ value: addition }]);
+      if (addition && memory && !doc.text.split('\n').includes(addition)) {
+        field.value = [doc.text, addition].filter(Boolean).join('\n');
+      }
+      const append = field.value !== doc.text;
       field.disabled = false;
       share.disabled = !scope || !provider.model;
       shareEdit.disabled = !separate || !editScope || !edit?.model;
@@ -141,8 +147,11 @@ export function wirePersonal(changed) {
       count();
       status.textContent = addition ? (append ? MAWE_I18N.t('ui.ai.personal.draft') : MAWE_I18N.t('ui.ai.personal.same')) : '';
       field.focus();
-      if (append) field.setSelectionRange(field.value.length - addition.length, field.value.length);
-      if (memory || append) field.scrollTop = field.scrollHeight;
+      if (append) {
+        const pos = memory ? field.value.length - addition.length : field.value.indexOf(addition);
+        field.setSelectionRange(pos, pos + addition.length);
+      }
+      field.scrollTop = memory ? field.scrollHeight : 0;
       dialog.scrollTop = 0;
       save.onclick = async () => {
         if (saving || !dialog.open || ticket !== request) return;

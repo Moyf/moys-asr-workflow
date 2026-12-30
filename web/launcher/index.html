@@ -2586,8 +2586,11 @@
   </dialog>
 
   <dialog id="globalWordsDialog" class="project-dialog" aria-labelledby="globalWordsTitle">
-    <h2 id="globalWordsTitle" data-i18n="global_words">全局热词</h2>
-    <p class="hint" id="globalWordsHint" data-i18n="global_words_hint">每行一个词，可写成「[游戏] 芙宁娜 | 福宁娜」。分组和别名可省略，转写只填入标准写法。</p>
+    <div class="global-words-heading">
+      <h2 id="globalWordsTitle" data-i18n="global_words">全局热词</h2>
+      <button type="button" class="inline-link" id="globalWordsExample" hidden data-i18n="topic_words_insert">填入示例</button>
+    </div>
+    <p class="hint" id="globalWordsHint" data-i18n="global_words_hint">每行一个标准词。单独一行写 [专题名] 开始分区，写 [] 回到全局。误写可选，如 Orca | OCA。转写时只填入标准词。</p>
     <textarea id="globalWordsText" rows="8" maxlength="20000" autocomplete="off" spellcheck="false" aria-labelledby="globalWordsTitle" aria-describedby="globalWordsHint"></textarea>
     <button type="button" class="inline-link" id="globalWordsAdd" data-i18n="global_words_add">从本次热词追加</button>
     <select id="globalWordsGroup" hidden aria-label="填入热词分组" data-i18n-aria-label="global_words_group"></select>

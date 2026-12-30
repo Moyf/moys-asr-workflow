@@ -5,7 +5,7 @@ import { MAWE_I18N } from '../../shared/editor-i18n.js';
 import { MaweAiSettings } from './editor-ai-settings.js';
 import { MaweAiTasks } from './editor-ai-tasks.js';
 import { aiLibrary } from './editor-ai-library.js';
-import { projectWords, setProjectWords } from './editor-hotwords.js';
+import { hotwords, projectWords, setProjectWords } from './editor-hotwords.js';
 import { termCandidate, termIssue } from './editor-ai-checks.js';
 
 const tr = text => MAWE_I18N.translateText(text);
@@ -195,13 +195,17 @@ export function wireLearning(enabled, documentsChanged) {
           if (!valid() || !current(picked)) return;
           const lines = picked.map(row => row.value.value.trim());
           if (lines.some(line => !line)) throw new Error(MAWE_I18N.t('ui.ai.personal.required'));
-          const existing = new Set(doc.text.split('\n'));
-          const additions = new Set(lines.map((line, i) => {
-            const target = picked[i].kind.value;
-            if (target.startsWith('topic:')) return '[' + target.slice(6) + '] ' + line;
-            return kind === 'memory' ? '- ' + line : line;
-          }));
-          const merged = [doc.text, ...[...additions].filter(line => !existing.has(line))].filter(Boolean).join('\n');
+          let merged;
+          if (kind === 'hotwords') {
+            merged = hotwords.appendToLibrary(doc.text, lines.map((value, i) => {
+              const target = picked[i].kind.value;
+              return { group: target.startsWith('topic:') ? target.slice(6) : '', value };
+            }));
+          } else {
+            const existing = new Set(doc.text.split('\n'));
+            const additions = new Set(lines.map(line => kind === 'memory' ? '- ' + line : line));
+            merged = [doc.text, ...[...additions].filter(line => !existing.has(line))].filter(Boolean).join('\n');
+          }
           if (merged !== doc.text) {
             if (kind === 'project') {
               if (merged.length > 2000) throw new Error(MAWE_I18N.t('ui.ai.topic.limit'));

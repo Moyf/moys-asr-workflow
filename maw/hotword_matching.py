@@ -47,8 +47,11 @@ def nearby_spellings(names: dict[str, str], query: str, known: set[str], *, asr:
             han[word] = names[word]
 
     if keys:
+        # A component of a registered name can be a valid word in its own
+        # right (e.g. "Code" in "Claude Code" alongside "Codex").
+        known_parts = {part for word in names for part in _LATIN.findall(word) if part != word}
         for token in dict.fromkeys(_LATIN.findall(query)):
-            if token in known:
+            if token in known or token in known_parts:
                 continue
             signatures = list(_keys(token))
             for rank in range(3):
@@ -99,10 +102,10 @@ def _pattern(word: str) -> str:
     return left + re.escape(word) + right
 
 
-def attach_spellings(cues: list[dict[str, str]], spellings: dict[str, Spelling]) -> list[dict[str, str]]:
-    """Offer alternatives without modifying the editor's original cues."""
+def attach_spellings(cues: list[dict[str, str]], spellings: dict[str, Spelling]) -> tuple[list[dict[str, str]], bool]:
+    """Return annotated copies and whether distinct candidate names share a cue."""
     if not spellings:
-        return cues
+        return cues, False
     pattern = re.compile("|".join(_pattern(s) for s in sorted(spellings, key=len, reverse=True)), re.IGNORECASE)
     rows = []
     occurrences = Counter()
@@ -124,10 +127,13 @@ def attach_spellings(cues: list[dict[str, str]], spellings: dict[str, Spelling])
         rows.append((cue, text, hints))
 
     result = []
+    multiple_names = False
     for cue, text, hints in rows:
         if not hints:
             result.append(cue)
             continue
+        if len({opt.name for _, opt in hints}) > 1:
+            multiple_names = True
         row = {**cue, "spellings": "；".join(f"{m[0]} → {opt.name}" for m, opt in hints)}
         # Repeated mentions can span multiple short subtitles. Keep offsets
         # safe and avoid duplicating large blocks of text in the request.
@@ -138,7 +144,7 @@ def attach_spellings(cues: list[dict[str, str]], spellings: dict[str, Spelling])
             if len(draft) <= 256:
                 row["alternative"] = draft
         result.append(row)
-    return result
+    return result, multiple_names
 
 
 def check_spellings(cues: list[dict[str, str]], texts: dict[str, str], spellings: dict[str, Spelling]) -> None:

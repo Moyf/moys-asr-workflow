@@ -5,6 +5,9 @@ function wireGlobalWords() {
   const text = $("globalWordsText"), status = $("globalWordsStatus");
   const group = $("globalWordsGroup");
   const tools = createHotwordTools();
+  const example = $("globalWordsExample");
+  text.placeholder = tools.example;
+  example.onclick = () => tools.fillExample(text);
   const selectedWords = () => tools.selection(text.value, group, t("global_words_all"), t("global_words_ungrouped"));
   const add = $("globalWordsAdd"), save = $("globalWordsSave"), use = $("globalWordsUse");
   const scope = $("globalWordsScope"), clear = $("topicWordsClear"), summary = $("topicWordsSummary");
@@ -14,6 +17,7 @@ function wireGlobalWords() {
   let target, revision, loading = 0, saving = false, linked = null, sharedCount = 0;
   function busy(value) {
     text.disabled = save.disabled = use.disabled = group.disabled = value;
+    example.hidden = value || !!text.value.trim();
     scope.inert = value;
     clear.disabled = saving;
     add.disabled = value || !target?.value.trim();
@@ -42,7 +46,8 @@ function wireGlobalWords() {
         extra.push(word);
       }
     }
-    const next = [field.value.trimEnd(), ...extra].filter(Boolean).join("\n");
+    const next = field === text ? tools.appendToLibrary(text.value, extra.map(value => ({ value })))
+      : [field.value.trimEnd(), ...extra].filter(Boolean).join("\n");
     if (field.maxLength > 0 && next.length > field.maxLength) {
       status.textContent = t("global_words_overflow");
       return false;
@@ -85,8 +90,12 @@ function wireGlobalWords() {
   for (const button of document.querySelectorAll("[data-global-words]")) {
     button.addEventListener("click", () => open($(button.dataset.globalWords)));
   }
-  text.oninput = () => { status.textContent = ""; if (target) selectedWords(); };
-  add.onclick = () => append(text, tools.selection(text.value), currentWords());
+  text.oninput = () => {
+    status.textContent = "";
+    example.hidden = !!text.value.trim();
+    if (target) selectedWords();
+  };
+  add.onclick = () => append(text, tools.effective(text.value, tools.scope(null)), currentWords());
   async function persist() {
     saving = true;
     busy(true);

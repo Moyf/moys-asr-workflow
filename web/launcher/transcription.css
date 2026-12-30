@@ -313,6 +313,8 @@
 #globalWordsDialog[open] {display:grid;gap:14px;max-height:90vh;overflow:auto}
 #globalWordsDialog :is(h2,p) {margin:0}
 #globalWordsDialog h2 {font-size:17px}
+#globalWordsDialog .global-words-heading {display:flex;align-items:center;justify-content:space-between;gap:12px}
+#globalWordsExample {flex:none}
 #globalWordsDialog .hint {line-height:1.6}
 #globalWordsDialog textarea {min-width:0;height:clamp(100px,25vh,180px);resize:vertical;line-height:1.6}
 #globalWordsAdd {justify-self:start}
@@ -323,7 +325,7 @@
 #topicWordsSummary {overflow-wrap:anywhere}
 #topicWordsClear {margin-right:auto}
 #globalWordsDialog [hidden] {display:none}
-#globalWordsDialog:has(#globalWordsScope:not([hidden])) #globalWordsText {height:clamp(100px,16vh,140px)}
+#globalWordsDialog:has(#globalWordsScope:not([hidden])) #globalWordsText {height:clamp(140px,22vh,180px);line-height:20px}
 #globalWordsScope:not([hidden]) {display:grid;gap:10px;min-width:0;font-size:13px;border:1px solid var(--border-subtle);border-radius:10px;padding:12px}
 #globalWordsScope label {display:flex;align-items:center;gap:8px;cursor:pointer;margin:0}
 #globalWordsScope input {width:15px;height:15px;margin:0;flex:none;accent-color:var(--accent)}
