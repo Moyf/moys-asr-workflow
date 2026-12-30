@@ -59,6 +59,10 @@ test('host diagnostics prefer structured IDs and keep unknown details literal', 
       catalog[messageId].replace('{0}', () => name));
     assert.equal(feedback({ messageId: 'unknown', message: 'Device E42 / ' + name }), 'Device E42 / ' + name);
     assert.equal(feedback(new Error('Device E42')), 'Device E42');
+    assert.equal(feedback({ code: 'ai_kind_unknown', messageId: 'editor.error.ai_kind_unknown',
+      args: [name], error: 'legacy' }), catalog['editor.error.ai_kind_unknown'].replace('{0}', () => name));
+    assert.equal(feedback({ messageId: 'unknown', error: 'Device E42' }), 'Device E42');
+    assert.equal(feedback({ ok: false }), '');
   }
 });
 

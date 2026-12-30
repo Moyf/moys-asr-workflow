@@ -235,7 +235,7 @@ export function initEditorAudioProcessing() {
         first = false;
         const result = await response.json();
         if (!isCurrent(captured) || request.signal.aborted) return;
-        if (!response.ok || !result.ok) throw new Error(result.error || MAWE_I18N.t('ui.loudness.measurement.failed'));
+        if (!response.ok || !result.ok) throw new Error(MAWE_I18N.feedback(result) || MAWE_I18N.t('ui.loudness.measurement.failed'));
         if (result.bindingGeneration !== captured.bindingGeneration || result.sourceMediaId !== captured.sourceMediaId) {
           throw new Error(MAWE_I18N.t('ui.the.media.binding.changed.please.measure.again'));
         }

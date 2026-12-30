@@ -673,7 +673,7 @@ export function initEditorI18n(startupStatus = 'ready') {
     if (error?.messageId && Object.hasOwn(zhCatalog, error.messageId)) {
       return t(error.messageId, ...(Array.isArray(error.args) ? error.args : []));
     }
-    const message = error?.message ?? error;
+    const message = error?.error ?? error?.message ?? (typeof error === 'object' ? '' : error);
     return typeof message === 'string' ? translateText(message) : String(message ?? '');
   }
 

@@ -168,7 +168,7 @@ export function initMaweDynamicExports() {
               const response = await fetch(result.openFolderUrl, { method: 'POST', headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ requestToken: MaweBoot.SERVER_CONFIG.requestToken }) });
               const payload = await response.json();
-              if (!response.ok || payload.ok === false) throw new Error(payload.error || '无法打开导出文件夹');
+              if (!response.ok || payload.ok === false) throw new Error(MAWE_I18N.feedback(payload) || '无法打开导出文件夹');
             } catch (error) {
               MaweHint.flashHint(`${MAWE_I18N.t('ui.could.not.open.the.export.folder')}：${error.message}`, 'warning', { error });
             }
@@ -334,7 +334,7 @@ export function initMaweDynamicExports() {
       });
       if (!response.ok) {
         const error = await response.json().catch(() => ({}));
-        throw new Error(error.error || `服务器返回 ${response.status}`);
+        throw new Error(MAWE_I18N.feedback(error) || `服务器返回 ${response.status}`);
       }
       const blob = await response.blob();
       closeLottieExportModal();
@@ -450,7 +450,7 @@ export function initMaweDynamicExports() {
       });
       if (!response.ok) {
         const error = await response.json().catch(() => ({}));
-        throw new Error(error.error || `服务器返回 ${response.status}`);
+        throw new Error(MAWE_I18N.feedback(error) || `服务器返回 ${response.status}`);
       }
       const blob = await response.blob();
       closeOgrafExportModal();

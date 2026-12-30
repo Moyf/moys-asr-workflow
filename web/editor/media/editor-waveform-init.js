@@ -573,7 +573,7 @@ async function loadDeferredReapeaks() {
   try {
     const response = await fetch(url, { cache: 'no-store' });
     const result = await response.json().catch(() => ({}));
-    if (!response.ok || result.ok !== true) throw new Error(result.error || `服务器返回 ${response.status}`);
+    if (!response.ok || result.ok !== true) throw new Error(MAWE_I18N.feedback(result) || `服务器返回 ${response.status}`);
     if (epoch !== deferredReapeaksEpoch || editor !== MaweCoreState.waveformEditor) return;
     const currentBinding = MaweBoot.SERVER_CONFIG?.bindingGeneration;
     if (result.bindingGeneration != null && result.bindingGeneration !== currentBinding) {

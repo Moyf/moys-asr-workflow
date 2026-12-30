@@ -68,7 +68,7 @@ export function initRecoveryDrafts(serialize, hasPendingInput) {
     });
     const result = await response.json();
     if (!response.ok || !result.ok) {
-      throw new Error(result.error, { cause: result.code });
+      throw new Error(MAWE_I18N.feedback(result), { cause: result.code });
     }
     return result;
   }

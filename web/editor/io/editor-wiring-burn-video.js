@@ -69,7 +69,7 @@ async function nativeBurnPost(url, requestToken, fields) {
     throw error;
   }
   if (!response.ok) {
-    throw burnResponseError(data.error, response.status, data.code);
+    throw burnResponseError(MAWE_I18N.feedback(data), response.status, data.code);
   }
   return data;
 }
@@ -553,7 +553,7 @@ async function runBurnVideoJob({
             body: JSON.stringify({ requestToken, admissionToken, ...sessionFields }),
           });
           const state = await reply.json();
-          if (!reply.ok) throw new Error(state.error || MAWE_I18N.t('ui.could.not.confirm.the.export.has.stopped.please.retry'));
+          if (!reply.ok) throw new Error(MAWE_I18N.feedback(state) || MAWE_I18N.t('ui.could.not.confirm.the.export.has.stopped.please.retry'));
           if (state.cleanupComplete === true) return;
           if (state.cleanupError) throw new Error(MAWE_I18N.t('ui.the.export.has.ended.but.temporary.files.could.not'));
           if (state.state === 'failed') {
@@ -659,7 +659,7 @@ async function runBurnVideoJob({
       signal: task.controller.signal,
     }));
     let state = await raceStop(admission.json());
-    if (!admission.ok) throw burnResponseError(stickerRevisionError(state.error, MAWE_I18N?.language) || state.error, admission.status, state.code);
+    if (!admission.ok) throw burnResponseError(stickerRevisionError(state.error, MAWE_I18N?.language) || MAWE_I18N.feedback(state), admission.status, state.code);
     if (typeof state.jobId !== 'string' || !state.jobId) throw new Error(MAWE_I18N.t('ui.the.export.status.is.invalid.please.retry'));
     task.id = state.jobId;
     if (htmlLayers) {
@@ -676,7 +676,7 @@ async function runBurnVideoJob({
         });
         if (!upload.ok) {
           const error = await upload.json().catch(() => ({}));
-          throw burnResponseError(error.error, upload.status, error.code);
+          throw burnResponseError(MAWE_I18N.feedback(error), upload.status, error.code);
         }
         await upload.json();
         ensureCurrent();
@@ -695,9 +695,9 @@ async function runBurnVideoJob({
       if (state.state === 'ready') break;
       if (state.state === 'failed') {
         failureStage = state.stage || failureStage;
-        throw burnResponseError(state.error || MAWE_I18N.t('ui.the.export.status.is.invalid.please.retry'));
+        throw burnResponseError(MAWE_I18N.feedback(state) || MAWE_I18N.t('ui.the.export.status.is.invalid.please.retry'));
       }
-      if (['failed', 'cancelled', 'completed'].includes(state.state)) throw new Error(state.error || MAWE_I18N.t('ui.the.export.status.is.invalid.please.retry'));
+      if (['failed', 'cancelled', 'completed'].includes(state.state)) throw new Error(MAWE_I18N.feedback(state) || MAWE_I18N.t('ui.the.export.status.is.invalid.please.retry'));
       const percent = state.stage === 'burning' && typeof state.progress === 'number' ? state.progress : null;
       setProgress(burnProgressText(state)
         + (percent === null ? '' : ` ${Math.round(percent * 100)}%`), percent);
@@ -706,7 +706,7 @@ async function runBurnVideoJob({
         headers: statusHeaders, signal: task.controller.signal,
       }));
       state = await raceStop(poll.json());
-      if (!poll.ok) throw burnResponseError(state.error, poll.status, state.code);
+      if (!poll.ok) throw burnResponseError(MAWE_I18N.feedback(state), poll.status, state.code);
     }
     ensureCurrent();
     if (nativeSession) {
@@ -737,7 +737,7 @@ async function runBurnVideoJob({
     }));
     if (!response.ok) {
       const error = await response.json().catch(() => ({}));
-      throw burnResponseError(error.error, response.status, error.code);
+      throw burnResponseError(MAWE_I18N.feedback(error), response.status, error.code);
     }
     const contentType = (response.headers.get('Content-Type') || '').split(';', 1)[0].trim().toLowerCase();
     if (contentType !== BURN_VIDEO_MIME) throw burnResponseError(MAWE_I18N.t('ui.the.exported.file.format.is.unexpected.please.retry'), response.status, 'invalid-content-type');

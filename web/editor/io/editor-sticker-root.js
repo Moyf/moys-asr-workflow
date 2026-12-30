@@ -79,7 +79,7 @@ export function initStickerRootModule() {
     const result = await response.json().catch(() => ({}));
     if (!response.ok || !result.ok) {
       // The local server returns these statuses before activating the root.
-      throw Object.assign(new Error(result.error || String(response.status)), {
+      throw Object.assign(new Error(MAWE_I18N.feedback(result) || String(response.status)), {
         activeRootUnchanged: !response.ok && (response.status === 400 || response.status === 403),
       });
     }

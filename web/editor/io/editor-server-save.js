@@ -549,7 +549,7 @@ export function initMaweServerSave() {
           body: JSON.stringify({ requestToken: MaweBoot.SERVER_CONFIG.requestToken }),
         });
         const binding = await status.json();
-        if (!status.ok || !binding.ok) throw new Error(binding.error || '无法读取工程绑定，请重新打开页面');
+        if (!status.ok || !binding.ok) throw new Error(MAWE_I18N.feedback(binding) || '无法读取工程绑定，请重新打开页面');
         serverBinding = { bindingGeneration: binding.bindingGeneration, sourceMediaId: binding.sourceMediaId };
         serverBindingUnknown = false;
         if (!isCurrent()) return null;
@@ -599,7 +599,7 @@ export function initMaweServerSave() {
       if (!outcome || !current()) return;
       const { response, result } = outcome;
       if (!response.ok || !result.ok) {
-        throw Object.assign(new Error(result.error || `服务器返回 ${response.status}`), { missing: result.missing === true });
+        throw Object.assign(new Error(MAWE_I18N.feedback(result) || `服务器返回 ${response.status}`), { missing: result.missing === true });
       }
       MaweProjectLoad.detachServerProjectSaving();
       window.location.reload();
@@ -627,7 +627,7 @@ export function initMaweServerSave() {
           '/api/project/protocol-link', { action: 'open', requestId, requestToken }, current,
         ), generation);
         if (outcome && (!outcome.response.ok || !outcome.result.ok)) {
-          throw new Error(outcome.result.error || '无法打开 MAW 链接');
+          throw new Error(MAWE_I18N.feedback(outcome.result) || '无法打开 MAW 链接');
         }
       } catch (error) {
         if (!current()) return null;
@@ -682,7 +682,7 @@ export function initMaweServerSave() {
       if (!current()) return false;
       if (!outcome) throw new Error('工程切换未确认');
       const { response, result } = outcome;
-      if (!response.ok || !result.ok) throw new Error(result.error || `HTTP ${response.status}`);
+      if (!response.ok || !result.ok) throw new Error(MAWE_I18N.feedback(result) || `HTTP ${response.status}`);
       if (droppedFiles) MaweProjectLoad.detachServerProjectSaving();
       window.location.reload();
       return true;
@@ -792,7 +792,7 @@ export function initMaweServerSave() {
           });
           const result = await response.json().catch(() => ({}));
           if (!response.ok || !result.ok) {
-            throw new Error(result.error || `服务器返回 ${response.status}`);
+            throw new Error(MAWE_I18N.feedback(result) || `服务器返回 ${response.status}`);
           }
           MaweBoot.SERVER_CONFIG.autoOpenLastProject = result.autoOpenLastProject;
         } catch (error) {

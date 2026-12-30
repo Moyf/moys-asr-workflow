@@ -1,3 +1,4 @@
+import { MAWE_I18N } from '../../shared/editor-i18n.js';
 import { MaweBoot } from '../boot/editor-boot.js';
 import { MaweHost } from '../boot/editor-host.js';
 import { MaweServerSave } from '../io/editor-server-save.js';
@@ -82,7 +83,7 @@ export async function persistMp3(file, signal) {
   const response = await MaweHost.server.fetch('/api/media/mp3-m4a', {
     method: 'POST', headers, body: file, signal, redirect: 'error',
   });
-  if (!response.ok) throw new Error((await response.json().catch(() => null))?.error || '本地转换失败');
+  if (!response.ok) throw new Error(MAWE_I18N.feedback(await response.json().catch(() => null)) || '本地转换失败');
   if (response.status !== 200 || Number(response.headers.get('Content-Length')) > 512 * 1024 * 1024) {
     throw new Error('转换结果过大或不完整，请用 Launcher 生成波形工程。');
   }

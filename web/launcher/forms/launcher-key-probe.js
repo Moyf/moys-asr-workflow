@@ -81,7 +81,7 @@ async function verifyAndSaveAsrKey(payload, unchanged) {
     // Do not use bridge()'s raw exception logger for credentials.
     let result = await api.test_and_save_asr_settings(payload);
     let sample = false;
-    if (!result?.ok && result?.errorCode === "probe_consent") {
+    if (!result?.ok && (result?.code ?? result?.errorCode) === "probe_consent") {
       const host = providerId === "doubao" ? "openspeech.bytedance.com" : keyProbeOpenAiHost(payload.openaiBaseUrl);
       if (!host) return { code: "probe_endpoint" };
       if (!unchanged() || !await confirmAction(t("key_probe_confirm_sample").replace("{host}", host)) ||
@@ -91,7 +91,7 @@ async function verifyAndSaveAsrKey(payload, unchanged) {
       sample = true;
       result = await api.test_and_save_asr_settings({ ...payload, allowSampleRequest: true });
     }
-    const error = result?.errorCode;
+    const error = result?.code ?? result?.errorCode;
     const code = result?.ok === true ?
       (providerId === "qwen" ? "probe_success" : sample ? "probe_success_sample" :
        providerId === "openai" && keyProbeOpenAiHost(payload.openaiBaseUrl) === "openrouter.ai" ? "probe_success_identity" : "probe_success_model") :

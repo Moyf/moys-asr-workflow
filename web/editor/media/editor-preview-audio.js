@@ -50,7 +50,7 @@ export function initPreviewAudio() {
   async function json(url, options) {
     const response = await MaweHost.server.fetch(url, { cache: 'no-store', ...options });
     const data = await response.json();
-    if (!response.ok || data.ok !== true) throw previewError(data.error);
+    if (!response.ok || data.ok !== true) throw previewError(MAWE_I18N.feedback(data));
     return data;
   }
 
@@ -265,7 +265,7 @@ export function initPreviewAudio() {
           result = await json(`${endpoint}/${encodeURIComponent(result.jobId)}`, options);
         }
         if (!current()) return;
-        if (result.status !== 'ready' || result.audioTrack !== track || !result.mediaUrl || !result.waveformUrl) throw previewError(result.error);
+        if (result.status !== 'ready' || result.audioTrack !== track || !result.mediaUrl || !result.waveformUrl) throw previewError(MAWE_I18N.feedback(result));
         source = result.mediaUrl;
         waveformUrl = result.waveformUrl;
       }

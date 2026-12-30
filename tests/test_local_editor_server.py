@@ -1288,7 +1288,7 @@ class LocalEditorServerTests(CompactContainerAssertions, unittest.TestCase):
         ready = server_editor.build_server_page(project).decode("utf-8")
 
         self.assertIn('id="editor-loading" aria-live="polite"', loading)
-        self.assertIn('id="editor-loading-label">正在加载工程…</div>', loading)
+        self.assertIn('id="editor-loading-label" data-i18n="ui.loading.project">正在加载工程…</div>', loading)
         self.assertIn('id="editor-loading" hidden aria-live="polite"', ready)
 
     def test_build_server_page_defers_reapeaks_layers_to_waveform_endpoint(self) -> None:

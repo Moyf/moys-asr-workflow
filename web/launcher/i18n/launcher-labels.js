@@ -256,6 +256,10 @@ function llmHttpErrorText(status, context = {}) {
     .replaceAll("{operation}", operation);
 }
 function errText(code, detail, context = {}) {
+  if (typeof context?.messageId === "string" && context.messageId.startsWith("err.")) {
+    const id = context.messageId.slice(4);
+    if (Object.hasOwn(ERROR_TEXT.en, id) || Object.hasOwn(STRINGS[state.lang] || {}, context.messageId)) code = id;
+  }
   const compact = compactDetail(detail);
   if (["postprocess_failed", "toolbox_failed", "transcription_failed"].includes(code)) {
     const intermediate = String(detail || "").includes("中间文件创建或写入失败");

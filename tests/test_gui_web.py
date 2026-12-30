@@ -2057,6 +2057,8 @@ class GuiWebBridgeTests(CompactContainerAssertions, unittest.TestCase):
             with self.subTest(result=result):
                 self.assertFalse(result["ok"])
                 self.assertEqual(result["code"], code)
+                self.assertEqual(result["messageId"], f"err.{code}")
+                self.assertEqual(result["args"], [])
         self.assertFalse(self.env_path.exists())
 
     def test_fixed_replacement_bridge_returns_chainable_project_and_srt_paths(self) -> None:
@@ -7957,7 +7959,8 @@ class LauncherAssetContractTests(CompactContainerAssertions, unittest.TestCase):
 
         self.assertIn('const SERVER_STARTING_TEXT', script)
         self.assertIn('SERVER_STARTING_TEXT[state.lang]', script)
-        self.assertIn("button.disabled = state.serverStarting || (Boolean(state.webviewEditorRequestId) && !resumeBrowser);", script)
+        self.assertIn("const editorOpen = Boolean(state.webviewEditorRequestId) && !resumeBrowser;", script)
+        self.assertIn("button.disabled = state.serverStarting || editorOpen;", script)
         self.assertIn("state.serverStarting = true;", script)
         self.assertIn("state.serverStarting = false;", script)
         self.assertIn("serverStopping: false", script)

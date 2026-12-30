@@ -257,7 +257,7 @@ export function initMaweAiTasks() {
     const response = await MaweHost.server.fetch(TASKS_URL, { cache: 'no-store', signal });
     const body = await response.json();
     if (!response.ok || !body?.ok) {
-      throw new Error(body?.error || `获取任务状态失败（HTTP ${response.status}）`);
+      throw new Error(MAWE_I18N.feedback(body) || `获取任务状态失败（HTTP ${response.status}）`);
     }
     return (Array.isArray(body.tasks) ? body.tasks : []).find((task) => task.id === taskId) || null;
   }
@@ -311,7 +311,7 @@ export function initMaweAiTasks() {
       return;
     }
     if (task.status === 'done') succeed(task);
-    else if (task.status === 'error') fail(task.error || 'AI 任务失败');
+    else if (task.status === 'error') fail(MAWE_I18N.feedback(task) || 'AI 任务失败');
     else if (task.status === 'cancelled') markCancelled();
     else {
       renderTask(task);
@@ -371,7 +371,7 @@ export function initMaweAiTasks() {
             signal: controller.signal,
           });
           const body = await response.json().catch(() => null);
-          if (!response.ok || !body?.ok) throw new Error(body?.error || '取消 AI 任务失败');
+          if (!response.ok || !body?.ok) throw new Error(MAWE_I18N.feedback(body) || '取消 AI 任务失败');
         })(),
         new Promise((_, reject) => {
           timeout = setTimeout(() => { controller.abort(); reject(new Error('取消请求超时')); }, POLL_TIMEOUT_MS);
@@ -484,7 +484,7 @@ export function initMaweAiTasks() {
       });
       const body = await response.json();
       if (!response.ok || !body?.ok || !body?.task?.id) {
-        throw new Error(body?.error || `提交 AI 任务失败（HTTP ${response.status}）`);
+        throw new Error(MAWE_I18N.feedback(body) || `提交 AI 任务失败（HTTP ${response.status}）`);
       }
       if (active !== current || current.settled) return;
       current.id = body.task.id;

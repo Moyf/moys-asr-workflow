@@ -46,7 +46,7 @@ export function wireSuggestionDrafts(preview) {
       body: JSON.stringify({ action, binding, ...extra }),
     });
     const body = await response.json();
-    if (!body.ok || !response.ok) throw new Error(body.error || '无法保存本机核对草稿');
+    if (!body.ok || !response.ok) throw new Error(MAWE_I18N.feedback(body) || '无法保存本机核对草稿');
     return body;
   };
   function display() {

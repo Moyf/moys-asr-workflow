@@ -57,6 +57,7 @@ EDITOR_ASSET_NAMES = frozenset({"moi_dancing.gif", "moy_pride.png", "moy-idea.we
 mimetypes.add_type("audio/ogg", ".opus")
 
 import edit  # noqa: E402
+from maw.ui_errors import editor_error, ui_error  # noqa: E402
 from maw.console import configure_utf8_stdio  # noqa: E402
 from maw import quapeaks  # noqa: E402
 from maw.audio_loudness import LoudnessAnalyzer, validate_gain_db, volume_filter  # noqa: E402
@@ -4195,7 +4196,7 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
         except PreviewAudioCapacity as error:
             send(HTTPStatus.SERVICE_UNAVAILABLE, {"ok": False, "error": str(error)})
         except (ValueError, UnicodeError):
-            send(HTTPStatus.BAD_REQUEST, {"ok": False, "error": "音轨预览请求无效。"})
+            send(HTTPStatus.BAD_REQUEST, editor_error("preview_invalid", "音轨预览请求无效。"))
         except PreviewAudioError as error:
             send(HTTPStatus.SERVICE_UNAVAILABLE, {"ok": False, "error": str(error)})
 
@@ -4336,17 +4337,17 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
             else:
                 raise ValueError("无效的草稿操作")
         except PermissionError:
-            status, result = HTTPStatus.FORBIDDEN, {"error": "草稿访问未获授权"}
+            status, result = HTTPStatus.FORBIDDEN, editor_error("draft_denied", "草稿访问未获授权")
         except DraftPrivacyError:
-            status, result = HTTPStatus.FORBIDDEN, {"error": "草稿目录或文件无法保证隐私", "code": "draft_privacy"}
+            status, result = HTTPStatus.FORBIDDEN, editor_error("draft_privacy", "草稿目录或文件无法保证隐私")
         except FileNotFoundError:
-            status, result = HTTPStatus.CONFLICT, {"error": "草稿已删除，请重新查看", "code": "draft_missing"}
+            status, result = HTTPStatus.CONFLICT, editor_error("draft_missing", "草稿已删除，请重新查看")
         except (DraftConflict, ProjectBindingChangedError):
-            status, result = HTTPStatus.CONFLICT, {"error": "工程或草稿已变化，请重新查看"}
+            status, result = HTTPStatus.CONFLICT, editor_error("draft_changed", "工程或草稿已变化，请重新查看")
         except (ValueError, TypeError, KeyError, ProjectValidationFailed):
-            status, result = HTTPStatus.BAD_REQUEST, {"error": "草稿内容无效或保存位置不安全"}
+            status, result = HTTPStatus.BAD_REQUEST, editor_error("draft_invalid", "草稿内容无效或保存位置不安全")
         except OSError:
-            status, result = HTTPStatus.SERVICE_UNAVAILABLE, {"error": "草稿暂时无法读写"}
+            status, result = HTTPStatus.SERVICE_UNAVAILABLE, editor_error("draft_unavailable", "草稿暂时无法读写")
         self.send_json(status, {"ok": status == HTTPStatus.OK, **result}, close_connection=status != HTTPStatus.OK)
 
     def thumbnail_request(self, path: str, *, mutate: bool = False, include_body: bool = True) -> None:
@@ -4423,7 +4424,7 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
             return
         if getattr(self.editor_server, "desktop_window", False):
             # Stopping only the HTTP worker would strand an unsaved desktop project.
-            self.send_json(HTTPStatus.CONFLICT, {"ok": False, "error": "请在 MAWE 窗口中关闭工程。"}, close_connection=True)
+            self.send_json(HTTPStatus.CONFLICT, editor_error("close_in_window", "请在 MAWE 窗口中关闭工程。"), close_connection=True)
             return
         try:
             self.send_json(HTTPStatus.OK, {"ok": True, "service": EDITOR_SERVICE}, close_connection=True)
@@ -4472,7 +4473,12 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
 
     def save_project(self) -> None:
         def reject(status, code, message):
-            self.send_json(status, {"ok": False, "committed": False, "code": code, "error": message})
+            message_id = {
+                "backup_failed": "ui.backup.failed.the.project.file.was.not.changed",
+                "disk_full": "ui.not.enough.disk.space.the.project.was.not.saved",
+                "write_failed": "ui.write.failed.the.project.was.not.saved",
+            }.get(code, "")
+            self.send_json(status, ui_error(code, message, committed=False, message_id=message_id))
 
         backup_only = False
         try:
@@ -4552,7 +4558,7 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
             return
         lock = self.editor_server.mp3_import_lock
         if not lock.acquire(blocking=False):
-            self.send_json(HTTPStatus.CONFLICT, {"error": "正在转换其他 MP3，请稍后再试"}, close_connection=True)
+            self.send_json(HTTPStatus.CONFLICT, editor_error("mp3_busy", "正在转换其他 MP3，请稍后再试"), close_connection=True)
             return
         previous_timeout = self.connection.gettimeout()
         try:
@@ -4626,7 +4632,7 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
             tools = editor_ffmpeg_tools()
             if tools.ffmpeg is None or tools.ffprobe is None:
                 self.send_json(HTTPStatus.SERVICE_UNAVAILABLE,
-                    {"ok": False, "error": "响度测量需要可用的 FFmpeg 和 FFprobe"})
+                    editor_error("loudness_tools", "响度测量需要可用的 FFmpeg 和 FFprobe"))
                 return
             server = self.editor_server
             with server.settings_lock:
@@ -4641,13 +4647,13 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
                 result = server.loudness_analyzer.request(media, binding, tools.ffmpeg, tools.ffprobe, force=force)
             self.send_json(HTTPStatus.ACCEPTED if result["status"] == "measuring" else HTTPStatus.OK, result)
         except PermissionError:
-            self.send_json(HTTPStatus.FORBIDDEN, {"ok": False, "error": "请求令牌无效或媒体不可读"})
+            self.send_json(HTTPStatus.FORBIDDEN, editor_error("media_denied", "请求令牌无效或媒体不可读"))
         except ProjectBindingChangedError as error:
             self.send_json(HTTPStatus.CONFLICT, {"ok": False, "error": str(error)})
         except (ValueError, UnicodeDecodeError) as error:
             self.send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": str(error)})
         except OSError:
-            self.send_json(HTTPStatus.SERVICE_UNAVAILABLE, {"ok": False, "error": "无法读取当前预览媒体"})
+            self.send_json(HTTPStatus.SERVICE_UNAVAILABLE, editor_error("preview_unreadable", "无法读取当前预览媒体"))
 
     def read_project_binding(self) -> None:
         try:
@@ -4781,7 +4787,7 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
             self.send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": str(error)})
             return
         except OSError as error:
-            self.send_json(HTTPStatus.INTERNAL_SERVER_ERROR, {"ok": False, "error": f"表情包导出失败：{error}"})
+            self.send_json(HTTPStatus.INTERNAL_SERVER_ERROR, editor_error("sticker_export", "表情包导出失败：{0}", str(error)))
             return
         self.send_json(HTTPStatus.OK, {
             "ok": True,
@@ -4823,7 +4829,7 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
             self.send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": str(error)})
             return
         except OSError as error:
-            self.send_json(HTTPStatus.INTERNAL_SERVER_ERROR, {"ok": False, "error": f"表情包导出失败：{error}"})
+            self.send_json(HTTPStatus.INTERNAL_SERVER_ERROR, editor_error("sticker_export", "表情包导出失败：{0}", str(error)))
             return
         self.send_response(HTTPStatus.OK)
         self.send_header("Content-Type", "application/zip")
@@ -4862,7 +4868,11 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
             self.send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": str(error)})
             return
         except OSError as error:
-            self.send_json(HTTPStatus.INTERNAL_SERVER_ERROR, {"ok": False, "error": f"时间线 OTIOZ 导出失败：{error}"})
+            self.send_json(HTTPStatus.INTERNAL_SERVER_ERROR, editor_error(
+                "otioz_export",
+                "时间线 OTIOZ 导出失败：{0}",
+                str(error),
+            ))
             return
         download_name = f"{otio_name[:-5]}.otioz"
         ascii_name = ''.join(
@@ -4903,9 +4913,11 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
             source = source_snapshot.path
             tools = editor_ffmpeg_tools()
             if tools.ffmpeg is None or tools.ffprobe is None:
-                self.send_json(HTTPStatus.SERVICE_UNAVAILABLE, {
-                    "ok": False, "error": "媒体重组需要可用的 FFmpeg 和 FFprobe",
-                })
+                self.send_json(HTTPStatus.SERVICE_UNAVAILABLE, editor_error(
+                    "rebuild_tools",
+                    "媒体重组需要可用的 FFmpeg 和 FFprobe",
+                    message_id="ui.media.reconstruction.requires.working.ffmpeg.and.ffprobe.tools",
+                ))
                 return
             binding = (request["bindingGeneration"], request["sourceMediaId"])
 
@@ -5091,16 +5103,18 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
                 raise ProjectBindingChangedError("源视频在预检后已变更，请重新预检。")
             tools = editor_ffmpeg_tools()
             if tools.ffmpeg is None or tools.ffprobe is None:
-                self.send_json(HTTPStatus.SERVICE_UNAVAILABLE, {
-                    "ok": False, "code": "media-tools-missing", "error": "视频烧录需要可用的 FFmpeg 和 FFprobe",
-                })
+                self.send_json(HTTPStatus.SERVICE_UNAVAILABLE, editor_error(
+                    "media-tools-missing",
+                    "视频烧录需要可用的 FFmpeg 和 FFprobe",
+                    message_id="ui.video.burn.requires.a.working.ffmpeg.and.ffprobe",
+                ))
                 return
             if html_frames is None and not self.editor_server.ensure_libass_supported(tools.ffmpeg):
-                self.send_json(HTTPStatus.SERVICE_UNAVAILABLE, {
-                    "ok": False, "code": "libass-missing",
-                    "error": "当前 FFmpeg 未编译 libass（ass 滤镜），无法烧录字幕；"
-                             "请安装完整版 FFmpeg（如 macOS 的 ffmpeg-full）或将 FFMPEG_PATH 指向带 libass 的构建。",
-                })
+                self.send_json(HTTPStatus.SERVICE_UNAVAILABLE, editor_error(
+                    "libass-missing",
+                    "当前 FFmpeg 未编译 libass（ass 滤镜），无法烧录字幕；请安装完整版 FFmpeg（如 macOS 的 ffmpeg-full）或将 FFMPEG_PATH 指向带 libass 的构建。",
+                    message_id="ui.the.current.ffmpeg.build.lacks.libass.the.ass.filter",
+                ))
                 return
             binding = (request["bindingGeneration"], request["sourceMediaId"])
 
@@ -5141,9 +5155,7 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
                 self.send_json(HTTPStatus.FORBIDDEN, {"ok": False, "code": "burn-authorization", "error": str(error)},
                                close_connection=True)
             else:
-                self.send_json(HTTPStatus.SERVICE_UNAVAILABLE, {
-                    "ok": False, "code": "permission", "error": "无法创建烧录任务，请检查源媒体目录的写入权限",
-                })
+                self.send_json(HTTPStatus.SERVICE_UNAVAILABLE, editor_error("permission", "无法创建烧录任务，请检查源媒体目录的写入权限"))
         except (ProjectBindingChangedError, MediaJobBusy, StickerRevisionChangedError) as error:
             self.send_json(HTTPStatus.CONFLICT, {"ok": False, "error": str(error)})
         except MediaJobCancelled as error:
@@ -5209,12 +5221,12 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
                 self.connection.settimeout(previous_timeout)
             frames.write(job, index, data)
         except PermissionError:
-            self.send_json(HTTPStatus.FORBIDDEN, {"ok": False, "error": "无法写入字幕图层"}, close_connection=True)
+            self.send_json(HTTPStatus.FORBIDDEN, editor_error("layer_write", "无法写入字幕图层"), close_connection=True)
         except (MediaJobCancelled, MediaJobUnavailable, ProjectBindingChangedError, ValueError) as error:
             self.send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": str(error)}, close_connection=True)
         except OSError:
             self.send_json(HTTPStatus.SERVICE_UNAVAILABLE,
-                           {"ok": False, "error": "HTML 字幕图层传输或写入失败，请重试"}, close_connection=True)
+                           editor_error("layer_upload", "HTML 字幕图层传输或写入失败，请重试"), close_connection=True)
         else:
             self.send_json(HTTPStatus.OK, {"ok": True})
 
@@ -5228,7 +5240,7 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
         parts = path.removeprefix(prefix + "/").split("/")
         expected_suffix = "cancel" if cancel else "download"
         if len(parts) not in {1, 2} or (len(parts) == 2 and parts[1] != expected_suffix) or (cancel and len(parts) != 2):
-            self.send_json(HTTPStatus.NOT_FOUND, {"ok": False, "error": "未知媒体任务 API"})
+            self.send_json(HTTPStatus.NOT_FOUND, editor_error("media_api_unknown", "未知媒体任务 API"))
             return
         try:
             request = self.read_json_request() if cancel else {"requestToken": self.headers.get("X-MAW-Request-Token")}
@@ -5257,7 +5269,7 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
                 self.send_json(HTTPStatus.OK, gap_removed_job_snapshot(job))
                 return
             if not include_body:
-                self.send_json(HTTPStatus.METHOD_NOT_ALLOWED, {"ok": False, "error": "媒体下载需要 GET 请求"})
+                self.send_json(HTTPStatus.METHOD_NOT_ALLOWED, editor_error("media_get_required", "媒体下载需要 GET 请求"))
                 return
             with self.editor_server.settings_lock:
                 if job.binding != (self.editor_server.binding_generation, self.editor_server.source_media_id):
@@ -5314,9 +5326,11 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
         try:
             tools = editor_ffmpeg_tools()
             if tools.ffmpeg is None or tools.ffprobe is None:
-                self.send_json(HTTPStatus.SERVICE_UNAVAILABLE, {
-                    "ok": False, "error": "媒体重组需要可用的 FFmpeg 和 FFprobe",
-                })
+                self.send_json(HTTPStatus.SERVICE_UNAVAILABLE, editor_error(
+                    "rebuild_tools",
+                    "媒体重组需要可用的 FFmpeg 和 FFprobe",
+                    message_id="ui.media.reconstruction.requires.working.ffmpeg.and.ffprobe.tools",
+                ))
                 return
             with tempfile.TemporaryDirectory(prefix="maw-gap-removed-") as temp_dir:
                 output_path = Path(temp_dir) / f"restructured{source_snapshot.output_extension}"
@@ -5339,8 +5353,12 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
                 download_name = f"{source.stem}_gap-removed{source_snapshot.output_extension}"
                 self.send_video_attachment(output_path, download_name)
         except OSError as error:
-            self.send_json(HTTPStatus.INTERNAL_SERVER_ERROR, {"ok": False,
-                "error": "媒体重组失败，请检查临时目录是否可用后重试", "errorDetails": str(error)[-4000:]})
+            self.send_json(HTTPStatus.INTERNAL_SERVER_ERROR, editor_error(
+                "rebuild_failed",
+                "媒体重组失败，请检查临时目录是否可用后重试",
+                message_id="ui.media.reconstruction.failed.check.that.the.temporary.folder.is",
+                errorDetails=str(error)[-4000:],
+            ))
         finally:
             self.editor_server.gap_removed_video_lock.release()
 
@@ -5367,7 +5385,7 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
             self.send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": str(error)})
             return
         except OSError as error:
-            self.send_json(HTTPStatus.INTERNAL_SERVER_ERROR, {"ok": False, "error": f"动态字幕导出失败：{error}"})
+            self.send_json(HTTPStatus.INTERNAL_SERVER_ERROR, editor_error("dynamic_export", "动态字幕导出失败：{0}", str(error)))
             return
         ascii_name = ''.join(
             char if 32 <= ord(char) < 127 and char not in {'"', '\\', ';'} else '_'
@@ -5404,7 +5422,11 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
             self.send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": str(error)})
             return
         except OSError as error:
-            self.send_json(HTTPStatus.INTERNAL_SERVER_ERROR, {"ok": False, "error": f"OGraf 动态字幕导出失败：{error}"})
+            self.send_json(HTTPStatus.INTERNAL_SERVER_ERROR, editor_error(
+                "ograf_export",
+                "OGraf 动态字幕导出失败：{0}",
+                str(error),
+            ))
             return
         ascii_name = ''.join(
             char if 32 <= ord(char) < 127 and char not in {'"', '\\', ';'} else '_'
@@ -5490,7 +5512,7 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
             self.send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": str(error)})
             return
         except OSError as error:
-            self.send_json(HTTPStatus.INTERNAL_SERVER_ERROR, {"ok": False, "error": f"加载工程失败：{error}"})
+            self.send_json(HTTPStatus.INTERNAL_SERVER_ERROR, editor_error("project_load", "加载工程失败：{0}", str(error)))
             return
         self.send_json(HTTPStatus.OK, {
             "ok": True,
@@ -5598,13 +5620,21 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
         except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
             raise
         except PermissionError:
-            self.send_json(HTTPStatus.FORBIDDEN, {"ok": False, "error": "链接请求未获授权或工程无法读取。"})
+            self.send_json(HTTPStatus.FORBIDDEN, editor_error(
+                "link_denied",
+                "链接请求未获授权或工程无法读取。",
+                message_id="ui.the.link.request.is.unauthorized.or.the.project.cannot.be",
+            ))
         except ProjectBindingChangedError as error:
             self.send_json(HTTPStatus.CONFLICT, {"ok": False, "error": str(error)})
         except ProtocolUriError as error:
             self.send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": str(error)})
         except (ValueError, OSError, RuntimeError):
-            self.send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": "无法打开链接中的 .mosp 工程，请检查文件是否有效、可读取。"})
+            self.send_json(HTTPStatus.BAD_REQUEST, editor_error(
+                "link_invalid",
+                "无法打开链接中的 .mosp 工程，请检查文件是否有效、可读取。",
+                message_id="ui.unable.to.open.the.linked.mosp.project.check.that.it",
+            ))
         else:
             self.send_json(HTTPStatus.OK, {"ok": True, "timeMs": time_ms, **binding_result})
 
@@ -5640,7 +5670,7 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
             self.send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": str(error)})
             return
         except OSError as error:
-            self.send_json(HTTPStatus.INTERNAL_SERVER_ERROR, {"ok": False, "error": f"接管工程失败：{error}"})
+            self.send_json(HTTPStatus.INTERNAL_SERVER_ERROR, editor_error("project_takeover", "接管工程失败：{0}", str(error)))
             return
         self.send_json(HTTPStatus.OK, {
             "ok": True,
@@ -5676,7 +5706,7 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
             self.send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": str(error)})
             return
         if not applied:
-            self.send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": "缺少可更新的设置"})
+            self.send_json(HTTPStatus.BAD_REQUEST, editor_error("settings_missing", "缺少可更新的设置"))
             return
         settings = self.editor_server.settings
         self.send_json(HTTPStatus.OK, {
@@ -5717,10 +5747,10 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
                 raise ValueError
             result = library_request(default_app_data_root(), action, payload)
         except PermissionError:
-            self.send_json(HTTPStatus.FORBIDDEN, {"ok": False, "error": "访问 AI 工作流被拒绝。"})
+            self.send_json(HTTPStatus.FORBIDDEN, editor_error("workflow_denied", "访问 AI 工作流被拒绝。"))
             return
         except (OSError, ValueError, UnicodeError):
-            self.send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": "请检查工作流名称、内容和本机存储。"})
+            self.send_json(HTTPStatus.BAD_REQUEST, editor_error("workflow_invalid", "请检查工作流名称、内容和本机存储。"))
             return
         self.send_json(HTTPStatus.OK, result)
 
@@ -5781,7 +5811,7 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
             self.send_json(HTTPStatus.CONFLICT, {"ok": False, "error": str(error)})
             return
         except AiTaskError as error:
-            self.send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": str(error)})
+            self.send_json(HTTPStatus.BAD_REQUEST, error.response)
             return
         except (UnicodeDecodeError, json.JSONDecodeError, ValueError, OSError) as error:
             self.send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": str(error)})
@@ -6196,6 +6226,9 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
 
     def send_json(self, status: HTTPStatus, payload: dict, *, include_body: bool = True,
                   close_connection: bool = False) -> None:
+        # Unclassified exceptions keep their original diagnostic. Leave empty denials alone.
+        if status >= 400 and isinstance(payload, dict) and isinstance(payload.get("error"), str):
+            payload = {"ok": False, "code": f"http_{int(status)}", **payload}
         body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
         if close_connection:
             self.close_connection = True

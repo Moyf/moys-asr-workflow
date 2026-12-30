@@ -839,7 +839,7 @@ document.getElementById('download-gap-removed-video')?.addEventListener('click',
           body: JSON.stringify({ requestToken, admissionToken: task.admissionToken }),
         });
         const state = await reply.json();
-        if (!reply.ok) throw new Error(state.error || MAWE_I18N.t('ui.could.not.confirm.the.export.has.stopped.please.retry'));
+        if (!reply.ok) throw new Error(MAWE_I18N.feedback(state) || MAWE_I18N.t('ui.could.not.confirm.the.export.has.stopped.please.retry'));
         if (state.cleanupComplete === true) return;
         if (state.cleanupError) throw new Error(MAWE_I18N.t('ui.the.export.has.ended.but.temporary.files.could.not'));
         if (state.state === 'failed') {
@@ -986,7 +986,7 @@ document.getElementById('download-gap-removed-video')?.addEventListener('click',
         signal: task.controller.signal,
       }));
       let state = await raceStop(admission.json());
-      if (!admission.ok) throw new Error(state.error || `服务器返回 ${admission.status}`);
+      if (!admission.ok) throw new Error(MAWE_I18N.feedback(state) || `服务器返回 ${admission.status}`);
       if (typeof state.jobId !== 'string' || !state.jobId) throw new Error(MAWE_I18N.t('ui.the.export.status.is.invalid.please.retry'));
       task.id = state.jobId;
       while (true) {
@@ -1015,7 +1015,7 @@ document.getElementById('download-gap-removed-video')?.addEventListener('click',
           return;
         }
         if (state.state === 'ready') { videoTimeline = state.videoTimeline; break; }
-        if (['failed', 'cancelled', 'completed'].includes(state.state)) throw new Error(state.error || MAWE_I18N.t('ui.the.export.status.is.invalid.please.retry'));
+        if (['failed', 'cancelled', 'completed'].includes(state.state)) throw new Error(MAWE_I18N.feedback(state) || MAWE_I18N.t('ui.the.export.status.is.invalid.please.retry'));
         const stages = {
           preparing: (isAudio ? MAWE_I18N.t('ui.reading.the.source.audio') : MAWE_I18N.t('ui.reading.source.video.information')), rebuilding: (isAudio ? MAWE_I18N.t('ui.reconstructing.the.gap.removed.audio') : MAWE_I18N.t('ui.reconstructing.the.gap.removed.video')),
           exporting: MAWE_I18N.t('ui.cutting.and.joining.audio'),
@@ -1028,7 +1028,7 @@ document.getElementById('download-gap-removed-video')?.addEventListener('click',
           headers: { 'X-MAW-Request-Token': requestToken }, signal: task.controller.signal,
         }));
         state = await raceStop(poll.json());
-        if (!poll.ok) throw new Error(state.error || `服务器返回 ${poll.status}`);
+        if (!poll.ok) throw new Error(MAWE_I18N.feedback(state) || `服务器返回 ${poll.status}`);
       }
       ensureCurrent();
       setProgress((isAudio ? MAWE_I18N.t('ui.downloading.and.saving.the.audio') : MAWE_I18N.t('ui.downloading.and.writing.the.video')), 0);
@@ -1051,7 +1051,7 @@ document.getElementById('download-gap-removed-video')?.addEventListener('click',
     }
     if (!response.ok) {
       const error = await response.json().catch(() => ({}));
-      throw new Error(error.error || `服务器返回 ${response.status}`);
+      throw new Error(MAWE_I18N.feedback(error) || `服务器返回 ${response.status}`);
     }
     const contentType = (response.headers.get('Content-Type') || '').split(';', 1)[0].trim().toLowerCase();
     if (contentType !== outputMime) {

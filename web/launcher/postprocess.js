@@ -593,11 +593,12 @@ export function initLauncherPostprocess(launcherRuntime) {
     if (requestId !== splitPreviewRequest) return;
     if (!result.ok) {
       hideSplitPreview();
-      const localizedError = ["match_too_low", "subtitle_invalid", "script_invalid", "match_invalid"].includes(result.errorCode)
+      const code = result.code ?? result.errorCode;
+      const localizedError = ["match_too_low", "subtitle_invalid", "script_invalid", "match_invalid"].includes(code)
         ? postprocessErrorText(result)
         : "";
       setMatchStats(
-        localizedError || (result.errorCode === "match_too_low" ? t("toolbox_match_preview_too_low") : t("toolbox_match_preview_failed")),
+        localizedError || (code === "match_too_low" ? t("toolbox_match_preview_too_low") : t("toolbox_match_preview_failed")),
         "error",
       );
       return;

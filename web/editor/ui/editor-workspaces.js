@@ -129,7 +129,7 @@ export function initMaweWorkspaces() {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload),
     });
     const result = await response.json();
-    if (!response.ok || !result.ok) throw new Error(result.error || `服务器返回 ${response.status}`);
+    if (!response.ok || !result.ok) throw new Error(MAWE_I18N.feedback(result) || `服务器返回 ${response.status}`);
     MaweBoot.SERVER_CONFIG.savedWorkspaces = result.savedWorkspaces || {};
     MaweBoot.SERVER_CONFIG.presetWorkspaces = result.presetWorkspaces || {};
     MaweBoot.SERVER_CONFIG.activeWorkspaceName = result.activeWorkspaceName || '';

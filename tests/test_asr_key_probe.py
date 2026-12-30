@@ -14,6 +14,12 @@ from maw.gui_web import LauncherApi, LauncherPaths
 
 
 class AsrKeyProbeTests(unittest.TestCase):
+    @staticmethod
+    def probe_failure(code, field="apiKey"):
+        # Exact allowlist: never return provider data or exception diagnostics.
+        return {"ok": False, "code": code, "errorCode": code, "field": field, "error": code,
+                "messageId": f"key_{code}", "args": []}
+
     def setUp(self):
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.env = root / ".env"
@@ -76,7 +82,7 @@ class AsrKeyProbeTests(unittest.TestCase):
                     body["request_id"] = "sk-test-not-real"
                     body["internal_debug"] = self.policy
                 self.response(status, body)
-                self.assertEqual(self.api.test_and_save_asr_settings(self.payload), {"ok": False, "errorCode": code, "field": "apiKey"})
+                self.assertEqual(self.api.test_and_save_asr_settings(self.payload), self.probe_failure(code))
                 self.assertEqual(before, self.env.read_bytes())
 
     def test_rejects_bad_form_and_non_launcher_calls_before_network(self):
@@ -102,7 +108,7 @@ class AsrKeyProbeTests(unittest.TestCase):
         self.response(200, {"data": self.policy})
         with patch("maw.gui_web.save_env", side_effect=OSError("secret diagnostic")):
             self.assertEqual(self.api.test_and_save_asr_settings(self.payload),
-                             {"ok": False, "errorCode": "config_save_failed", "field": ""})
+                             self.probe_failure("config_save_failed", ""))
         self.assertEqual(self.env.read_text(encoding="utf-8"), "DASHSCOPE_API_KEY=previous-key\n")
 
     def test_interrupted_write_keeps_complete_config_visible_to_concurrent_readers(self):
@@ -171,7 +177,7 @@ class AsrKeyProbeTests(unittest.TestCase):
                 self.response(status, dict(body, message="sk-secret-bad"))
                 self.get.return_value.headers = {}
                 result = self.api.test_and_save_asr_settings(dict(self.payload, providerId=provider, modelId=model))
-                self.assertEqual(result, {"ok":False, "errorCode":expected, "field":"apiKey"})
+                self.assertEqual(result, self.probe_failure(expected))
                 self.assertEqual(self.env.read_text(),"DASHSCOPE_API_KEY=previous-key\n")
 
     def test_openrouter_does_not_use_unauthenticated_catalog(self):

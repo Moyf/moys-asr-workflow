@@ -50,6 +50,7 @@ from maw.asr_presets import (
     write_preset,
 )
 from maw import jev
+from maw.ui_errors import ui_error
 from maw.asr_errors import api_key_error_code, asr_error_code, redact_asr_text
 from maw.ass_styles import find_ass_style, load_ass_style_library
 from maw.ffmpeg import MACOS_FFMPEG_CANDIDATE_DIRECTORIES, FfmpegTools, bundled_ffmpeg_directory, ffmpeg_search_path, media_duration_seconds, resolve_ffmpeg_tools
@@ -886,7 +887,7 @@ class LauncherApi:
                 raise
         finally:
             self._finish_postprocess_operation(operation)
-        return {"ok": False, "code": "postprocess_cancelled", "detail": cancelled_detail}
+        return _launcher_error("postprocess_cancelled", detail=cancelled_detail)
 
     def cancel_postprocess(self, payload: Mapping[str, object]) -> dict[str, object]:
         """Cancel one active match / AI operation by its opaque UI id."""
@@ -1175,17 +1176,21 @@ class LauncherApi:
     def test_and_save_asr_settings(self, payload: Mapping[str, object]) -> dict[str, object]:
         from maw.asr_key_probe import verified_key_updates
 
+        def probe_failure(code: str, field: str = "") -> dict[str, object]:
+            # Only public codes can cross this boundary, never vendor diagnostics.
+            return ui_error(code, code, message_id=f"key_{code}", field=field, errorCode=code)
+
         if not self._is_trusted_launcher_source() or not isinstance(payload, Mapping):
-            return {"ok": False, "errorCode": "probe_unsupported", "field": ""}
+            return probe_failure("probe_unsupported")
         error, updates = verified_key_updates(payload)
         if error:
-            return {"ok": False, "errorCode": error, "field": "apiKey"}
+            return probe_failure(error, "apiKey")
         key = str(payload["apiKey"]).strip()
         # The request may outlive a UI language change. Save only verified credentials.
         try:
             save_env(self.paths.env_path, updates)
         except (OSError, UnicodeError, ValueError):
-            return {"ok": False, "errorCode": "config_save_failed", "field": ""}
+            return probe_failure("config_save_failed")
         return {"ok": True, "maskedApiKey": masked_secret(key) if len(key) > 7 else "…"}
 
     def new_feature_preferences(self, payload: Mapping[str, object]) -> dict[str, object]:
@@ -1462,7 +1467,7 @@ class LauncherApi:
             return _error_result("postprocessApiKey", "api_key_invalid_format")
         if not settings.base_url or not settings.model:
             detail = "LLM API URL and model are required."
-            return {"ok": False, "field": "postprocessProvider", "code": "postprocess_connection_failed", "detail": detail, "error": detail}
+            return _launcher_error("postprocess_connection_failed", field="postprocessProvider", detail=detail)
         try:
             test_llm_connection(settings)
         except LlmClientError as error:
@@ -1568,7 +1573,11 @@ class LauncherApi:
             )
             self._emit_postprocess_status("toolbox_status_writing")
         except (OSError, UnicodeError, ValueError, TextConversionUnavailable) as error:
-            return {"ok": False, "field": "postprocessInput", "code": file_error_code(error) or "toolbox_failed", "detail": str(error), "error": str(error)}
+            return _launcher_error(
+                file_error_code(error) or "toolbox_failed",
+                field="postprocessInput",
+                detail=str(error),
+            )
         return _subtitle_artifact_result(result)
 
     def check_script_alignment(self, payload: Mapping[str, object]) -> dict[str, object]:
@@ -1771,7 +1780,7 @@ class LauncherApi:
                 on_status=emit_status,
             )
         except MatchCancelledError:
-            return {"ok": False, "code": "postprocess_cancelled", "detail": "Script matching was cancelled."}
+            return _launcher_error("postprocess_cancelled", detail="Script matching was cancelled.")
         except MatchCoverageError as error:
             return _match_coverage_error_result(field, error)
         except PostprocessFileError as error:
@@ -1787,7 +1796,11 @@ class LauncherApi:
         except SubtitleMatchError as error:
             return _error_result(field, "subtitle_invalid", str(error))
         except (OSError, UnicodeError, ValueError) as error:
-            return {"ok": False, "field": field, "code": "script_invalid" if inline is not None else (file_error_code(error) or "toolbox_failed"), "detail": str(error), "error": str(error)}
+            return _launcher_error(
+                "script_invalid" if inline is not None else (file_error_code(error) or "toolbox_failed"),
+                field=field,
+                detail=str(error),
+            )
         return _subtitle_artifact_result(result)
 
     def _toolbox_review_gate(self, payload: Mapping[str, object], cancel: Event, operation: str,
@@ -1822,7 +1835,7 @@ class LauncherApi:
         preset = preset_by_id(str(payload.get("providerId") or "deepseek"))
         file_values = _postprocess_values(self.paths.env_path, preset.env_prefix)
         if operation.cancel_event.is_set():
-            return {"ok": False, "code": "postprocess_cancelled", "detail": "AI cleanup was cancelled."}
+            return _launcher_error("postprocess_cancelled", detail="AI cleanup was cancelled.")
         try:
             reasoning_mode = _postprocess_reasoning_mode(payload, file_values)
         except ValueError as error:
@@ -1839,7 +1852,11 @@ class LauncherApi:
         if not settings.api_key and _postprocess_api_key_required(preset.id, settings.base_url):
             return _error_result("postprocessApiKey", "api_key_missing", "Post-processing API key is required.")
         if not settings.base_url or not settings.model:
-            return {"ok": False, "field": "postprocessProvider", "code": "toolbox_failed", "detail": "LLM API URL and model are required.", "error": "LLM API URL and model are required."}
+            return _launcher_error(
+                "toolbox_failed",
+                field="postprocessProvider",
+                detail="LLM API URL and model are required.",
+            )
         def emit_status(key: str, details: Mapping[str, int] | None = None) -> None:
             self._emit_postprocess_status(key, details, operation_id=operation.operation_id)
 
@@ -1891,7 +1908,7 @@ class LauncherApi:
             if gate is not None:
                 gate.begin_commit()
             if operation.cancel_event.is_set():
-                return {"ok": False, "code": "postprocess_cancelled", "detail": "AI cleanup was cancelled."}
+                return _launcher_error("postprocess_cancelled", detail="AI cleanup was cancelled.")
             emit_status("toolbox_status_writing")
         except PostprocessFileError as error:
             code = _script_match_input_error_code(
@@ -1905,12 +1922,16 @@ class LauncherApi:
             return _error_result("postprocessCleanupScriptPath", "subtitle_invalid", str(error))
         except LlmClientError as error:
             if error.category == "cancelled" or operation.cancel_event.is_set():
-                return {"ok": False, "code": "postprocess_cancelled", "detail": "AI cleanup was cancelled."}
+                return _launcher_error("postprocess_cancelled", detail="AI cleanup was cancelled.")
             return _llm_error_result("postprocessCleanupScriptPath", "postprocess_failed", error)
         except AiCleanupError as error:
             return _llm_error_result("postprocessCleanupScriptPath", "postprocess_failed", error)
         except (OSError, UnicodeError, ValueError) as error:
-            return {"ok": False, "field": "postprocessCleanupScriptPath", "code": file_error_code(error) or "postprocess_failed", "detail": str(error), "error": str(error)}
+            return _launcher_error(
+                file_error_code(error) or "postprocess_failed",
+                field="postprocessCleanupScriptPath",
+                detail=str(error),
+            )
         return _subtitle_artifact_result(result)
 
     def run_ocr_dedup(self, payload: Mapping[str, object]) -> dict[str, object]:
@@ -1926,7 +1947,7 @@ class LauncherApi:
             return _error_result("ocrModel", "ocr_model_missing", str(error))
         ffmpeg = _postprocess_ffmpeg(self.paths.env_path)
         if ffmpeg is None:
-            return {"ok": False, "field": "ocrVideoPath", "code": "toolbox_failed", "detail": "找不到 FFmpeg，无法抽取视频画面。", "error": "找不到 FFmpeg，无法抽取视频画面。"}
+            return _launcher_error("toolbox_failed", field="ocrVideoPath", detail="找不到 FFmpeg，无法抽取视频画面。")
         self._emit_postprocess_status("toolbox_status_reading")
         try:
             raw_threshold = payload.get("threshold")
@@ -1951,7 +1972,11 @@ class LauncherApi:
         except OcrRuntimeCancelled as error:
             return _error_result("ocrModel", "ocr_runtime_cancelled", str(error))
         except (OSError, UnicodeError, ValueError, OcrRuntimeError) as error:
-            return {"ok": False, "field": "ocrVideoPath", "code": file_error_code(error) or "toolbox_failed", "detail": str(error), "error": str(error)}
+            return _launcher_error(
+                file_error_code(error) or "toolbox_failed",
+                field="ocrVideoPath",
+                detail=str(error),
+            )
         return {"ok": True, **result}
 
     def run_llm_postprocess(self, payload: Mapping[str, object]) -> dict[str, object]:
@@ -2014,7 +2039,7 @@ class LauncherApi:
             return _error_result("postprocessPrompt", "custom_prompt_required")
         file_values = _postprocess_values(self.paths.env_path, preset.env_prefix)
         if operation_state.cancel_event.is_set():
-            return {"ok": False, "code": "postprocess_cancelled", "detail": "AI post-processing was cancelled."}
+            return _launcher_error("postprocess_cancelled", detail="AI post-processing was cancelled.")
         try:
             reasoning_mode = _postprocess_reasoning_mode(payload, file_values)
         except ValueError as error:
@@ -2155,13 +2180,13 @@ class LauncherApi:
                 except ValueError:
                     result = replace(result, warnings=(*result.warnings, "核验已完成，本机草稿未清除。"))
             if operation_state.cancel_event.is_set():
-                return {"ok": False, "code": "postprocess_cancelled", "detail": "AI post-processing was cancelled."}
+                return _launcher_error("postprocess_cancelled", detail="AI post-processing was cancelled.")
         except (LlmClientError, PostprocessStepError, OSError, UnicodeError, ValueError, RuntimeError) as error:
             if journal is not None and journal.incompatible:
                 return {"ok": False, "code": "review_draft_incompatible", "draftRevision": journal.revision.hex()}
             if isinstance(error, (LlmClientError, PostprocessStepError)):
                 if error.category == "cancelled" or operation_state.cancel_event.is_set():
-                    return {"ok": False, "code": "postprocess_cancelled", "detail": "AI post-processing was cancelled."}
+                    return _launcher_error("postprocess_cancelled", detail="AI post-processing was cancelled.")
                 result = _llm_error_result("postprocessInput", "toolbox_failed", error)
             else:
                 result = {"ok": False, "field": "postprocessInput", "code": file_error_code(error) or "toolbox_failed", "detail": str(error), "error": str(error)}
@@ -2182,7 +2207,7 @@ class LauncherApi:
     def run_ffconcat_rebuild(self, payload: Mapping[str, object]) -> dict[str, object]:
         ffmpeg = _postprocess_ffmpeg(self.paths.env_path)
         if ffmpeg is None:
-            return {"ok": False, "field": "postprocessFfconcat", "code": "toolbox_failed", "detail": "FFmpeg was not found.", "error": "FFmpeg was not found."}
+            return _launcher_error("toolbox_failed", field="postprocessFfconcat", detail="FFmpeg was not found.")
         self._emit_postprocess_status("toolbox_status_validating_media")
         try:
             self._emit_postprocess_status("toolbox_status_rebuilding_media")
@@ -2194,7 +2219,11 @@ class LauncherApi:
                 ffmpeg_path=ffmpeg,
             )
         except (OSError, ValueError, RuntimeError) as error:
-            return {"ok": False, "field": "postprocessFfconcat", "code": file_error_code(error) or "toolbox_failed", "detail": str(error), "error": str(error)}
+            return _launcher_error(
+                file_error_code(error) or "toolbox_failed",
+                field="postprocessFfconcat",
+                detail=str(error),
+            )
         return {
             "ok": True,
             "sourceMediaPath": str(result.source_media_path),
@@ -2465,7 +2494,7 @@ class LauncherApi:
             root = self._active_asr_preset_root(create_default=True)
             return {"ok": True, "root": str(root), "items": list_presets(root)}
         except (OSError, UnicodeError, ValueError) as error:
-            return {"ok": False, "detail": str(error)}
+            return _launcher_error("preset_failed", detail=str(error))
 
     def asr_preset_migration_preview(self, payload: Mapping[str, object]) -> dict[str, object]:
         try:
@@ -2482,7 +2511,7 @@ class LauncherApi:
             plan = inspect_migration(source, target)
             return {"ok": True, "root": str(target), **plan}
         except (OSError, UnicodeError, ValueError) as error:
-            return {"ok": False, "detail": str(error)}
+            return _launcher_error("preset_failed", detail=str(error))
 
     def set_asr_preset_root(self, payload: Mapping[str, object]) -> dict[str, object]:
         path_text = str(payload.get("path") or "").strip()
@@ -2530,7 +2559,7 @@ class LauncherApi:
                 "sourceRemaining": source_remaining,
             }
         except (OSError, UnicodeError, ValueError) as error:
-            return {"ok": False, "detail": str(error)}
+            return _launcher_error("preset_failed", detail=str(error))
 
     def open_asr_preset_folder(self, _payload: Mapping[str, object] | None = None) -> dict[str, object]:
         try:
@@ -2541,14 +2570,14 @@ class LauncherApi:
                 raise ValueError(f"Preset folder does not exist: {root}")
             return _open_existing_path(root.resolve(strict=True))
         except (OSError, ValueError) as error:
-            return {"ok": False, "error": str(error)}
+            return _launcher_error("preset_failed", error=str(error))
 
     def open_asr_preset_file(self, payload: Mapping[str, object]) -> dict[str, object]:
         try:
             root = self._active_asr_preset_root()
             return _open_existing_path(preset_path(root, payload.get("name")))
         except (OSError, UnicodeError, ValueError) as error:
-            return {"ok": False, "error": str(error)}
+            return _launcher_error("preset_failed", error=str(error))
 
     def recognition_presets(self, payload: Mapping[str, object]) -> dict[str, object]:
         try:
@@ -2610,7 +2639,7 @@ class LauncherApi:
                     return {"ok": True, "name": safe_name}
             raise ValueError("Invalid preset action")
         except (OSError, UnicodeError, ValueError) as error:
-            return {"ok": False, "detail": str(error)}
+            return _launcher_error("preset_failed", detail=str(error))
 
     def choose_file(self, payload: Mapping[str, object]) -> dict[str, object]:
         kind = str(payload.get("kind") or "media")
@@ -2667,13 +2696,13 @@ class LauncherApi:
                     paths.append(candidate)
         if not paths:
             detail = "没有可对比的文件。" if lang != "en" else "No files to compare."
-            return {"ok": False, "detail": detail}
+            return _launcher_error("compare_failed", detail=detail)
         titles = {
             "transcript": ("MAW 转写对比", "MAW Transcript Compare"),
             "timestamp": ("MAW 时间码对比", "MAW Timestamp Compare"),
         }
         if tool not in titles:
-            return {"ok": False, "detail": f"Unknown comparison tool: {tool}"}
+            return _launcher_error("unknown_tool", detail=f"Unknown comparison tool: {tool}")
         try:
             if tool == "transcript":
                 preload = transcript_compare_payload(paths, lang=lang)
@@ -2683,11 +2712,11 @@ class LauncherApi:
                 page = self.paths.root / "tools" / "timestamp-compare.html"
             if not preload["files"]:
                 detail = "没有可对比的工程文件。" if lang != "en" else "No comparable project files."
-                return {"ok": False, "detail": f"{detail}{preload['warning']}"}
+                return _launcher_error("compare_failed", detail=f"{detail}{preload['warning']}")
             open_comparison_window(self.paths.root, page=page, title=titles[tool][lang == "en"], payload=preload)
             return {"ok": True}
         except (OSError, RuntimeError, ValueError) as error:
-            return {"ok": False, "detail": str(error)}
+            return _launcher_error("compare_failed", detail=str(error))
 
     def preview_script_match(self, payload: Mapping[str, object]) -> dict[str, object]:
         return self._preview_script_match(payload, open_review=False)
@@ -2701,16 +2730,16 @@ class LauncherApi:
         script_path = _optional_path(payload.get("scriptPath"))
         inline = _inline_manuscript(payload)
         if (script_path is None and inline is None) or (project_path is None and srt_path is None):
-            return {"ok": False, "preview": "", "errorCode": "missing_source"}
+            return _launcher_error("missing_source", preview="", legacy_code=True)
         try:
             try:
                 project = read_project(project_path) if project_path is not None else read_srt(srt_path, strict=True)
             except (PostprocessFileError, ProjectValidationFailed) as error:
-                return {"ok": False, "preview": "", "errorCode": "subtitle_invalid", "code": "subtitle_invalid", "detail": str(error)}
+                return _launcher_error("subtitle_invalid", preview="", detail=str(error), legacy_code=True)
             try:
                 script_path, script_text = read_match_script(script_path, inline)
             except (OSError, ValueError) as error:
-                return {"ok": False, "preview": "", "errorCode": "script_invalid", "code": "script_invalid", "detail": str(error)}
+                return _launcher_error("script_invalid", preview="", detail=str(error), legacy_code=True)
             match_mode = str(payload.get("matchMode") or "script")
             extra_split = tuple(str(value) for value in payload.get("extraSplitPunctuation", DEFAULT_EXTRA_SPLIT_PUNCTUATION) if str(value))
             preserve = tuple(str(value) for value in payload.get("preservePunctuation", DEFAULT_PRESERVE_PUNCTUATION) if str(value))
@@ -2762,21 +2791,20 @@ class LauncherApi:
                 "truncated": False,
             }
         except MatchCoverageError as error:
-            return {
-                "ok": False,
-                "preview": "",
-                "errorCode": "match_too_low",
-                "code": "match_too_low",
-                "detail": str(error),
-                "matchRate": round(error.coverage * 100),
-                "minimumMatchRate": round(error.minimum_coverage * 100),
-            }
+            return _launcher_error(
+                "match_too_low",
+                preview="",
+                detail=str(error),
+                matchRate=round(error.coverage * 100),
+                minimumMatchRate=round(error.minimum_coverage * 100),
+                legacy_code=True,
+            )
         except SubtitleMatchError as error:
-            return {"ok": False, "preview": "", "errorCode": "subtitle_invalid", "code": "subtitle_invalid", "detail": str(error)}
+            return _launcher_error("subtitle_invalid", preview="", detail=str(error), legacy_code=True)
         except ValueError as error:
-            return {"ok": False, "preview": "", "errorCode": "match_invalid", "code": "match_invalid", "detail": str(error)}
+            return _launcher_error("match_invalid", preview="", detail=str(error), legacy_code=True)
         except (OSError, UnicodeError, RuntimeError) as error:
-            return {"ok": False, "preview": "", "errorCode": "preview_failed", "detail": str(error)}
+            return _launcher_error("preview_failed", preview="", detail=str(error), legacy_code=True)
 
     def choose_folder(self, _payload: Mapping[str, object] | None = None) -> dict[str, object]:
         chosen = _folder_dialog()
@@ -2834,7 +2862,7 @@ class LauncherApi:
     def open_url(self, payload: Mapping[str, object]) -> dict[str, object]:
         url = str(payload.get("url") or "").strip()
         if not url.startswith(("https://", "http://")):
-            return {"ok": False, "error": "Invalid URL."}
+            return _launcher_error("url_invalid", error="Invalid URL.")
         if payload.get("editor") is not True:
             _open_external(url)
             return {"ok": True}
@@ -2892,7 +2920,7 @@ class LauncherApi:
     def open_file(self, payload: Mapping[str, object]) -> dict[str, object]:
         path = Path(str(payload.get("path") or "").strip()).expanduser()
         if not path.is_file():
-            return {"ok": False, "error": f"File does not exist: {path}"}
+            return _launcher_error("file_missing", error=f"File does not exist: {path}")
         return _open_existing_path(path)
 
     def _mark_sample_projects(self, result: dict[str, object]) -> dict[str, object]:
@@ -2915,7 +2943,7 @@ class LauncherApi:
     def open_containing_folder(self, payload: Mapping[str, object]) -> dict[str, object]:
         path = Path(str(payload.get("path") or "").strip()).expanduser()
         if not path.is_file():
-            return {"ok": False, "error": f"File does not exist: {path}"}
+            return _launcher_error("file_missing", error=f"File does not exist: {path}")
         return _open_existing_path(path.resolve().parent)
 
     def open_webview_editor(self, payload: Mapping[str, object]) -> dict[str, object]:
@@ -3650,9 +3678,9 @@ class LauncherApi:
         """
         worker, batch = self.worker, self.batch_worker
         if worker and worker.is_alive():
-            return {"ok": False, "error": "Transcription is already running."}
+            return _launcher_error("transcription_busy", error="Transcription is already running.")
         if batch and batch.is_alive():
-            return {"ok": False, "error": "A batch transcription is already running."}
+            return _launcher_error("batch_busy", error="A batch transcription is already running.")
         runtime = self.local_runtime_worker
         if runtime and runtime.is_alive():
             return _error_result("model", "local_runtime_install_failed", "本地运行环境正在安装中。")
@@ -3841,7 +3869,7 @@ class LauncherApi:
                 self._recording_manuscript = temporary
                 temporary = previous
         except (OSError, ValueError, PreflightError) as error:
-            return {"ok": False, "error": str(error)}
+            return _launcher_error("recording_failed", error=str(error))
         finally:
             if temporary is not None:
                 temporary.cleanup()
@@ -3920,7 +3948,7 @@ class LauncherApi:
             return conflict
         raw_items = payload.get("items")
         if not isinstance(raw_items, Sequence) or isinstance(raw_items, (str, bytes)) or not raw_items:
-            return {"ok": False, "field": "items", "code": "batch_items_required", "error": "Batch items are required."}
+            return _launcher_error("batch_items_required", field="items", error="Batch items are required.")
         shared = payload.get("settings")
         settings = dict(shared) if isinstance(shared, Mapping) else {key: value for key, value in payload.items() if key != "items"}
         if error := self._review_preflight(settings.get("autoPostprocess")):
@@ -4006,13 +4034,12 @@ class LauncherApi:
                 item.preflight_code == shared_code for item in items
             ):
                 return _error_result("apiKey", shared_code, details)
-            return {
-                "ok": False,
-                "field": "items",
-                "code": "batch_items_invalid",
-                "error": "No valid batch items were provided.",
-                "detail": details,
-            }
+            return _launcher_error(
+                "batch_items_invalid",
+                field="items",
+                error="No valid batch items were provided.",
+                detail=details,
+            )
         ffmpeg_error = _frozen_ffmpeg_preflight(self.paths.env_path)
         if ffmpeg_error is not None:
             return ffmpeg_error
@@ -4166,36 +4193,36 @@ class LauncherApi:
     def open_local_prepare_resource(self, payload: Mapping[str, object]) -> dict[str, object]:
         """Resolve a visible plan row from trusted configuration, never a supplied path."""
         if not isinstance(payload, Mapping) or not self._is_trusted_launcher_source():
-            return {"ok": False, "error": "Resource unavailable"}
+            return _launcher_error("resource_unavailable", error="Resource unavailable")
         model_id = payload.get("modelId")
         model = next((item for item in provider_by_id("local").models
                       if item.id == model_id and not item.hidden), None)
         index = payload.get("resourceIndex")
         if model is None or type(index) is not int or index < 0:
-            return {"ok": False, "error": "Resource unavailable"}
+            return _launcher_error("resource_unavailable", error="Resource unavailable")
         values = {key: payload.get(key) for key in ("alignmentModel", "fireredPunc", "device")}
         values["modelPath"] = _local_model_paths_config(self.paths.env_path).get(model.id, "")
         if str(payload.get("modelPath") or "").strip() != values["modelPath"]:
-            return {"ok": False, "error": "Resource selection changed"}
+            return _launcher_error("resource_changed", error="Resource selection changed")
         try:
             root = self._prepare_cache_root(payload)
             if root is None:
-                return {"ok": False, "error": "Resource selection changed"}
+                return _launcher_error("resource_changed", error="Resource selection changed")
             plan = model_prepare_plan(model, values, root, self._local_runtime_status)
             rows = plan["rows"]
             if index >= len(rows):
-                return {"ok": False, "error": "Resource unavailable"}
+                return _launcher_error("resource_unavailable", error="Resource unavailable")
             row = rows[index]
             if row["kind"] != payload.get("kind") or row["label"] != payload.get("label") or not row["ready"] or not row["path"]:
-                return {"ok": False, "error": "Resource unavailable"}
+                return _launcher_error("resource_unavailable", error="Resource unavailable")
             directory = Path(str(row["path"]))
             if row["kind"] == "runtime" and directory.is_file():
                 directory = directory.parent
             if not directory.is_dir():
-                return {"ok": False, "error": "Resource folder is unavailable"}
+                return _launcher_error("folder_missing", error="Resource folder is unavailable")
             return _open_existing_path(directory.resolve())
         except (ValueError, OSError, KeyError, TypeError):
-            return {"ok": False, "error": "Resource unavailable"}
+            return _launcher_error("resource_unavailable", error="Resource unavailable")
 
     def _prepare_cache_root(self, payload: Mapping[str, object]) -> str | None:
         configured = effective_config(self.paths.env_path).model_cache_root
@@ -4244,7 +4271,7 @@ class LauncherApi:
             return {"ok": False}
         model = next((m for m in provider_by_id("local").models if m.id == payload.get("modelId")), None)
         if model is None:
-            return {"ok": False, "error": "unknown-model"}
+            return _launcher_error("unknown_model", error="unknown-model")
         root = effective_config(self.paths.env_path).model_cache_root
         # The selected path can be newer than the debounced preference write.
         # An explicit empty string clears the custom path for this scan only.
@@ -4254,7 +4281,7 @@ class LauncherApi:
         try:
             return {"ok": True, "rows": cache_entries(model, root, saved)}
         except (OSError, ValueError, RuntimeError):
-            return {"ok": False, "error": "cache-unavailable"}
+            return _launcher_error("cache_unavailable", error="cache-unavailable")
 
     def get_alignment_models(self, _payload: Mapping[str, object] | None = None) -> dict[str, object]:
         model_cache_root = effective_config(self.paths.env_path).model_cache_root
@@ -4500,9 +4527,9 @@ class LauncherApi:
             engine = model.engine if model else ""
             directory = Path(self._local_runtime_status(model_cache_root, engine=engine).path)
         else:
-            return {"ok": False, "error": "未知的运行时目录类型。"}
+            return _launcher_error("runtime_directory_invalid", error="未知的运行时目录类型。")
         if not directory.is_dir():
-            return {"ok": False, "error": f"该文件夹尚未创建：{directory}"}
+            return _launcher_error("folder_missing", error=f"该文件夹尚未创建：{directory}")
         return _open_existing_path(directory)
 
     def cancel_local_model(self, _payload: Mapping[str, object] | None = None) -> dict[str, object]:
@@ -4576,13 +4603,13 @@ class LauncherApi:
             alignment = self.alignment_retry_request
             result = self.result
             if result is None or (alignment is None and not context):
-                return {"ok": False, "canRetry": False, "error": "没有可恢复的任务。"}
+                return _launcher_error("resume_missing", canRetry=False, error="没有可恢复的任务。")
             if alignment is not None and not result.json_path.is_file():
-                return {"ok": False, "canRetry": False, "code": "json_not_found", "error": "原始工程已移动或删除。"}
+                return _launcher_error("json_not_found", canRetry=False, error="原始工程已移动或删除。")
             if alignment is not None and not result.srt_path.is_file():
-                return {"ok": False, "error": "原始转写文件已移动或删除，不能从此步骤继续。"}
+                return _launcher_error("resume_transcript_missing", error="原始转写文件已移动或删除，不能从此步骤继续。")
             if alignment is not None and not alignment.media_path.is_file():
-                return {"ok": False, "error": "原始媒体已移动或删除，不能继续对齐。"}
+                return _launcher_error("resume_media_missing", error="原始媒体已移动或删除，不能继续对齐。")
             plan = alignment.postprocess_plan if alignment is not None else context.get("plan")
             if error := self._review_preflight(plan):
                 return error
@@ -4729,7 +4756,7 @@ class LauncherApi:
             return _open_existing_path(Path(self._managed_result["completionManifestPath"]).parent)
         if self.result:
             return _open_existing_path(self.result.srt_path.parent)
-        return {"ok": False, "error": "No result yet."}
+        return _launcher_error("result_missing", error="No result yet.")
 
     def open_postprocess_folder(self, _payload: Mapping[str, object] | None = None) -> dict[str, object]:
         directory = self.postprocess_workspace_directory
@@ -4750,7 +4777,7 @@ class LauncherApi:
         if (directory is None or not directory.is_dir()) and self.result is not None:
             directory = self.result.srt_path.parent
         if directory is None:
-            return {"ok": False, "error": "没有可打开的自动后处理中间产物。"}
+            return _launcher_error("intermediate_missing", error="没有可打开的自动后处理中间产物。")
         return _open_existing_path(directory)
 
     def open_log_folder(self, _payload: Mapping[str, object] | None = None) -> dict[str, object]:
@@ -4758,25 +4785,25 @@ class LauncherApi:
         try:
             directory.mkdir(parents=True, exist_ok=True)
         except OSError as error:
-            return {"ok": False, "error": str(error)}
+            return _launcher_error("intermediate_open_failed", error=str(error))
         return _open_existing_path(directory)
 
     def open_html(self, _payload: Mapping[str, object] | None = None) -> dict[str, object]:
         if not standalone_editor_supported():
-            return {"ok": False, "error": RETIREMENT_MESSAGE}
+            return _launcher_error("standalone_retired", error=RETIREMENT_MESSAGE)
         if self.result and self.result.html_path and self.result.html_path.exists():
             return _open_existing_path(self.result.html_path)
-        return {"ok": False, "error": "No editor HTML yet."}
+        return _launcher_error("editor_missing", error="No editor HTML yet.")
 
     def open_blank_html(self, _payload: Mapping[str, object] | None = None) -> dict[str, object]:
         if not standalone_editor_supported():
-            return {"ok": False, "error": RETIREMENT_MESSAGE}
+            return _launcher_error("standalone_retired", error=RETIREMENT_MESSAGE)
         path = self.paths.root / "blank-editor.html"
         if not path.exists():
             frozen_path = asset_path("blank-editor.html")
             path = frozen_path if frozen_path.exists() else path
         if not path.exists():
-            return {"ok": False, "error": f"blank-editor.html not found: {path}"}
+            return _launcher_error("file_missing", error=f"blank-editor.html not found: {path}")
         return _open_existing_path(path)
 
     def open_faq(self, _payload: Mapping[str, object] | None = None) -> dict[str, object]:
@@ -4790,7 +4817,7 @@ class LauncherApi:
         if not path.is_file():
             path = Path(sys.executable).resolve().parent / "FAQ-常见问题.txt"
         if not path.is_file():
-            return {"ok": False, "error": f"FAQ-常见问题.txt not found: {path}"}
+            return _launcher_error("file_missing", error=f"FAQ-常见问题.txt not found: {path}")
         return _open_existing_path(path)
 
     def check_ffmpeg(self, _payload: Mapping[str, object] | None = None) -> dict[str, object]:
@@ -6757,8 +6784,18 @@ def _free_local_port() -> int:
         return int(sock.getsockname()[1])
 
 
+def _launcher_error(code: str, *, error: str = "", detail: str = "", legacy_code: bool = False,
+                    **fields: object) -> dict[str, object]:
+    """Keep errorCode for existing preview clients."""
+    if legacy_code:
+        fields["errorCode"] = code
+    return ui_error(code, error or detail or code, message_id=f"err.{code}",
+                    detail=detail, **fields)
+
+
 def _error_result(field: str, code: str, detail: str = "", *, context: object = None) -> dict[str, object]:
-    return {"ok": False, "field": field, "code": code, "detail": detail, "error": ERROR_MESSAGES.get(code, detail or code), "errorContext": error_context(context)}
+    return _launcher_error(code, error=ERROR_MESSAGES.get(code, detail or code),
+                           field=field, detail=detail, errorContext=error_context(context))
 
 
 _loopback_base_url = loopback_base_url
@@ -6818,13 +6855,7 @@ def _llm_error_result(
         if preserve_provider_response_code and category == "provider_response"
         else fallback_code
     )
-    result: dict[str, object] = {
-        "ok": False,
-        "field": field,
-        "code": code,
-        "detail": str(error),
-        "error": str(error),
-    }
+    result = _launcher_error(code, field=field, detail=str(error))
     status_code = getattr(error, "status_code", None)
     if isinstance(status_code, int):
         result["httpStatus"] = status_code
@@ -7261,7 +7292,7 @@ def _open_external(target: str) -> bool:
 def _open_existing_path(path: Path) -> dict[str, object]:
     target = Path(path).expanduser()
     if not target.exists():
-        return {"ok": False, "error": f"Path does not exist: {target}"}
+        return _launcher_error("path_missing", error=f"Path does not exist: {target}")
     if os.name == "nt":
         os.startfile(str(target))
     else:

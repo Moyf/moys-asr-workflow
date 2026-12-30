@@ -441,7 +441,7 @@ try {
         return false;
       }
       if (!result.ok) {
-        throw new Error(result.error ? MAWE_I18N.feedback(result.error) : MAWE_I18N.t('ui.write.failed.the.project.was.not.saved'));
+        throw new Error(MAWE_I18N.feedback(result) || MAWE_I18N.t('ui.write.failed.the.project.was.not.saved'));
       }
       if (!backupOnly) {
         if (result.previousBinding) {
@@ -627,7 +627,7 @@ return markProjectSaved(handle.name, null, { silent, contentFingerprint, epoch: 
           body: JSON.stringify({ bindingGeneration: config.bindingGeneration, sourceMediaId: config.sourceMediaId }),
         });
         const result = await response.json();
-        if (!response.ok || !result.ok || typeof result.mediaPath !== 'string') throw new Error(result.error || '示例媒体保存失败');
+        if (!response.ok || !result.ok || typeof result.mediaPath !== 'string') throw new Error(MAWE_I18N.feedback(result) || '示例媒体保存失败');
         return result.mediaPath;
       })();
       const path = await Promise.race([operation, timeout]);

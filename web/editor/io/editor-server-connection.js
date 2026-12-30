@@ -143,7 +143,7 @@ export function initServerConnectionModule() {
         const response = await MaweHost.server.fetch(url, { cache: 'no-store' });
         const result = await response.json().catch(() => ({}));
         if (!response.ok || result.ok !== true) {
-          throw new Error(result.error || `服务器返回 ${response.status}`);
+          throw new Error(MAWE_I18N.feedback(result) || `服务器返回 ${response.status}`);
         }
         if (result.status === 'ready') {
           MaweLoadingProgress.updateEditorLoading(100, serverStartupLabel('ready'));
@@ -157,7 +157,7 @@ export function initServerConnectionModule() {
         if (result.status === 'error') {
           finishLoading();
           MaweHint.flashHint(
-            `${serverStartupLabel('error')}：${result.error || serverStartupLabel('error')}`,
+            `${serverStartupLabel('error')}：${MAWE_I18N.feedback(result) || serverStartupLabel('error')}`,
             'warning',
           );
           return;

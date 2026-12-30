@@ -457,7 +457,7 @@ storageService.readBackup = async () => {
   if (assStyleLibraryUsesServerStorage()) {
     const response = await fetch(new URL(`${MaweBoot.SERVER_CONFIG.assStylesUrl}-backup`, window.location.href), { cache: 'no-store' });
     const payload = await response.json();
-    if (!response.ok) throw new Error(payload.error || `HTTP ${response.status}`);
+    if (!response.ok) throw new Error(MAWE_I18N.feedback(payload) || `HTTP ${response.status}`);
     return payload;
   }
   const raw = localStorage.getItem(`${ASS_STYLE_LIBRARY_STORAGE_KEY}.backup`);

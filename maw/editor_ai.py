@@ -28,6 +28,7 @@ from pathlib import Path
 from typing import Any
 
 from maw import jev
+from maw.ui_errors import editor_error, ui_error
 from maw.assistant_memory import hotword_scope, relevant_hotwords, selected_references
 from maw.editor_assistant import context_block, run_chat, run_combo, run_memory_review
 from maw.editor_speech import run_speech_range
@@ -418,7 +419,7 @@ AI_TEXT_TASK_PROMPTS: dict[str, dict[str, str]] = {
 def normalize_task_cues(payload_cues: object) -> list[dict[str, str]]:
     """校验并规整任务负载里的字幕快照：[{id, text}]，丢弃空文本与非法项。"""
     if not isinstance(payload_cues, list):
-        raise AiTaskError("任务负载缺少字幕快照（cues）")
+        raise AiTaskError("ai_snapshot_missing", "任务负载缺少字幕快照（cues）")
     cues: list[dict[str, str]] = []
     for item in payload_cues:
         if not isinstance(item, dict):
@@ -467,9 +468,9 @@ def run_ai_text_task(
     prompts = AI_TEXT_TASK_PROMPTS[kind]
     cues = normalize_task_cues(payload.get("cues"))
     if not cues:
-        raise AiTaskError("没有可处理的字幕文本")
+        raise AiTaskError("ai_text_empty", "没有可处理的字幕文本")
     if len(cues) > TEXT_TASK_MAX_CUES:
-        raise AiTaskError(f"一次最多处理 {TEXT_TASK_MAX_CUES} 条字幕，请分批选择。")
+        raise AiTaskError("ai_text_limit", "一次最多处理 {0} 条字幕，请分批选择。", TEXT_TASK_MAX_CUES)
     report("connecting", 10)
     spellings: dict[str, Spelling] | None = {} if kind == "ai-proofread" else None
     settings = task_llm_settings(env_path, payload, spellings=spellings)
@@ -485,7 +486,7 @@ def run_ai_text_task(
     if kind == "ai-instruct":
         instruction = payload.get("instruction")
         if not isinstance(instruction, str) or not instruction.strip() or len(instruction) > 2000:
-            raise AiTaskError("请输入不超过 2000 字的选区指令。")
+            raise AiTaskError("ai_instruction_invalid", "请输入不超过 2000 字的选区指令。")
         prompt += "\n用户要求：" + instruction.strip()
     if kind in ("ai-proofread", "ai-instruct"):
         prompt += ('\n保留每个原 ID，每条最多 4000 字，不得合并、删除、拆分字幕或执行其他操作。'
@@ -614,11 +615,11 @@ def run_ai_smart_merge(
     merged_text = str(payload.get("mergedText") or "")
     parts = [str(part) for part in payload.get("parts") or [] if str(part).strip()]
     if not merged_id or not merged_text.strip():
-        raise AiTaskError("缺少合并后的字幕信息")
+        raise AiTaskError("ai_merge_missing", "缺少合并后的字幕信息")
     if len(parts) < 2:
-        raise AiTaskError("智能合并至少需要两条原始字幕")
+        raise AiTaskError("ai_merge_minimum", "智能合并至少需要两条原始字幕")
     if len(parts) > TEXT_TASK_MAX_CUES:
-        raise AiTaskError(f"一次最多合并 {TEXT_TASK_MAX_CUES} 条字幕。")
+        raise AiTaskError("ai_merge_limit", "一次最多合并 {0} 条字幕。", TEXT_TASK_MAX_CUES)
     report("connecting", 10)
     settings = task_llm_settings(env_path, payload)
     if not settings.model:
@@ -650,7 +651,7 @@ def run_ai_smart_merge(
 def normalize_alignment_cues(payload_cues: object) -> list[dict[str, Any]]:
     """时间码任务的字幕快照：[{id, text, start, end}]，毫秒整数。"""
     if not isinstance(payload_cues, list):
-        raise AiTaskError("任务负载缺少字幕快照（cues）")
+        raise AiTaskError("ai_snapshot_missing", "任务负载缺少字幕快照（cues）")
     cues: list[dict[str, Any]] = []
     for item in payload_cues:
         if not isinstance(item, dict):
@@ -662,12 +663,12 @@ def normalize_alignment_cues(payload_cues: object) -> list[dict[str, Any]]:
         if not cue_id or not text.strip():
             continue
         if type(start) is not int or type(end) is not int or end <= start:
-            raise AiTaskError(f"字幕时间范围无效：{text[:32]}")
+            raise AiTaskError("ai_time_invalid", "字幕时间范围无效：{0}", text[:32])
         cues.append({"id": cue_id, "text": text, "start": start, "end": end})
     if not cues:
-        raise AiTaskError("没有可对齐的字幕")
+        raise AiTaskError("ai_align_empty", "没有可对齐的字幕")
     if len(cues) > TEXT_TASK_MAX_CUES:
-        raise AiTaskError(f"一次最多对齐 {TEXT_TASK_MAX_CUES} 条字幕，请分批选择。")
+        raise AiTaskError("ai_align_limit", "一次最多对齐 {0} 条字幕，请分批选择。", TEXT_TASK_MAX_CUES)
     return cues
 
 
@@ -694,7 +695,7 @@ def run_timecode_alignment(
     cues = normalize_alignment_cues(payload.get("cues"))
     media_path = Path(str(payload.get("mediaPath") or "").strip())
     if not media_path.is_file():
-        raise AiTaskError("当前工程的媒体文件不可用，无法对齐。")
+        raise AiTaskError("ai_media_missing", "当前工程的媒体文件不可用，无法对齐。")
     report("loading_model", 15)
     language = str(payload.get("lang") or "")
     requested = normalize_alignment_model_id(str(payload.get("modelId") or ""))
@@ -715,7 +716,11 @@ def run_timecode_alignment(
                 model_id = candidate.id
                 break
         if model_path is None:
-            raise AiTaskError("未找到适用的本机对齐模型，请先在启动器中准备 Qwen3-ForcedAligner 或 FireRed（中英文）。")
+            raise AiTaskError(
+                "ai_model_missing",
+                "未找到适用的本机对齐模型，请先在启动器中准备 Qwen3-ForcedAligner 或 FireRed（中英文）。",
+                message_id="ui.ai.lab.fill.install",
+            )
     total = len(cues)
     progress_state = {"events": 0}
 
@@ -756,7 +761,7 @@ def run_timecode_alignment(
             artifact = worker_result.get("artifact") if isinstance(worker_result, Mapping) else None
             worker_report = worker_result.get("report") if isinstance(worker_result, Mapping) else None
             if not isinstance(artifact, Mapping):
-                raise AiTaskError("时间码对齐失败：运行环境没有返回结果文件。")
+                raise AiTaskError("ai_result_missing", "时间码对齐失败：运行环境没有返回结果文件。")
             if isinstance(worker_report, Mapping):
                 aligned = int(worker_report.get("alignedSegments") or 0)
                 failed = int(worker_report.get("failedSegments") or 0)
@@ -765,10 +770,10 @@ def run_timecode_alignment(
                     warnings = [str(item) for item in raw_warnings]
             output_path = Path(str(artifact.get("projectPath") or ""))
             if not output_path.is_file():
-                raise AiTaskError("时间码对齐失败：运行环境没有生成对齐后的工程文件。")
+                raise AiTaskError("ai_project_missing", "时间码对齐失败：运行环境没有生成对齐后的工程文件。")
             output_project = json.loads(output_path.read_text(encoding="utf-8"))
             if not isinstance(output_project, dict):
-                raise AiTaskError("时间码对齐失败：结果工程形状异常。")
+                raise AiTaskError("ai_project_invalid", "时间码对齐失败：结果工程形状异常。")
             segments: list[Any] = []
             for track in output_project.get("tracks", []):
                 if not isinstance(track, dict) or track.get("role") != "main":
@@ -791,12 +796,12 @@ def run_timecode_alignment(
                     continue
                 items_by_id[cue_id] = [{key: item[key] for key in ("text", "start", "end")} for item in items]
     except LocalRuntimeCancelled as error:
-        raise AiTaskError(f"时间码对齐已取消：{error}") from error
+        raise AiTaskError("ai_align_cancelled", "时间码对齐已取消：{0}", str(error)) from error
     except (LocalRuntimeError, ValueError, OSError) as error:
-        raise AiTaskError(f"时间码对齐失败：{error}") from error
+        raise AiTaskError("ai_align_failed", "时间码对齐失败：{0}", str(error)) from error
     if not items_by_id:
         summary = "；".join(warnings[:3]) or "没有字幕成功对齐"
-        raise AiTaskError(f"时间码对齐失败：{summary}")
+        raise AiTaskError("ai_align_failed", "时间码对齐失败：{0}", str(summary))
     report("done", 100)
     return {
         "items": items_by_id,
@@ -842,7 +847,11 @@ TASK_RUNNERS: dict[str, TaskRunner] = {
 
 
 class AiTaskError(RuntimeError):
-    """任务提交或执行的本地错误；message 面向编辑器提示展示。"""
+    """Use the same failure payload for submission and asynchronous execution."""
+
+    def __init__(self, code: str, template: str, *values: str | int, message_id: str = ""):
+        self.response = editor_error(code, template, *values, message_id=message_id)
+        super().__init__(self.response["error"])
 
 
 @dataclass
@@ -860,6 +869,8 @@ class AiTask:
     # 临时字段）回传给轮询接口。
     payload: dict[str, Any] = field(default_factory=dict)
 
+    failure: dict[str, Any] = field(default_factory=dict)
+
     def snapshot(self) -> dict[str, Any]:
         return {
             "id": self.id,
@@ -869,6 +880,7 @@ class AiTask:
             "percent": self.percent,
             "result": self.result,
             "error": self.error,
+            **self.failure,
             "createdAt": self.created_at,
             "updatedAt": self.updated_at,
         }
@@ -908,7 +920,7 @@ class AiTaskManager:
     def submit(self, kind: str, payload: Mapping[str, Any] | None = None) -> dict[str, Any]:
         runner = self.runners.get(kind)
         if runner is None:
-            raise AiTaskError(f"未知的 AI 任务类型：{kind}")
+            raise AiTaskError("ai_kind_unknown", "未知的 AI 任务类型：{0}", str(kind))
         task = AiTask(id=uuid.uuid4().hex, kind=kind, status=TASK_STATUS_QUEUED, payload=dict(payload or {}))
         event = threading.Event()
         with self._lock:
@@ -926,7 +938,7 @@ class AiTaskManager:
             if task_id is not None:
                 task = self._tasks.get(task_id)
                 if task is None:
-                    raise AiTaskError("AI 任务不存在或已过期")
+                    raise AiTaskError("ai_expired", "AI 任务不存在或已过期", message_id="ui.ai.task.not.found.or.expired")
                 return task.snapshot()
             return {
                 "ok": True,
@@ -1014,11 +1026,12 @@ class AiTaskManager:
 
             with TrackUsage(self.usage_path, task.kind):
                 result = runner(self.env_path, task.payload, report, event.is_set)
-        except LlmClientError as error:
+        except (LlmClientError, AiTaskError) as error:
             with self._lock:
                 if task.status != TASK_STATUS_CANCELLED:
                     task.status = TASK_STATUS_ERROR
                     task.error = str(error)
+                    task.failure = error.response if isinstance(error, AiTaskError) else ui_error("ai_provider", task.error)
                     task.updated_at = time.time()
             return
         except Exception as error:  # noqa: BLE001 - 后台任务把一切失败转成 error 态
@@ -1026,6 +1039,7 @@ class AiTaskManager:
                 if task.status != TASK_STATUS_CANCELLED:
                     task.status = TASK_STATUS_ERROR
                     task.error = f"{type(error).__name__}: {error}"
+                    task.failure = ui_error("ai_task_failed", task.error)
                     task.updated_at = time.time()
             return
         if event.is_set():

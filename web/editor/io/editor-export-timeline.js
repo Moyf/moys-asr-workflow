@@ -715,7 +715,7 @@ export function initExportTimelineModule() {
       });
       if (!response.ok) {
         const err = await response.json().catch(() => ({}));
-        throw new Error(stickerRevisionError(err.error, MAWE_I18N?.language) || err.error || `服务器返回 ${response.status}`);
+        throw new Error(stickerRevisionError(err.error, MAWE_I18N?.language) || MAWE_I18N.feedback(err) || `服务器返回 ${response.status}`);
       }
       const blob = await response.blob();
       MaweHint.flashHint(MAWE_I18N.t('ui.otioz.generated.images.are.packed.into.the.zip'), 'success');
@@ -753,7 +753,7 @@ export function initExportTimelineModule() {
       });
       if (!response.ok) {
         const error = await response.json().catch(() => ({}));
-        throw new Error(stickerRevisionError(error.error, MAWE_I18N?.language) || error.error || `服务器返回 ${response.status}`);
+        throw new Error(stickerRevisionError(error.error, MAWE_I18N?.language) || MAWE_I18N.feedback(error) || `服务器返回 ${response.status}`);
       }
       const blob = await response.blob();
       MaweHint.flashHint(MAWE_I18N.t('ui.timeline.otioz.generated.media.is.packed.into.the.zip'), 'success');

@@ -367,7 +367,7 @@ export function initWiringAssFrameModule() {
         if (['ASS_FRAME_LIBASS_UNAVAILABLE', 'ASS_FRAME_FFMPEG_MISSING'].includes(payload?.code)) {
           capabilityFailure = payload.code;
         }
-        throw new Error(String(payload?.error || `HTTP ${response.status}`));
+        throw new Error(String(MAWE_I18N.feedback(payload) || `HTTP ${response.status}`));
       }
       const url = `data:image/png;base64,${payload.image}`;
       const decoded = new Image();

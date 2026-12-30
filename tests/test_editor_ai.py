@@ -182,6 +182,19 @@ class EditorAiTaskManagerTests(_EditorAiTaskTestBase):
         with self.assertRaises(editor_ai.AiTaskError):
             manager.submit("nope", {})
 
+    def test_task_failure_keeps_message_id_and_only_public_arguments(self) -> None:
+        runner = mock.Mock(side_effect=editor_ai.AiTaskError("ai_text_limit", "最多 {0} 条", 12))
+        manager = editor_ai.AiTaskManager(self.env_path, runners={"test-connection": runner})
+        task = manager.submit("test-connection", {"private": "not-for-snapshot"})
+        self.assertTrue(manager.wait_until_idle())
+        final = manager.snapshot(task["id"])
+        self.assertEqual(final["status"], "error")
+        self.assertEqual(final["code"], "ai_text_limit")
+        self.assertEqual(final["messageId"], "editor.error.ai_text_limit")
+        self.assertEqual(final["args"], [12])
+        self.assertEqual(final["error"], "最多 12 条")
+        self.assertNotIn("not-for-snapshot", str(final))
+
     def test_successful_task_transitions_to_done_with_result(self) -> None:
         runner = mock.Mock(return_value={"ok": True})
         manager = editor_ai.AiTaskManager(self.env_path, runners={"test-connection": runner})
@@ -380,9 +393,13 @@ class EditorAiHandlerTests(_EditorAiTaskTestBase):
 
     def test_start_ai_task_rejects_unknown_kind(self) -> None:
         handler = self._handler({"requestToken": "test-token", "kind": "missing-kind"})
-        handler.server.ai_tasks.submit = mock.Mock(side_effect=editor_ai.AiTaskError("未知的 AI 任务类型"))
+        handler.server.ai_tasks = editor_ai.AiTaskManager(self.env_path)
         handler.start_ai_task()
         self.assertEqual(handler.send_json.call_args.args[0], 400)
+        self.assertEqual(handler.send_json.call_args.args[1], {
+            "ok": False, "code": "ai_kind_unknown", "messageId": "editor.error.ai_kind_unknown",
+            "args": ["missing-kind"], "error": "未知的 AI 任务类型：missing-kind",
+        })
 
     def test_cancel_ai_task_requires_token_and_reports_result(self) -> None:
         handler = self._handler({"requestToken": "wrong", "id": "t1"})

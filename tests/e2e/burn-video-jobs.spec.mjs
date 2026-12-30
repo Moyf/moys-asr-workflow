@@ -14,6 +14,7 @@ const utilitySource = await compileEditorFixture([
 ], { beforeEntry: 'shared/editor-utils.js' });
 const projectLoadSource = await compileEditorFixture(['editor/io/editor-project-load.js']);
 const handler = await compileEditorFixture(['editor/io/editor-wiring-burn-video.js']);
+const i18n = initModuleSource('shared/editor-i18n.js');
 const stickerPlanSource = initModuleSource('editor/io/editor-sticker-burn-plan.js');
 
 
@@ -85,6 +86,7 @@ test.afterEach(() => cleanupTempDir(temp));
 
 async function install(page, origin, mode) {
   await page.goto(origin);
+  await page.addScriptTag({ content: i18n });
   await page.addScriptTag({ content: utilitySource });
   await page.addScriptTag({ content: stickerPlanSource });
 
