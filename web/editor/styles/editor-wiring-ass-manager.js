@@ -101,6 +101,7 @@ let assStyleManagerSelection = { kind: 'style', id: 'ass' };
 let assProjectStyleTrackId = null;
 let assProjectStyleEpoch = null;
 let assProjectStyleInvalid = false;
+/** @type {string | (() => string)} */
 let assStyleLibraryStatusText = '';
 let assStyleLibraryStatusState = 'idle';
 
@@ -109,7 +110,7 @@ function assStyleLibraryUsesServerStorage() {
 }
 
 function setAssStyleLibraryStatus(text, state = 'idle') {
-  assStyleLibraryStatusText = String(text || '');
+  assStyleLibraryStatusText = text;
   assStyleLibraryStatusState = state;
   updateAssStyleLibraryStatus();
 }
@@ -118,9 +119,9 @@ function updateAssStyleProjectHint() {
   if (!assStyleProjectHint) return;
   const updates = cueStyleUpdates(MaweBoot.DATA, getAssStyleLibrary());
   const count = updates.reduce((total, update) => total + update.count, 0);
-  assStyleProjectHint.textContent = MAWE_I18N?.language === 'en'
-    ? `${count} linked cue${count === 1 ? ' differs' : 's differ'} from the style library`
-    : `工程内 ${count} 句跟随字幕的样式与样式库不一致`;
+  assStyleProjectHint.textContent = count === 1
+    ? MAWE_I18N.t('editor.styles.differOne')
+    : MAWE_I18N.t('editor.styles.differ', count);
   assStyleProjectHint.hidden = count === 0;
   if (assStyleProjectUpdateButton) {
     assStyleProjectUpdateButton.hidden = count === 0;
@@ -142,22 +143,22 @@ function updateAssStyleLibraryStatus() {
   if (!assStyleLibraryStatus) return;
   const usesServerStorage = assStyleLibraryUsesServerStorage();
   const fallback = usesServerStorage
-    ? (isAssStyleLibraryReady() ? '已与用户级配置同步' : '使用本地副本，尚未同步')
-    : '仅保存在当前浏览器（便携模式）';
-  const status = assStyleLibraryStatusText || fallback;
-  assStyleLibraryStatus.textContent = MAWE_I18N?.translateText?.(status) || status;
+    ? (isAssStyleLibraryReady() ? MAWE_I18N.t('ui.synced.with.user.level.config') : MAWE_I18N.t('ui.using.a.local.copy.not.synced.yet'))
+    : MAWE_I18N.t('ui.saved.only.in.this.browser.portable.mode');
+  assStyleLibraryStatus.textContent = typeof assStyleLibraryStatusText === 'function'
+    ? assStyleLibraryStatusText() : assStyleLibraryStatusText || fallback;
   assStyleLibraryStatus.dataset.state = !usesServerStorage && assStyleLibraryStatusState === 'success'
     ? 'local' : assStyleLibraryStatusState;
   if (assStyleLibraryPathHint) {
-    let pathHint = '尚未与服务器同步；请检查当前样式并重试保存。';
+    let pathHint = MAWE_I18N.t('ui.not.synced.with.the.server.yet.check.the.current');
     if (!usesServerStorage) {
-      pathHint = '便携 Editor 仅保存到当前浏览器；请用 server-editor 打开后，才会与 Launcher 共享。';
+      pathHint = MAWE_I18N.t('ui.portable.editor.saves.only.to.this.browser.open.it');
     } else if (isAssStyleLibraryReady()) {
-      pathHint = '已保存到本机用户级配置；Launcher 与 Editor 共享。';
+      pathHint = MAWE_I18N.t('ui.saved.to.local.user.level.config.shared.by.launcher.2');
     } else if (!canEditAssStyleLibrary()) {
-      pathHint = assStyleLibraryStatusState === 'pending' ? '' : '尚未读取本机样式库，请重新加载';
+      pathHint = assStyleLibraryStatusState === 'pending' ? '' : MAWE_I18N.t('ui.the.local.library.has.not.been.loaded.reload.it');
     }
-    assStyleLibraryPathHint.textContent = MAWE_I18N?.translateText?.(pathHint) || pathHint;
+    assStyleLibraryPathHint.textContent = pathHint;
   }
   updateAssStyleProjectHint();
 }
@@ -229,22 +230,19 @@ function appendAssStyleOption(select, item, kind = 'style') {
   select.append(option);
 }
 
-function assStylePreviewModeHintText() {
-  return `需要启用 ASS 字幕模式来预览效果。${MaweSettings.EDITOR_SETTINGS.assMode === true ? '当前已启用。' : '当前未启用。'}`;
-}
-
 function updateAssStylePreviewModeHints() {
   const enabled = MaweSettings.EDITOR_SETTINGS.assMode === true;
-  const prefix = '需要启用 ASS 字幕模式来预览效果。';
-  const status = enabled ? '当前已启用。' : '当前未启用。';
-  const text = assStylePreviewModeHintText();
-  const translated = MAWE_I18N?.translateText?.(text) || text;
+  const prefix = MAWE_I18N.t('ui.enable.ass.subtitle.mode.to.preview.this.style');
+  const status = enabled ? MAWE_I18N.t('ui.currently.enabled') : MAWE_I18N.t('ui.currently.disabled');
+  const translated = enabled
+    ? MAWE_I18N.t('ui.enable.ass.subtitle.mode.to.preview.this.style.currently.2')
+    : MAWE_I18N.t('ui.enable.ass.subtitle.mode.to.preview.this.style.currently');
   /** @type {NodeListOf<HTMLElement>} */ (document.querySelectorAll('[data-ass-style-preview-hint]')).forEach((element) => {
     const prefixElement = element.querySelector('.ass-style-preview-mode-hint-prefix');
     const statusElement = /** @type {HTMLElement | null} */ (element.querySelector('.ass-style-preview-mode-hint-status'));
     if (prefixElement && statusElement) {
-      prefixElement.textContent = MAWE_I18N?.translateText?.(prefix) || prefix;
-      statusElement.textContent = MAWE_I18N?.translateText?.(status) || status;
+      prefixElement.textContent = prefix;
+      statusElement.textContent = status;
       statusElement.dataset.assPreviewMode = enabled ? 'enabled' : 'disabled';
     } else {
       element.textContent = translated;
@@ -405,12 +403,12 @@ function syncAssStyleForm(style) {
   const safeStyle = AsrEditorUtils.normalizeAssStyle(style);
   const borderBox = Number(safeStyle.borderStyle) === 3;
   for (const [id, text] of [
-    ['ass-style-outline-color-label', borderBox ? '底框颜色' : '描边颜色'],
-    ['ass-style-outline-label', borderBox ? '底框宽度' : '描边宽度'],
-    ['ass-style-outline-opacity-label', borderBox ? '底框不透明度' : '描边不透明度'],
+    ['ass-style-outline-color-label', borderBox ? MAWE_I18N.t('ui.box.color') : MAWE_I18N.t('ui.outline.color')],
+    ['ass-style-outline-label', borderBox ? MAWE_I18N.t('ui.box.width') : MAWE_I18N.t('ui.outline.width')],
+    ['ass-style-outline-opacity-label', borderBox ? MAWE_I18N.t('ui.box.opacity') : MAWE_I18N.t('ui.outline.opacity')],
   ]) {
     const label = document.getElementById(id);
-    if (label) label.textContent = MAWE_I18N?.translateText?.(text) || text;
+    if (label) label.textContent = text;
   }
   if (assStyleFormTitle) renderAssEntryName(assStyleFormTitle, 'style', safeStyle,
     assProjectStyleTrackId ? `${safeStyle.name}（工程样式）` : safeStyle.name);
@@ -723,7 +721,7 @@ assStyleSettingsLink?.addEventListener('click', (event) => {
 });
 assStyleSaveButton?.addEventListener('click', () => {
   setAssStyleLibraryStatus(
-    assStyleLibraryUsesServerStorage() ? '正在保存用户级样式库…' : '正在保存到当前浏览器…',
+    () => assStyleLibraryUsesServerStorage() ? MAWE_I18N.t('ui.saving.the.user.level.style.library') : MAWE_I18N.t('ui.saving.to.this.browser'),
     'pending',
   );
   void persistAssStyleLibrary();
@@ -1001,10 +999,8 @@ function syncAssSymbolRule() {
   if (formatHint) {
     // 双符号在「双符号 / 单双皆可」规则下都能识别，示例固定用双符号，并附上
     // 固定双符号的句级效果（原地震动、淡出淡入、放大出现）；「无」规则下整体关闭。
-    const sentence = rule === 'none' ? '符号规则已关闭，字幕中的符号将保留原文。'
-      : '你可以使用 **强调**、~~删除~~、--缩小--、++放大++、!!震动!!、>>淡入淡出<<、{{放大出现}} 来添加特殊样式。';
-    // 整句查翻译表：英文界面下动态重建也能得到英文提示。
-    formatHint.textContent = MAWE_I18N?.translateText?.(sentence) || sentence;
+    formatHint.textContent = rule === 'none' ? MAWE_I18N.t('ui.symbol.rules.are.off.symbols.in.subtitles.keep.their')
+      : MAWE_I18N.t('ui.use.emphasis.strike.smaller.larger.shake.fade.in.out');
     if (menuHint) menuHint.hidden = rule === 'none';
   }
   /** @type {NodeListOf<HTMLElement>} */ (document.querySelectorAll('[data-ass-symbol]')).forEach((hint) => {

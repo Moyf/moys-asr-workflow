@@ -88,6 +88,12 @@ Editor 或 Launcher 的 JS、清单或构建配置变化后，先运行对应的
 
 Editor 跨模块通信使用静态 import 与工厂注入。共享工具、i18n 和领域服务在各自初始化位置建立实例，通过模块绑定向调用方提供访问。调色板作为页面 JSON 数据装载。生产入口已移除 Editor 服务及状态的浏览器全局别名。需要检查内部状态的浏览器用例通过测试专用 bundle 注入探针，生产入口用例独立检查真实产物及全局对象。
 
+新增界面文案使用稳定的翻译键。润色时保留键名，更新简中、繁中、英文和日文词条，保持各语言的占位符一致。
+
+- Editor 在 `web/shared/locales/editor/` 维护词条。业务代码调用 `MAWE_I18N.t(id, ...values)`，按 `{0}`、`{1}` 传入动态值。字幕、工程名和路径按原样显示。按原文查翻译仅用于兼容旧代码。
+- Launcher 在 `web/launcher/i18n/` 维护词条，调用 `t(id)`。两端模板用 `data-i18n` 标记正文，用 `data-i18n-title`、`data-i18n-placeholder`、`data-i18n-aria-label` 标记属性。同步更新模板中的中文回退文案。Editor 元素含多个直接文本节点时，按非空节点顺序用空格分隔键名，跳过的节点写 `-`。
+- 动态创建且常驻的控件要在切换语言后刷新，尤其要检查带平台快捷键的提示和无障碍标签。运行 `node --test tests/test_editor_locale_catalogs.mjs tests/test_launcher_locale_catalog.mjs` 检查词表和调用。
+
 | 位置 | 职责 |
 | --- | --- |
 | `web/shared/` | utils 兼容门面、i18n、编辑器与对齐页共用的空隙处理核心 |

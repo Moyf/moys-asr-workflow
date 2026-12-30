@@ -1,3 +1,4 @@
+import { MAWE_I18N } from '../../shared/editor-i18n.js';
 // 调色板：颜色标签、内置和自定义色板，以及应用控件同步。
 // 由 split-cluster codemod 自 editor.js 拆出；main #135（ASS 样式库）引入自定义
 // 五色后，调色板变为可变状态（let），随设置联动重建并同步给波形运行时。
@@ -19,6 +20,20 @@ export function initMaweColors() {
   // 内置色值由 maw/colors.py 提供，渲染器嵌入页面。
   // 这里只补充编辑器 UI 用的中文标签。
   const COLOR_LABELS = { yellow: '黄', green: '绿', red: '红', purple: '紫', blue: '蓝', orange: '橙', cyan: '青', magenta: '紫红', gray: '灰' };
+  const colorNames = {
+    yellow: () => MAWE_I18N.t('ui.yellow'),
+    green: () => MAWE_I18N.t('ui.green'),
+    red: () => MAWE_I18N.t('ui.red'),
+    purple: () => MAWE_I18N.t('ui.purple'),
+    blue: () => MAWE_I18N.t('ui.blue'),
+    orange: () => MAWE_I18N.t('ui.orange'),
+    cyan: () => MAWE_I18N.t('ui.cyan'),
+    magenta: () => MAWE_I18N.t('ui.palette.magenta'),
+    gray: () => MAWE_I18N.t('ui.gray'),
+  };
+  function colorLabel(name) {
+    return colorNames[name]?.() ?? name;
+  }
 
   // 调色板注入守卫（原 editor.js 加载期校验，随调色板初始化一同迁移）。
   if (!Array.isArray(ASR_EDITOR_PALETTE) || !ASR_EDITOR_PALETTE.length) {
@@ -147,6 +162,7 @@ export function initMaweColors() {
 
   MaweColors = Object.freeze({
     COLOR_LABELS,
+    colorLabel,
     get COLOR_PALETTE() { return COLOR_PALETTE; },
     set COLOR_PALETTE(v) { COLOR_PALETTE = v; },
     get ACTIVE_COLOR_PALETTE() { return COLOR_PALETTE.slice(0, MaweBoot?.DATA?.palette_size === 9 ? 9 : 5); },

@@ -9,9 +9,9 @@ export let MaweSpeakerManager;
 import { MAWE_I18N } from '../../shared/editor-i18n.js';
 
 export function initMaweSpeakerManager() {
-  const ui = (zh, en) => MAWE_I18N?.language === 'en' ? en : (MAWE_I18N?.translateText?.(zh) ?? zh);
   let projectEpoch, colorPicked = false;
   let controls, panel, list, empty, toggle, extended, newName, newColor, slotList, modeHint;
+  const labels = new WeakMap();
   const rows = new Map();
   const slots = new Map();
   const peopleOptions = new WeakMap();
@@ -21,22 +21,22 @@ export function initMaweSpeakerManager() {
     if (className) node.className = className;
     return node;
   }
-  function text(tag, zh, en, className = '') {
+  function text(tag, label, className = '') {
     const node = element(tag, className);
-    node.dataset.speakerI18nZh = zh;
-    node.dataset.speakerI18nEn = en;
-    node.textContent = ui(zh, en);
+    node.dataset.speakerI18n = '';
+    labels.set(node, label);
+    node.textContent = label();
     return node;
   }
-  function button(zh, en, action) {
-    const node = text('button', zh, en);
+  function button(labelText, action) {
+    const node = text('button', labelText);
     node.type = 'button';
     node.addEventListener('click', () => perform(action));
     return node;
   }
-  function field(zh, en, input) {
+  function field(labelText, input) {
     const label = element('label');
-    label.append(text('span', zh, en), input);
+    label.append(text('span', labelText), input);
     return label;
   }
   function perform(action) {
@@ -55,14 +55,14 @@ export function initMaweSpeakerManager() {
     return node;
   }
   function personLabel(speaker) {
-    return `${speaker.name || ui('未命名', 'Unnamed')}（${speaker.id}）`;
+    return `${speaker.name || MAWE_I18N.t('ui.unnamed')}（${speaker.id}）`;
   }
   function fillPeople(select, sourceId = null, expanded = document.activeElement === select) {
     const people = MaweBoot.DATA.speakers || [];
     const slot = select.dataset.speakerShortcut;
     const selected = slot ? MaweBoot.DATA.speaker_shortcuts?.[slot] || '' : select.value;
-    const placeholder = slot ? ui('空槽：首次使用时创建', 'Empty: create on first use')
-      : ui('选择目标说话人', 'Choose a target speaker');
+    const placeholder = slot ? MAWE_I18N.t('ui.empty.create.on.first.use')
+      : MAWE_I18N.t('ui.choose.a.target.speaker');
     // Keep small rosters available. A closed picker in a large project only
     // needs its current choice, including when a slot was rebound by a merge.
     const choices = expanded || people.length <= slots.size
@@ -92,7 +92,7 @@ export function initMaweSpeakerManager() {
     const color = element('input'); color.type = 'color'; color.dataset.speakerField = 'color';
     color.addEventListener('change', () => perform(() => MaweSpeakerLabels.updateIdentity(speaker.id, { color: color.value })));
     const mergeTarget = peoplePicker(speaker.id); mergeTarget.dataset.speakerField = 'merge-target';
-    const mergeButton = button('合并身份', 'Merge identities', () => {
+    const mergeButton = button(() => MAWE_I18N.t('ui.merge.identities'), () => {
       if (!mergeTarget.value) return false;
       return MaweSpeakerLabels.mergeIdentities([speaker.id], mergeTarget.value);
     });
@@ -109,10 +109,10 @@ export function initMaweSpeakerManager() {
       perform(() => MaweSpeakerLabels.updateIdentity(speaker.id, { color: hex.value }));
     });
     const actions = element('div', 'speaker-manager-actions');
-    actions.append(field('合并到', 'Merge into', mergeTarget), mergeButton);
+    actions.append(field(() => MAWE_I18N.t('ui.merge.into'), mergeTarget), mergeButton);
     const tint = element('div', 'speaker-tint');
-    tint.append(field('显示颜色', 'Display color', color), hex);
-    row.append(field('姓名', 'Name', name), tint, count, actions);
+    tint.append(field(() => MAWE_I18N.t('ui.display.color'), color), hex);
+    row.append(field(() => MAWE_I18N.t('ui.name.2'), name), tint, count, actions);
     list.append(row);
     const record = { row, name, color, hex, mergeTarget, mergeButton, count };
     rows.set(speaker.id, record);
@@ -126,25 +126,24 @@ export function initMaweSpeakerManager() {
     const separator = document.getElementById('subtitle-speaker-label-separator')?.closest('label');
     const oldList = separator?.closest('.subtitle-speaker-label-list');
     if (separator && oldList) oldList.after(separator);
-    original.setAttribute('aria-label', ui('用颜色分配说话人', 'Use colors to assign speakers'));
+    original.setAttribute('aria-label', MAWE_I18N.t('ui.use.colors.to.assign.speakers'));
     for (const child of [...owner.childNodes]) if (child.nodeType === Node.TEXT_NODE) child.remove();
-    owner.append(text('span', '用颜色分配说话人', 'Use colors to assign speakers'));
-    owner.title = ui('开启后，色块和数字键分配说话人；关闭后用于普通颜色标记。',
-      'Color buttons and number keys assign speakers when enabled, or ordinary color marks when disabled.');
+    owner.append(text('span', () => MAWE_I18N.t('ui.use.colors.to.assign.speakers')));
+    owner.title = MAWE_I18N.t('ui.color.buttons.and.number.keys.assign.speakers.when.enabled');
     controls = element('div', 'speaker-project-controls'); controls.id = 'speaker-project-controls';
     extended = element('input'); extended.type = 'checkbox'; extended.id = 'speaker-palette-extended';
     extended.addEventListener('change', () => perform(() => MaweSpeakerLabels.setPaletteSize(extended.checked ? 9 : 5)));
-    toggle = button('管理说话人', 'Manage speakers', () => panel.hidden ? open() : close());
+    toggle = button(() => MAWE_I18N.t('ui.manage.speakers'), () => panel.hidden ? open() : close());
     toggle.id = 'speaker-manager-toggle'; toggle.setAttribute('aria-controls', 'speaker-manager');
-    controls.append(field('扩展为 9 色', 'Expand to 9 colors', extended), toggle);
+    controls.append(field(() => MAWE_I18N.t('ui.expand.to.9.colors'), extended), toggle);
     owner.after(controls);
     panel = element('section', 'speaker-manager'); panel.id = 'speaker-manager'; panel.hidden = true;
     panel.setAttribute('aria-labelledby', 'speaker-manager-title');
-    const heading = text('strong', '说话人管理', 'Speaker management'); heading.id = 'speaker-manager-title';
+    const heading = text('strong', () => MAWE_I18N.t('ui.speaker.manager.heading')); heading.id = 'speaker-manager-title';
     const add = element('div', 'speaker-manager-add');
     newName = element('input'); newName.type = 'text'; newName.maxLength = 64; newName.id = 'speaker-new-name';
     newColor = element('input'); newColor.type = 'color'; newColor.id = 'speaker-new-color'; newColor.addEventListener('input', () => { colorPicked = true; });
-    const create = button('新增说话人', 'Add speaker', () => {
+    const create = button(() => MAWE_I18N.t('ui.add.speaker'), () => {
       const created = MaweSpeakerLabels.createIdentity({ ...(newName.value ? { name: newName.value } : {}), color: newColor.value });
       newName.value = '';
       colorPicked = false;
@@ -159,9 +158,8 @@ export function initMaweSpeakerManager() {
         create.click();
       }
     });
-    add.append(field('姓名', 'Name', newName), field('显示颜色', 'Display color', newColor), create);
-    empty = text('small', '尚无说话人。可新增，或选择字幕后按数字键创建。',
-      'No speakers yet. Add one here, or select subtitles and press a number key.', 'editor-settings-hint');
+    add.append(field(() => MAWE_I18N.t('ui.name.2'), newName), field(() => MAWE_I18N.t('ui.display.color'), newColor), create);
+    empty = text('small', () => MAWE_I18N.t('editor.speaker.empty'), 'editor-settings-hint');
     list = element('div', 'speaker-manager-list'); list.id = 'speaker-manager-list';
     slotList = element('div', 'speaker-manager-slots'); slotList.id = 'speaker-manager-slots';
     for (let slot = 1; slot <= 9; slot++) {
@@ -172,9 +170,8 @@ export function initMaweSpeakerManager() {
       slots.set(slot, { label, title, dot, select });
     }
     modeHint = element('small', 'editor-settings-hint');
-    panel.append(heading, add, empty, list, text('strong', '快捷槽位', 'Number-key shortcuts'), modeHint, slotList,
-      text('small', '同名或同色仍是不同的人。合并身份会统一各轨归属与快捷槽位，可撤销。',
-        'Matching names or colors do not merge people. Merging identities updates every track and shortcut and can be undone.', 'editor-settings-hint'));
+    panel.append(heading, add, empty, list, text('strong', () => MAWE_I18N.t('editor.speaker.slots')), modeHint, slotList,
+      text('small', () => MAWE_I18N.t('editor.speaker.merge'), 'editor-settings-hint'));
     controls.after(panel);
     return true;
   }
@@ -189,12 +186,11 @@ export function initMaweSpeakerManager() {
     const project = MaweBoot.DATA;
     const people = project.speakers || [];
     extended.checked = project.palette_size === 9;
-    extended.setAttribute('aria-label', ui('扩展为 9 色', 'Expand to 9 colors'));
+    extended.setAttribute('aria-label', MAWE_I18N.t('ui.expand.to.9.colors'));
     const mode = /** @type {HTMLInputElement} */ (document.getElementById('subtitle-speaker-mapping-enabled'));
     mode.checked = project.annotation_mode === 'speaker';
-    mode.setAttribute('aria-label', ui('用颜色分配说话人', 'Use colors to assign speakers'));
-    mode.closest('label').title = ui('开启后，色块和数字键分配说话人；关闭后用于普通颜色标记。',
-      'Color buttons and number keys assign speakers when enabled, or ordinary color marks when disabled.');
+    mode.setAttribute('aria-label', MAWE_I18N.t('ui.use.colors.to.assign.speakers'));
+    mode.closest('label').title = MAWE_I18N.t('ui.color.buttons.and.number.keys.assign.speakers.when.enabled');
     newName.placeholder = MAWE_I18N.t('ui.leave.blank.for.an.automatic.name');
     toggle.setAttribute('aria-expanded', String(!panel.hidden));
     if (projectEpoch !== MaweState.projectEpoch) {
@@ -204,8 +200,8 @@ export function initMaweSpeakerManager() {
       list.replaceChildren();
       rows.clear();
     }
-    controls.querySelector('span').textContent = ui('扩展为 9 色', 'Expand to 9 colors');
-    toggle.textContent = ui('管理说话人', 'Manage speakers');
+    controls.querySelector('span').textContent = MAWE_I18N.t('ui.expand.to.9.colors');
+    toggle.textContent = MAWE_I18N.t('ui.manage.speakers');
     if (panel.hidden || (!opening && panel.closest('[aria-hidden="true"]'))) return;
     modeHint.hidden = mode.checked;
     modeHint.textContent = MAWE_I18N.t('ui.speaker.mode.hint');
@@ -250,13 +246,13 @@ export function initMaweSpeakerManager() {
       record.title.textContent = binding === String(slot) ? binding : `${slot} · ${binding || '—'}`;
       record.dot.style.backgroundColor = known.get(saved)?.color || MaweColors.COLOR_PALETTE[slot - 1].value;
       record.label.classList.toggle('folded', folded);
-      record.title.textContent += folded ? ui('（已收起）', ' (collapsed)') : '';
+      record.title.textContent += folded ? MAWE_I18N.t('ui.collapsed') : '';
       fillPeople(record.select);
       record.select.setAttribute('aria-label', MAWE_I18N.t('ui.speaker.manager.slot', slot));
     }
     const settings = document.getElementById('subtitle-speaker-settings');
-    settings.querySelectorAll('[data-speaker-i18n-zh]').forEach(node => {
-      const label = ui(/** @type {HTMLElement} */ (node).dataset.speakerI18nZh, /** @type {HTMLElement} */ (node).dataset.speakerI18nEn);
+    settings.querySelectorAll('[data-speaker-i18n]').forEach(node => {
+      const label = labels.get(node)();
       if (node.textContent !== label) node.textContent = label;
     });
   }

@@ -144,8 +144,8 @@ test('接线契约：气泡内 Tab 切换字幕并阻断原生焦点移动', () 
   assert.ok(source.includes('navigate: (_state, direction) => {'));
   assert.ok(source.includes('this.navigateWordQuickEdit(index, itemIndex, direction)'));
   // 字词导航到句首/句尾弹 invalid 提示（与字幕导航的静默保持不同）。
-  assert.ok(source.includes('当前已经是第一个字词码，无法跳转'));
-  assert.ok(source.includes("localizedWaveformMessage("));
+  assert.ok(source.includes("localizedWaveformMessage('editor.wave.first')"));
+  assert.ok(source.includes("localizedWaveformMessage('editor.wave.last')"));
   // 创建/导航入口的光标放句尾，双击入口按点击定位。
   assert.ok(source.includes("caret: caretOffset ?? (caretAtEnd ? 'end' : 'click')"));
   assert.ok(source.includes("caret === 'select'"));

@@ -404,12 +404,15 @@ class EditorWebviewTests(CompactContainerAssertions, unittest.TestCase):
             self.assertEqual(ready.__name__, 'editor_close_ready')
             self.assertTrue(attest())
             update_title = window.expose.call_args.args[1]
+            window.localization = {'global.quitConfirmation': 'Close the editor?'}
             update_title('zh-CN')
             update_title('arbitrary text')
+            self.assertEqual(window.localization['global.quitConfirmation'], '关闭编辑器？未保存的更改可能会丢失。')
             window.set_title.assert_called_once_with('墨嗷字幕编辑器')
             window.get_current_url.return_value = 'http://127.0.0.1:1234/untrusted'
             self.assertFalse(attest())
             update_title('en')
+            self.assertEqual(window.localization['global.quitConfirmation'], '关闭编辑器？未保存的更改可能会丢失。')
             window.set_title.assert_called_once_with('墨嗷字幕编辑器')
             pick = window.expose.call_args.args[3]
             choose_folder = window.expose.call_args.args[4]

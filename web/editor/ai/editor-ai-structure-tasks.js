@@ -31,10 +31,10 @@ export function initMaweAiStructureTasks() {
 
   const SPLIT_MARKER = '\u23AA'; // ⎪ U+23AA，与后端 ai-suggest-split 预设提示词约定一致
   const STRUCT_TASK_LABELS = Object.freeze({
-    'ai-smart-merge': 'AI 智能合并',
-    'jev-spacing': '判断合并空格',
-    'ai-suggest-split': 'AI 拆分建议',
-    'ai-timecode-items': '时间码→字词',
+    'ai-smart-merge': () => MAWE_I18N.t('ui.ai.smart.merge.2'),
+    'jev-spacing': () => MAWE_I18N.t('ui.ai.jev.task'),
+    'ai-suggest-split': () => MAWE_I18N.t('ui.ai.split.suggestion.2'),
+    'ai-timecode-items': () => MAWE_I18N.t('ui.timecodes.word.items.2'),
   });
 
 
@@ -82,7 +82,7 @@ export function initMaweAiStructureTasks() {
       presented = true;
       return true;
     };
-    return MaweAiTasks.begin(kind, payload, STRUCT_TASK_LABELS[kind] || 'AI 结构任务', {
+    return MaweAiTasks.begin(kind, payload, STRUCT_TASK_LABELS[kind]?.() || 'AI 结构任务', {
       beforeComplete: (_isCurrent, result) => presentResult(result),
     }).then((result) => {
       if (!presented && !presentResult(result)) throw new Error('工程或媒体已切换，已丢弃本次 AI 结果');
@@ -181,7 +181,7 @@ export function initMaweAiStructureTasks() {
       }
       return [];
     };
-    const label = STRUCT_TASK_LABELS[kind];
+    const label = STRUCT_TASK_LABELS[kind]?.();
     if (!MaweAiPreview?.present({ label, rows, refresh, apply,
       local: isSplit ? { kind: 'split', context, cues, offset: parseSplitMarker } : null })) throw new Error('无法保存 AI 建议，请先处理已有结果');
   }
@@ -235,7 +235,7 @@ export function initMaweAiStructureTasks() {
     };
     spacingQueue = spacingQueue.then(async () => {
       if (!current() || MaweAiTasks.active || MaweAiPreview?.hasPending()) return;
-      await MaweAiTasks.begin('jev-spacing', payload, STRUCT_TASK_LABELS['jev-spacing'], {
+      await MaweAiTasks.begin('jev-spacing', payload, STRUCT_TASK_LABELS['jev-spacing']?.(), {
         beforeComplete: async (isCurrent, result, onWait) => {
           if (!current() || !await MaweAiTextTasks.waitForTaskApply(context, isCurrent, onWait) || !current()) return true;
           if (result.useLocal || !['', ' '].includes(result.separator)) {
@@ -279,15 +279,14 @@ export function initMaweAiStructureTasks() {
     }
     const parts = cues.map(cue => cue.text);
     const { id, text, start, end } = plan.merged;
-    const tr = message => MAWE_I18N?.translateText?.(message) || message;
     const kind = spacingOnly ? 'jev-spacing' : 'ai-smart-merge';
     const jev = MaweAiSettings.serverSettings?.jev;
     const bailian = jev?.provider === 'bailian';
     if (spacingOnly) {
       if (parts.length !== 2 || !(jev?.ready ?? jev?.hasApiKey) || (bailian && !jev.bailianHost)) {
-        const problem = !bailian ? '请检查智能合并的模型和密钥。' : !jev.hasApiKey
-          ? '请先在启动器保存千问转写密钥。' : '请检查千问转写密钥、地域和工作空间 ID。';
-        MaweHint.flashHint(tr(problem), 'invalid');
+        const problem = !bailian ? MAWE_I18N.t('ui.ai.jev.check_llm') : !jev.hasApiKey
+          ? MAWE_I18N.t('ui.ai.jev.missing') : MAWE_I18N.t('ui.ai.jev.invalid');
+        MaweHint.flashHint(problem, 'invalid');
         return;
       }
     }
@@ -325,7 +324,7 @@ export function initMaweAiStructureTasks() {
           [{ segment: track.segments[indexes[0]], before: parts.join('│') }]);
         return [id];
       };
-      const label = spacingOnly ? MaweAiSettings.decisionLabel(jev) + ' · ' + decision : 'AI 智能合并 · ' + parts.length + ' → 1';
+      const label = spacingOnly ? MaweAiSettings.decisionLabel(jev) + ' · ' + decision : MAWE_I18N.t('ui.ai.lab.merge.title', parts.length);
       if (!MaweAiPreview.present({ label, rows, refresh, apply,
         local: !spacingOnly && !secondary ? { kind: 'merge', context, cues, merged: plan.merged } : null })) {
         throw new Error('无法保存 AI 建议，请先处理已有结果');

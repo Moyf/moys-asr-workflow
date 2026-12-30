@@ -1,3 +1,4 @@
+import { MAWE_I18N } from '../../shared/editor-i18n.js';
 import { referencedIds } from './editor-ai-local-apply.js';
 import { recordLocalAiChange } from './editor-ai-batch.js';
 // Reuse the Launcher's atom planner on the local server. Only commit complete
@@ -140,7 +141,7 @@ export async function runCombo(selection, parameters) {
         return valid.map(row => row.id);
       });
     };
-    if (!MaweAiPreview.present({ label: 'AI 组合处理', rows: inspect(rows), refresh: inspect, apply,
+    if (!MaweAiPreview.present({ label: MAWE_I18N.t('ui.ai.lab.combo.label'), rows: inspect(rows), refresh: inspect, apply,
       local: { kind: 'combo', context, groups, done(ids) {
         if (ids.length) boundary = JSON.stringify([data.timebase, data.gap_remove]);
       } } })) {

@@ -38,7 +38,6 @@ export function initEditorTextCut({ getState, commit }) {
   // after resizing a compact window and then scanning). Keep its footer
   // and scroll viewport on screen without changing the user's stored hint.
   new ResizeObserver(() => floating.reclamp()).observe(panel);
-  const t = (zh, en) => MAWE_I18N?.language === 'en' ? en : zh;
   const main = () => AsrEditorUtils.getMainTrack(MaweBoot.DATA)?.segments || [];
   const terms = () => textCutTerms(preset.checked, custom.value);
   const format = (ms) => `${(ms / 1000).toFixed(3)} s`;
@@ -54,14 +53,14 @@ export function initEditorTextCut({ getState, commit }) {
   function updateSelection() {
     apply.disabled = !selected.size;
     checkedSummary.textContent = selected.size
-      ? t(`已勾选 ${selected.size} 处`, `${selected.size} selected`) : '';
+      ? MAWE_I18N.t('editor.cut.selected', selected.size) : '';
   }
 
   function showEmpty(hasResults, hasScanned = false) {
     empty.hidden = hasResults;
     empty.textContent = hasScanned
-      ? t('未找到匹配的词语。', 'No matching words were found.')
-      : t('查找后，可逐处定位、试听，再选择要剪切的词。', 'Find matches, then seek or listen before choosing what to cut.');
+      ? MAWE_I18N.t('ui.no.matching.words.were.found')
+      : MAWE_I18N.t('ui.find.matches.then.seek.or.listen.before.choosing.what.to');
   }
 
   function invalidate() {
@@ -76,11 +75,11 @@ export function initEditorTextCut({ getState, commit }) {
     refreshClear();
   }
 
-  function button(zh, en, title, handler) {
+  function button(label, title, handler) {
     const result = document.createElement('button');
     result.type = 'button';
     result.className = 'gap-remove-inline-button';
-    result.textContent = t(zh, en);
+    result.textContent = label;
     result.setAttribute('aria-label', title);
     result.addEventListener('click', handler);
     return result;
@@ -93,7 +92,7 @@ export function initEditorTextCut({ getState, commit }) {
     scannedProvenance = getState()?.provenance?.sources?.text_cut;
     const tokens = terms();
     if (!tokens.length) {
-      feedback.textContent = t('请选择预设词库或输入词语。', 'Choose a preset or enter words.');
+      feedback.textContent = MAWE_I18N.t('editor.cut.choose');
       return;
     }
     const { hits, truncated } = scanTextCutCandidates(scannedMain, tokens);
@@ -116,8 +115,8 @@ export function initEditorTextCut({ getState, commit }) {
       const title = document.createElement('span');
       title.className = 'text-cut-context';
       title.dataset.wordProjectContent = '';
-      const status = !range ? t('无可靠字词时间码', 'No reliable word timing')
-        : applied ? t('已创建空隙', 'Gap already created') : '';
+      const status = !range ? MAWE_I18N.t('editor.cut.unreliable')
+        : applied ? MAWE_I18N.t('editor.cut.exists') : '';
       const highlight = document.createElement('mark');
       highlight.textContent = segment.text.slice(from, to);
       const contextLimit = 20;
@@ -134,11 +133,11 @@ export function initEditorTextCut({ getState, commit }) {
         else selected.delete(hit.key);
         updateSelection();
       });
-      const jump = button('定位', 'Go', t('定位到候选词', 'Seek to match'), () => {
+      const jump = button(MAWE_I18N.t('editor.cut.go'), MAWE_I18N.t('editor.cut.seek'), () => {
         if (scannedProject !== MaweBoot.DATA || scannedMain !== main()) { invalidate(); return; }
         MaweMediaPlayback.seekMediaTo((range?.start ?? segment.start) / 1000);
       });
-      const listen = button('试听', 'Listen', t('试听候选词及前后文', 'Audition match in context'), () => {
+      const listen = button(MAWE_I18N.t('editor.cut.listen'), MAWE_I18N.t('editor.cut.audition'), () => {
         if (scannedProject !== MaweBoot.DATA || scannedMain !== main()) { invalidate(); return; }
         MaweMediaPlayback.auditionRange(
           Math.max(segment.start, (range?.start ?? segment.start) - 250),
@@ -177,11 +176,11 @@ export function initEditorTextCut({ getState, commit }) {
     }
     let groupIndex = 0;
     for (const [term, members] of groups) results.append(groupSection(term, members, groupIndex++));
-    if (exceptions.length) results.append(groupSection(t('时间码异常', 'Timing exceptions'), exceptions, groupIndex, true));
+    if (exceptions.length) results.append(groupSection(MAWE_I18N.t('editor.cut.exceptions'), exceptions, groupIndex, true));
     showEmpty(Boolean(hits.length), true);
     feedback.textContent = truncated
-      ? t(`显示前 ${hits.length} 处，请缩小搜索范围。`, `Showing the first ${hits.length} matches. Narrow your search.`)
-      : t(`找到 ${hits.length} 处。只会剪切你勾选的词。`, `${hits.length} matches. Only checked words will be cut.`);
+      ? MAWE_I18N.t('editor.cut.limit', hits.length)
+      : MAWE_I18N.t('editor.cut.results', hits.length);
   }
 
   closeButton.addEventListener('click', floating.close);
@@ -199,17 +198,14 @@ export function initEditorTextCut({ getState, commit }) {
     const skipped = selected.size - plan.count;
     if (plan.count) commit(plan.provenance, '创建文字剪切空隙');
     scan();
-    feedback.textContent = skipped ? t(
-      `已创建 ${plan.count} 处；跳过 ${skipped} 处（已恢复、已存在、重叠或时间码已变化）。`,
-      `Created ${plan.count} gaps; skipped ${skipped} restored, duplicate, overlapping, or changed matches.`,
-    ) : t(`已创建 ${plan.count} 处文字剪切空隙。`, `Created ${plan.count} word cut gaps.`);
+    feedback.textContent = skipped ? MAWE_I18N.t('editor.cut.skipped', plan.count, skipped) : MAWE_I18N.t('editor.cut.created', plan.count);
   });
   clear.addEventListener('click', () => {
     const state = getState();
     if (!state?.provenance?.sources?.text_cut?.length) return;
     commit(clearTextCuts(state), '清除文字剪切空隙');
     scan();
-    feedback.textContent = t('已清除文字剪切空隙；其他来源未变。', 'Text cuts cleared. Other gap sources are unchanged.');
+    feedback.textContent = MAWE_I18N.t('editor.cut.cleared');
   });
   function refresh() {
     refreshClear();

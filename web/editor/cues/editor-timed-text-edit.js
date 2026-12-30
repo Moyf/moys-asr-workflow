@@ -430,8 +430,8 @@ export function initMaweTimedTextEdit() {
     const singleOption = MaweDom.timedTextEditView?.querySelector('[data-view="single"]');
     if (singleOption) {
       singleOption.disabled = !canUseSingle;
-      const reason = canUseSingle ? '' : '当前字幕包含换行，暂不能切换到整体编辑视图';
-      singleOption.parentElement.title = MAWE_I18N?.translateText?.(reason) || reason;
+      const reason = canUseSingle ? '' : MAWE_I18N.t('ui.the.current.subtitles.contain.line.breaks.so.the.whole');
+      singleOption.parentElement.title = reason;
     }
     if (!canUseSingle && MaweDom.timedTextEditDraft.view === 'single') MaweDom.timedTextEditDraft.view = 'rows';
     const single = MaweDom.timedTextEditDraft.view === 'single' && canUseSingle;
@@ -716,8 +716,7 @@ export function initMaweTimedTextEdit() {
     if (!timedTextEditSearchReplaceRow || !timedTextEditSearchReplaceToggle) return;
     timedTextEditSearchReplaceRow.hidden = !open;
     timedTextEditSearchReplaceToggle.setAttribute('aria-expanded', String(open));
-    const key = open ? '隐藏替换' : '显示替换';
-    const label = MAWE_I18N?.translateText?.(key) || key;
+    const label = open ? MAWE_I18N.t('ui.hide.replace') : MAWE_I18N.t('ui.show.replace');
     timedTextEditSearchReplaceToggle.title = label;
     timedTextEditSearchReplaceToggle.setAttribute('aria-label', label);
     if (focus) (open ? timedTextEditReplaceInput : timedTextEditFindInput)?.focus();

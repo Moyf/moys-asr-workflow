@@ -15,25 +15,64 @@ import { clock, paintAiChanges } from './editor-ai-manuscript.js';
 import { wireSpoken } from './editor-spoken.js';
 import { proofreadBatches, scanMainCues } from './editor-check-rules.js';
 
-const tr = (source, ...args) => MAWE_I18N.formatText(source, args);
 const el = key => document.getElementById('mc-' + key);
 const track = () => AsrEditorUtils.getMainTrack(MaweBoot.DATA);
 const proof = 'AI 改字';
-const hints = {
-  '疑似口癖': '先复听。只删文字会保留声音。连同声音移除仅处理能精确定位的单处口癖，保留原媒体。',
-  '多余空格': '预览并勾选需要修正的空格，保留手动换行。',
-  'AI 改字': '点击字幕定位原句，点「查看 AI 建议」逐条核对。',
-  '显示过短': '不足 0.5 秒，复听后考虑延长或合并。',
-  '显示过长': '超过 7 秒，考虑在停顿处分句。',
-  '时间重叠': '检查前一句的结束时间，保留有意的重叠。',
-  '间隔过小': '间隔不足 80 毫秒，检查是否需要衔接。',
-  '空字幕': '检查是否漏字或需要删除。',
-  '相邻重复': '复听两句，确认是否真的重复。',
-  '阅读过快（字/秒）': '超过每秒 10 字，考虑精简或延长。',
-  '阅读过快（词/秒）': '超过每秒 4 词，考虑精简或延长。',
-  '单行过长（字）': '一行超过 24 字，考虑换行。',
-  '单行过长（词）': '一行超过 12 词，考虑换行。',
+const issues = {
+  '疑似口癖': {
+    label: () => MAWE_I18N.t('ui.ai.scan.filler'),
+    hint: () => MAWE_I18N.t('ui.ai.scan.fillerHint'),
+  },
+  '多余空格': {
+    label: () => MAWE_I18N.t('ui.ai.scan.space'),
+    hint: () => MAWE_I18N.t('ui.ai.scan.spaceHint'),
+  },
+  'AI 改字': {
+    label: () => MAWE_I18N.t('ui.ai.scan.proof'),
+    hint: () => MAWE_I18N.t('ui.ai.scan.proofHint'),
+  },
+  '显示过短': {
+    label: () => MAWE_I18N.t('ui.ai.scan.short'),
+    hint: () => MAWE_I18N.t('ui.ai.scan.shortHint'),
+  },
+  '显示过长': {
+    label: () => MAWE_I18N.t('ui.ai.scan.long'),
+    hint: () => MAWE_I18N.t('ui.ai.scan.longHint'),
+  },
+  '时间重叠': {
+    label: () => MAWE_I18N.t('ui.ai.scan.overlap'),
+    hint: () => MAWE_I18N.t('ui.ai.scan.overlapHint'),
+  },
+  '间隔过小': {
+    label: () => MAWE_I18N.t('ui.ai.scan.gap'),
+    hint: () => MAWE_I18N.t('ui.ai.scan.gapHint'),
+  },
+  '空字幕': {
+    label: () => MAWE_I18N.t('ui.ai.scan.empty'),
+    hint: () => MAWE_I18N.t('ui.ai.scan.emptyHint'),
+  },
+  '相邻重复': {
+    label: () => MAWE_I18N.t('ui.ai.scan.repeat'),
+    hint: () => MAWE_I18N.t('ui.ai.scan.repeatHint'),
+  },
+  '阅读过快（字/秒）': {
+    label: () => MAWE_I18N.t('ui.ai.scan.fast'),
+    hint: () => MAWE_I18N.t('ui.ai.scan.fastHint'),
+  },
+  '阅读过快（词/秒）': {
+    label: () => MAWE_I18N.t('ui.ai.scan.words'),
+    hint: () => MAWE_I18N.t('ui.ai.scan.wordsHint'),
+  },
+  '单行过长（字）': {
+    label: () => MAWE_I18N.t('ui.ai.scan.line'),
+    hint: () => MAWE_I18N.t('ui.ai.scan.lineHint'),
+  },
+  '单行过长（词）': {
+    label: () => MAWE_I18N.t('ui.ai.scan.wordLine'),
+    hint: () => MAWE_I18N.t('ui.ai.scan.wordLineHint'),
+  },
 };
+const issueLabel = key => issues[key]?.label() ?? key;
 function node(tag, value = '') {
   const element = document.createElement(tag);
   element.textContent = value;
@@ -71,7 +110,7 @@ export function wireFullCheck(close, modelKey) {
       const meta = node('span');
       meta.append(node('b', '#' + (row.index + 1)), node('time', clock(row.start) + '.' + String(row.start % 1000).padStart(3, '0')));
       const tags = filter ? row.issues.filter(([key]) => key === filter) : row.issues;
-      for (const [key, value] of tags) meta.append(node('span', tr(key) + (value == null ? '' : ' ' + value)));
+      for (const [key, value] of tags) meta.append(node('span', issueLabel(key) + (value == null ? '' : ' ' + value)));
       const line = node('span');
       line.className = 'activity-change';
       const suggestion = filter === '疑似口癖' ? row.edited ?? row.text
@@ -109,7 +148,7 @@ export function wireFullCheck(close, modelKey) {
     filters.replaceChildren();
     if (!counts.has(filter)) filter = '';
     for (const key of n ? ['', ...counts.keys()] : []) {
-      const chip = node('button', key ? tr(key) : MAWE_I18N.t('ui.all'));
+      const chip = node('button', key ? issueLabel(key) : MAWE_I18N.t('ui.all'));
       if (key) chip.append(node('b', String(counts.get(key))));
       chip.setAttribute('aria-pressed', String(filter === key));
       chip.onclick = () => {
@@ -122,7 +161,7 @@ export function wireFullCheck(close, modelKey) {
       };
       filters.append(chip);
     }
-    el('advice').textContent = n ? tr(hints[filter] || '点问题定位字幕，时间和断句请复听后调整。') : '';
+    el('advice').textContent = n ? (issues[filter]?.hint() ?? MAWE_I18N.t('ui.ai.scan.advice')) : '';
     renderList();
     el('clean').hidden = !counts.has('多余空格');
     el('review').hidden = !counts.has(proof);
@@ -182,7 +221,7 @@ export function wireFullCheck(close, modelKey) {
         el('error').textContent = MAWE_I18N.t('ui.ai.scan.refresh');
         return;
       }
-      const name = tr(filter || row.issues[0][0]);
+      const name = issueLabel(filter || row.issues[0][0]);
       if (!gap && markers.some(marker => marker.start === row.start && marker.name === name)) continue;
       const target = { track_id: main.id, segment_id: row.id };
       captures.set(row.id, reader(target));

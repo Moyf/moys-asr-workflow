@@ -18,13 +18,19 @@ import { proofreadBatches } from './editor-check-rules.js';
 import { jumpToAiCue } from './editor-ai-activity.js';
 import { clock } from './editor-ai-manuscript.js';
 
-const tr = (source, ...args) => MAWE_I18N.formatText(source, args);
 const main = () => AsrEditorUtils.getMainTrack(MaweBoot.DATA);
 const el = key => document.getElementById('spoken-' + key);
 const field = key => /** @type {HTMLInputElement} */ (el(key));
-const title = '口播整理与打标';
-const names = { filler: '口癖', restart: '重复起头', retake: '重录', review: '需复核',
-  chapter: '章节', key: '重点', highlight: '精彩片段' };
+const title = () => MAWE_I18N.t('ui.ai.spoken.tab');
+const names = {
+  filler: () => MAWE_I18N.t('ui.ai.spoken.filler'),
+  restart: () => MAWE_I18N.t('ui.ai.spoken.restart'),
+  retake: () => MAWE_I18N.t('ui.ai.spoken.retake'),
+  review: () => MAWE_I18N.t('ui.ai.spoken.review'),
+  chapter: () => MAWE_I18N.t('ui.ai.spoken.chapter'),
+  key: () => MAWE_I18N.t('ui.ai.spoken.key'),
+  highlight: () => MAWE_I18N.t('ui.ai.spoken.highlight'),
+};
 const cuts = new Set(['filler', 'restart', 'retake']);
 
 function matches(row) {
@@ -64,7 +70,7 @@ function proposal(s, gap) {
   const { row, kind, prefix, quote, reason } = s;
   const review = message => ({ action: 'add_review', reason: [message, reason].filter(Boolean).join(' ').slice(0, 300) });
   if (kind === 'review') return review('');
-  if (!cuts.has(kind)) return { action: 'add_marker', name: tr(names[kind]) + ' · ' + s.title };
+  if (!cuts.has(kind)) return { action: 'add_marker', name: names[kind]() + ' · ' + s.title };
   if (typeof prefix !== 'string' || !row.text.startsWith(prefix + quote) || !quote.trim()) return review(MAWE_I18N.t('ui.ai.spoken.lost'));
   if (gap) {
     if (!retakeIntact(s)) return review(MAWE_I18N.t('ui.ai.spoken.retakeCut'));
@@ -167,13 +173,13 @@ export function wireSpoken(close, modelKey, busy) {
       check.disabled = stale;
       if (stale) s.selected = false;
       check.checked = s.selected;
-      check.setAttribute('aria-label', tr(names[s.kind]) + ' #' + (s.row.index + 1));
+      check.setAttribute('aria-label', names[s.kind]() + ' #' + (s.row.index + 1));
       check.onchange = () => { s.selected = check.checked; updateSelection(); };
       const jump = document.createElement('button');
       jump.type = 'button';
       jump.disabled = stale;
       const head = node('span');
-      head.append(node('b', tr(names[s.kind])), node('time', '#' + (s.row.index + 1) + ' · ' + clock(s.row.start)));
+      head.append(node('b', names[s.kind]()), node('time', '#' + (s.row.index + 1) + ' · ' + clock(s.row.start)));
       const line = node('span');
       line.className = 'activity-change';
       if (stale) line.textContent = MAWE_I18N.t('ui.the.source.cue.was.edited.or.deleted');
@@ -246,7 +252,7 @@ export function wireSpoken(close, modelKey, busy) {
         const cues = rows.map((row, i) => ({ id: 'q' + i, text: row.text,
           contextOnly: from + i < job.offset || from + i >= end,
           breakBefore: i > 0 && row.index !== rows[i - 1].index + 1 }));
-        const promise = MaweAiTasks.begin('ai-spoken', { modes: job.modes, cues }, tr(title), {
+        const promise = MaweAiTasks.begin('ai-spoken', { modes: job.modes, cues }, title(), {
           includeContext: false,
           batchProgress: targets.length < job.rows.length ? { completed: job.offset, total: job.rows.length } : null,
         });
@@ -363,7 +369,7 @@ export function wireSpoken(close, modelKey, busy) {
         report();
       },
     };
-    if (!MaweAiPreview.present({ label: tr(title), rows: refresh(rows), local, refresh, apply: () => [] })) {
+    if (!MaweAiPreview.present({ label: title(), rows: refresh(rows), local, refresh, apply: () => [] })) {
       el('error').textContent = MAWE_I18N.t('ui.ai.scan.busy');
       return;
     }
@@ -392,7 +398,7 @@ export function wireSpoken(close, modelKey, busy) {
     }
     if (!operations.length) { el('error').textContent = MAWE_I18N.t('ui.ai.scan.noMark'); return; }
     const receipt = submitAiBatch({
-      batchId: crypto.randomUUID(), source: 'internal', label: tr(title), review: true, operations,
+      batchId: crypto.randomUUID(), source: 'internal', label: title(), review: true, operations,
       scope: { taskId: crypto.randomUUID(), snapshotId: crypto.randomUUID(), trigger: 'direct',
         targets: [...targets.values()].map(s => s.ref) },
       capture: ref => targets.get(ref.segment_id)?.capture,

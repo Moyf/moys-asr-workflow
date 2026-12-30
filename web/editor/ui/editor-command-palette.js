@@ -15,7 +15,7 @@ import { MaweSettingsPanels } from './editor-settings-panels.js';
 import { MaweHelpPanel } from './editor-help-panel.js';
 import { cueCommands } from './editor-cue-commands.js';
 import { registerBuiltinCommands } from './editor-command-defs.js';
-import { MAWE_I18N } from '../../shared/editor-i18n.js';
+import { editorMessage, MAWE_I18N } from '../../shared/editor-i18n.js';
 import { MaweShortcuts, isShortcutRecordingTarget } from '../cues/editor-shortcuts.js';
 import { isNativeActivationTarget, isPlaybackKeyboardTarget, isTextEditingTarget } from '../cues/editor-keyboard-targets.js';
 
@@ -93,7 +93,7 @@ export function createCommandRegistry({
     // search text local to this query so language and shortcut changes are live.
     const variants = new Map();
     function localized(text) {
-      if (!variants.has(text)) variants.set(text, [...new Set([text, translate(text), ...localeAliases(text)].map(normalize))]);
+      if (!variants.has(text)) variants.set(text, [...new Set([editorMessage('zh', text), translate(text), ...localeAliases(text)].map(normalize))]);
       return variants.get(text);
     }
     const all = new Map(commands);
@@ -157,14 +157,11 @@ export function initMaweCommandPalette(fileActions) {
   const closeButton = document.getElementById('command-palette-close');
   const list = document.getElementById('command-palette-results');
   const empty = document.getElementById('command-palette-empty');
-  const translate = (text, language) => MAWE_I18N?.translateText(text, language) ?? text;
+  const translate = MAWE_I18N.t;
   const registry = createCommandRegistry({
     storage: MaweHost.storage,
-    translate: text => translate(text, 'en'),
-    localeAliases: text => {
-      const current = MAWE_I18N?.language;
-      return current === 'ja' || current === 'zh-TW' ? [translate(text, current)] : [];
-    },
+    translate: id => editorMessage('en', id),
+    localeAliases: id => [translate(id)],
     shortcutFor: MaweShortcuts.shortcutLabel,
   });
   const mac = /Mac|iPhone|iPad/.test(navigator.platform);
@@ -378,6 +375,6 @@ export function initMaweCommandPalette(fileActions) {
     MaweBoot, MaweSelection, getCurrentCuePanelTarget, getSubtitleTimelineDuration, MaweSegmentOps, MaweNavPreview,
     MaweCoreState, MaweState, MaweMediaPlayback, MaweProjectSave, MaweServerSave, MaweSettingsPanels, MaweHelpPanel,
   }, document, fileActions);
-  registry.registerProvider(() => cueCommands(translate));
+  registry.registerProvider(cueCommands);
   MaweCommandPalette = Object.freeze({ ...registry, open, close });
 }

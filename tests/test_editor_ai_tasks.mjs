@@ -5,6 +5,7 @@ import { TextDecoder, TextEncoder } from 'node:util';
 import { readFileSync } from 'node:fs';
 import { webcrypto } from 'node:crypto';
 import { loadEditorModule } from './helpers/editor-module-loader.mjs';
+import { fixtureMessages } from './helpers/fixture-messages.mjs';
 import { invokedInitModuleSource } from './helpers/init-module-source.mjs';
 
 // Greptile #347 A 组回归测试：AI 文本任务的前端契约与状态机。
@@ -912,7 +913,7 @@ function openSuggestionDialog(preview) {
   const context = { window: {}, document, hasAiReview: () => false, HTMLDetailsElement: class {},
     addReviewAudio() {}, stopReviewAudio() {}, prepareLocalReview() {},
     reviewTools: { visible: () => true, risk: () => '', attach() {} },
-    MAWE_I18N: { language: 'en' }, MaweSplitCore: {}, MaweCueElements: {}, AsrEditorUtils: {} };
+    MAWE_I18N: fixtureMessages('en'), MaweSplitCore: {}, MaweCueElements: {}, AsrEditorUtils: {} };
   vm.runInNewContext(invokedInitModuleSource('editor/ai/editor-ai-preview.js', 'initMaweAiPreview'), context);
   const api = context.window.MaweAiPreview;
   assert.ok(api.present(preview));
@@ -1206,7 +1207,7 @@ test('英文界面在断线和手动接管时显示完整英文提示', async ()
     'ai-task-progress-percent': { textContent: '' },
   };
   const { win, state } = createContext({ elements });
-  win.MAWE_I18N = { language: 'en', translateText: (value) => win.MAWE_I18N.language === 'en' && value === 'AI 翻译为副字幕' ? 'AI translate to secondary subtitles' : value };
+  win.MAWE_I18N = fixtureMessages('en');
   const timeouts = [];
   win.setTimeout = (fn, delay) => { timeouts.push({ fn, delay }); return timeouts.length; };
   state.responses.push({ body: { ok: true, task: { id: 'task-a', status: 'queued' } } });

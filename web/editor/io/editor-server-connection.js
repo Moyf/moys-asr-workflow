@@ -96,52 +96,30 @@ export function initServerConnectionModule() {
 
 
   const SERVER_STARTUP_LABELS = {
-    zh: {
-      starting: '正在启动编辑器…',
-      reading_project: '正在读取工程…',
-      validating_project: '正在校验工程…',
-      preparing_media: '正在准备媒体…',
-      verifying_media: '正在核对原片内容…',
-      loading_waveform_cache: '正在读取波形缓存…',
-      generating_waveform: '未找到可用缓存，正在生成波形…',
-      waveform_ready: '波形已就绪…',
-      waveform_unavailable: '波形缓存不可用，继续加载…',
-      loading_spectral_cache: '正在读取频谱缓存…',
-      loading_reapeaks_waveform: '正在读取 REAPER 波形缓存…',
-      loading_loudness_stats: '正在读取响度统计…',
-      waveform_skipped: '已跳过波形处理…',
-      finalizing: '正在完成工程加载…',
-      ready: '工程加载完成',
-      error: '工程加载失败',
-      preparing: '正在准备工程…',
-    },
-    en: {
-      starting: 'Starting editor…',
-      reading_project: 'Reading project…',
-      validating_project: 'Validating project…',
-      preparing_media: 'Preparing media…',
-      verifying_media: 'Verifying source media…',
-      loading_waveform_cache: 'Reading waveform cache…',
-      generating_waveform: 'No usable cache found; generating waveform…',
-      waveform_ready: 'Waveform ready…',
-      waveform_unavailable: 'Waveform cache unavailable; continuing…',
-      loading_spectral_cache: 'Reading spectral cache…',
-      loading_reapeaks_waveform: 'Reading REAPER waveform cache…',
-      loading_loudness_stats: 'Reading loudness stats…',
-      waveform_skipped: 'Waveform processing skipped…',
-      finalizing: 'Finishing project loading…',
-      ready: 'Project loaded',
-      error: 'Project loading failed',
-      preparing: 'Preparing project…',
-    },
+    starting: () => MAWE_I18N.t('ui.starting.editor'),
+    reading_project: () => MAWE_I18N.t('ui.reading.project'),
+    validating_project: () => MAWE_I18N.t('ui.validating.project'),
+    preparing_media: () => MAWE_I18N.t('ui.preparing.media'),
+    verifying_media: () => MAWE_I18N.t('editor.startup.verify'),
+    loading_waveform_cache: () => MAWE_I18N.t('ui.reading.waveform.cache'),
+    generating_waveform: () => MAWE_I18N.t('ui.no.usable.cache.found.generating.waveform'),
+    waveform_ready: () => MAWE_I18N.t('ui.waveform.ready'),
+    waveform_unavailable: () => MAWE_I18N.t('ui.waveform.cache.unavailable.continuing'),
+    loading_spectral_cache: () => MAWE_I18N.t('ui.reading.spectral.cache'),
+    loading_reapeaks_waveform: () => MAWE_I18N.t('ui.reading.reaper.waveform.cache'),
+    loading_loudness_stats: () => MAWE_I18N.t('ui.reading.loudness.stats'),
+    waveform_skipped: () => MAWE_I18N.t('ui.waveform.processing.skipped'),
+    finalizing: () => MAWE_I18N.t('ui.finishing.project.loading'),
+    ready: () => MAWE_I18N.t('ui.project.loaded'),
+    error: () => MAWE_I18N.t('ui.project.loading.failed'),
+    preparing: () => MAWE_I18N.t('ui.preparing.project'),
   };
 
 
 
   function serverStartupLabel(stage) {
-    const language = MAWE_I18N?.language === 'en' ? 'en' : 'zh';
-    const source = SERVER_STARTUP_LABELS[language][stage] || SERVER_STARTUP_LABELS[language].preparing;
-    return language === 'en' ? source : (MAWE_I18N?.translateText?.(source) ?? source);
+    const label = Object.hasOwn(SERVER_STARTUP_LABELS, stage) ? SERVER_STARTUP_LABELS[stage] : SERVER_STARTUP_LABELS.preparing;
+    return label();
   }
 
 

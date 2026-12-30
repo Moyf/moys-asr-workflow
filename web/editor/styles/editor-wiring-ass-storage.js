@@ -148,13 +148,13 @@ function scheduleCurrentProjectStyleInit() {
 }
 
 function assStyleLibrarySummary() {
-  return `${ASS_STYLE_LIBRARY.styles.length} 个样式 · ${ASS_STYLE_LIBRARY.assProfiles.length} 个 ASS 方案`;
+  return MAWE_I18N.t('feedback.0.styles.1.ass.profiles', ASS_STYLE_LIBRARY.styles.length, ASS_STYLE_LIBRARY.assProfiles.length);
 }
 
 function updateAssStyleLibrarySummary() {
   if (getMaweDomPanels().assStyleSummary) {
     const summary = assStyleLibrarySummary();
-    getMaweDomPanels().assStyleSummary.textContent = MAWE_I18N?.translateText?.(summary) || summary;
+    getMaweDomPanels().assStyleSummary.textContent = summary;
   }
 }
 
@@ -272,14 +272,14 @@ async function persistAssStyleLibrary({ keepalive = false } = {}) {
       // current local state and let its debounced save publish the newer
       // revision instead of rolling the form back to an older response.
       ASS_STYLE_LIBRARY_READY = false;
-      setAssStyleLibraryStatus('本地有更新改动，等待再次同步', 'warning');
+      setAssStyleLibraryStatus(() => MAWE_I18N.t('ui.new.local.changes.are.waiting.to.sync'), 'warning');
     }
     syncAssStyleManager?.();
     return ASS_STYLE_LIBRARY;
   } catch (error) {
     // 本地副本仍然可用；状态会在管理窗中明确显示为未同步。
     ASS_STYLE_LIBRARY_READY = false;
-    setAssStyleLibraryStatus(`保存失败：${describeAssStyleSyncError(error)}`, 'warning');
+    setAssStyleLibraryStatus(() => MAWE_I18N.t('feedback.save.failed.0', MAWE_I18N.feedback(describeAssStyleSyncError(error))), 'warning');
     return null;
   } finally {
     assStyleSavePromise = null;
@@ -334,7 +334,7 @@ async function loadAssStyleLibrary({ force = false, discard = false } = {}) {
   if (!hadLoaded && assStyleLibraryUsesServerStorage() && assStyleStorageRevision === null && !assStyleLibraryDirty && !discard) {
     setAssStyleLibrary(readLocalAssStyleLibrary());
   }
-  setAssStyleLibraryStatus('正在加载…', 'pending');
+  setAssStyleLibraryStatus(() => MAWE_I18N.t('ui.loading'), 'pending');
   assStyleLibraryLoadPromise = (async () => {
     // 让出一轮微任务再继续：便携（无服务器）分支没有任何真正的 await，
     // 会同步执行到底；启动早期调用时脚本后部的预览声明（如
@@ -356,7 +356,7 @@ async function loadAssStyleLibrary({ force = false, discard = false } = {}) {
       catch (_) {
         assStyleLibraryConflict = true;
         ASS_STYLE_LIBRARY_READY = false;
-        setAssStyleLibraryStatus('浏览器存储不可用或样式库损坏，样式尚未保存', 'warning');
+        setAssStyleLibraryStatus(() => MAWE_I18N.t('ui.browser.storage.is.unavailable.or.the.library.is.damaged'), 'warning');
         assStyleLibraryLoadPromise = null;
         return ASS_STYLE_LIBRARY;
       }
@@ -386,12 +386,12 @@ async function loadAssStyleLibrary({ force = false, discard = false } = {}) {
         // A form edit happened while GET was in flight.  The local edit is
         // authoritative until its own POST succeeds.
         ASS_STYLE_LIBRARY_READY = false;
-        setAssStyleLibraryStatus('本地有更新改动，等待再次同步', 'warning');
+        setAssStyleLibraryStatus(() => MAWE_I18N.t('ui.new.local.changes.are.waiting.to.sync'), 'warning');
       }
     } catch (_) {
       // Keep the last trusted in-memory state and any pending edits.
       ASS_STYLE_LIBRARY_READY = false;
-      setAssStyleLibraryStatus('重新加载失败，保留当前样式', 'warning');
+      setAssStyleLibraryStatus(() => MAWE_I18N.t('ui.reload.failed.keeping.the.current.styles'), 'warning');
     }
     finishProjectStyles();
     syncAssStyleManager?.();
@@ -441,7 +441,7 @@ storageService.importLibrary = async (library, expectedRevision) => {
     }
     assStyleLibraryDirty = false;
     ASS_STYLE_LIBRARY_READY = true;
-    setAssStyleLibraryStatus('样式库已导入；已保留导入前副本', 'success');
+    setAssStyleLibraryStatus(() => MAWE_I18N.t('ui.style.library.imported.a.pre.import.backup.was.kept'), 'success');
     syncAssStyleManager({ force: true });
     MawePlaybackLoop.refreshSubtitlePreview?.();
     return saved;

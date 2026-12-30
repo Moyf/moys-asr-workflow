@@ -22,7 +22,6 @@ import { AsrEditorUtils } from '../../shared/editor-utils.js';
 // 字词时间码：字词对齐数据与行渲染。
 export function initMaweWordTiming() {
   let enabled = false, selection = null, conversionTarget = null, modeRevision = 0;
-  const ui = (zh, en) => MAWE_I18N?.language === 'en' ? en : (MAWE_I18N?.translateText?.(zh) ?? zh);
   const dialog = () => /** @type {HTMLDialogElement} */ (document.getElementById('word-conversion-dialog'));
   const refresh = () => MaweCoreState.waveformEditor?.refreshCueOverlay();
   const clock = () => timelineTimingAdapter();
@@ -76,7 +75,7 @@ export function initMaweWordTiming() {
           && rect.bottom > Math.max(0, viewport.top) && rect.top < Math.min(window.innerHeight, viewport.bottom);
       });
       if (matchingBlock) MaweHint.flashContextHintOnce('word-timing-missing-on-cue',
-        '这句没有可显示的字词时间码，仍可调整整句。');
+        MAWE_I18N.t('ui.words.not.available'));
     });
   }
 
@@ -136,10 +135,7 @@ export function initMaweWordTiming() {
     if (!result) {
       if (!quietMismatch && previousText !== segment.text && Array.isArray(segment.items) && segment.items.length
           && !AsrEditorUtils.wordCharRanges(segment.text, segment.items)) {
-        MaweHint.flashHint(ui(
-          '句文本与字词无法对应，已保留原字词时间码；请在字幕列表核对。',
-          'The sentence and timed words do not match. Original word timings were kept; review the subtitle in the list.',
-        ), 'warning');
+        MaweHint.flashHint(MAWE_I18N.t('editor.word.mismatch'), 'warning');
       }
       return;
     }
@@ -149,17 +145,10 @@ export function initMaweWordTiming() {
       const details = Array.isArray(result.details) ? result.details : [];
       // 提示条空间有限：超过 3 处只展示前 3 处并以「等」收尾。
       const shown = details.slice(0, 3).map(d => `[${d.before} -> ${d.after}]`).join(' ');
-      const more = details.length > 3 ? ' 等' : '';
-      const suffix = details.length ? `（共${result.changed}处：${shown}${more}）` : `（${result.changed} 处）`;
-      MaweHint.flashHint(ui(
-        `已同步字词时间码文字${suffix}`,
-        `Synced timed text labels (${result.changed}: ${shown}${more})`,
-      ), 'success');
+      const more = details.length > 3 ? MAWE_I18N.t('editor.word.more') : '';
+      MaweHint.flashHint((details.length ? MAWE_I18N.t('editor.word.syncedDetails', result.changed, shown + more) : MAWE_I18N.t('editor.word.synced', result.changed)), 'success');
     } else if (result.warn && !quietMismatch) {
-      MaweHint.flashHint(ui(
-        `字词无法可靠对应改动 [${result.before} -> ${result.after}]，已保留原字词时间码；请在字幕列表核对。`,
-        `Timed words cannot be reliably mapped to [${result.before} -> ${result.after}]. Original timings were kept; review the subtitle in the list.`,
-      ), 'warning');
+      MaweHint.flashHint(MAWE_I18N.t('editor.word.unmapped', result.before, result.after), 'warning');
     }
   }
   function merge() {
@@ -167,10 +156,10 @@ export function initMaweWordTiming() {
     const segment = selection.segment;
     const items = AsrEditorUtils.mergeWordTimingItems(segment, [...selection.indices], clock());
     if (!items) {
-      MaweHint.flashHint(ui('请选择同一句内连续且说话人一致的字词块', 'Select consecutive timed text blocks with the same speaker in one sentence'), 'warning');
+      MaweHint.flashHint(MAWE_I18N.t('ui.select.consecutive.timed.text.blocks.with.the.same.speaker'), 'warning');
       return false;
     }
-    MaweCommands.run(ui('合并字词块', 'Merge timed text blocks'), () => {
+    MaweCommands.run(MAWE_I18N.t('ui.merge.timed.text.blocks'), () => {
       segment.items = items;
       MaweMultiSubtitleCore.markMainSegmentsDirty([segment]);
       clearSelection();
@@ -195,7 +184,7 @@ export function initMaweWordTiming() {
     const audition = document.createElement('div');
     audition.className = 'item';
     const auditionLabel = document.createElement('span');
-    auditionLabel.textContent = ui('试听', 'Audition');
+    auditionLabel.textContent = MAWE_I18N.t('ui.audition');
     audition.appendChild(auditionLabel);
     const auditionKbd = document.createElement('kbd');
     auditionKbd.textContent = 'F';
@@ -208,7 +197,7 @@ export function initMaweWordTiming() {
     const entry = document.createElement('div');
     entry.className = 'item';
     const entryLabel = document.createElement('span');
-    entryLabel.textContent = ui('合并选中的字词块', 'Merge selected timed text blocks');
+    entryLabel.textContent = MAWE_I18N.t('ui.merge.selected.timed.text.blocks');
     entry.appendChild(entryLabel);
     const entryKbd = document.createElement('kbd');
     entryKbd.textContent = 'C';
@@ -236,21 +225,18 @@ export function initMaweWordTiming() {
     const bindings = MaweMultiSubtitleCore.getMultiSubtitleState()?.bindings || [];
     const ids = new Set(plan?.conversions.map(c => c.id) || []);
     const count = bindings.filter(binding => ids.has(binding.source?.segment_id)).length;
-    document.getElementById('word-conversion-summary').textContent = ui(
-      `将转换${plan?.conversions.length || 0}句，生成${plan?.generatedCount || 0}条新的字幕（跳过${plan?.skipped.length || 0}句，解除${count}个副字幕绑定）`,
-      `Convert ${plan?.conversions.length || 0} sentences into ${plan?.generatedCount || 0} new subtitles (skip ${plan?.skipped.length || 0} sentences and unlink ${count} secondary subtitles)`,
-    );
+    document.getElementById('word-conversion-summary').textContent = MAWE_I18N.t('ui.convert.0.sentences.into.1.new.subtitles.skip.2', plan?.conversions.length || 0, plan?.generatedCount || 0, plan?.skipped.length || 0, count);
     const reasons = {
-      missing: ui('没有有效字词时间码', 'No valid timed text blocks'),
-      timing: ui('字词时间越界、重叠或无效', 'Invalid, overlapping or out-of-sentence word timings'),
-      text: ui('文字未被完整覆盖或无法对应', 'Text is not fully covered or cannot be matched'),
-      unchanged: ui('已经是对应单个 item 的字幕', 'Already matches a single item'),
+      missing: MAWE_I18N.t('ui.no.valid.timed.text.blocks'),
+      timing: MAWE_I18N.t('ui.invalid.overlapping.or.out.of.sentence.word.timings'),
+      text: MAWE_I18N.t('ui.text.is.not.fully.covered.or.cannot.be.matched'),
+      unchanged: MAWE_I18N.t('ui.already.matches.a.single.item'),
     };
     const list = document.getElementById('word-conversion-skipped');
     list.replaceChildren();
     plan?.skipped.forEach(row => {
       const item = document.createElement('li');
-      item.textContent = ui(`第 ${row.index + 1} 句：${reasons[row.reason]}`, `Sentence ${row.index + 1}: ${reasons[row.reason]}`);
+      item.textContent = MAWE_I18N.t('ui.sentence.0.1', row.index + 1, reasons[row.reason]);
       list.append(item);
     });
     /** @type {HTMLButtonElement} */ (document.getElementById('word-conversion-confirm')).disabled = !plan?.conversions.length;
@@ -270,10 +256,10 @@ export function initMaweWordTiming() {
     // Review an updated preview rather than silently converting changed targets.
     if (conversionTarget.fingerprint !== conversionFingerprint(plan)) {
       conversionTarget.fingerprint = conversionFingerprint(plan);
-      MaweHint.flashHint(ui('请检查转换预览后再次确认', 'Review the updated conversion preview and confirm again'), 'warning');
+      MaweHint.flashHint(MAWE_I18N.t('ui.review.the.updated.conversion.preview.and.confirm.again'), 'warning');
       return;
     }
-    MaweCommands.run(ui('字词拆成字幕', 'Split words into subtitles'), () => {
+    MaweCommands.run(MAWE_I18N.t('ui.split.words.into.subtitles.2'), () => {
       clearCueSelection({ commitCuePanel: false });
       clearSelection();
       MaweMultiSubtitleCore.removeBindingsForSegmentIds(plan.conversions.map(c => c.id), []);

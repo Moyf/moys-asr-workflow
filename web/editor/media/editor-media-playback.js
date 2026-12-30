@@ -5,7 +5,6 @@ import { MaweBoot } from '../boot/editor-boot.js';
 import { MaweCueListAnchor } from '../cues/editor-cue-list-anchor.js';
 import { MaweShortcuts } from '../cues/editor-shortcuts.js';
 import { flushPendingMediaSeek } from '../cues/editor-text-cleanup.js';
-import { MaweProjectSave } from '../io/editor-project-save.js';
 import { MaweTimeline } from '../cues/editor-timeline.js';
 import { MaweCoreState } from '../state/editor-core-state.js';
 import { MaweSettings } from '../state/editor-settings.js';
@@ -421,7 +420,7 @@ function bindAutoLoadedMediaReady(mediaElement, mediaName) {
       MaweServerSave.projectImportDirty = true;
       MaweHint.flashMediaSuccessHint(MAWE_I18N.t('ui.mp3.converted.unsaved'));
     } else {
-      MaweHint.flashMediaSuccessHint(MaweProjectSave.translatedEditorText(`已加载媒体：${mediaName}`));
+      MaweHint.flashMediaSuccessHint(MAWE_I18N.t('feedback.loaded.media.0', mediaName));
     }
   };
   if (mediaElement.readyState >= 1) queueMicrotask(notify);

@@ -71,12 +71,12 @@ test('image client forwards selected dimensions and render progress', async t =>
     return { xmlPath: 'result.xml' };
   });
   args.size = { width: 1280, height: 720 };
-  args.onProgress = (text, value) => updates.push([text, value]);
+  args.onProgress = (message, value) => updates.push([message, value]);
   await runFcp7PngExport(args);
   assert.equal(request.width, 1280);
   assert.equal(request.height, 720);
-  assert.deepEqual(updates[0], ['正在生成字幕图片：42%', 0.42]);
-  assert.equal(updates[1][1], undefined);
+  assert.deepEqual(updates[0], [{ messageId: 'feedback.rendering.subtitle.images.0', args: [42] }, 0.42]);
+  assert.deepEqual(updates[1], [{ messageId: 'ui.saving.xml.and.image.assets' }, undefined]);
 });
 
 test('PNG client waits for cancellation cleanup before returning AbortError', async t => {

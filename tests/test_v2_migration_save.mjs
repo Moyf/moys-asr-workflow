@@ -1,3 +1,4 @@
+import { fixtureMessages } from './helpers/fixture-messages.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import vm from 'node:vm';
@@ -74,7 +75,7 @@ test('WebView without a save picker cannot migrate by downloading over the legac
   const { context: c, calls } = fixture();
   c.URLSearchParams = URLSearchParams;
   c.location = { search: '?maw-webview=1' };
-  c.MAWE_I18N = { language: 'en' };
+  c.MAWE_I18N = fixtureMessages('en');
   c.MaweHost.files.hasSavePicker = () => false;
   c.MaweServerSave.serverProjectSavingEnabled = () => false;
   c.MaweExportTimeline = { downloadFile: () => assert.fail('Unsafe migration download') };

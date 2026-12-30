@@ -7,7 +7,6 @@ import { MaweAiTasks } from './editor-ai-tasks.js';
 import { MaweAiTextTasks } from './editor-ai-text-tasks.js';
 import { hasAiReview } from './editor-ai-review.js';
 
-const tr = message => MAWE_I18N.translateText(message);
 
 // Capture the source before the task starts. Only this digest, the cue ID,
 // proposed text and current check mark are needed to reconstruct a review.
@@ -38,7 +37,7 @@ export function wireSuggestionDrafts(preview) {
   let saved, attached = null, active = null, timer, latest = '', ready = false;
   let queue = Promise.resolve();
   let saving = false;
-  const warn = error => MaweHint.flashHint(tr(error?.message || '无法保存本机核对草稿'), 'warning');
+  const warn = error => MaweHint.flashHint(error?.message ? MAWE_I18N.feedback(error) : MAWE_I18N.t('ui.ai.lab.draft.failed'), 'warning');
 
   const request = async (action, extra = {}) => {
     if (!valid()) throw new Error('工程或媒体已切换');

@@ -58,27 +58,26 @@ export function createWaveformModule(dependencies) {
       // Settings and freshly painted rows share the same display status; a
       // repaint must not replace marks/cache-only hints with the worker state.
       const mode = this.thumbnailController.mode;
-      if (mode === 'hidden') return localizedWaveformMessage('视频缩略图已隐藏', 'Video thumbnails hidden');
-      if (mode === 'marks') return localizedWaveformMessage('显示关键帧标记', 'Showing keyframe marks');
+      if (mode === 'hidden') return localizedWaveformMessage('ui.video.thumbnails.hidden');
+      if (mode === 'marks') return localizedWaveformMessage('ui.showing.keyframe.marks');
       if (mode === 'strip' && !this.thumbnailController.decodeEnabled) {
-        return localizedWaveformMessage('仅显示缓存缩略图，不实时补帧', 'Cached thumbnails only; on-demand decoding off');
+        return localizedWaveformMessage('ui.cached.thumbnails.only.on.demand.decoding.off');
       }
       const labels = {
-        idle: ['正在准备视频缩略图', 'Preparing video thumbnails'],
-        queued: ['等待补齐画面', 'Pictures queued'],
-        generating: ['正在补齐画面', 'Loading pictures'],
-        partial: ['画面逐步补齐', 'Pictures loading progressively'],
-        ready: ['画面已就绪', 'Pictures ready'],
-        paused: ['播放中：暂停补帧', 'Playing: picture generation paused'],
-        unavailable: ['当前媒体没有可用画面', 'No video pictures available for this media'],
-        error: ['画面缓存暂不可用', 'Picture cache unavailable'],
-        cancelled: ['已取消画面加载', 'Picture loading cancelled'],
-        'network-error': ['连接中断；重新显示或网络恢复后重试', 'Connection lost; re-enable pictures or reconnect to retry'],
+        idle: () => localizedWaveformMessage('editor.wave.preparing'),
+        queued: () => localizedWaveformMessage('editor.wave.waiting'),
+        generating: () => localizedWaveformMessage('editor.wave.filling'),
+        partial: () => localizedWaveformMessage('editor.wave.progress'),
+        ready: () => localizedWaveformMessage('editor.wave.ready'),
+        paused: () => localizedWaveformMessage('editor.wave.paused'),
+        unavailable: () => localizedWaveformMessage('editor.wave.unavailable'),
+        error: () => localizedWaveformMessage('editor.wave.cache'),
+        cancelled: () => localizedWaveformMessage('editor.wave.cancelled'),
+        'network-error': () => localizedWaveformMessage('editor.wave.disconnected'),
       };
-      const pair = labels[this.thumbnailController.state] || labels.idle;
-      let text = localizedWaveformMessage(pair[0], pair[1]);
+      let text = (labels[this.thumbnailController.state] || labels.idle)();
       if (this.thumbnailController.persisted === false) {
-        text += ' · ' + localizedWaveformMessage('本次会话缓存', 'Session cache');
+        text += ' · ' + localizedWaveformMessage('ui.session.cache');
       }
       return text;
     }
@@ -91,7 +90,7 @@ export function createWaveformModule(dependencies) {
       const hasBinding = !!getThumbnailBinding?.();
       const mode = this.thumbnailController.mode;
       const text = !hasBinding
-        ? localizedWaveformMessage('从本机 Server 加载视频后可用', 'Available after loading video through the local Server')
+        ? localizedWaveformMessage('ui.available.after.loading.video.through.the.local.server')
         : this.thumbnailStatusText();
       if (modeSelect) {
         modeSelect.value = mode;

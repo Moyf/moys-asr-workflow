@@ -8,7 +8,6 @@ import { aiLibrary } from './editor-ai-library.js';
 import { hotwords, projectWords, setProjectWords } from './editor-hotwords.js';
 import { termCandidate, termIssue } from './editor-ai-checks.js';
 
-const tr = text => MAWE_I18N.translateText(text);
 const el = id => document.getElementById(id);
 const provider = () => MaweAiSettings.selectedProvider(undefined, 'memory');
 const unsafe = /[\\/@:=|\p{C}]|https?：|sk-[\w-]{12,}|\d{7,}/iu;
@@ -231,7 +230,7 @@ export function wireLearning(enabled, documentsChanged) {
     } catch (error) {
       if (valid()) {
         if (group.some(row => ignored.has(row.item.key))) show();
-        status.textContent = tr(error.message);
+        status.textContent = MAWE_I18N.feedback(error);
       }
     } finally { busy = ''; sync(); updateBadge(); }
   }

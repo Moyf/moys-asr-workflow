@@ -188,10 +188,7 @@ export function createWaveformModule(dependencies) {
       this.options.onPayload(null);
       this.setPayload(null);
       if (file.size > BROWSER_DECODE_LIMIT) {
-        const message = localizedWaveformMessage(
-          '媒体过大，浏览器不会整段解码；请使用 MAW GUI 预生成波形',
-          'The media is too large for full browser decoding; use the MAW GUI to pre-generate the waveform',
-        );
+        const message = localizedWaveformMessage('ui.the.media.is.too.large.for.full.browser.decoding');
         this.setStatus(message, 'error');
         throw new Error(message);
       }
@@ -199,19 +196,13 @@ export function createWaveformModule(dependencies) {
       if (!isCurrent()) return null;
       const estimatedPcmBytes = durationSeconds * 48000 * 2 * 4;
       if (durationSeconds > 0 && estimatedPcmBytes > BROWSER_PCM_ESTIMATE_LIMIT) {
-        const message = localizedWaveformMessage(
-          '音轨较长，浏览器整段解码可能耗尽内存；请使用 MAW GUI 预生成波形',
-          'The audio track is long and full browser decoding may exhaust memory; use the MAW GUI to pre-generate the waveform',
-        );
+        const message = localizedWaveformMessage('ui.the.audio.track.is.long.and.full.browser.decoding');
         this.setStatus(message, 'error');
         throw new Error(message);
       }
       const AudioContextClass = window.AudioContext || window.webkitAudioContext;
       if (!AudioContextClass) {
-        const message = localizedWaveformMessage(
-          '当前浏览器不支持 Web Audio；请使用 MAW GUI 预生成波形',
-          'This browser does not support Web Audio; use the MAW GUI to pre-generate the waveform',
-        );
+        const message = localizedWaveformMessage('ui.this.browser.does.not.support.web.audio.use.the');
         this.setStatus(message, 'error');
         throw new Error(message);
       }
@@ -274,10 +265,7 @@ export function createWaveformModule(dependencies) {
       } catch (error) {
         if (!isCurrent()) return null;
         const detail = error.message || error;
-        const message = localizedWaveformMessage(
-          `浏览器无法解析音轨：${detail}；请使用 MAW GUI 预生成波形`,
-          `The browser could not decode the audio track: ${detail}; use the MAW GUI to pre-generate the waveform`,
-        );
+        const message = localizedWaveformMessage('ui.the.browser.could.not.decode.the.audio.track.0', detail);
         this.setStatus(message, 'error');
         throw new Error(message);
       } finally {
@@ -314,14 +302,14 @@ export function createWaveformModule(dependencies) {
     updateTimelineStatus() {
       if (this.payload) return;
       if (this.mediaAvailable) {
-        this.setStatus(localizedWaveformMessage('波形暂不可用', 'Waveform unavailable'));
+        this.setStatus(localizedWaveformMessage('ui.waveform.unavailable'));
         this.empty.textContent = MAWE_I18N.t('ui.import.media.to.show.the.waveform.for.large.media');
         return;
       }
       this.setStatus(this.durationMs
-        ? localizedWaveformMessage('仅字幕时间轴', 'Subtitle-only timeline')
-        : localizedWaveformMessage('等待导入字幕或媒体', 'Waiting for subtitles or media'));
-      this.empty.textContent = localizedWaveformMessage('导入字幕或媒体后显示时间轴', 'Import subtitles or media to show the timeline');
+        ? localizedWaveformMessage('ui.subtitle.only.timeline')
+        : localizedWaveformMessage('ui.waiting.for.subtitles.or.media'));
+      this.empty.textContent = localizedWaveformMessage('ui.import.subtitles.or.media.to.show.the.timeline');
     }
 
 

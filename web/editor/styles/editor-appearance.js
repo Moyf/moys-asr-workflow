@@ -88,24 +88,13 @@ export function initMaweAppearance() {
 
 
   const SUBTITLE_FONT_FAMILY_STATUS_TEXT = Object.freeze({
-    zh: Object.freeze({
-      idle: '点击读取本机字体（首次需要授权）',
-      reading: '正在读取本机字体…',
-      success: (count) => `已读取 ${count} 种本机字体`,
-      empty: '未读取到可用的本机字体',
-      unsupported: '当前浏览器不支持该功能',
-      denied: '未获准读取本机字体',
-      failed: '读取本机字体失败，请重试',
-    }),
-    en: Object.freeze({
-      idle: 'Click to read local fonts (permission required the first time)',
-      reading: 'Reading local fonts…',
-      success: (count) => `Read ${count} local font families`,
-      empty: 'No usable local fonts were returned',
-      unsupported: 'This browser does not support this feature',
-      denied: 'Permission to read local fonts was not granted',
-      failed: 'Could not read local fonts; try again',
-    }),
+    idle: () => MAWE_I18N.t('ui.click.to.read.local.fonts.permission.required.the.first'),
+    reading: () => MAWE_I18N.t('ui.reading.local.fonts'),
+    success: (count) => MAWE_I18N.t('feedback.read.0.local.font.families', count),
+    empty: () => MAWE_I18N.t('ui.no.usable.local.fonts.were.returned'),
+    unsupported: () => MAWE_I18N.t('ui.this.browser.does.not.support.this.feature'),
+    denied: () => MAWE_I18N.t('ui.permission.to.read.local.fonts.was.not.granted'),
+    failed: () => MAWE_I18N.t('ui.could.not.read.local.fonts.try.again'),
   });
 
 
@@ -117,10 +106,8 @@ export function initMaweAppearance() {
 
   function renderSubtitleFontFamilyStatus() {
     if (!MaweDom.subtitleFontFamilyStatus) return;
-    const language = MAWE_I18N?.language === 'en' ? 'en' : 'zh';
-    const text = SUBTITLE_FONT_FAMILY_STATUS_TEXT[language][subtitleFontFamilyScanState];
-    MaweDom.subtitleFontFamilyStatus.textContent = typeof text === 'function'
-      ? text(subtitleFontFamilyScanCount) : text;
+    const text = SUBTITLE_FONT_FAMILY_STATUS_TEXT[subtitleFontFamilyScanState];
+    MaweDom.subtitleFontFamilyStatus.textContent = text(subtitleFontFamilyScanCount);
   }
 
 
@@ -137,18 +124,23 @@ export function initMaweAppearance() {
 
 
   function subtitleFontFamilyDisplayName(family) {
-    const language = MAWE_I18N?.language === 'en' ? 'en' : 'zh';
     // 启动早期 applySubtitleAppearance() 会先生成自定义字体选项，此时
     // GEO_UTILS 别名（文件后部才初始化）尚处于暂时性死区；直接读共享工具层，
     // 不可用时先用原始字体名占位，别名就绪后由 relabelSubtitleFontFamilyOptions 统一本地化。
-    return AsrEditorUtils?.subtitleFontFamilyDisplayName(family, language) ?? family;
+    return AsrEditorUtils?.subtitleFontFamilyDisplayName(family, MAWE_I18N.language) ?? family;
   }
 
   // 本机扫描到的字体族（延迟填充；由 initializeSubtitleFontFamilyScanner 写入）。
   let subtitleLocalFontFamilies = [];
 
   function subtitleFontFamilyPresetLabel(preset) {
-    return MAWE_I18N?.translateText?.(preset.label) || preset.label;
+    switch (preset.key) {
+      case 'default': return MAWE_I18N.t('ui.default.sans.serif');
+      case 'yahei': return MAWE_I18N.t('ui.microsoft.yahei.pingfang');
+      case 'hei': return MAWE_I18N.t('ui.simhei');
+      case 'song': return MAWE_I18N.t('ui.simsun');
+      default: return preset.label;
+    }
   }
   function subtitleFontFamilyMappingOptions() {
     return {

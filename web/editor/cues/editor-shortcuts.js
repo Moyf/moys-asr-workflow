@@ -141,7 +141,7 @@ export function initMaweShortcuts() {
   }
 
   function invalidChordError() {
-    return new Error('该按键不可用');
+    return Object.assign(new Error('该按键不可用'), { messageId: 'ui.this.key.is.unavailable' });
   }
 
   let overrides = {};
@@ -155,9 +155,9 @@ export function initMaweShortcuts() {
   function effectiveBindings(entry, source = overrides) {
     const active = bindings(entry, source);
     if (entry.id.startsWith('format-') && active.some(value => !value.startsWith('Mod+'))) {
-      throw new Error('文字格式快捷键必须包含 Ctrl/Cmd');
+      throw Object.assign(new Error('文字格式快捷键必须包含 Ctrl/Cmd'), { messageId: 'ui.formatting.shortcuts.must.include.ctrl.cmd' });
     }
-    if (entry.id !== 'edit' && active.includes('Enter')) throw new Error(enterReservation);
+    if (entry.id !== 'edit' && active.includes('Enter')) throw Object.assign(new Error(enterReservation), { messageId: 'ui.unmodified.enter.is.reserved.for.activating.the.subtitle.editor' });
     if (entry.id !== 'split') {
       const preserveAltSemantics = /^(?:nav|extend)-[adws]$/.test(entry.id)
         || /^snap-Arrow(?:Left|Right)$/.test(entry.id);
@@ -476,7 +476,7 @@ export function initMaweShortcuts() {
         ).some(item => item.chord === conflict.chord));
         if (remaining.length === previous.length) throw error;
         next[otherId] = remaining;
-        const released = competitors.get(otherId) || { label: other.label, chords: [] };
+        const released = competitors.get(otherId) || { id: otherId, label: other.label, chords: [] };
         released.chords.push(...previous.filter(binding => !remaining.includes(binding)));
         competitors.set(otherId, released);
       }
@@ -500,7 +500,7 @@ export function initMaweShortcuts() {
     overrides = next;
   }
   function shortcutSettingsChanged() {
-    return new Error('快捷键设置已在其他地方变更。请重新打开编辑器后再试。');
+    return Object.assign(new Error('快捷键设置已在其他地方变更。请重新打开编辑器后再试。'), { messageId: 'ui.shortcut.settings.changed.elsewhere.reopen.the.editor.before.trying.again' });
   }
   function resetBindings() {
     if (MaweHost.storage.getItem(BINDINGS_KEY) !== loadedBindingSource) throw shortcutSettingsChanged();

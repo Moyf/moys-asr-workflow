@@ -56,8 +56,7 @@ export function initWaveform() {
       const segments = project.tracks?.find(track => track.segments?.includes(segment))?.segments;
       return AsrEditorUtils.effectiveSegmentColor(project, segment, segments);
     },
-    getLanguage: () => MAWE_I18N?.language,
-    translateLabel: text => MAWE_I18N?.translateText?.(text) ?? text,
+    localizedWaveformMessage: MAWE_I18N.t,
   };
   Object.assign(helpers, createWaveformConstants(helpers));
   Object.assign(helpers, createWaveformLabels(helpers));

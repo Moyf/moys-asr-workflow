@@ -18,7 +18,6 @@ export function initEditorAgentBridge(MaweCommandPalette) {
   const config = MaweBoot.SERVER_CONFIG;
   const available = Boolean(config?.agentBridge && config.startupStatus === 'ready'
       && window.location.protocol === 'http:' && window.location.hostname === '127.0.0.1');
-  const bilingual = (zh, en) => MAWE_I18N?.language === 'en' ? en : zh;
   const refreshReviewPreferences = () => { for (const source of ['internal', 'external']) aiReviewEnabled(source); };
   subscribeAiReviewPreferences((source, enabled) => {
     const toggle = /** @type {HTMLInputElement} */ (document.getElementById(`agent-bridge-review-${source}`));
@@ -70,7 +69,7 @@ export function initEditorAgentBridge(MaweCommandPalette) {
   let connection = null;
   let retiring = null;
   let expiryTimer = 0;
-  let statusText = '尚未配对，请输入批准码。';
+  let statusText = () => MAWE_I18N.t('ui.not.paired.enter.an.approval.code');
   let scopeExplicit = false;
   let grantDetails = null;
   let previousTaskStatus = null;
@@ -98,7 +97,7 @@ export function initEditorAgentBridge(MaweCommandPalette) {
     noticeGeneration += 1;
     noticeKind = external ? 'external' : kind;
     noticeDuration = external ? 12000 : 6000;
-    document.getElementById('agent-bridge-notice-source').textContent = external ? bilingual('外部 AI', 'External AI') : bilingual('任务状态', 'Task status');
+    document.getElementById('agent-bridge-notice-source').textContent = external ? MAWE_I18N.t('editor.ai.review.external') : MAWE_I18N.t('editor.agent.status');
     notification.textContent = text; notice.hidden = false;
     scheduleNotice();
   }
@@ -141,21 +140,21 @@ export function initEditorAgentBridge(MaweCommandPalette) {
     if (connection?.invalid) { summary.textContent = MAWE_I18N.t('ui.the.originally.authorized.subtitles.are.no.longer.available.pair.again'); return; }
     if (!grantDetails) { summary.textContent = ''; return; }
     const names = grantDetails.permissions.map(value => form.querySelector(`input[value="${value}"]`)?.parentElement?.textContent.trim() || value);
-    summary.textContent = `${bilingual('已授权范围', 'Authorized scope')}: ${grantDetails.scope === 'selection' ? bilingual('授权时固定的选区', 'Selection fixed at authorization') + ' (' + grantDetails.count + ')' : bilingual('授权轨道的全部字幕', 'All subtitles in authorized tracks')} · ${grantDetails.includeSecondary ? bilingual('包含指定双语轨', 'Bilingual track allowed') : bilingual('不含双语轨', 'No bilingual track')} · ${bilingual('权限', 'Permissions')} ${names.length}: ${names.join('、') || bilingual('只读', 'Read only')}`;
+    summary.textContent = `${MAWE_I18N.t('ui.ai.lab.grant.scope')}: ${grantDetails.scope === 'selection' ? MAWE_I18N.t('ui.ai.lab.grant.selection') + ' (' + grantDetails.count + ')' : MAWE_I18N.t('editor.agent.tracks')} · ${grantDetails.includeSecondary ? MAWE_I18N.t('ui.ai.lab.grant.secondary') : MAWE_I18N.t('ui.ai.lab.grant.no.secondary')} · ${MAWE_I18N.t('ui.ai.lab.grant.permissions')} ${names.length}: ${names.join('、') || MAWE_I18N.t('ui.ai.lab.grant.read')}`;
   }
 
   function showStatus(text = statusText) {
     statusText = text;
-    status.textContent = MAWE_I18N.translateText(text);
+    status.textContent = text();
   }
 
   function renderTask() {
     const task = connection?.session?.task();
     if (noticeKind === 'waiting' && task?.status !== 'queued') clearNotice();
-    if (!task && previousTaskStatus === 'queued' && connection?.session) showNotice(bilingual('任务已结束或等待领取超时。', 'The task ended or timed out waiting to be claimed.'));
+    if (!task && previousTaskStatus === 'queued' && connection?.session) showNotice(MAWE_I18N.t('editor.agent.ended'));
     previousTaskStatus = task?.status || null;
-    const labels = { queued: ['等待领取', 'Waiting to be claimed'], task: ['已领取', 'Claimed'], pending: ['等待核对', 'Awaiting review'] };
-    taskStatus.textContent = task ? `${bilingual('任务状态', 'Task status')}: ${bilingual(...(labels[task.status] || [task.status, task.status]))}` : bilingual('当前没有任务。', 'No current task.');
+    const labels = { queued: MAWE_I18N.t('editor.agent.queued'), task: MAWE_I18N.t('editor.agent.claimed'), pending: MAWE_I18N.t('editor.agent.pending') };
+    taskStatus.textContent = task ? `${MAWE_I18N.t('editor.agent.status')}: ${labels[task.status] || task.status}` : MAWE_I18N.t('editor.agent.empty');
     /** @type {HTMLButtonElement} */ (document.getElementById('agent-bridge-task-cancel')).disabled = !task;
     /** @type {HTMLButtonElement} */ (document.getElementById('agent-bridge-task-open')).disabled = !connection?.session || !!connection.invalid;
   }
@@ -165,13 +164,13 @@ export function initEditorAgentBridge(MaweCommandPalette) {
     renderMcp();
     pairing.value = '';
     /** @type {HTMLButtonElement} */ (document.getElementById('agent-bridge-copy')).disabled = true;
-    showStatus('原授权字幕已失效，请重新配对。');
-    showNotice(bilingual('原授权字幕已失效，请重新配对。', 'The originally authorized subtitles are no longer available. Pair again.'));
+    showStatus(() => MAWE_I18N.t('ui.the.originally.authorized.subtitles.are.no.longer.available.pair.again'));
+    showNotice(MAWE_I18N.t('ui.the.originally.authorized.subtitles.are.no.longer.available.pair.again'));
     renderGrant(); renderTask();
   }
   function openManager() {
     if (connection?.session?.checkAuthorization() === false) markInvalid(connection);
-    if (!available) showStatus('本机配对不可用。');
+    if (!available) showStatus(() => MAWE_I18N.t('ui.local.pairing.is.unavailable'));
     else showStatus();
     if (!dialog.open) dialog.showModal();
     renderGrant();
@@ -180,39 +179,39 @@ export function initEditorAgentBridge(MaweCommandPalette) {
   openTask = (refs = null, prompt = '') => {
     const authorization = connection?.session?.checkAuthorization();
     if (authorization === false) markInvalid(connection);
-    if (connection?.session && authorization !== true && !connection.invalid) { showStatus('连接已过期或失去租约。'); openManager(); return; }
-    if (connection?.invalid) { showStatus('原授权字幕已失效，请重新配对。'); openManager(); return; }
-    if (!connection?.session) { showStatus('请先连接外部 AI，再发送任务。'); openManager(); return; }
+    if (connection?.session && authorization !== true && !connection.invalid) { showStatus(() => MAWE_I18N.t('ui.connection.expired.or.its.lease.was.lost')); openManager(); return; }
+    if (connection?.invalid) { showStatus(() => MAWE_I18N.t('ui.the.originally.authorized.subtitles.are.no.longer.available.pair.again')); openManager(); return; }
+    if (!connection?.session) { showStatus(() => MAWE_I18N.t('ui.connect.external.ai.before.sending.a.task')); openManager(); return; }
     taskRefs = (Array.isArray(refs) ? refs : MaweState.selection.getSelectedCueRefs()).map(ref => ({ ...ref }));
-    if (!taskRefs.length) { showStatus('请先选择字幕。'); openManager(); return; }
+    if (!taskRefs.length) { showStatus(() => MAWE_I18N.t('ui.select.subtitles.first')); openManager(); return; }
     taskError.textContent = '';
     taskPrompt.value = prompt;
     if (dialog.open) dialog.close();
     if (!taskDialog.open) taskDialog.showModal();
   };
   document.getElementById('agent-bridge-task-open').addEventListener('click', () => openTask());
-  document.getElementById('agent-bridge-task-cancel').addEventListener('click', () => { previousTaskStatus = null; connection?.session?.cancelTask(); showStatus('任务已取消。'); showNotice(bilingual('任务已取消。', 'Task cancelled.')); renderTask(); });
+  document.getElementById('agent-bridge-task-cancel').addEventListener('click', () => { previousTaskStatus = null; connection?.session?.cancelTask(); showStatus(() => MAWE_I18N.t('ui.task.cancelled')); showNotice(MAWE_I18N.t('ui.task.cancelled')); renderTask(); });
   taskDialog.addEventListener('close', () => { taskPrompt.value = ''; taskRefs = []; });
   taskForm.addEventListener('submit', async event => {
     event.preventDefault();
     const session = connection?.session;
     const result = session ? await session.enqueue(taskPrompt.value.trim(), taskRefs) : { status: 'error', reason: 'inactive' };
     if (result.status === 'error' && result.reason === 'inactive' && session === connection?.session) markInvalid(connection);
-    if (result.status === 'queued') { taskDialog.close(); if (session?.task()?.status === 'queued') showNotice(bilingual('任务已发送，等待领取。', 'Task sent, waiting to be claimed.'), false, 'waiting'); }
-    else { const reasons = { busy: ['已有任务，请先取消或等待完成。', 'A task is already active; cancel it or wait.'], selection_empty: ['请先选择字幕。', 'Select subtitles first.'], selection_limit: ['所选字幕数量或内容过多，请缩小选区。', 'The selection is too large; select fewer subtitles.'], selection_unavailable: ['部分字幕已失效，请重新选择。', 'Some subtitles are unavailable; select them again.'], secondary_mismatch: ['任务只能包含一条双语轨，请重新选择。', 'A task can contain only one bilingual track.'], outside_scope: ['部分字幕超出授权范围，请选择授权范围内的字幕。', 'Some subtitles are outside the authorized scope. Select only authorized subtitles.'], context_limit: ['选区超出任务限制，请缩小选区或避开超长项后重试。', 'The selection exceeds the task limit. Select fewer subtitles or avoid oversized items and try again.'], inactive: ['原授权字幕已失效，请重新配对。', 'The originally authorized subtitles are no longer available. Pair again.'], invalid_request: ['请输入 1–2000 字的任务要求。', 'Enter instructions of 1–2000 characters.'] }; taskError.textContent = bilingual(...(reasons[result.reason] || ['无法发送任务，请重试。', 'Could not send task; try again.'])); }
+    if (result.status === 'queued') { taskDialog.close(); if (session?.task()?.status === 'queued') showNotice(MAWE_I18N.t('editor.agent.sent'), false, 'waiting'); }
+    else { const reasons = { busy: MAWE_I18N.t('editor.agent.busy'), selection_empty: MAWE_I18N.t('ui.select.subtitles.first'), selection_limit: MAWE_I18N.t('editor.agent.selectionLimit'), selection_unavailable: MAWE_I18N.t('editor.agent.unavailable'), secondary_mismatch: MAWE_I18N.t('editor.agent.bilingual'), outside_scope: MAWE_I18N.t('editor.agent.scope'), context_limit: MAWE_I18N.t('editor.agent.limit'), inactive: MAWE_I18N.t('ui.the.originally.authorized.subtitles.are.no.longer.available.pair.again'), invalid_request: MAWE_I18N.t('editor.agent.instructions') }; taskError.textContent = reasons[result.reason] || MAWE_I18N.t('editor.agent.sendFailed'); }
   });
   document.getElementById('agent-bridge-records').addEventListener('click', () => {
     records.replaceChildren();
     const items = getAiRecords();
-    if (!items.length) { records.textContent = bilingual('暂无记录。', 'No records.'); return; }
+    if (!items.length) { records.textContent = MAWE_I18N.t('editor.agent.noRecords'); return; }
     for (const item of items) {
       const row = document.createElement('details');
-      const statuses = { pending: '等待核对', applied: '已执行', skipped: '已跳过', cancelled: '已取消', rejected: '已拒绝', busy: '忙碌', undone: '已撤销', redone: '已重做' };
-      const actions = { replace_text: ['修改文字', 'Edit text'], set_color: ['设置颜色', 'Set color'], add_review: ['复核标记', 'Review marker'], add_marker: ['添加标记', 'Add marker'], add_gap: ['建议空隙', 'Suggest gap'], bind_sticker: ['绑定表情包', 'Bind sticker'] };
+      const statuses = { pending: MAWE_I18N.t('editor.agent.record.pending'), applied: MAWE_I18N.t('editor.agent.record.applied'), skipped: MAWE_I18N.t('editor.agent.record.skipped'), cancelled: MAWE_I18N.t('editor.agent.record.cancelled'), rejected: MAWE_I18N.t('editor.agent.record.rejected'), busy: MAWE_I18N.t('editor.agent.record.busy'), undone: MAWE_I18N.t('editor.agent.record.undone'), redone: MAWE_I18N.t('editor.agent.record.redone') };
+      const actions = { replace_text: MAWE_I18N.t('editor.agent.edit'), set_color: MAWE_I18N.t('ui.agent.color'), add_review: MAWE_I18N.t('editor.agent.review'), add_marker: MAWE_I18N.t('ui.agent.marker'), add_gap: MAWE_I18N.t('ui.agent.gap'), bind_sticker: MAWE_I18N.t('ui.agent.sticker') };
       const applied = item.results.filter(result => ['applied', 'redone'].includes(result.status)).length;
       const skipped = item.results.filter(result => result.status === 'skipped').length;
       const summary = document.createElement('summary');
-      summary.textContent = `${new Date(item.time).toLocaleString()} · ${bilingual(item.source === 'internal' ? '内置' : '外部', item.source)} · ${aiReviewLabel(item.label || '', item.source)} · ${bilingual(statuses[item.status] || item.status, item.status)} · ${bilingual('成功', 'Applied')} ${applied}, ${bilingual('跳过', 'Skipped')} ${skipped} · ID: ${item.batchId}`;
+      summary.textContent = `${new Date(item.time).toLocaleString()} · ${item.source === 'internal' ? MAWE_I18N.t('editor.agent.internal') : MAWE_I18N.t('editor.agent.external')} · ${aiReviewLabel(item.label || '', item.source)} · ${statuses[item.status] || item.status} · ${MAWE_I18N.t('editor.agent.success')} ${applied}, ${MAWE_I18N.t('editor.agent.skipped')} ${skipped} · ID: ${item.batchId}`;
       row.appendChild(summary);
       row.addEventListener('toggle', () => {
         while (row.children.length > 1) row.lastElementChild.remove();
@@ -223,7 +222,7 @@ export function initEditorAgentBridge(MaweCommandPalette) {
           const target = detail ? ` [${detail.trackId} / ${detail.segmentId}]` : '';
           const description = aiRecordDescription(detail, result.action);
           const reason = result.reason ? ` (${aiReviewReason(result.reason)})` : '';
-          line.textContent = `${bilingual(...(actions[result.action] || [result.action || '', result.action || '']))} (${result.id})${target}: ${bilingual(statuses[result.status] || result.status, result.status)}${reason}${description}`;
+          line.textContent = `${actions[result.action] || result.action || ''} (${result.id})${target}: ${statuses[result.status] || result.status}${reason}${description}`;
           row.appendChild(line);
         }
       });
@@ -235,7 +234,7 @@ export function initEditorAgentBridge(MaweCommandPalette) {
     if (!scopeExplicit) scope.value = form.querySelector('.agent-bridge-permissions input:checked') ? 'selection' : 'tracks';
   });
   document.getElementById('agent-bridge-dismiss').addEventListener('click', clearNotice);
-  document.getElementById('agent-bridge-copy').addEventListener('click', async () => { const authorization = connection?.session?.checkAuthorization(); if (authorization === false) markInvalid(connection); if (authorization !== true || !connection?.session || connection.invalid || !pairing.value) return; try { await navigator.clipboard.writeText(pairing.value); showStatus('已复制配对凭据。'); } catch { showStatus('复制失败，请手动复制配对凭据。'); } });
+  document.getElementById('agent-bridge-copy').addEventListener('click', async () => { const authorization = connection?.session?.checkAuthorization(); if (authorization === false) markInvalid(connection); if (authorization !== true || !connection?.session || connection.invalid || !pairing.value) return; try { await navigator.clipboard.writeText(pairing.value); showStatus(() => MAWE_I18N.t('ui.pairing.credential.copied')); } catch { showStatus(() => MAWE_I18N.t('ui.copy.failed.copy.the.credential.manually')); } });
 
   function clearGrant() {
     window.clearTimeout(expiryTimer);
@@ -248,10 +247,10 @@ export function initEditorAgentBridge(MaweCommandPalette) {
   }
 
   const mcpMessages = {
-    linked: 'MCP 已连接。回到同一客户端，重新调用刚才的工具。',
-    linking: '正在连接 MCP…',
-    invalid: '连接码无效、已使用或已过期。请在客户端重新获取。',
-    unknown: '未能确认连接状态。请撤销此窗口授权后重新配对。',
+    linked: () => MAWE_I18N.t('ui.mcp.linked'),
+    linking: () => MAWE_I18N.t('ui.mcp.linking'),
+    invalid: () => MAWE_I18N.t('ui.mcp.invalid'),
+    unknown: () => MAWE_I18N.t('ui.mcp.unknown'),
   };
   function renderMcp() {
     const state = connection?.mcp;
@@ -262,7 +261,7 @@ export function initEditorAgentBridge(MaweCommandPalette) {
     client.textContent = state === 'linked' && !connection.invalid
       ? (connection.clientName ? MAWE_I18N.t('ui.ai.lab.grant.client') + ' · ' + connection.clientName
         : MAWE_I18N.t('ui.ai.lab.grant.unknown')) : '';
-    mcpStatus.textContent = state && !connection.invalid ? MAWE_I18N.translateText(mcpMessages[state]) : '';
+    mcpStatus.textContent = state && !connection.invalid ? mcpMessages[state]() : '';
   }
   mcpForm.addEventListener('submit', async event => {
     event.preventDefault();
@@ -309,17 +308,17 @@ export function initEditorAgentBridge(MaweCommandPalette) {
     const closing = retiring;
     if (closing.promise) return closing.promise;
     retry.hidden = true;
-    showStatus('已暂停本窗口回执，正在等待服务端确认撤销。');
+    showStatus(() => MAWE_I18N.t('ui.this.window.has.paused.replies.waiting.for.the.server.to'));
     closing.promise = (async () => {
       try {
         const response = await post('close', closing.keys, { keepalive: true });
         if (!response.ok || (await response.json()).ok !== true) throw new Error();
         retiring = null;
-        showStatus(closing.expired ? '连接已过期或失去租约。' : '服务端已确认撤销。');
+        showStatus(() => closing.expired ? MAWE_I18N.t('ui.connection.expired.or.its.lease.was.lost') : MAWE_I18N.t('ui.the.server.confirmed.revocation'));
         return true;
       } catch {
         retry.hidden = false;
-        showStatus('连接丢失或未收到确认。服务端撤销尚未确认；本窗口不会继续发送回执。');
+        showStatus(() => MAWE_I18N.t('ui.connection.lost.or.no.acknowledgment.received.server.revocation.is.unconfirmed'));
         return false;
       } finally {
         closing.promise = null;
@@ -363,7 +362,7 @@ export function initEditorAgentBridge(MaweCommandPalette) {
       try {
         result = await target.session.handle(delivery);
         if (result?.status === 'error' && result.reason === 'inactive') markInvalid(target);
-        if (result?.status === 'error' && result.reason === 'context_limit') showNotice(delivery.command === 'editor.nextTask' ? bilingual('任务内容超出限制，请先取消任务，再缩小选区或避开超长项后重新发送。', 'Task context exceeds the limit. Cancel the task, then select fewer subtitles or avoid oversized items and resend.') : bilingual('读取内容超出限制，请缩小授权范围或缩短字幕后重新配对。', 'The read context exceeds the limit. Pair again with a smaller scope or shorten the subtitles.'));
+        if (result?.status === 'error' && result.reason === 'context_limit') showNotice(delivery.command === 'editor.nextTask' ? MAWE_I18N.t('editor.agent.taskTooLarge') : MAWE_I18N.t('editor.agent.readTooLarge'));
         const reply = JSON.stringify({ ...envelope, result });
         if (new TextEncoder().encode(reply).length > MAX_REPLY_BYTES) result = delivery.command === 'editor.snapshot' || delivery.command === 'editor.probe' ? { ok: false } : { status: 'error', reason: 'reply_limit' };
       } catch {
@@ -377,7 +376,7 @@ export function initEditorAgentBridge(MaweCommandPalette) {
       if (current()) void retire();
     } finally {
       if (current()) window.setTimeout(() => { void poll(target); }, 350);
-      else if (target === connection) { showStatus('连接已过期或失去租约。'); void retire(true); }
+      else if (target === connection) { showStatus(() => MAWE_I18N.t('ui.connection.expired.or.its.lease.was.lost')); void retire(true); }
     }
   }
 
@@ -408,7 +407,7 @@ export function initEditorAgentBridge(MaweCommandPalette) {
 
   form.addEventListener('submit', async event => {
     event.preventDefault();
-    if (form.hidden || submit.disabled || !ready() || !available) { showStatus('本机配对不可用。'); return; }
+    if (form.hidden || submit.disabled || !ready() || !available) { showStatus(() => MAWE_I18N.t('ui.local.pairing.is.unavailable')); return; }
     const generation = lifetime;
     const sameProject = () => ready() && generation === lifetime;
     const code = approval.value.replaceAll(' ', '');
@@ -416,26 +415,26 @@ export function initEditorAgentBridge(MaweCommandPalette) {
     const permissions = [...form.querySelectorAll('.agent-bridge-permissions input:checked')].map(input => /** @type {HTMLInputElement} */ (input).value);
     const selectedScope = scope.value;
     const refs = MaweState.selection.getSelectedCueRefs().map(ref => ({ ...ref }));
-    if (selectedScope === 'selection' && !refs.length) { showStatus('请先选择字幕，或主动将范围改为全部字幕。'); return; }
-    if (!/^[A-Za-z0-9_-]{32,128}$/.test(code)) { approval.value = ''; showStatus('请填写有效的本机批准码。'); return; }
+    if (selectedScope === 'selection' && !refs.length) { showStatus(() => MAWE_I18N.t('ui.select.subtitles.first.or.explicitly.choose.all.subtitles')); return; }
+    if (!/^[A-Za-z0-9_-]{32,128}$/.test(code)) { approval.value = ''; showStatus(() => MAWE_I18N.t('ui.enter.a.valid.local.approval.code')); return; }
     let pinnedRefs;
     try { pinnedRefs = selectedScope === 'selection' ? pinAgentSelection(refs) : undefined; }
-    catch { showStatus('选中的字幕已失效，请重新选择。'); return; }
-    if (selectedScope === 'selection' && !pinnedRefs) { showStatus('选中的字幕已失效，请重新选择。'); return; }
+    catch { showStatus(() => MAWE_I18N.t('ui.the.selected.subtitles.are.no.longer.available.select.them.again')); return; }
+    if (selectedScope === 'selection' && !pinnedRefs) { showStatus(() => MAWE_I18N.t('ui.the.selected.subtitles.are.no.longer.available.select.them.again')); return; }
     approval.value = '';
     submit.disabled = true;
     let target = null;
     try {
       if (!await retire() || !sameProject()) return;
-      showStatus('正在配对。');
+      showStatus(() => MAWE_I18N.t('ui.pairing'));
       const registerStarted = Date.now();
       const registered = await post('register', { approval: code });
       if (registered.status === 503) {
-        if (sameProject()) showStatus('已达配对窗口上限，请关闭或撤销其他配对后重试。');
+        if (sameProject()) showStatus(() => MAWE_I18N.t('ui.the.paired.window.limit.was.reached.close.or.revoke.another'));
         return;
       }
       if (registered.status === 403) {
-        if (sameProject()) showStatus('配对被拒绝，请检查本机批准码。');
+        if (sameProject()) showStatus(() => MAWE_I18N.t('ui.pairing.denied.check.the.local.approval.code'));
         return;
       }
       if (!registered.ok) throw new Error();
@@ -457,7 +456,7 @@ export function initEditorAgentBridge(MaweCommandPalette) {
       target.deadline = pairStarted + expiresIn * 1000;
       target.session = createAgentSession({ permissions, scope: selectedScope, refs, pinnedRefs, includeSecondary: secondaryAllowed,
         current: () => target === connection && sameProject() && Date.now() < target.deadline && Date.now() < target.leaseDeadline,
-        notify: text => showNotice(text, true), changed: event => { if (target !== connection) return; if (event === 'authorization_invalid') { markInvalid(target); return; } if (event === 'no_changes') { previousTaskStatus = null; showNotice(bilingual('任务完成，无需修改。', 'Task complete; no changes needed.')); } renderTask(); } });
+        notify: text => showNotice(text, true), changed: event => { if (target !== connection) return; if (event === 'authorization_invalid') { markInvalid(target); return; } if (event === 'no_changes') { previousTaskStatus = null; showNotice(MAWE_I18N.t('editor.agent.completed')); } renderTask(); } });
       pairing.value = JSON.stringify({ server: window.location.origin, windowId: keys.windowId, credential });
       /** @type {HTMLButtonElement} */ (document.getElementById('agent-bridge-copy')).disabled = false;
       grant.hidden = false;
@@ -468,16 +467,16 @@ export function initEditorAgentBridge(MaweCommandPalette) {
       legacy.open = dialog.open;
       editGrant();
       renderGrant();
-      showStatus(permissions.length ? '已授权此窗口。' : secondaryAllowed ? '已授权只读访问；每次指定的双语轨也可读取。' : '已授权只读访问。');
+      showStatus(() => permissions.length ? MAWE_I18N.t('ui.mcp.authorized') : secondaryAllowed ? MAWE_I18N.t('ui.read.only.access.granted.including.the.bilingual.track.when.explicitly') : MAWE_I18N.t('ui.read.only.access.granted'));
       renderTask();
       if (dialog.open) { mcpCode.focus({ preventScroll: true }); dialog.scrollTop = 0; }
-      expiryTimer = window.setTimeout(() => { showStatus('连接已过期或失去租约。'); void retire(true); renderTask(); }, Math.max(0, target.deadline - Date.now()));
+      expiryTimer = window.setTimeout(() => { showStatus(() => MAWE_I18N.t('ui.connection.expired.or.its.lease.was.lost')); void retire(true); renderTask(); }, Math.max(0, target.deadline - Date.now()));
       void poll(target);
     } catch {
       if (target && target === connection) {
-        if (await retire() && sameProject()) showStatus('配对未完成；服务端已确认撤销。你可以重新配对。');
+        if (await retire() && sameProject()) showStatus(() => MAWE_I18N.t('ui.pairing.did.not.complete.the.server.confirmed.revocation.you.can'));
       } else if (!target && sameProject()) {
-        showStatus('连接丢失，未建立可用配对。请重试。');
+        showStatus(() => MAWE_I18N.t('ui.the.connection.was.lost.and.no.usable.pairing.was.established'));
       }
     } finally {
       submit.disabled = false;
@@ -492,5 +491,5 @@ export function initEditorAgentBridge(MaweCommandPalette) {
     id: 'agent.send-task', title: '交给外部 AI…', category: '工程', keywords: ['Orca', 'agent', 'task'],
     run: () => openTask(),
   });
-  window.setInterval(() => { if (connection) { if (Date.now() >= connection.deadline || Date.now() >= connection.leaseDeadline) { showStatus('连接已过期或失去租约。'); void retire(true); } if (dialog.open) countdown(); renderTask(); } }, 1000);
+  window.setInterval(() => { if (connection) { if (Date.now() >= connection.deadline || Date.now() >= connection.leaseDeadline) { showStatus(() => MAWE_I18N.t('ui.connection.expired.or.its.lease.was.lost')); void retire(true); } if (dialog.open) countdown(); renderTask(); } }, 1000);
 }

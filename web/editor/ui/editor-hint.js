@@ -355,7 +355,7 @@ export function initMaweHint() {
     } catch (_) {
       // Keep the once-per-page guard if this browser does not permit storage.
     }
-    flashHint(MAWE_I18N?.translateText?.(message) || message, 'info', { dismissible: true });
+    flashHint(message, 'info', { dismissible: true });
   }
 
   MaweHint = Object.freeze({

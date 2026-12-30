@@ -266,7 +266,7 @@ async function loadMediaFile(file) {
     refreshHtmlSubtitlePreview(MaweMediaPlayback.timelineTimeMs());
   }
   MaweHint.flashMediaSuccessHint(mp3 ? MAWE_I18N.t('ui.mp3.converted.saved')
-    : MaweProjectSave.translatedEditorText(`已导入媒体：${file.name}`));
+    : MAWE_I18N.t('feedback.media.loaded.0', file.name));
   const editor = MaweCoreState.waveformEditor;
   if (editor && !preserveProjectWaveform && (replaced || !editor.hasPayloadForFile(file))) {
     const currentWaveform = () => waveformGeneration === waveformLoadGeneration

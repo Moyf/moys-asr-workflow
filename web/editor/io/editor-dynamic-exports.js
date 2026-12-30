@@ -17,7 +17,6 @@ import { MaweHint } from '../ui/editor-hint.js';
 import { MaweExportSrt } from './editor-export-srt.js';
 import { MaweExportTimeline } from './editor-export-timeline.js';
 import { MaweProjectLoad } from './editor-project-load.js';
-import { MaweProjectSave } from './editor-project-save.js';
 import { MaweGapRemovedMediaExport } from './editor-wiring-export-actions.js';
 import { getMaweDomPanels } from '../ui/editor-dom-panels.js';
 export let MaweDynamicExports;
@@ -131,11 +130,11 @@ export function initMaweDynamicExports() {
           .map(element => ({ element, disabled: element.disabled }));
         controls.forEach(({ element }) => { element.disabled = true; });
         const showStatus = (text, fraction) => {
-          status.textContent = MaweProjectSave.translatedEditorText(text);
+          status.textContent = text;
           progress.hidden = fraction == null;
           if (fraction != null) progress.value = Math.max(0, Math.min(1, fraction));
         };
-        const stopExport = () => { controller.abort(); showStatus('正在停止图片字幕导出…'); };
+        const stopExport = () => { controller.abort(); showStatus(MAWE_I18N.t('ui.stopping.image.subtitle.export')); };
         stop.hidden = false;
         stop.addEventListener('click', stopExport);
         MaweDom.fcp7ExportCancel.disabled = true;
@@ -154,7 +153,7 @@ export function initMaweDynamicExports() {
             includeMedia: /** @type {HTMLInputElement} */ (document.querySelector('input[name="fcp7-export-scope"]:checked')).value === 'media',
             imageFormat, size,
             config: MaweBoot.SERVER_CONFIG, signal: controller.signal,
-            onProgress: showStatus });
+            onProgress: (message, fraction) => showStatus(MAWE_I18N.feedback(message), fraction) });
           showStatus('');
           const success = document.createElement('span');
           success.className = 'fcp7-export-success';
@@ -177,10 +176,10 @@ export function initMaweDynamicExports() {
           status.append(success, document.createElement('br'),
             document.createTextNode(MAWE_I18N.t('ui.click.to.open.the.export.folder')), folder);
           if (result.fontNotices?.length) status.append(document.createTextNode('\n' + result.fontNotices
-            .map(message => MaweProjectSave.translatedEditorText(message)).join('\n')));
+            .map(message => MAWE_I18N.feedback(message)).join('\n')));
           MaweHint.flashHint(MAWE_I18N.t('ui.image.subtitle.xml.saved'), 'success');
         } catch (error) {
-          showStatus(error?.name === 'AbortError' ? '图片字幕导出已停止' : `图片字幕导出失败：${error.message}`);
+          showStatus(error?.name === 'AbortError' ? MAWE_I18N.t('ui.image.subtitle.export.stopped') : MAWE_I18N.t('feedback.image.subtitle.export.failed.0', MAWE_I18N.feedback(error)));
           if (error?.name === 'AbortError') return;
           throw error;
         } finally {
@@ -202,13 +201,13 @@ export function initMaweDynamicExports() {
          { detailed: true },
       );
       const messages = {
-        saved: ['FCP 7 XML 已保存', 'success'],
-        dispatched: ['FCP 7 XML 下载已发起', 'success'],
-        cancelled: ['FCP 7 XML 保存已取消', 'invalid'],
-        failed: ['FCP 7 XML 保存失败', 'warning'],
+        saved: [MAWE_I18N.t('ui.fcp.7.xml.was.saved'), 'success'],
+        dispatched: [MAWE_I18N.t('ui.fcp.7.xml.download.was.dispatched'), 'success'],
+        cancelled: [MAWE_I18N.t('ui.fcp.7.xml.save.was.cancelled'), 'invalid'],
+        failed: [MAWE_I18N.t('ui.fcp.7.xml.save.failed'), 'warning'],
       };
       const [message, type] = messages[result.status] || messages.failed;
-      MaweHint.flashHint(MaweProjectSave.translatedEditorText(message), type);
+      MaweHint.flashHint(message, type);
     } catch (error) {
       MaweHint.flashHint(`${MAWE_I18N.t('ui.fcp.7.xml.export.failed')}：${error.message}`, 'warning', { error });
     } finally {
@@ -262,8 +261,7 @@ export function initMaweDynamicExports() {
 
   function lottieExportBlocked() {
     if (lottieExportAvailable()) return false;
-    const message = '当前模式不可用：动态字幕 .lottie 导出需要以 server-editor 打开并绑定工程文件';
-    MaweHint.flashHint(MAWE_I18N?.translateText?.(message) || message, 'warning');
+    MaweHint.flashHint(MAWE_I18N.t('ui.unavailable.here.dynamic.caption.lottie.export.requires.server.editor'), 'warning');
     return true;
   }
 
@@ -380,8 +378,7 @@ export function initMaweDynamicExports() {
 
   function ografExportBlocked() {
     if (ografExportAvailable()) return false;
-    const message = '当前模式不可用：OGraf 动态字幕导出需要以 server-editor 打开并绑定工程文件';
-    MaweHint.flashHint(MAWE_I18N?.translateText?.(message) || message, 'warning');
+    MaweHint.flashHint(MAWE_I18N.t('ui.unavailable.here.ograf.dynamic.caption.export.requires.server.editor'), 'warning');
     return true;
   }
 

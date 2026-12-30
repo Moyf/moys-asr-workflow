@@ -198,9 +198,9 @@ const failed = () => MaweHint.flashHint(MAWE_I18N.t('ui.could.not.copy.check.cli
 try {
   const writeText = navigator.clipboard?.writeText;
   if (typeof writeText !== 'function') return failed();
-  const label = target.path ? '已复制媒体完整路径' : '已复制媒体文件名';
+  const label = target.path ? MAWE_I18N.t('ui.full.media.path.copied') : MAWE_I18N.t('ui.media.file.name.copied');
   Promise.resolve(writeText.call(navigator.clipboard, target.path || target.filename)).then(
-    () => MaweHint.flashHint(translatedEditorText(label), 'success'), failed,
+    () => MaweHint.flashHint(label, 'success'), failed,
   );
 } catch (_) {
   failed();
@@ -237,9 +237,9 @@ const dirty = changedText || Boolean(MaweServerSave?.hasUnsavedProjectChanges?.(
 if (!dirty) mainCueIndexForPoll = undefined;
 jsonEl.classList.toggle('dirty', dirty);
 if (!String(jsonEl.textContent || '').trim()) return;
-const action = boundProjectPath() ? '点击复制工程完整路径' : '点击复制工程文件名';
-const text = dirty ? `有未保存的修改；${action}` : action;
-jsonEl.title = MAWE_I18N?.translateText?.(text) || text;
+jsonEl.title = boundProjectPath()
+  ? (dirty ? MAWE_I18N.t('ui.unsaved.changes.click.to.copy.the.full.project.path') : MAWE_I18N.t('ui.click.to.copy.the.full.project.path'))
+  : (dirty ? MAWE_I18N.t('editor.project.unsavedName') : MAWE_I18N.t('ui.click.to.copy.the.project.file.name'));
 jsonEl.onclick = copyProjectName;
 }
 
@@ -299,14 +299,14 @@ function batchDirtyIndicatorUpdates(edit, editedMainCueIndex) {
     const block = { title, session: MaweState.projectEpoch, binding: MaweProjectLoad.projectBindingEpoch,
       handle: MaweServerSave.projectFileHandle, card: null };
     blockedSave = block;
-    block.card = MaweHint.flashHint(translatedEditorText(title), 'warning', {
+    block.card = MaweHint.flashHint(title, 'warning', {
       durationMs: 0,
       contentBuilder(card) {
         card.classList.add('hint-project-error', 'hint-save-conflict');
         const header = document.createElement('div');
         header.className = 'hint-project-header';
         const label = document.createElement('strong');
-        label.textContent = translatedEditorText(title);
+        label.textContent = title;
         const close = document.createElement('button');
         close.type = 'button';
         close.className = 'hint-close';
@@ -368,7 +368,7 @@ function batchDirtyIndicatorUpdates(edit, editedMainCueIndex) {
         const receipt = await status.json();
         if (status.ok && matchesReceipt(receipt, request)) return receipt;
       } catch { /* No trustworthy acknowledgement; keep the draft. */ }
-      if (current()) showSaveBlock('无法确认保存结果');
+      if (current()) showSaveBlock(MAWE_I18N.t('ui.could.not.confirm.save'));
       throw error;
     }
   }
@@ -429,12 +429,10 @@ try {
           || config.contentRevision !== request.contentRevision || config.bindingGeneration !== request.bindingGeneration
           || config.sourceMediaId !== request.sourceMediaId)) return false;
       if (result.code === 'revision_conflict') {
-        showSaveBlock('工程文件已更改');
+        showSaveBlock(MAWE_I18N.t('ui.project.file.changed'));
         // Another tab may have advanced even the server binding. A local download
         // still preserves the edit, without acknowledging a write to either file.
-        if (filename && !closing && editorDialogs.confirm(MAWE_I18N?.language === 'en'
-          ? 'The server project has changed. Download your edits as a separate copy?'
-          : '服务器工程已变化。要将本页修改下载为独立副本吗？')) {
+        if (filename && !closing && editorDialogs.confirm(MAWE_I18N.t('editor.save.conflict'))) {
           prepareGesturesForSave(false);
           flushInlineEditsForSave();
           const copy = buildProjectJsonForSave({ forFileExport: true });
@@ -443,7 +441,7 @@ try {
         return false;
       }
       if (!result.ok) {
-        throw new Error(translatedEditorText(result.error || '写入失败，工程未保存。'));
+        throw new Error(result.error ? MAWE_I18N.feedback(result.error) : MAWE_I18N.t('ui.write.failed.the.project.was.not.saved'));
       }
       if (!backupOnly) {
         if (result.previousBinding) {
@@ -539,7 +537,7 @@ return markProjectSaved(handle.name, null, { silent, contentFingerprint, epoch: 
     } catch (error) {
       if (!current()) return false;
       if (error?.name === 'ProjectRevisionConflict' || error?.name === 'NotFoundError') {
-        showSaveBlock('工程文件已更改');
+        showSaveBlock(MAWE_I18N.t('ui.project.file.changed'));
         return false;
       }
       MaweHint.flashHint(`保存失败：${error?.message || error}`, 'warning', { error });
@@ -599,14 +597,9 @@ return markProjectSaved(handle.name, null, { silent, contentFingerprint, epoch: 
     if (!MaweServerSave.requiresMigrationSaveAs || !isDesktopWebview() || MaweHost.files.hasSavePicker()) return;
     const bound = MaweServerSave.serverProjectSavingEnabled();
     if (!bound && recoveryDrafts) return;
-    const english = MAWE_I18N?.language === 'en';
     const message = bound
-      ? (english
-        ? 'This legacy project requires a new v2 file. Save As will create it next to the original.'
-        : '旧工程需要另存为新的 v2 文件。「另存为」将在原工程旁创建新文件。')
-      : (english
-        ? 'This WebView cannot safely save a legacy project as v2 without its original path. Open it in the browser editor before making changes.'
-        : '当前 WebView 缺少原工程路径，无法安全地另存为 v2。请先用浏览器编辑器打开，再进行修改。');
+      ? (MAWE_I18N.t('editor.save.legacy'))
+      : (MAWE_I18N.t('editor.save.webview'));
     MaweHint.flashHint(message, 'warning');
   }
 
@@ -835,7 +828,7 @@ return markProjectSaved(handle.name, null, { silent, contentFingerprint, epoch: 
     } catch (error) {
       if (!current()) return false;
       if (error && error.name === 'AbortError') return false;  // 用户取消保存对话框
-      MaweServerSave.showProjectSaveError(translatedEditorText(error?.message || error), error);
+      MaweServerSave.showProjectSaveError(MAWE_I18N.feedback(error), error);
       return false;
     } finally {
       MaweServerSave.projectSaveInFlight = false;
@@ -879,9 +872,6 @@ return markProjectSaved(handle.name, null, { silent, contentFingerprint, epoch: 
 
 
 
-  function translatedEditorText(text) {
-    return MAWE_I18N?.translateText?.(text) || text;
-  }
 
   // 编辑后定时补查复用已建立的文字索引。索引失效或文字回改时检查整份工程。
   // 仅浏览器页面环境启动（vm 单测环境无定时器/document 事件全局，恢复/保存
@@ -936,8 +926,7 @@ copyProjectName,
 copyMediaName,
 updateMediaCopyHint,
 mediaNameEl,
-jsonNameEl,
-translatedEditorText
+jsonNameEl
 });
 
   // 初始服务器页不会经过 applyCanonicalProject，仍需接管模板中的工程名点击。
@@ -946,7 +935,6 @@ translatedEditorText
   updateMediaCopyHint();
 }
 
-export function translatedEditorText(...args) { return MaweProjectSave.translatedEditorText(...args); }
 export function saveCurrentProject(...args) { return MaweProjectSave.saveCurrentProject(...args); }
 export function saveProjectAsToFile(...args) { return MaweProjectSave.saveProjectAsToFile(...args); }
 export function updateProjectDirtyIndicator(...args) { return MaweProjectSave.updateProjectDirtyIndicator(...args); }

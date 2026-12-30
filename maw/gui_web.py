@@ -2868,10 +2868,14 @@ class LauncherApi:
                 url = parts._replace(fragment=f"maw-burn-host={grant}").geturl()
             import webview
 
-            from maw.editor_webview import editor_window_title
+            from maw.editor_webview import editor_window_localization, editor_window_title
 
-            window = webview.create_window(editor_window_title(_gui_lang(payload)), url=url, width=1920, height=1080,
-                                           min_size=(760, 540), text_select=True, confirm_close=True)
+            lang = _gui_lang(payload)
+            window = webview.create_window(
+                editor_window_title(lang), url=url, width=1920, height=1080,
+                min_size=(760, 540), text_select=True, confirm_close=True,
+                localization=editor_window_localization(lang),
+            )
             if window is None:
                 return {"ok": False, "code": "editor_window_failed"}
             self._attached_editors[port] = window

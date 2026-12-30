@@ -7,6 +7,7 @@ import vm from 'node:vm';
 
 const context = {
   window: {
+    navigator: { language: 'zh' },
     // 与 maw/colors.py COLOR_PALETTE 一致的最小 fixture（仅测试用）。
     ASR_EDITOR_PALETTE: [
       { name: 'yellow', value: '#c4a019' },

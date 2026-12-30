@@ -46,8 +46,25 @@ export function initMaweTextProcess() {
   const maxSteps = 110;
   const wrapPresets = AsrEditorUtils.WRAP_CHAR_PRESETS;
   const emptyPreview = '在左侧添加处理步骤，即可查看字幕改动。';
-  const stepLabels = Object.fromEntries([...stepType.options].map(({ value, text }) => [value, text]));
-  const translate = (value) => MAWE_I18N?.translateText(value) ?? value;
+  const stepOptions = Object.fromEntries([...stepType.options].map(option => [option.value, option]));
+  function wrapLabel(preset) {
+    switch (preset.id) {
+      case 'emphasis': return MAWE_I18N.t('ui.emphasis');
+      case 'large': return MAWE_I18N.t('ui.larger');
+      case 'comment': return MAWE_I18N.t('ui.subdued');
+      case 'small': return MAWE_I18N.t('ui.smaller');
+      case 'italic': return MAWE_I18N.t('ui.italic');
+      case 'strike': return MAWE_I18N.t('ui.strikeout');
+      case 'underline': return MAWE_I18N.t('ui.underline');
+      case 'fade': return MAWE_I18N.t('ui.fade.in.out.2');
+      case 'shake': return MAWE_I18N.t('ui.shake.in.place');
+      case 'pop': return MAWE_I18N.t('ui.pop.in');
+      case 'note': return MAWE_I18N.t('ui.music.note');
+      case 'music': return MAWE_I18N.t('ui.double.music.notes.2');
+      case 'bracket': return MAWE_I18N.t('ui.square.brackets.2');
+      default: return preset.label;
+    }
+  }
 
   const wrapCharsModal = $('wrap-chars-modal');
   const wrapCharsLeftInput = /** @type {HTMLInputElement} */ ($('wrap-chars-left'));
@@ -112,7 +129,7 @@ export function initMaweTextProcess() {
       buttons.className = 'text-process-wrap-preset-buttons';
       for (const preset of presets) {
         const active = step.wraps.some(({ id }) => id === preset.id);
-        const toggle = button(preset.label, () => {
+        const toggle = button(wrapLabel(preset), () => {
           if (active) step.wraps = step.wraps.filter(({ id }) => id !== preset.id);
           else step.wraps.push(preset.id === 'custom' ? { id: 'custom', left: '', right: '' } : { id: preset.id });
           host.replaceChildren();
@@ -159,7 +176,7 @@ export function initMaweTextProcess() {
       const header = document.createElement('div');
       header.className = 'processing-controls';
       const label = document.createElement('strong');
-      label.textContent = translate(stepLabels[step.type] || '未知步骤');
+      label.textContent = stepOptions[step.type]?.text || MAWE_I18N.t('ui.unknown.step');
       const move = (offset) => {
         const next = index + offset;
         [steps[next], steps[index]] = [steps[index], steps[next]];
@@ -169,16 +186,16 @@ export function initMaweTextProcess() {
       const iconButton = (symbol, name, click) => {
         const control = button(symbol, click);
         control.classList.add('processing-step-icon');
-        control.setAttribute('aria-label', translate(name));
-        control.title = translate(name);
+        control.setAttribute('aria-label', name);
+        control.title = name;
         return control;
       };
-      const up = iconButton('↑', '上移', () => move(-1));
-      const down = iconButton('↓', '下移', () => move(1));
+      const up = iconButton('↑', MAWE_I18N.t('ui.move.up'), () => move(-1));
+      const down = iconButton('↓', MAWE_I18N.t('ui.move.down'), () => move(1));
       up.disabled = index === 0;
       down.disabled = index === steps.length - 1;
       const enabled = input('启用', step.enabled !== false, (value) => { step.enabled = value; }, 'checkbox');
-      header.append(label, enabled, up, down, iconButton('×', '删除步骤', () => {
+      header.append(label, enabled, up, down, iconButton('×', MAWE_I18N.t('ui.remove.step'), () => {
         steps.splice(index, 1);
         renderSteps();
         (/** @type {HTMLElement} */ (stepList.children[index]?.querySelector('button:not(:disabled)') || $('text-preset-add-rule'))).focus();
@@ -254,7 +271,7 @@ export function initMaweTextProcess() {
     }
     if (step.type === 'spaceChineseEnglish') return { spaceChineseEnglish: { letters: step.letters, numbers: step.numbers } };
     if (step.type === 'punctuationWidth') return { punctuationWidth: step.direction };
-    if (!Object.hasOwn(stepLabels, step.type)) throw new Error('未知步骤');
+    if (!Object.hasOwn(stepOptions, step.type)) throw new Error('未知步骤');
     return { [step.type]: true };
   }
 
@@ -455,7 +472,7 @@ export function initMaweTextProcess() {
           if (!signal.aborted) {
             stepList.children[index]?.setAttribute('aria-invalid', 'true');
             const prefix = error instanceof IncompleteStepError ? '左侧步骤不完整' : '左侧步骤无法执行';
-            const label = stepLabels[step.type] || '未知步骤';
+            const label = stepOptions[step.type]?.text || MAWE_I18N.t('ui.unknown.step');
             throw new Error(prefix + '： [' + (index + 1) + '. ' + label + '] （' + error.message + '）');
           }
           throw error;
@@ -813,7 +830,7 @@ export function initMaweTextProcess() {
         const recipe = document.createElement('ol');
         for (const step of row.steps) {
           const line = document.createElement('li');
-          line.append(document.createTextNode(stepLabels[step.type]));
+          line.append(document.createTextNode(stepOptions[step.type].text));
           if (step.enabled === false) line.append(' · ', MAWE_I18N.t('ui.disabled.2'));
           if (step.type === 'replace' || step.type === 'wrap') {
             const values = document.createElement('code');
@@ -824,7 +841,7 @@ export function initMaweTextProcess() {
                 const preset = wrapPresets.find((preset) => preset.id === id);
                 const pair = JSON.stringify(left ?? preset?.left) + ' … ' + JSON.stringify(right ?? preset?.right);
                 if (id === 'custom') return pair;
-                const label = translate(preset.label);
+                const label = wrapLabel(preset);
                 return left === undefined && right === undefined ? label : label + ' ' + pair;
               }).join(' → ');
             if (values.textContent) line.append('　', values);

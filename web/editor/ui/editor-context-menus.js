@@ -366,7 +366,7 @@ export function initMaweContextMenus() {
     MaweDom.ctxmenu.querySelectorAll('[data-speaker-context-slot]').forEach(swatch => {
       const slot = Number(swatch.dataset.speakerContextSlot);
       const speaker = (MaweBoot.DATA.speakers || []).find(entry => entry.id === MaweBoot.DATA.speaker_shortcuts?.[String(slot)]);
-      const name = speaker ? MaweCueElements.speakerName(speaker) : MaweCueElements.speakerUi('空槽', 'Empty slot');
+      const name = speaker ? MaweCueElements.speakerName(speaker) : MAWE_I18N.t('ui.empty.slot');
       swatch.title = `${name}${speaker ? `（${speaker.id}）` : ''}${colorShortcutHint(slot)}`;
       swatch.setAttribute('aria-label', swatch.title);
     });
@@ -580,8 +580,8 @@ export function initMaweContextMenus() {
       sw.type = 'button';
       const identity = MaweBoot.DATA.speakers?.find(s => s.id === MaweBoot.DATA.speaker_shortcuts?.[String(colorIndex + 1)]);
       const speakerMode = MaweBoot.DATA.annotation_mode === 'speaker';
-      const name = identity ? MaweCueElements.speakerName(identity) : MaweCueElements.speakerUi('空槽', 'Empty slot');
-      sw.title = speakerMode ? `${name}${identity ? `（${identity.id}）` : ''}${colorShortcutHint(colorIndex + 1)}` : `${MAWE_I18N.translateText(c.label)}${colorShortcutHint(colorIndex + 1)}`;
+      const name = identity ? MaweCueElements.speakerName(identity) : MAWE_I18N.t('ui.empty.slot');
+      sw.title = speakerMode ? `${name}${identity ? `（${identity.id}）` : ''}${colorShortcutHint(colorIndex + 1)}` : `${MaweColors.colorLabel(c.name)}${colorShortcutHint(colorIndex + 1)}`;
       sw.style.cssText = `padding:0;width:22px;height:22px;border-radius:50%;background:${speakerMode && identity ? identity.color : c.value};border:1px solid rgba(255,255,255,.25);cursor:pointer;display:inline-block;box-sizing:border-box;flex:0 0 auto;`;
       sw.setAttribute('aria-label', sw.title);
       sw.addEventListener('mouseenter', () => sw.style.transform = 'scale(1.15)');
@@ -735,7 +735,7 @@ export function initMaweContextMenus() {
   // 分隔线已由上方各分支在 addWrapCharsSubmenu 之前画好。
   MaweDom.ctxmenu.appendChild(advanced);
   addSep();
-  addItem(MAWE_I18N?.language === 'en' ? 'Send to external AI…' : '交给外部 AI…', '', () => {
+  addItem(MAWE_I18N.t('ui.send.to.external.ai'), '', () => {
     const track = AsrEditorUtils.getMainTrack(MaweBoot.DATA);
     openAgentTask(targetIdxs.map(i => ({ track_id: track.id, segment_id: track.segments[i].id })));
   });
@@ -761,7 +761,7 @@ export function initMaweContextMenus() {
     const segment = track?.segments?.[index];
     if (!segment || !MaweMultiSubtitleCore.multiSubtitleVisible() || MaweSelection.isHiddenDisabled(index, track)) return;
     MaweDom.ctxmenu.innerHTML = '';
-    const addItem = (label, fn, danger = false, disabled = false, kbd = '', reason = '请先解绑当前副字幕') => {
+    const addItem = (label, fn, danger = false, disabled = false, kbd = '', reason = MAWE_I18N.t('ui.unlink.the.current.secondary.subtitle.first')) => {
       const item = document.createElement('div');
       item.className = `item${danger ? ' danger' : ''}${disabled ? ' disabled' : ''}`;
       const text = document.createElement('span');
@@ -774,7 +774,7 @@ export function initMaweContextMenus() {
       if (disabled) {
         item.setAttribute('aria-disabled', 'true');
         item.title = reason;
-        item.setAttribute('aria-description', MAWE_I18N?.translateText?.(reason) || reason);
+        item.setAttribute('aria-description', reason);
       } else item.addEventListener('click', () => {
         MaweDom.ctxmenu.classList.remove('show');
         fn();
@@ -797,10 +797,10 @@ export function initMaweContextMenus() {
       false,
       !contiguous,
       'C',
-      scope.batch ? '选中的副字幕必须连续' : '请选择至少两个副字幕块',
+      scope.batch ? MAWE_I18N.t('ui.the.selected.secondary.subtitles.must.be.contiguous') : MAWE_I18N.t('ui.secondary.select.two'),
     );
     addItem(scope.statusLabel, scope.toggle, false, false, scope.batch ? '' : altClickHint());
-    addScopedItem(MAWE_I18N?.language === 'en' ? 'Send to external AI…' : '交给外部 AI…', () =>
+    addScopedItem(MAWE_I18N.t('ui.send.to.external.ai'), () =>
       openAgentTask(deleteIndices.map(i => ({ track_id: track.id, segment_id: track.segments[i].id }))));
     addScopedItem(deleteIndices.length > 1 ? `删除 ${deleteIndices.length} 条副字幕` : '删除副字幕',
       () => MaweSegmentOps.deleteExtensionSegments(deleteIndices, track), true, false, 'Delete');
@@ -813,9 +813,9 @@ export function initMaweContextMenus() {
     const alignIndices = alignmentIndices(index);
     if (alignIndices.some(i => MaweMultiSubtitleCore.bindingForExtensionIndex(i, track))) {
       const batch = alignIndices.length > 1;
-      const alignLabel = MAWE_I18N.language === 'en'
-        ? (batch ? 'Align selected secondary subtitles to primary' : 'Align to primary subtitle')
-        : (batch ? '将选中的副字幕对齐到主字幕' : '对齐主字幕时间范围');
+      const alignLabel = batch
+        ? MAWE_I18N.t('editor.tracks.alignSelected')
+        : MAWE_I18N.t('editor.tracks.align');
       addItem(alignLabel, menuAlignmentAction(alignIndices, track), false, false, 'H');
     }
     if (binding) addItem('解绑', () => {
@@ -970,7 +970,7 @@ export function showOverlayContextMenu(x, y, index) {
       addItem(scope.batch ? '仅移除此条表情包' : '移除表情包', scope.guard(() => clearOverlaySticker(index)));
     }
   }
-  addItem(MAWE_I18N?.language === 'en' ? 'Send to external AI…' : '交给外部 AI…', scope.guard(() =>
+  addItem(MAWE_I18N.t('ui.send.to.external.ai'), scope.guard(() =>
     openAgentTask(speakerTargets.map(i => ({ track_id: overlay.id, segment_id: overlay.segments[i].id })))));
   MaweContextMenus.addWrapCharsSubmenu({ kind: 'overlay', segment });
   addSep();
@@ -996,8 +996,8 @@ export function showOverlayContextMenu(x, y, index) {
     swatch.type = 'button';
     const identity = MaweBoot.DATA.speakers?.find(s => s.id === MaweBoot.DATA.speaker_shortcuts?.[String(colorIndex + 1)]);
     const speakerMode = MaweBoot.DATA.annotation_mode === 'speaker';
-    const name = identity ? MaweCueElements.speakerName(identity) : MaweCueElements.speakerUi('空槽', 'Empty slot');
-    swatch.title = speakerMode ? `${name}${identity ? `（${identity.id}）` : ''}${colorShortcutHint(colorIndex + 1)}` : `${MAWE_I18N.translateText(c.label)}${colorShortcutHint(colorIndex + 1)}`;
+    const name = identity ? MaweCueElements.speakerName(identity) : MAWE_I18N.t('ui.empty.slot');
+    swatch.title = speakerMode ? `${name}${identity ? `（${identity.id}）` : ''}${colorShortcutHint(colorIndex + 1)}` : `${MaweColors.colorLabel(c.name)}${colorShortcutHint(colorIndex + 1)}`;
     swatch.style.cssText = `padding:0;width:22px;height:22px;border-radius:50%;background:${speakerMode && identity ? identity.color : c.value};border:1px solid rgba(255,255,255,.25);cursor:pointer;display:inline-block;box-sizing:border-box;flex:0 0 auto;`;
     swatch.setAttribute('aria-label', swatch.title);
     swatch.addEventListener('mouseenter', () => swatch.style.transform = 'scale(1.15)');

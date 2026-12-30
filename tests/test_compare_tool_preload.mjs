@@ -214,6 +214,8 @@ test('timestamp compare groups splits, merges and one-sided cues without shiftin
     assert.equal(await rows.nth(1).locator('.cell-missing').count(), 1);
     assert.equal(await rows.nth(2).locator('.cell-missing').count(), 1);
     await rows.nth(3).getByText('2 对 1', { exact: true }).waitFor({ state: 'attached' });
+    // Rows use content-visibility: auto. Render the last row before reading visible text.
+    await rows.nth(4).scrollIntoViewIfNeeded();
     assert.match(await rows.nth(4).locator('.delta-line').innerText(), /起 \+0 ms · 止 \+0 ms/);
     await rows.nth(0).locator('.row-grid').press('Enter');
     assert.equal(await rows.nth(0).locator('.item-row').count(), 1);

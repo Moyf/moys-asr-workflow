@@ -160,9 +160,8 @@ export function bindSelectedSubtitlePair({ successMessage = null } = {}) {
     MaweMultiSubtitleCore.markMainSegmentsDirty([main]);
     if (!sync) MaweMultiSubtitleCore.markMultiSubtitleDirty();
     const notice = confirmation ? {
-      text: (MAWE_I18N.language === 'en'
-        ? (sync ? 'Bound and aligned: ' : 'Bound: ')
-        : (sync ? '已绑定并同步时长，' : '已绑定，')) + confirmation.detail,
+      text: sync ? MAWE_I18N.t('editor.align.synced', confirmation.detail)
+        : MAWE_I18N.t('editor.align.bound', confirmation.detail),
       type: 'warning', undo: true,
     } : null;
     command.commit({ cueList: true, waveform: 'overlay', ...(sync ? { preview: 'update' } : {}) }, notice);
@@ -228,8 +227,7 @@ function alignmentScope(track, indices) {
 
 /** @returns {false} */
 function staleAlignment() {
-  MaweHint.flashHint(MAWE_I18N.language === 'en'
-    ? 'Project or selection changed. Align again.' : '工程或选区已变更，请重新对齐', 'warning');
+  MaweHint.flashHint(MAWE_I18N.t('editor.align.stale'), 'warning');
   return false;
 }
 
@@ -255,15 +253,12 @@ function confirmAlignmentImpact(track, indices, targets, binding = null) {
   const { trim, remove, unbind, replace } =
     MaweMultiSubtitleCore.previewExtensionAlignment(track, targets, binding);
   if (!trim && !remove && !replace) return null;
-  const english = MAWE_I18N.language === 'en';
   const details = [];
-  if (trim) details.push(english ? 'Trim: ' + trim : '裁短 ' + trim + ' 条副字幕');
-  if (remove) details.push(english ? 'Delete: ' + remove : '删除 ' + remove + ' 条副字幕');
-  if (replace) {
-    details.push(english ? 'Replace existing bindings: ' + replace : '替换已有绑定 ' + replace + ' 组');
-  }
-  if (unbind) details.push(english ? 'Unlink: ' + unbind : (replace ? '因删除解除 ' : '解除 ') + unbind + ' 组绑定');
-  const detail = details.join(english ? ' · ' : '，');
+  if (trim) details.push(MAWE_I18N.t('editor.align.trim', trim));
+  if (remove) details.push(MAWE_I18N.t('editor.align.delete', remove));
+  if (replace) details.push(MAWE_I18N.t('editor.align.replace', replace));
+  if (unbind) details.push(replace ? MAWE_I18N.t('editor.align.detachDeleted', unbind) : MAWE_I18N.t('editor.align.detach', unbind));
+  const detail = details.join(MAWE_I18N.t('editor.align.join'));
   const checkScope = alignmentScope(track, indices);
   const before = MaweState.segmentsFingerprint();
   const view = JSON.stringify(MaweHistory.snapshotEditorSelection());
@@ -271,17 +266,8 @@ function confirmAlignmentImpact(track, indices, targets, binding = null) {
   const current = () => checkScope() && before === MaweState.segmentsFingerprint()
     && view === JSON.stringify(MaweHistory.snapshotEditorSelection())
     && limit === MaweCoreState.waveformEditor?.cueEditLimitMs();
-  let warning;
-  if (binding) {
-    warning = english
-      ? (trim || remove ? 'Auto-alignment will affect overlapping subtitles.'
-                        : 'This will change existing subtitle pairs.')
-      : (trim || remove ? '绑定时将自动同步时长，还会影响未选中的副字幕。' : '绑定将改变原有的配对关系。');
-    warning += '\n' + detail + (english ? '\nContinue binding?' : '。\n继续绑定？');
-  } else {
-    warning = english ? 'Some overlapping subtitles may be outside your selection.\n' + detail + '\nContinue?'
-                      : '对齐还会影响时间冲突的副字幕，可能包含未选中的条目。\n' + detail + '。\n继续对齐？';
-  }
+  const warning = !binding ? MAWE_I18N.t('editor.align.confirm', detail)
+    : trim || remove ? MAWE_I18N.t('editor.align.bindingOverlap', detail) : MAWE_I18N.t('editor.align.binding', detail);
   if (!window.confirm(warning)) return false;
   if (!current()) return staleAlignment();
   return { current, detail };
@@ -343,26 +329,17 @@ export function alignExtensionToMainTimeRanges(
     if (confirmed && !confirmed.current()) return staleAlignment();
     const resolved = applyAlignment(track, targets, pushHistory);
     const view = { cueList: true, preview: 'update' };
-    const details = [];
-    if (resolved.squeezedCount) details.push(`挤压 ${resolved.squeezedCount} 条副字幕`);
-    if (resolved.removedCount) details.push(`删除 ${resolved.removedCount} 条副字幕`);
     if (showHint) {
-      const prefix = batch || targets.length > 1
-        ? `已批量对齐 ${targets.length} 条副字幕`
-        : '已将副字幕对齐到主字幕时间范围';
-      const suffix = details.length
-        ? `，${details.join('，')}${resolved.unboundCount ? '并解除绑定' : ''}`
-        : skippedUnbound ? `，跳过 ${skippedUnbound} 条未绑定副字幕` : '';
-      let text = prefix + suffix;
-      if (MAWE_I18N.language === 'en') {
-        const message = ['Aligned: ' + targets.length];
-        if (resolved.squeezedCount) message.push('Trimmed: ' + resolved.squeezedCount);
-        if (resolved.removedCount) message.push('Deleted: ' + resolved.removedCount);
-        if (resolved.unboundCount) message.push('Unlinked: ' + resolved.unboundCount);
-        if (!details.length && skippedUnbound) message.push('Skipped unbound: ' + skippedUnbound);
-        text = message.join(' · ');
-      }
-      command.commit(view, { text, type: details.length ? 'warning' : 'success', undo: Boolean(confirmed) });
+      const affected = resolved.squeezedCount || resolved.removedCount;
+      const parts = [batch || targets.length > 1
+        ? MAWE_I18N.t('editor.align.batch', targets.length)
+        : MAWE_I18N.t('editor.align.single')];
+      if (resolved.squeezedCount) parts.push(MAWE_I18N.t('editor.align.trimmed', resolved.squeezedCount));
+      if (resolved.removedCount) parts.push(MAWE_I18N.t('editor.align.deleted', resolved.removedCount));
+      if (resolved.unboundCount) parts.push(MAWE_I18N.t('editor.align.unlinked', resolved.unboundCount));
+      if (!affected && skippedUnbound) parts.push(MAWE_I18N.t('editor.align.skipped', skippedUnbound));
+      const text = parts.join(MAWE_I18N.t('editor.align.join'));
+      command.commit(view, { text, type: affected ? 'warning' : 'success', undo: Boolean(confirmed) });
     } else command.commit(view);
     return true;
   };

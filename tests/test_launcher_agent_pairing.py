@@ -110,8 +110,13 @@ class LauncherAgentPairingTests(unittest.TestCase):
             view.create_window.side_effect = OSError()
             self.assertEqual(self.api.open_url(payload), {'ok': False, 'code': 'editor_window_failed'})
             view.create_window.side_effect = None
+            self.assertTrue(self.api.open_url({**payload, 'url': 'http://127.0.0.1:8251/', 'uiLocale': 'zh'})['ok'])
+            self.assertEqual(view.create_window.call_args.kwargs['localization']['global.quitConfirmation'],
+                             '关闭编辑器？未保存的更改可能会丢失。')
             self.assertTrue(self.api.open_url(payload)['ok'])
             self.assertEqual(view.create_window.call_args.args[0], '墨嗷字幕編輯器')
+            self.assertEqual(view.create_window.call_args.kwargs['localization']['global.quitConfirmation'],
+                             '關閉編輯器？尚未儲存的變更可能會遺失。')
             self.assertNotIn('js_api', view.create_window.call_args.kwargs)
             self.assertTrue(self.api.open_url({**payload, 'uiLocale': 'en'})['ok'])
             view.create_window.return_value.show.assert_called_once()

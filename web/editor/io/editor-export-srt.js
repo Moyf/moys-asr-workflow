@@ -573,8 +573,7 @@ export function initMaweExportSrt() {
     const hasSecondary = MaweMultiSubtitleCore.getActiveExtensionTrack()?.segments
       ?.some((segment) => segment && segment.disabled !== true && String(segment.text || '').trim());
     const mainItem = document.getElementById('download-full-srt');
-    if (mainItem) mainItem.textContent = MAWE_I18N?.translateText?.(bilingual ? '主字幕 SRT' : 'SRT')
-      || (bilingual ? '主字幕 SRT' : 'SRT');
+    if (mainItem) mainItem.textContent = bilingual ? MAWE_I18N.t('ui.main.subtitles.srt') : 'SRT';
     const hasColors = hasSubtitleColors();
     if (MaweDom.downloadColorSrtItem) MaweDom.downloadColorSrtItem.hidden = !hasColors;
     if (MaweDom.subtitleExportSeparator) MaweDom.subtitleExportSeparator.hidden = !(hasColors || bilingual);

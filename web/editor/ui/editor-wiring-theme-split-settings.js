@@ -112,10 +112,9 @@ splitTrimSymbolsReset?.addEventListener('click', () => {
   let edited = false;
 
   function showStatus(message = '') {
-    const scope = MaweProcessing.projectOverride('join') ? '此工程使用自己的拼合默认' : '此工程继承用户默认';
-    const storage = MaweProcessing.portable ? '拼合默认仅存于当前浏览器' : '';
-    const translate = MAWE_I18N?.translateText ?? ((value) => value);
-    status.textContent = [scope, storage, message].filter(Boolean).map((part) => translate(part)).join(' · ');
+    const scope = MaweProcessing.projectOverride('join') ? MAWE_I18N.t('ui.this.project.uses.its.own.join.default') : MAWE_I18N.t('ui.this.project.inherits.the.user.default');
+    const storage = MaweProcessing.portable ? MAWE_I18N.t('ui.join.defaults.are.stored.in.this.browser.only') : '';
+    status.textContent = [scope, storage, message].filter(Boolean).join(' · ');
     inherit.disabled = reading || writing || !MaweProcessing.projectOverride('join');
     saveUser.disabled = reading || writing;
     saveProject.disabled = reading;
@@ -127,12 +126,12 @@ splitTrimSymbolsReset?.addEventListener('click', () => {
     edited = false;
     reading = true;
     MaweSegmentOps.syncAutoMergePanelInputs();
-    showStatus('正在读取用户配置…');
+    showStatus(MAWE_I18N.t('ui.loading.user.settings'));
     const ok = await MaweProcessing.refresh();
     if (current !== session) return;
     reading = false;
     if (!edited) MaweSegmentOps.syncAutoMergePanelInputs();
-    showStatus(ok ? '' : '无法读取用户配置');
+    showStatus(ok ? '' : MAWE_I18N.t('ui.could.not.load.user.settings'));
   }
 
   MaweDom.autoMergeCloseButton?.addEventListener('click', () => MaweFloatingPanel.autoMergeFloatingPanel.close());
@@ -153,8 +152,8 @@ splitTrimSymbolsReset?.addEventListener('click', () => {
       showStatus();
       return;
     }
-    showStatus(outcome === 'saved' ? '用户配置已保存'
-      : outcome === 'conflict' ? '另一窗口已更新配置，草稿已保留。请核对预设后重试。' : '无法保存用户配置');
+    showStatus(outcome === 'saved' ? MAWE_I18N.t('ui.user.settings.saved')
+      : outcome === 'conflict' ? MAWE_I18N.t('ui.another.window.updated.the.settings.your.draft.is.intact') : MAWE_I18N.t('ui.could.not.save.user.settings'));
   });
   saveProject.addEventListener('click', () => {
     MaweProcessing.setProjectOverride('join', MaweSegmentOps.readAutoMergePanelInputs());

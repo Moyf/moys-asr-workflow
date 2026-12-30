@@ -165,7 +165,6 @@ function planPairMerge(main, track, bindings, pairs) {
   };
 }
 
-const local = (zh, en) => MAWE_I18N.language === 'en' ? en : zh;
 
 function selectionKey() {
   return JSON.stringify(MaweState.selection.snapshot());
@@ -182,7 +181,7 @@ export function appendSubtitleRoleActions(mainIndices, secondaryIndices, track, 
   const current = () => project === MaweBoot.DATA && main === AsrEditorUtils.getMainTrack(project).segments
     && MaweMultiSubtitleCore.multiSubtitleVisible() && track === MaweMultiSubtitleCore.getActiveExtensionTrack()
     && secondary === track.segments && epoch === MaweState.getProjectDirtyEpoch() && selected === selectionKey();
-  const stale = () => MaweHint.flashHint(local('字幕或选区已变化，请重新选择', 'Subtitles or selection changed. Select again.'), 'warning');
+  const stale = () => MaweHint.flashHint(MAWE_I18N.t('editor.tracks.stale'), 'warning');
 
   function addAction(label, kind, cues = null) {
     const button = document.createElement('button');
@@ -200,31 +199,24 @@ export function appendSubtitleRoleActions(mainIndices, secondaryIndices, track, 
       const plan = kind === 'merge'
         ? planPairMerge(main, track, project.bindings, pairs)
         : planRoles(main, track, project.bindings, pairs, kind, cues);
-      if (!plan) return MaweHint.flashHint(local('换轨后字幕会重叠，请先调整时间范围',
-        'The move would overlap other cues. Adjust timing first.'), 'warning');
+      if (!plan) return MaweHint.flashHint(MAWE_I18N.t('editor.tracks.overlap'), 'warning');
       if (plan.reason === 'speaker') return MaweHint.flashHint(MAWE_I18N.t('ui.subtitles.with.different.speakers.cannot.be.merged.assign.them'), 'warning');
       if (plan.reason) return MaweHint.flashHint(plan.reason === 'visibility'
-        ? local('主副字幕的启用状态不同，请先统一后再合并', 'Turn both cues on or both off before merging.')
-        : local('合并会改变行内特效或整句动效，请先调整样式标记', 'Merging would change inline effects or cue animation. Adjust the style markers first.'), 'warning');
+        ? MAWE_I18N.t('editor.tracks.enabled')
+        : MAWE_I18N.t('editor.tracks.styles'), 'warning');
       if (kind === 'merge') {
         const n = plan.lostWordTiming;
-        const timing = n ? local('有 ' + n + ' 对无法保留原逐字时间，合并时会清除。', ' Word timing cannot be retained in ' + n + ' pair(s) and will be cleared.') : '';
-        if (!window.confirm(local(
-          '将 ' + pairs.length + ' 对主副字幕合为主字幕，副字幕文字另起一行。保留主字幕的时间和样式；对应副字幕会移除，其独立时间和样式不再保留。',
-          'Merge ' + pairs.length + ' linked pair(s)? Secondary text goes on a new line. Primary timing and style stay. The separate secondary cues and their timing and style are removed.'
-        ) + timing)) return;
+        const timing = n ? MAWE_I18N.t('editor.tracks.timing', n) : '';
+        if (!window.confirm(MAWE_I18N.t('editor.tracks.mergeConfirm', pairs.length) + timing)) return;
       }
       const n = plan.overwritten;
       if (kind === 'promote' || kind === 'demote') {
         const warning = [];
         const isMain = kind === 'promote';
-        if (n) warning.push(local(
-          '将整条覆盖 ' + n + ' 条重叠的' + (isMain ? '主字幕' : '副字幕') + '（包括仅部分重叠的字幕）。',
-          'This will replace ' + n + ' entire ' + (isMain ? 'primary' : 'secondary') + ' cue(s), even for partial overlaps.'
-        ));
-        if (plan.detached) warning.push(local('将解除 ' + plan.detached + ' 对主副字幕绑定。', 'This will remove ' + plan.detached + ' subtitle link(s).'));
+        if (n) warning.push(MAWE_I18N.t('editor.tracks.overwrite', n, isMain ? MAWE_I18N.t('editor.tracks.primary') : MAWE_I18N.t('editor.tracks.secondary')));
+        if (plan.detached) warning.push(MAWE_I18N.t('editor.tracks.unlink', plan.detached));
         if ((n || plan.detached)
-            && !window.confirm(warning.join(MAWE_I18N.language === 'en' ? ' ' : '') + local('确定继续？', ' Continue?'))) return;
+            && !window.confirm(warning.join('\n') + MAWE_I18N.t('editor.tracks.continue'))) return;
       }
       if (!unchanged()) return stale();
       MaweCommands.run(label, (command) => {
@@ -244,12 +236,12 @@ export function appendSubtitleRoleActions(mainIndices, secondaryIndices, track, 
         MaweCuePanelState.currentCuePanelTrackId = null;
         MawePlaybackLoop.lastActive = -1;
         const text = kind === 'promote'
-          ? local('已将 ' + cues.length + ' 条副字幕转为主字幕', 'Promoted secondary cues: ' + cues.length)
+          ? MAWE_I18N.t('editor.tracks.promoted', cues.length)
           : kind === 'demote'
-            ? local('已将 ' + cues.length + ' 条主字幕转为副字幕', 'Moved primary cues to secondary: ' + cues.length)
+            ? MAWE_I18N.t('editor.tracks.demoted', cues.length)
             : kind === 'merge'
-            ? local('已合并 ' + pairs.length + ' 对主副字幕', 'Merged linked pairs: ' + pairs.length)
-            : local('已互换 ' + pairs.length + ' 对主副字幕', 'Swapped linked pairs: ' + pairs.length);
+            ? MAWE_I18N.t('editor.tracks.merged', pairs.length)
+            : MAWE_I18N.t('editor.tracks.swapped', pairs.length);
         command.commit({ cueList: true, waveform: 'full', preview: 'update' }, { text, undo: true });
       }, { captureView: true });
     });
@@ -261,12 +253,12 @@ export function appendSubtitleRoleActions(mainIndices, secondaryIndices, track, 
   if (!cues.length && !pairs.length) return;
   addSep();
   if (cues.length) {
-    if (promoting) addAction(local('转为主字幕', 'Convert to primary subtitle'), 'promote', cues);
-    else addAction(local('转为副字幕', 'Convert to secondary subtitle'), 'demote', cues);
+    if (promoting) addAction(MAWE_I18N.t('editor.tracks.promote'), 'promote', cues);
+    else addAction(MAWE_I18N.t('editor.tracks.demote'), 'demote', cues);
   }
   if (pairs.length) {
-    addAction(local('交换主副字幕', 'Swap primary and secondary subtitles'), 'swap');
-    addAction(local('合并主副字幕', 'Merge primary and secondary subtitles'), 'merge');
+    addAction(MAWE_I18N.t('editor.tracks.swap'), 'swap');
+    addAction(MAWE_I18N.t('editor.tracks.merge'), 'merge');
   }
   addSep();
 }

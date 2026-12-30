@@ -4,7 +4,7 @@ import { MaweState } from '../state/editor-state.js';
 import { MaweHint } from '../ui/editor-hint.js';
 import { MaweDom } from '../ui/editor-dom.js';
 import { MaweAssCuePosition } from '../styles/editor-wiring-ass-cue-position.js';
-import { MAWE_I18N } from '../../shared/editor-i18n.js';
+import { MAWE_I18N, editorMessage } from '../../shared/editor-i18n.js';
 import { captureCue, readCurrentCue, inspectOperation, applyOperation } from './editor-ai-operations.js';
 import { showAiReview, closeAiReview } from './editor-ai-review.js';
 import { planEditorBatch } from './editor-ai-task.js';
@@ -39,9 +39,9 @@ export function isAiGestureBusy(state, assDragging) {
 
 /** @param {{applied: number, skipped: number}} counts @param {string} language */
 export function formatAiBatchNotice({ applied, skipped }, language) {
-  return language === 'en'
-    ? `Applied ${applied}, skipped ${skipped}.${skipped ? ' See AI activity for details.' : ''}${applied ? ' Press Ctrl/Cmd+Z to undo the entire batch.' : ''}`
-    : `已应用 ${applied} 条，跳过 ${skipped} 条。${skipped ? '请查看 AI 操作记录。' : ''}${applied ? '可按 Ctrl/Cmd+Z 撤销整批。' : ''}`;
+  return editorMessage(language, 'editor.ai.batch.summary', applied, skipped)
+    + (skipped ? editorMessage(language, 'editor.ai.batch.activity') : '')
+    + (applied ? editorMessage(language, 'editor.ai.batch.undo') : '');
 }
 
 /** @typedef {{track_id: string, segment_id: string}} AiCueRef */

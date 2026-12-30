@@ -20,7 +20,6 @@ export function initPreviewAudio() {
   const label = document.getElementById('media-preview-audio-label');
   const status = document.getElementById('media-preview-audio-status');
   if (!menu || !control || !label || !status) return;
-  const tr = (value) => MAWE_I18N?.translateText?.(value) || value;
   let binding = null;
   let importOwner = null;
 
@@ -318,7 +317,7 @@ export function initPreviewAudio() {
     } catch (error) {
       if (current()) {
         const fallback = MAWE_I18N.t('ui.could.not.switch.preview.audio.kept.the.current.track');
-        MaweHint.flashHint(error.detail ? `${fallback} · ${tr(error.detail)}` : fallback, 'warning');
+        MaweHint.flashHint(error.detail ? `${fallback} · ${MAWE_I18N.feedback(error.detail)}` : fallback, 'warning');
       }
     } finally {
       clearTimeout(timeout);

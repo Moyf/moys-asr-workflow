@@ -21,8 +21,6 @@ export function initMaweAiPreview() {
   const dialogElement = () => /** @type {HTMLDialogElement | null} */ (element('dialog'));
   const button = (id) => /** @type {HTMLButtonElement | null} */ (element(id));
   const selectAllInput = () => /** @type {HTMLInputElement | null} */ (element('select-all'));
-  const text = (zh, en) => MAWE_I18N?.language === 'en' ? en : (MAWE_I18N?.translateText?.(zh) ?? zh);
-  const translate = (value) => MAWE_I18N?.translateText?.(String(value)) || String(value);
   const snapshot = (rows) => rows.map((row) => ({ ...row }));
 
   function normalizeRows(rows) {
@@ -54,7 +52,7 @@ export function initMaweAiPreview() {
     entry.hidden = !hasPending();
     if (!pending) return;
     const count = pending.rows.length;
-    element('ready').textContent = text(`${count} 条 AI 处理待查看`, `${count} AI result${count === 1 ? '' : 's'} to review`);
+    element('ready').textContent = count === 1 ? MAWE_I18N.t('editor.ai.preview.one') : MAWE_I18N.t('ui.ai.results.ready', count);
   }
 
   function setStatus(message) { element('status').textContent = message || ''; }
@@ -67,7 +65,7 @@ export function initMaweAiPreview() {
 
   function rowTitle(row, fallbackIndex) {
     const number = Number.isInteger(row.index) ? row.index + 1 : fallbackIndex + 1;
-    const title = text(`第 ${number} 条`, `Cue ${number}`);
+    const title = MAWE_I18N.t('ui.cue.0', number);
     if (!Number.isFinite(row.start) || !Number.isFinite(row.end)) return title;
     const format = (ms) => MaweCueElements?.fmtSrtTime?.(ms) || `${Math.round(ms)} ms`;
     return `${title} · ${format(row.start)} → ${format(row.end)}`;
@@ -103,15 +101,12 @@ export function initMaweAiPreview() {
     button('apply').disabled = pending.busy || !count;
     button('discard').disabled = pending.busy;
     element('apply').textContent = pending.busy
-      ? text('正在应用…', 'Applying…')
-      : text(`应用勾选 ${count} 条`, `Apply ${count} selected`);
-    element('summary').textContent = text(
-      `${count} / ${pending.rows.length} 条已勾选${conflicts ? ` · ${conflicts} 条不可应用` : ''}`,
-      `${count} / ${pending.rows.length} selected${conflicts ? ` · ${conflicts} unavailable` : ''}`,
-    );
+      ? MAWE_I18N.t('ui.applying')
+      : MAWE_I18N.t('ui.apply.0.selected', count);
+    element('summary').textContent = MAWE_I18N.t('editor.ai.preview.selection', count, pending.rows.length) + (conflicts ? ' · ' + MAWE_I18N.t('editor.ai.preview.conflicts', conflicts) : '');
     const filter = element('filter');
     filter.hidden = !pending.multiple;
-    filter.textContent = pending.changedOnly ? text('查看全部', 'View all') : text('只看有变化', 'Changes only');
+    filter.textContent = pending.changedOnly ? MAWE_I18N.t('ui.view.all') : MAWE_I18N.t('ui.changes.only');
     filter.setAttribute('aria-pressed', String(pending.changedOnly));
   }
 
@@ -139,12 +134,8 @@ export function initMaweAiPreview() {
   }
 
   function formatHint(row) {
-    if (row.formatPreset === 'ai-bold') return text(
-      '只能新增成对的 **，保留原文和已有加粗位置。',
-      'Add paired ** only. Keep the original text and existing emphasis in place.');
-    if (row.formatPreset === 'ai-emoji') return text(
-      '仅在原文前添加一个 Emoji 和一个空格。',
-      'Prefix the unchanged text with one emoji and one space.');
+    if (row.formatPreset === 'ai-bold') return MAWE_I18N.t('ui.ai.review.bold');
+    if (row.formatPreset === 'ai-emoji') return MAWE_I18N.t('ui.ai.review.emoji');
     return '';
   }
 
@@ -169,7 +160,7 @@ export function initMaweAiPreview() {
     } catch (error) {
       row.conflict = true;
       row.checked = row.restoreChecked = false;
-      row.reason = text(`无法检查建议：${error.message || error}`, `Could not check suggestions: ${error.message || error}`);
+      row.reason = MAWE_I18N.t('ui.could.not.check.suggestions.0', error.message || error);
     }
   }
 
@@ -232,7 +223,7 @@ export function initMaweAiPreview() {
       renderManuscript(container, current.rows.filter(visible), current.view, {
         busy: current.busy, hint: formatHint,
         available: row => !row.conflict,
-        reason: row => [reviewTools.risk(row), translate(row.reason || (row.conflict ? text('不可应用', 'Unavailable') : ''))].filter(Boolean).join(' · '),
+        reason: row => [reviewTools.risk(row), row.reason ? MAWE_I18N.feedback(row.reason) : (row.conflict ? MAWE_I18N.t('ui.unavailable') : '')].filter(Boolean).join(' · '),
         edit(row, value) { editDraft(row, value); syncSelection(); },
         select(row, checked) { row.checked = checked; syncSelection(); },
       });
@@ -263,7 +254,7 @@ export function initMaweAiPreview() {
       const copy = document.createElement('button');
       copy.type = 'button';
       copy.className = 'ai-preview-copy';
-      copy.textContent = text('复制建议', 'Copy suggestion');
+      copy.textContent = MAWE_I18N.t('ui.copy.suggestion');
       const snippet = contentNode('span', '', 'ai-preview-row-snippet');
       const rowState = document.createElement('span');
       rowState.className = 'ai-preview-row-state';
@@ -279,20 +270,20 @@ export function initMaweAiPreview() {
       card.appendChild(body);
 
       if (row.translation || (row.source && row.source !== row.before)) {
-        appendField(body, text('原文参考', 'Source reference'), row.source);
+        appendField(body, MAWE_I18N.t('ui.source.reference'), row.source);
       }
       // Character changes aid correction review. Translation is shown as two
       // complete texts, because cross-language character diffs obscure meaning.
       const diff = !row.translation && row.before.length + row.after.length <= 4000
         ? AsrEditorUtils?.buildAiTextDiff?.(row.before, row.after) : null;
       const beforeLine = document.createElement('div');
-      appendField(beforeLine, row.translation ? text('已有译文', 'Existing translation') : text('原文', 'Original'), row.before, diff?.before);
+      appendField(beforeLine, row.translation ? MAWE_I18N.t('ui.existing.translation') : MAWE_I18N.t('ui.original'), row.before, diff?.before);
       body.appendChild(beforeLine);
 
       const candidateLabel = document.createElement('label');
       candidateLabel.className = 'ai-preview-field-label';
       const editable = row.translation || row.editable === true;
-      candidateLabel.textContent = editable ? text('建议（可编辑）', 'Suggestion (editable)') : text('建议', 'Suggestion');
+      candidateLabel.textContent = editable ? MAWE_I18N.t('ui.suggestion.editable') : MAWE_I18N.t('ui.suggestion');
       const hint = formatHint(row);
       if (hint) candidateLabel.textContent += ' · ' + hint;
       const editor = document.createElement('textarea');
@@ -305,8 +296,8 @@ export function initMaweAiPreview() {
       editor.setAttribute('data-ai-preview-content', '');
       candidateLabel.htmlFor = editor.id;
       editor.setAttribute('aria-label', editable
-        ? text(`第 ${index + 1} 条建议（可编辑）`, `Cue ${index + 1} suggestion (editable)`)
-        : text(`第 ${index + 1} 条建议`, `Cue ${index + 1} suggestion`));
+        ? MAWE_I18N.t('ui.cue.0.suggestion.editable', index + 1)
+        : MAWE_I18N.t('ui.cue.0.suggestion', index + 1));
       const feedback = document.createElement('div');
       const syncRowFeedback = () => {
         risk.textContent = reviewTools.risk(row);
@@ -315,12 +306,12 @@ export function initMaweAiPreview() {
         check.checked = row.checked;
         check.disabled = Boolean(row.conflict || pending?.busy);
         snippet.textContent = row.before && row.before !== row.after ? `${row.before} → ${row.after}` : row.after;
-        rowState.textContent = row.conflict ? translate(row.reason || text('不可应用', 'Unavailable')) : '';
+        rowState.textContent = row.conflict ? (row.reason ? MAWE_I18N.feedback(row.reason) : MAWE_I18N.t('ui.unavailable')) : '';
         feedback.replaceChildren();
-        if (row.reason) feedback.appendChild(contentNode('p', translate(row.reason), 'ai-preview-reason'));
+        if (row.reason) feedback.appendChild(contentNode('p', MAWE_I18N.feedback(row.reason), 'ai-preview-reason'));
         if (row.conflict) {
-          const warning = text('此建议无法应用，仍可复制。', 'This suggestion cannot be applied. You can still copy it.');
-          feedback.appendChild(contentNode('p', typeof row.conflict === 'string' ? `${warning} ${translate(row.conflict)}` : warning, 'ai-preview-conflict'));
+          const warning = MAWE_I18N.t('ui.this.suggestion.cannot.be.applied.you.can.still.copy');
+          feedback.appendChild(contentNode('p', typeof row.conflict === 'string' ? `${warning} ${MAWE_I18N.feedback(row.conflict)}` : warning, 'ai-preview-conflict'));
         }
       };
       if (editable) editor.addEventListener('input', () => {
@@ -331,15 +322,15 @@ export function initMaweAiPreview() {
         const updated = row.before.length + row.after.length <= 4000
           ? AsrEditorUtils?.buildAiTextDiff?.(row.before, row.after) : null;
         beforeLine.replaceChildren();
-        appendField(beforeLine, text('原文', 'Original'), row.before, updated?.before);
+        appendField(beforeLine, MAWE_I18N.t('ui.original'), row.before, updated?.before);
       });
       body.append(candidateLabel, editor);
-      if (row.structure) appendField(body, text('结构变更预览', 'Structure after applying'), row.structure);
+      if (row.structure) appendField(body, MAWE_I18N.t('editor.ai.preview.structure'), row.structure);
       body.append(feedback);
       copy.addEventListener('click', async () => {
         try {
           await navigator.clipboard.writeText(row.after);
-          setStatus(text('已复制建议', 'Suggestion copied'));
+          setStatus(MAWE_I18N.t('ui.suggestion.copied'));
         } catch {
           if (card instanceof HTMLDetailsElement) {
             current.expanded.add(row.id);
@@ -347,7 +338,7 @@ export function initMaweAiPreview() {
           }
           editor.focus();
           editor.select();
-          setStatus(text('请选择并复制建议文本', 'Select and copy the suggestion text'));
+          setStatus(MAWE_I18N.t('ui.select.and.copy.the.suggestion.text'));
         }
       });
       syncRowFeedback();
@@ -356,7 +347,7 @@ export function initMaweAiPreview() {
     if (!container.childElementCount) {
       const empty = document.createElement('p');
       empty.className = 'ai-preview-empty';
-      empty.textContent = text('没有文字变化。点击“查看全部”检查所有建议。', 'No text changes. Choose View all to review every suggestion.');
+      empty.textContent = MAWE_I18N.t('ui.no.text.changes.choose.view.all.to.review.every');
       container.appendChild(empty);
     }
     syncSelection();
@@ -432,18 +423,18 @@ export function initMaweAiPreview() {
         element('rows').scrollTop = 0;
       }));
     }
-    element('title').textContent = text(`${translate(pending.label)} · 检查建议`, `${translate(pending.label)} · Review suggestions`);
-    element('close').textContent = text('稍后查看', 'Review later');
-    element('hint').textContent = text('检查并编辑建议，再应用勾选的字幕。关闭窗口会保留建议。', 'Review and edit suggestions, then apply the selected cues. Closing this window keeps the suggestions.');
+    element('title').textContent = MAWE_I18N.t('ui.0.review.suggestions', pending.label);
+    element('close').textContent = MAWE_I18N.t('ui.review.later');
+    element('hint').textContent = MAWE_I18N.t('ui.review.and.edit.suggestions.then.apply.the.selected.cues');
     if (pending.view.local) element('hint').textContent = MAWE_I18N.t('ui.ai.waveform.help');
-    element('select-label').textContent = text('全选可应用的建议', 'Select all applicable suggestions');
-    element('discard').textContent = text('丢弃全部', 'Discard all');
+    element('select-label').textContent = MAWE_I18N.t('ui.select.all.applicable.suggestions');
+    element('discard').textContent = MAWE_I18N.t('ui.discard.all');
   }
 
   function open() {
     if (!hasPending()) return false;
     if (MaweSplitCore.pendingLinkedSplit || document.getElementById('multi-subtitle-split-modal')?.classList.contains('show')) {
-      MaweHint?.flashHint?.(text('请先关闭当前拆分窗口，再查看 AI 建议', 'Close the current split window before reviewing AI suggestions'), 'warning');
+      MaweHint?.flashHint?.(MAWE_I18N.t('ui.close.the.current.split.window.before.reviewing.ai.suggestions'), 'warning');
       return false;
     }
     try {
@@ -458,7 +449,7 @@ export function initMaweAiPreview() {
     } catch (error) {
       renderHeading();
       renderRows();
-      setStatus(text(`无法检查建议：${error.message || error}`, `Could not check suggestions: ${error.message || error}`));
+      setStatus(MAWE_I18N.t('ui.could.not.check.suggestions.0', error.message || error));
       button('apply').disabled = true;
       if (!dialogElement().open) dialogElement().showModal();
       return false;
@@ -493,7 +484,7 @@ export function initMaweAiPreview() {
         : await current.apply(snapshot(selected));
       if (pending !== current) return;
       if (processed === false) {
-        setStatus(text('请先完成面板编辑，重新核对后再试。', 'Finish editing in the panel, then review and try again.'));
+        setStatus(MAWE_I18N.t('ui.ai.waveform.finish'));
         return;
       }
       const selectedIds = new Set(selected.map((row) => row.id));
@@ -508,12 +499,12 @@ export function initMaweAiPreview() {
       current.view.riskOnly = false;
       refreshRows();
       setStatus(processedIds.size
-        ? text(`已应用 ${processedIds.size} 条，剩余建议已保留。`, `Applied ${processedIds.size} cues. Remaining suggestions are kept.`)
-        : text('没有应用建议。建议已保留。', 'No suggestions were applied. Suggestions are kept.'));
+        ? MAWE_I18N.t('ui.applied.0.cues.remaining.suggestions.are.kept', processedIds.size)
+        : MAWE_I18N.t('ui.no.suggestions.were.applied.suggestions.are.kept'));
     } catch (error) {
       if (pending === current) {
-        const reason = translate(error.message || error);
-        setStatus(text(`无法应用建议：${reason}`, `Could not apply suggestions: ${reason}`));
+        const reason = MAWE_I18N.feedback(error);
+        setStatus(MAWE_I18N.t('ui.could.not.apply.suggestions.0', reason));
       }
     } finally {
       if (pending === current) {
@@ -535,7 +526,7 @@ export function initMaweAiPreview() {
     for (const row of normalized) {
       if (row.screenRisk && !row.restored && reviewTools.risk(row)) row.checked = false;
     }
-    pending = { identity: Symbol('ai-preview'), label: String(label || text('AI 建议', 'AI suggestions')), rows: normalized, refresh, apply, draft, onDiscard, busy: false,
+    pending = { identity: Symbol('ai-preview'), label: String(label || MAWE_I18N.t('ui.ai.suggestions')), rows: normalized, refresh, apply, draft, onDiscard, busy: false,
       view: { manuscript: false, active: null },
       multiple: normalized.length > 1, changedOnly: true, expanded: new Set() };
     if (local) {

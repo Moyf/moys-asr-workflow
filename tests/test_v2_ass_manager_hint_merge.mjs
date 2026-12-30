@@ -1,3 +1,4 @@
+import { fixtureMessages } from './helpers/fixture-messages.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import test from 'node:test';
@@ -24,7 +25,7 @@ test('style snapshot hint inspects canonical secondary cues using the live style
   entry.library_id = 'style';
   const hint = { hidden: true };
   const updateButton = { hidden: true };
-  const context = { assStyleProjectHint: hint, assStyleProjectUpdateButton: updateButton, MAWE_I18N: { language: 'en' },
+  const context = { assStyleProjectHint: hint, assStyleProjectUpdateButton: updateButton, MAWE_I18N: fixtureMessages('en'),
     MaweBoot: { DATA: project }, getAssStyleLibrary: () => library, cueStyleUpdates };
   vm.createContext(context);
   vm.runInContext(`${source.slice(target.start, target.end)}\nupdateAssStyleProjectHint()`, context);

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import vm from 'node:vm';
+import { fixtureMessages } from './helpers/fixture-messages.mjs';
 import { invokedInitModuleSource, plainModuleSource } from './helpers/init-module-source.mjs';
 import { initEditorUtils, AsrEditorUtils } from '../web/shared/editor-utils.js';
 
@@ -22,7 +23,7 @@ test('stale popup mute button cannot act on another project with the same marker
   const context = {
     document: { createElement: () => new Element(), getElementById: () => null, addEventListener() {}, removeEventListener() {} },
     ResizeObserver: class { observe() {} disconnect() {} }, AsrEditorUtils,
-    MaweDom: {}, MaweFloatingPanel: null, MaweCoreState: {}, MAWE_I18N: null,
+    MaweDom: {}, MaweFloatingPanel: null, MaweCoreState: {}, MAWE_I18N: fixtureMessages('zh'),
     MaweMarkerEditing: { findMarker(id) { reads++; return marker.id === id ? marker : null; }, getMarkers: () => [marker] },
     MaweGapRemoveData: { getGapRemoveData: () => null },
     MaweGapRemoveUi: { toggleAiCleanupReviewMute(value) { toggles++; toggledMarker = value; return { changed: true, muted: true }; } },

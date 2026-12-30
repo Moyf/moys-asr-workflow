@@ -63,7 +63,8 @@ export async function runFcp7PngExport({ plan, ass, layers, imageFormat = 'png',
     while (state.state !== 'ready') {
       aborted();
       if (['failed', 'cancelled', 'cancelling'].includes(state.state)) throw new Error(state.error || '图片字幕导出已停止');
-      onProgress(state.progress == null ? '正在准备字幕图片…' : `正在生成字幕图片：${Math.round(state.progress * 100)}%`, state.progress);
+      onProgress(state.progress == null ? { messageId: 'ui.preparing.subtitle.images' }
+        : { messageId: 'feedback.rendering.subtitle.images.0', args: [Math.round(state.progress * 100)] }, state.progress);
       await new Promise(resolve => setTimeout(resolve, 300));
       aborted();
       const poll = await fetch(`${jobsUrl}/${jobId}`, { headers: { 'X-MAW-Request-Token': binding.requestToken } });
@@ -73,7 +74,7 @@ export async function runFcp7PngExport({ plan, ass, layers, imageFormat = 'png',
     aborted();
     const sourcePlan = { ...plan, media: { ...plan.media, type: state.manifest.sourceKind } };
     const xml = AsrEditorUtils.serializeFcp7PngXml(sourcePlan, state.manifest, { includeMedia });
-    onProgress('正在保存 XML 与图片素材…');
+    onProgress({ messageId: 'ui.saving.xml.and.image.assets' });
     const result = await post(`${jobsUrl}/${jobId}/publish`, { xml });
     published = true;
     return result;
@@ -81,7 +82,7 @@ export async function runFcp7PngExport({ plan, ass, layers, imageFormat = 'png',
     signal.removeEventListener('abort', cancelOnAbort);
     window.removeEventListener('pagehide', cancelOnAbort);
     if (!published) {
-      if (jobId) onProgress('正在停止并清理图片字幕任务…');
+      if (jobId) onProgress({ messageId: 'ui.stopping.and.cleaning.up.the.image.subtitle.task' });
       try {
         const deadline = Date.now() + 10000;
         let state = await cancel();

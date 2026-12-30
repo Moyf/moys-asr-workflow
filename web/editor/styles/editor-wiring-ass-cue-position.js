@@ -55,13 +55,12 @@ export function initWiringAssCuePositionModule() {
     }
     return null;
   }
-  const trackLabel = kind => kind === 'overlay' ? '叠加字幕' : kind === 'extension' ? '副字幕' : '主字幕';
+  const trackLabel = kind => kind === 'overlay' ? MAWE_I18N.t('editor.wave.overlay') : kind === 'extension' ? MAWE_I18N.t('editor.wave.secondary') : MAWE_I18N.t('editor.tracks.primary');
   const enabled = () => MaweSettings.EDITOR_SETTINGS.assMode === true;
   const roundPosition = value => Math.floor(Number(value) + 0.5);
   const roundScale = value => Number(Number(value).toFixed(2));
   const clampScale = value => Math.min(5, Math.max(0.1, value));
   const currentScale = segment => segment.assOverride?.scale || 1;
-  const translated = value => MAWE_I18N?.translateText?.(value) || value;
   function singleSelected(id) {
     const current = target();
     const selected = MaweState.selection.indices(current?.kind || 'main');
@@ -245,7 +244,7 @@ export function initWiringAssCuePositionModule() {
     if (current?.segment !== previous.segment || current.kind !== previous.kind
         || !previewCueVisible(previous.box, previous.segment, previous.kind)) return;
     MaweHint.flashContextHintOnce('ass-preview-select-drag',
-      '已选中这句。再拖一次可调整 ASS 位置。');
+      MAWE_I18N.t('ui.ass.drag.hint'));
   }
 
   function start(event, id, box) {
@@ -383,8 +382,8 @@ export function initWiringAssCuePositionModule() {
       input.setCustomValidity('');
     };
     const coordinate = axis => segment => segment.assOverride?.pos?.[axis] ?? null;
-    set(xInput, coordinate('x'), translated('自动'), roundPosition);
-    set(yInput, coordinate('y'), translated('自动'), roundPosition);
+    set(xInput, coordinate('x'), MAWE_I18N.t('editor.wave.auto'), roundPosition);
+    set(yInput, coordinate('y'), MAWE_I18N.t('editor.wave.auto'), roundPosition);
     set(scaleInput, segment => currentScale(segment).toFixed(2), '');
     /** @type {HTMLButtonElement} */ (document.getElementById('ass-cue-reset')).disabled = !segments.some(segment => segment.assOverride?.pos);
     /** @type {HTMLButtonElement} */ (document.getElementById('ass-cue-scale-reset')).disabled = !segments.some(segment => segment.assOverride?.scale);
@@ -394,7 +393,8 @@ export function initWiringAssCuePositionModule() {
     const { segments, batch } = assCueScope();
     const showScale = batch || current.kind === 'overlay' || Boolean(override?.scale);
     panel.hidden = !override?.pos && !showScale;
-    panel.setAttribute('aria-label', translated(`${trackLabel(current.kind)} ASS 定位`));
+    panel.setAttribute('aria-label', current.kind === 'overlay' ? MAWE_I18N.t('ui.ass.position.overlay')
+      : current.kind === 'extension' ? MAWE_I18N.t('ui.ass.position.secondary') : MAWE_I18N.t('ui.main.ass.cue.positioning'));
     positionControls.hidden = !batch && !override?.pos;
     scaleControls.hidden = !showScale;
     if (!panel.hidden) syncValues(segments);
@@ -423,7 +423,7 @@ export function initWiringAssCuePositionModule() {
         box = document.createElement('button'); box.type = 'button'; box.className = 'ass-cue-drag-target';
         box.dataset.cueId = String(id);
         box.dataset.trackKind = kind;
-        box.setAttribute('aria-label', translated(`选择${trackLabel(kind)}，选中后拖动 ASS 位置`));
+        box.setAttribute('aria-label', MAWE_I18N.t('editor.ass.select', trackLabel(kind)));
         box.addEventListener('pointerdown', event => start(event, id, box));
         box.addEventListener('pointermove', move);
         box.addEventListener('pointerup', event => { if (event.pointerId === drag?.pointerId) { move(event); finish(); } });
@@ -446,7 +446,11 @@ export function initWiringAssCuePositionModule() {
           handle.dataset.corner = corner;
           handle.dataset.cueId = String(id);
           handle.dataset.trackKind = kind;
-          handle.setAttribute('aria-label', translated(`调整${trackLabel(kind)}大小（${{ nw: '左上', ne: '右上', sw: '左下', se: '右下' }[corner]}角）`));
+          const cornerLabel = {
+            nw: MAWE_I18N.t('editor.ass.nw'), ne: MAWE_I18N.t('editor.ass.ne'),
+            sw: MAWE_I18N.t('editor.ass.sw'), se: MAWE_I18N.t('editor.ass.se'),
+          }[corner];
+          handle.setAttribute('aria-label', MAWE_I18N.t('editor.ass.resize', trackLabel(kind), cornerLabel));
           handle.addEventListener('pointerdown', event => startScale(event, id, handle));
           handle.addEventListener('pointermove', moveScale);
           handle.addEventListener('pointerup', event => { if (event.pointerId === scaleDrag?.pointerId) { moveScale(event); finishScaleDrag(); } });

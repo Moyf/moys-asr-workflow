@@ -187,6 +187,18 @@ def editor_window_title(lang: str) -> str:
     )
 
 
+def editor_window_localization(lang: str) -> dict[str, str]:
+    return {
+        "global.quitConfirmation": ui_message(
+            lang,
+            zh="关闭编辑器？未保存的更改可能会丢失。",
+            traditional="關閉編輯器？尚未儲存的變更可能會遺失。",
+            ja="エディターを閉じますか？保存していない変更が失われる可能性があります。",
+            en="Close the editor? Unsaved changes may be lost.",
+        ),
+    }
+
+
 def _bind_project_drop(view, server, allowed_pages, guarded):
     """Receive WebView2's native File objects, never a path supplied by page script."""
     def receive(_sender, args):
@@ -274,15 +286,7 @@ def run_editor_window(
             min_size=(760, 540),
             text_select=True,
             confirm_close=True,
-            localization={
-                "global.quitConfirmation": ui_message(
-                    lang,
-                    zh="关闭编辑器？未保存的更改可能会丢失。",
-                    traditional="關閉編輯器？尚未儲存的變更可能會遺失。",
-                    ja="エディターを閉じますか？保存していない変更が失われる可能性があります。",
-                    en="Close the editor? Unsaved changes may be lost.",
-                ),
-            },
+            localization=editor_window_localization(lang),
         )
     except Exception:
         restore_settings()
@@ -324,6 +328,8 @@ def run_editor_window(
     def editor_title_locale(locale):
         language = normalize_ui_preference(locale)
         if language in UI_LOCALES and editor_close_available():
+            # WinForms retains the dictionary created when the window opened.
+            window.localization.update(editor_window_localization(language))
             window.set_title(editor_window_title(language))
 
     frame = editor_frame(window)

@@ -4,7 +4,16 @@ import { MaweMediaPlayback } from '../media/editor-media-playback.js';
 import { changeCut, editPart, readSource } from './editor-ai-local-plan.js';
 import { clock, paintAiChanges, stopReviewAudio } from './editor-ai-manuscript.js';
 
-const tr = source => MAWE_I18N.translateText(source);
+function categoryLabel(kind) {
+  switch (kind) {
+    case '校对': return MAWE_I18N.t('ui.ai.lab.check');
+    case '断句': return MAWE_I18N.t('ui.ai.waveform.split');
+    case '关键词加粗': return MAWE_I18N.t('ui.ai.lab.bold');
+    case '标记': return MAWE_I18N.t('ui.marker');
+    case '口播清理': return MAWE_I18N.t('ui.ai.waveform.cleanup');
+    default: return kind;
+  }
+}
 const timestamp = ms => clock(ms) + '.' + String(ms % 1000).padStart(3, '0');
 function node(tag, cls = '', content = '') {
   const el = document.createElement(tag);
@@ -314,7 +323,7 @@ export function renderLocalReview(container, rows, view, { change, sync, busy, f
   const categories = new Set(rows.map(row => row.local?.category || '校对'));
   for (const kind of ['', ...categories]) {
     const count = rows.filter(r => !kind || r.local?.category === kind).length;
-    const btn = button('arl-link', (kind ? tr(kind) : MAWE_I18N.t('ui.all')) + ' ' + count, () => filter(kind));
+    const btn = button('arl-link', (kind ? categoryLabel(kind) : MAWE_I18N.t('ui.all')) + ' ' + count, () => filter(kind));
     btn.setAttribute('aria-pressed', String((view.category || '') === kind));
     bar.append(btn);
   }
@@ -357,7 +366,7 @@ export function renderLocalReview(container, rows, view, { change, sync, busy, f
     const head = button('arl-head', '', () => { if (!active) activate(row); });
     head.setAttribute('aria-expanded', String(active));
     const meta = node('span', 'arl-meta');
-    meta.append(node('b', '', '#' + (row.index + 1)), node('span', '', tr(work.category)), node('time', '', timestamp(row.start)));
+    meta.append(node('b', '', '#' + (row.index + 1)), node('span', '', categoryLabel(work.category)), node('time', '', timestamp(row.start)));
     const line = node('span', 'arl-line');
     preview(line, row, work.draft);
     const state = node('span', 'arl-status');
@@ -371,7 +380,7 @@ export function renderLocalReview(container, rows, view, { change, sync, busy, f
     head.append(meta, line, state);
     group.append(head);
     if (active) {
-      if (row.reason) group.append(node('div', 'arl-warning', tr(row.reason)));
+      if (row.reason) group.append(node('div', 'arl-warning', MAWE_I18N.feedback(row.reason)));
       if (!work.marker && (!row.conflict || row.draftInvalid || row.reason === '没有变化')) {
         group.append(detail(row, line, view, (next, inline = false) => {
           if (busy) return;

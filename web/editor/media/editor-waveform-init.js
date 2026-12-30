@@ -4,7 +4,6 @@ import { MaweTextTiming } from './editor-text-timing.js';
 import { MawePreviewAudio } from './editor-preview-audio.js';
 import { AsrWaveform } from './waveform.js';
 import { mergeAdjacentSubtitle } from '../cues/editor-merge-adjacent.js';
-import { MaweProjectSave } from '../io/editor-project-save.js';
 import { MaweBoot } from '../boot/editor-boot.js';
 import { addCueRangeFromWaveform } from '../cues/editor-add-cue.js';
 import { selectCueByClick } from '../cues/editor-binding-align.js';
@@ -56,9 +55,8 @@ const CUE_DRAG_OVERLAP_HINT_SEEN = 'maw.editor.cue-drag-overlap-hint-seen.v1';
     } catch (_) {
       // If persistent storage is unavailable, still show only once per page.
     }
-    const message = '已停在相邻字幕边界。按住 {alt} 拖动可覆盖。';
-    MaweHint.flashHint(MAWE_I18N?.translateText?.(message)
-      || message.replace('{alt}', AsrEditorUtils.altKeyLabel()), 'info', { dismissible: true });
+    const message = MAWE_I18N.t('ui.drag.overlap.hint');
+    MaweHint.flashHint(message, 'info', { dismissible: true });
   }
 
   function initWaveformEditor() {
@@ -69,7 +67,6 @@ const CUE_DRAG_OVERLAP_HINT_SEEN = 'maw.editor.cue-drag-overlap-hint-seen.v1';
     return;
   }
   MaweCoreState.waveformEditor = AsrWaveform.create({
-    translate: source => MAWE_I18N?.translateText(source) || source,
     // A failed/cancelled load intent must not invalidate edits in the project
     // that remains installed. projectEpoch advances on actual replacement.
     getProjectSession: () => MaweState.projectEpoch,
@@ -481,9 +478,9 @@ const CUE_DRAG_OVERLAP_HINT_SEEN = 'maw.editor.cue-drag-overlap-hint-seen.v1';
         const removed = impacts.filter(({ action }) => action === 'remove').length;
         const unbound = impacts.filter(({ unbound }) => unbound).length;
         return [
-          shortened && `已裁短 ${shortened} 条副字幕`,
-          removed && `已移除 ${removed} 条副字幕`,
-          unbound && `已解绑 ${unbound} 条副字幕`,
+          shortened && MAWE_I18N.t('feedback.0.1.secondary.subtitle.2', MAWE_I18N.t('feedback.shortened'), shortened, MAWE_I18N.pluralSuffix(shortened)),
+          removed && MAWE_I18N.t('feedback.0.1.secondary.subtitle.2', MAWE_I18N.t('feedback.removed'), removed, MAWE_I18N.pluralSuffix(removed)),
+          unbound && MAWE_I18N.t('feedback.0.1.secondary.subtitle.2', MAWE_I18N.t('feedback.unbound'), unbound, MAWE_I18N.pluralSuffix(unbound)),
         ].filter(Boolean);
       };
       let showedMoveNotice = false;
@@ -492,11 +489,11 @@ const CUE_DRAG_OVERLAP_HINT_SEEN = 'maw.editor.cue-drag-overlap-hint-seen.v1';
         if (count < 2) return null;
         showedMoveNotice = true;
         const impacts = impactMessages();
-        const messages = [`已移动 ${count} 条字幕`, ...impacts];
+        const messages = [MAWE_I18N.t('feedback.moved.cues', count, MAWE_I18N.pluralSuffix(count)), ...impacts];
         const fallback = !impacts.length && MaweMultiSubtitleCore.boundSyncImpactText(syncImpact);
         if (fallback) messages.push(fallback);
         return {
-          text: messages.map(MaweProjectSave.translatedEditorText).join(' · '),
+          text: messages.join(' · '),
           type: messages.length > 1 ? 'warning' : 'success',
           undo: true,
         };
@@ -511,7 +508,7 @@ const CUE_DRAG_OVERLAP_HINT_SEEN = 'maw.editor.cue-drag-overlap-hint-seen.v1';
         return;
       }
       if (details?.dragImpacts?.length) {
-        MaweHint.flashHint(impactMessages().map(MaweProjectSave.translatedEditorText).join(' · '), 'warning');
+        MaweHint.flashHint(impactMessages().join(' · '), 'warning');
         return;
       }
       const impactText = MaweMultiSubtitleCore.boundSyncImpactText(syncImpact);
