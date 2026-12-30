@@ -875,7 +875,17 @@
 #termsDownloadPrompt .terms-bar {margin-top:10px}
 #termsDownloadList button {white-space:normal;text-align:start;overflow-wrap:anywhere}
 #termsDialog #termsLive {display:grid;grid-template-columns:minmax(0,1fr);gap:10px;min-width:0;font-size:13px}
-#termsLiveTime {font-variant-numeric:tabular-nums}
+#termsLiveTime,#termsDuration {font-variant-numeric:tabular-nums}
+#termsAiOptions {display:flex;align-items:center;flex-wrap:wrap;gap:10px;font-size:13px}
+#termsDialog #termsConcurrency {width:auto;min-width:84px;height:32px}
+#termsLiveMeta {white-space:pre-line;line-height:1.65;max-height:25dvh;overflow:auto;font-variant-numeric:tabular-nums}
+#termsChips {margin-top:10px;display:flex;flex-wrap:wrap;gap:8px;max-height:24dvh;overflow:auto}
+#termsChips span {
+  max-width:100%;border-radius:16px;border:1px solid transparent;padding:4px 10px;overflow-wrap:anywhere;
+  color:var(--green);background:color-mix(in srgb,var(--green) 10%,transparent);user-select:text;
+}
+#termsChips [data-preview] {border:1px dashed var(--text-muted);background:var(--bg-input);color:var(--text-secondary)}
+#termsRaw[open] summary {margin-bottom:10px}
 #termsLiveFrame {display:block;width:100%;max-height:42dvh;object-fit:contain;border-radius:9px;background:var(--bg-input)}
 #termsLiveMeta:empty {display:none}
 #termsLiveMeta[data-stalled] {color:var(--amber)}

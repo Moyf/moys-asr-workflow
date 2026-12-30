@@ -2617,8 +2617,12 @@
       <div class="terms-bar">
         <label class="terms-check"><input id="termsAi" type="checkbox" checked><span data-i18n="terms_ai">AI 筛选</span></label>
         <select id="termsProvider" hidden data-i18n-aria-label="settings_tab_llm"></select>
-        <label id="termsEffort" class="terms-check" hidden><input id="termsLow" type="checkbox" checked><span data-i18n="terms_low">低推理强度</span></label>
         <button id="termsAiSetup" type="button" class="inline-link" data-i18n="settings_tab_llm" hidden>AI 模型</button>
+      </div>
+      <div id="termsAiOptions" hidden>
+        <label class="terms-check"><input id="termsParallel" type="checkbox" checked><span data-i18n="terms_parallel">并行筛选</span></label>
+        <select id="termsConcurrency" data-i18n-aria-label="terms_concurrency"></select>
+        <label id="termsEffort" class="terms-check" hidden><input id="termsLow" type="checkbox" checked><span data-i18n="terms_low">低推理强度</span></label>
       </div>
       <p id="termsPrivacy" class="hint"></p>
       <details id="termsStorage">
@@ -2662,6 +2666,7 @@
       </div>
       <div class="terms-bar">
         <p class="hint" id="termsStatus" role="status"></p>
+        <span id="termsDuration" class="hint" role="timer" hidden></span>
         <button type="button" class="inline-link" id="termsFolder" data-i18n="terms_folder" hidden>打开目录</button>
         <button id="termsSetup" type="button" class="inline-link" data-i18n="ocr_settings_link" hidden>OCR 设置</button>
       </div>
@@ -2673,8 +2678,15 @@
           <span class="hint" id="termsLiveTime"></span>
         </div>
         <img id="termsLiveFrame" alt="" hidden>
+        <div id="termsSuggestions" hidden>
+          <p class="hint" id="termsSuggestionCount"></p>
+          <div id="termsChips" role="list" aria-labelledby="termsSuggestionCount"></div>
+        </div>
         <p class="hint" id="termsLiveMeta"></p>
-        <pre id="termsLiveText" aria-labelledby="termsLiveLabel" tabindex="0" hidden></pre>
+        <details id="termsRaw" hidden>
+          <summary data-i18n="terms_raw">查看流式正文</summary>
+          <pre id="termsLiveText" aria-labelledby="termsLiveLabel" tabindex="0" hidden></pre>
+        </details>
       </section>
       <section id="termsReview" hidden>
         <div class="terms-bar">

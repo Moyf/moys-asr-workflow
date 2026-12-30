@@ -31,10 +31,15 @@ function wireOcrTerms(linked) {
 
   let cacheRoot = "", providers = [], canScan = false;
   const provider = () => el("Ai").checked && providers.find(p => p.id === el("Provider").value);
+  for (let count = 2; count <= 10; count++) {
+    el("Concurrency").add(new Option(tr("workers", count), String(count), count === 5, count === 5));
+  }
+  el("Parallel").onchange = () => { el("Concurrency").hidden = !el("Parallel").checked; };
   function privacy() {
     el("Provider").hidden = !el("Ai").checked || !providers.length;
     el("AiSetup").hidden = !el("Ai").checked || !!providers.length;
     const model = provider();
+    el("AiOptions").hidden = !model;
     el("Effort").hidden = model?.id !== "zhipu" || !model.model.toLowerCase().startsWith("glm-5.3");
     let destination = model?.label;
     if (model) {
@@ -393,22 +398,49 @@ function wireOcrTerms(linked) {
     ++liveToken;
     clearTimeout(liveTimer);
   }
+  let chipState = "";
+  function renderSuggestions(data, streams) {
+    const verified = new Set(data.verified || []);
+    const preview = [...new Set(streams.flatMap(stream => stream.preview || []))].filter(word => !verified.has(word));
+    const signature = JSON.stringify([data.verifiedCount, ...verified, null, ...preview]);
+    if (signature === chipState) return;
+    chipState = signature;
+    const chips = el("Chips");
+    const words = [...verified, ...preview];
+    el("Suggestions").hidden = !words.length;
+    el("SuggestionCount").textContent = [tr("verified", data.verifiedCount || 0),
+      preview.length && tr("provisional", preview.length)].filter(Boolean).join(" · ");
+    const follow = chips.scrollTop + chips.clientHeight >= chips.scrollHeight - 12;
+    chips.replaceChildren(...words.map(word => {
+      const chip = make("span", word);
+      chip.setAttribute("role", "listitem");
+      chip.toggleAttribute("data-preview", !verified.has(word));
+      return chip;
+    }));
+    if (follow) chips.scrollTop = chips.scrollHeight;
+  }
   function renderStream(data) {
     const text = el("LiveText");
     const meta = el("LiveMeta");
-    const batch = tr("batch", data.batch + " / " + data.batches);
-    const stalled = data.idle >= 30;
-    el("LiveTime").textContent = tr("elapsed", data.elapsed);
-    meta.toggleAttribute("data-stalled", stalled);
-    meta.textContent = [batch, data.attempt > 1 && tr("attempt", data.attempt),
-      !data.text && tr(data.receiving ? "thinking" : "waiting"),
-      data.chunks > 0 && tr("chunks", data.chunks),
-      (data.receiving || data.text) && tr("idle", data.idle),
-      stalled && tr("stalled")].filter(Boolean).join(" · ");
-    if (text.textContent === data.text) return;
+    const streams = data.streams || [data];
+    const stalled = streams.some(item => item.idle >= 30);
+    el("LiveTime").textContent = [tr("finished", (data.completed || 0) + " / " + data.batches),
+      tr("active", streams.length)].join(" · ");
+    meta.toggleAttribute("data-stalled", stalled || !!data.failed || !!data.reduced);
+    const labels = streams.map(item => [
+      tr("batch", item.batch + " / " + item.batches), item.attempt > 1 && tr("attempt", item.attempt),
+      tr(item.text ? "writing" : item.receiving ? "thinking" : "waiting"),
+      tr("elapsed", item.elapsed), item.chunks > 0 && tr("chunks", item.chunks),
+      item.idle >= 3 && tr("idle", item.idle)].filter(Boolean).join(" · "));
+    meta.textContent = [data.reduced && tr("reduced", data.reduced), data.failed && tr("batch_error", data.failed),
+      ...labels, stalled && tr("stalled")].filter(Boolean).join("\n");
+    renderSuggestions(data, streams);
+    const output = streams.filter(item => item.text).map(item =>
+      tr("batch", item.batch) + "\n" + item.text).join("\n\n");
+    if (text.textContent === output) return;
     const follow = text.hidden || text.scrollTop + text.clientHeight >= text.scrollHeight - 12;
-    text.textContent = data.text;
-    text.hidden = !data.text;
+    text.textContent = output;
+    el("Raw").hidden = text.hidden = !output;
     if (follow) text.scrollTop = text.scrollHeight;
   }
   function startPolling() {
@@ -439,7 +471,9 @@ function wireOcrTerms(linked) {
     livePhase = phase;
     stopPolling();
     el("Live").hidden = !phase;
-    el("LiveText").hidden = el("LiveFrame").hidden = true;
+    chipState = "";
+    el("Chips").replaceChildren();
+    el("Suggestions").hidden = el("Raw").hidden = el("LiveText").hidden = el("LiveFrame").hidden = true;
     el("LiveFrame").removeAttribute("src");
     el("LiveText").textContent = el("LiveTime").textContent = "";
     el("LiveMeta").removeAttribute("data-stalled");
@@ -513,6 +547,7 @@ function wireOcrTerms(linked) {
     el("Downloads").open = false;
     el("Options").open = false;
     el("Stop").disabled = false;
+    el("Duration").hidden = true;
     setBusy(true);
     meter.removeAttribute("value");
     backgroundStatus = el("Status").textContent = tr("downloading", model.label);
@@ -542,12 +577,13 @@ function wireOcrTerms(linked) {
     el("Stop").textContent = t(el("Stop").dataset.i18n);
     el("Downloads").hidden = value || !el("DownloadList").childElementCount;
     if (value) el("Downloads").open = false;
-    for (const field of [...settings, el("Choose"), el("Default"), el("Ai"), el("Low"), el("Provider"), el("AiSetup")]) field.disabled = value;
+    for (const field of [...settings, el("Choose"), el("Default"), el("Ai"), el("Low"), el("Parallel"), el("Concurrency"), el("Provider"), el("AiSetup")]) field.disabled = value;
     el("Refine").hidden = value || !result;
     el("Review").inert = value;
     updateSelection();
   }
   function clearResult() {
+    el("Duration").hidden = true;
     rows = visible = [];
     result = null;
     el("Path").textContent = cacheRoot;
@@ -612,14 +648,23 @@ function wireOcrTerms(linked) {
     el("Stop").disabled = false;
     setBusy(true);
     el("Options").open = false;
+    const started = performance.now();
+    const tick = () => { el("Duration").textContent = tr("duration", time(performance.now() - started)); };
+    el("Duration").hidden = passive;
+    tick();
+    const clock = passive ? null : setInterval(tick, 1000);
     progress({ key: "ocr_verify_source" });
     const ai = !passive && provider();
     const data = await call("run_ocr_terms", {
       cacheRoot,
-      ...(ai ? { aiProvider: ai.id, expectedModel: ai.model, expectedBaseUrl: ai.baseUrl } : {}),
+      ...(ai ? { aiParallelism: el("Parallel").checked ? Number(el("Concurrency").value) : 1,
+        aiProvider: ai.id, expectedModel: ai.model, expectedBaseUrl: ai.baseUrl } : {}),
       ...(ai && !el("Effort").hidden && el("Low").checked ? { lowReasoning: true } : {}),
       mediaPath: path, modelId: el("Model").value, regionMode: el("Region").value,
       fps: Number(el("Fps").value), rescan: rescan && !cacheOnly, cacheOnly, operationId,
+    }).catch(() => ({ok:false})).finally(() => {
+      clearInterval(clock);
+      tick();
     });
     const cancelled = livePhase === "ai" ? tr("ai_cancelled") : tr("cancelled");
     setBusy(false);
@@ -672,7 +717,10 @@ function wireOcrTerms(linked) {
       }
     }
     pairNames();
-    previous = { sourceId: data.sourceId, generation: data.generation, rows, path, result };
+    const duration = passive ? (restore && previous.duration) : el("Duration").textContent;
+    el("Duration").hidden = !duration;
+    el("Duration").textContent = duration || "";
+    previous = { sourceId: data.sourceId, generation: data.generation, rows, path, result, duration };
     el("Path").textContent = resultPath();
     el("Folder").hidden = el("Refine").hidden = false;
     el("Scan").className = "ghost";

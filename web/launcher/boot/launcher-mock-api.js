@@ -484,7 +484,7 @@ function mockApi() {
       return {ok:true};
     },
     get_ocr_term_options: async () => ({ok:true, cacheRoot:"demo/ocr-terms", providers:[]}),
-    run_ocr_terms: async ({ rescan, cacheOnly, operationId, aiProvider, expectedModel, expectedBaseUrl, ...options }) => {
+    run_ocr_terms: async ({ rescan, cacheOnly, operationId, aiProvider, expectedModel, expectedBaseUrl, lowReasoning, aiParallelism, ...options }) => {
       if (!cacheOnly && !state.config.ocrRuntime.ready) return { ok: false, code: "ocr_runtime_missing" };
       const key = JSON.stringify(options);
       const cacheHit = !rescan && key === scanKey;

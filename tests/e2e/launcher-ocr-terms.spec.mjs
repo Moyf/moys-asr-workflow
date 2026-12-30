@@ -424,7 +424,18 @@ test('available offline model, download confirmation and cold cache without runt
   const probes = await page.evaluate(() => window.probes);
   expect(probes).toHaveLength(2);
   expect(probes[0].aiProvider).toBeUndefined();
-  expect(probes[1]).toMatchObject({aiProvider:'zhipu',cacheOnly:true,rescan:false,lowReasoning:true});
+  expect(probes[1]).toMatchObject({aiProvider:'zhipu',cacheOnly:true,rescan:false,lowReasoning:true,aiParallelism:5});
+  await expect(page.locator('#termsParallel')).toBeChecked();
+  await expect(page.locator('#termsConcurrency option')).toHaveCount(9);
+  for (const n of [2,10]) {
+    await page.locator('#termsConcurrency').selectOption(String(n));
+    await page.locator('#termsRefine').click();
+    await expect.poll(() => page.evaluate(() => window.probes.at(-1).aiParallelism)).toBe(n);
+  }
+  await page.locator('#termsParallel').uncheck();
+  await expect(page.locator('#termsConcurrency')).toBeHidden();
+  await page.locator('#termsRefine').click();
+  await expect.poll(() => page.evaluate(() => window.probes.at(-1).aiParallelism)).toBe(1);
 });
 
 test('live frame pauses in background and AI streams text while batch is at zero', async ({page}, info) => {
@@ -447,7 +458,12 @@ test('live frame pauses in background and AI streams text while batch is at zero
           ctx.fillStyle='white'; ctx.font='26px sans-serif'; ctx.fillText('前往星核城',240,230);
           return {ok:true, image:canvas.toDataURL('image/jpeg'), tMs:125000};
         }
+        if (window.phase === 'multi') return {ok:true,batch:5,batches:11,completed:3,reduced:2,
+          verified:['星核城','雾姬','暮光航线','洛米娜'],verifiedCount:4,
+          streams:[{batch:5,batches:11,elapsed:4,idle:0,receiving:true,chunks:185,preview:['星核城','风铃草']},
+            {batch:6,batches:11,elapsed:2,idle:0,receiving:true,chunks:32,text:'{"keep":[]',preview:['风铃草']}]};
         return {ok:true,batch:1,batches:11,attempt:1,elapsed:18,idle:0,chunks:128,receiving:true,
+          preview:window.phase==='ai' ? [] : ['星核城'],
           text:window.phase==='ai' ? '' : '{"keep":[],"reject":[1],"additions":[{"id":1,"word":"星核城","type":"地名","reason":"城市"}]}'};
       }
       if (method !== 'run_ocr_terms') return original(method,data);
@@ -455,7 +471,7 @@ test('live frame pauses in background and AI streams text while batch is at zero
         window.step = phase => {
           window.phase = phase;
           api.onBackendEvent({type:'ocr_terms_status',key:phase==='frame'?'ocr_scan_frame':'ocr_filter_terms',
-            operationId:data.operationId,current:phase==='frame'?118:0,total:phase==='frame'?642:327});
+            operationId:data.operationId,current:phase==='frame'?118:phase==='multi'?90:0,total:phase==='frame'?642:327});
         };
         window.step('frame');
         window.endTask = async () => resolve({...await original(method,data),aiStatus:'failed',
@@ -478,6 +494,8 @@ test('live frame pauses in background and AI streams text while batch is at zero
   expect(await page.evaluate(() => window.polls.length)).toBe(before);
   await page.locator('#termsOpen').click();
   await page.evaluate(() => window.step('ai'));
+  await expect(page.locator('#termsDuration')).toContainText('总用时 00:00:');
+  await expect(page.locator('#termsDuration')).not.toContainText('00:00:00');
   await expect(page.locator('#termsLiveFrame')).toBeHidden();
   await expect(page.locator('#termsLiveMeta')).toContainText('正在思考');
   await expect(page.locator('#termsLiveMeta')).toContainText('128');
@@ -485,13 +503,38 @@ test('live frame pauses in background and AI streams text while batch is at zero
   await page.evaluate(() => { window.phase='content'; });
   await expect(page.locator('#termsLiveText')).toContainText('星核城');
   await expect(page.locator('#termsLiveMeta')).toContainText('1 / 11');
+  await expect(page.locator('#termsChips [data-preview]')).toHaveText('星核城');
+  await page.locator('#termsRaw summary').click();
+  await expect(page.locator('#termsLiveText')).toBeVisible();
+  await page.evaluate(() => window.step('multi'));
+  await expect(page.locator('#termsChips span')).toHaveCount(5);
+  await expect(page.locator('#termsChips [data-preview]')).toHaveText('风铃草');
+  await expect(page.locator('#termsLiveMeta')).toContainText('服务限流');
+  await expect(page.locator('#termsLiveTime')).toContainText('3 / 11');
+  await expect(page.locator('#termsLiveText')).not.toContainText('星核城');
+  const gaps = await page.evaluate(() => {
+    const rect = selector => document.querySelector(selector).getBoundingClientRect();
+    return [rect('#termsAiOptions').top - rect('#termsProvider').bottom,
+      rect('#termsPrivacy').top - rect('#termsAiOptions').bottom,
+      rect('#termsChips').top - rect('#termsSuggestionCount').bottom,
+      rect('#termsLiveMeta').top - rect('#termsChips').bottom,
+      rect('#termsRaw').top - rect('#termsLiveMeta').bottom,
+      rect('#termsChips span:nth-child(2)').left - rect('#termsChips span').right];
+  });
+  expect(Math.min(...gaps)).toBeGreaterThanOrEqual(8);
+  await page.locator('#termsRaw summary').click();
   await dialog.screenshot({path:info.outputPath('live-ai.png')});
   await page.setViewportSize({width:390,height:800});
+  await page.locator('#termsChips').scrollIntoViewIfNeeded();
   await dialog.screenshot({path:info.outputPath('live-narrow.png')});
   expect(await dialog.locator('.terms-content').evaluate(el => el.scrollWidth-el.clientWidth)).toBeLessThanOrEqual(1);
   await page.evaluate(() => window.endTask());
   await expect(page.locator('#termsStatus')).toContainText('HTTP 429');
   await expect(page.locator('#termsLive')).toBeHidden();
+  await expect(page.locator('#termsChips span')).toHaveCount(0);
+  const duration = await page.locator('#termsDuration').innerText();
+  await page.waitForTimeout(1100);
+  await expect(page.locator('#termsDuration')).toHaveText(duration);
 });
 
 test('nickname and full name are adjacent, searchable together, and show quoted evidence first', async ({page}, info) => {
