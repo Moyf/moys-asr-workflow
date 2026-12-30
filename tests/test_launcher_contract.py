@@ -50,6 +50,8 @@ vm.runInNewContext(source + '\nmockApi().get_config().then(value => console.log(
         self.assertEqual(browser["standaloneEditorSupported"], real["standaloneEditorSupported"])
         self.assertIs(browser["webviewEditor"], False)
         self.assertIs(real["webviewEditor"], False)
+        self.assertIs(browser["webview2Drop"], False)
+        self.assertIs(real["webview2Drop"], False)
         provider = next(item for item in browser["providers"] if item["id"] == browser["providerId"])
         for key in ("models", "regions", "languages"):
             self.assertEqual(browser[key], provider[key])
