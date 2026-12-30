@@ -196,6 +196,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     # Old shortcuts remain valid, but all interactive launches now use WebView.
     if raw_argv and raw_argv[0] in {_WEBVIEW_LAUNCHER_FLAG, _BROWSER_LAUNCHER_FLAG}:
         raw_argv = raw_argv[1:]
+    if _bare_media(raw_argv):
+        from maw.gui_web import run_app
+
+        run_app(startup_media=Path(raw_argv[0]).expanduser().resolve())
+        return 0
     if raw_argv and not _is_gui_debug_invocation(raw_argv) and raw_argv[0] not in _INTERNAL_FLAGS:
         from maw.cli import main as cli_main
 
@@ -289,10 +294,20 @@ def _bare_project(argv: Sequence[str]) -> bool:
     return len(argv) == 1 and not argv[0].startswith("-") and argv[0].lower().endswith(".mosp")
 
 
+def _bare_media(argv: Sequence[str]) -> bool:
+    if len(argv) != 1 or argv[0].startswith("-"):
+        return False
+    from maw.gui_web import MEDIA_EXTS
+
+    path = Path(argv[0]).expanduser()
+    return path.suffix.lower() in MEDIA_EXTS and path.is_file()
+
+
 def _is_gui_invocation(argv: Sequence[str]) -> bool:
     return (
         not argv
         or _bare_project(argv)
+        or _bare_media(argv)
         or argv[0] in {_DESKTOP_EDITOR_FLAG, _WEBVIEW_LAUNCHER_FLAG, _BROWSER_LAUNCHER_FLAG, "--open-project"}
         or _is_gui_debug_invocation(argv)
         or (

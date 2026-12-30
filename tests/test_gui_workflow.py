@@ -1757,6 +1757,23 @@ class GuiWorkflowTests(CompactContainerAssertions, unittest.TestCase):
         self.assertNotIn("bearer-secret", content)
         self.assertIn("[REDACTED]", content)
 
+    def test_bare_media_opens_launcher_without_transcribing(self) -> None:
+        import maw_gui
+
+        video = self.root / "测试 [上集] 01.MP4"
+        video.touch()
+        with mock.patch("maw.gui_web.run_app") as launch, mock.patch("maw.cli.main", return_value=0) as cli:
+            for media in (video, self.media_path):
+                self.assertEqual(maw_gui.main([str(media)]), 0)
+                launch.assert_called_once_with(startup_media=media.resolve())
+                launch.reset_mock()
+            cli.assert_not_called()
+            for args in (["-i", str(video)], [str(self.root / "absent.mp4")], [str(video), str(video)]):
+                self.assertEqual(maw_gui.main(args), 0)
+                cli.assert_called_once_with(args)
+                cli.reset_mock()
+            launch.assert_not_called()
+
     def test_entrypoint_debug_aliases_configure_launcher_debug_modes(self) -> None:
         import maw_gui
 

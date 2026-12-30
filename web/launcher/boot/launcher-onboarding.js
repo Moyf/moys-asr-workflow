@@ -474,7 +474,7 @@ function initializeLauncherOnboarding() {
     else render(({ key: "asr", ready: "key" })[step] || "home");
   });
 
-  if (state.config.firstLauncherRun && !state.config.providers.some(p => p.apiKey || p.maskedApiKey)) {
+  if (!state.config.startupMedia && state.config.firstLauncherRun && !state.config.providers.some(p => p.apiKey || p.maskedApiKey)) {
     window.MawFeatureStartup?.finish();
     open();
   }

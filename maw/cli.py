@@ -105,7 +105,8 @@ def build_parser(prog: str | None = None) -> argparse.ArgumentParser:
         help="烧录视频编码器（仅 --burn；默认 auto，硬件失败自动回退 CPU）",
     )
     parser.add_argument("--port", type=_port_value, help="--server、--stop-server 或 --mcp 使用的编辑器端口（默认 8350）")
-    parser.add_argument("server_project", nargs="?", metavar="PROJECT", help="Server 启动时打开的 .mosp/.json 工程")
+    parser.add_argument("server_project", nargs="?", metavar="PROJECT",
+                        help="Server 启动时打开的 .mosp/.json 工程。单独传入媒体文件路径可打开启动器转写页，等待手动开始。")
     parser.add_argument("--media", dest="server_media", help="Server 工程的媒体路径覆盖")
     parser.add_argument("-s", "--stickers", help="表情包目录（Server 或工程 HTML 使用）")
     parser.add_argument("--no-open", action="store_true", help="只启动 Server，不打开 MAWE 桌面窗口")
