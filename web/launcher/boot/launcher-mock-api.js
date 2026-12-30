@@ -233,6 +233,7 @@ function mockApi() {
       workspaceId: saved.workspaceId,
        guiLang: saved.guiLang,
        firstLauncherRun: false,
+       startupMedia: "",
        startupPage: localStorage.getItem("maw.launcher.startup-page") === "workbench" ? "workbench" : "transcribe",
        theme: saved.theme,
       openaiBaseUrl: saved.openaiBaseUrl,

@@ -39,7 +39,10 @@ class RecognitionPresetTests(unittest.TestCase):
                     self.ids.add(dict(attrs).get("id"))
 
         html = (Path(__file__).resolve().parents[1] / "web/launcher/index.html").read_text(encoding="utf-8")
-        options = html.split('id="advancedOptionsGrid"', 1)[1].split("</section>", 1)[0]
+        # The separate advanced features disclosure contains per-job switches, not ASR preset fields.
+        options, features = html.split('id="advancedOptionsGrid"', 1)[1].split('id="advancedHeader"', 1)
+        self.assertIn('id="multiAsrEnabled"', features.split("</section>", 1)[0])
+        self.assertNotIn("multiAsrEnabled", BOOL_FIELDS)
         sheet = html.split('id="asrModelSheet"', 1)[1].split("</dialog>", 1)[0]
         parser = Inputs()
         parser.feed(options + sheet)
