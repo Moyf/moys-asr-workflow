@@ -20,10 +20,11 @@ def editor_frame(window):
 
 
 class WindowFrame:
-    def __init__(self, window, style: str, theme: str | None = None):
+    def __init__(self, window, style: str, theme: str | None = None, *, flush_top: bool = False):
         self.window = window
         self.style = style
         self._initial_theme = theme
+        self._flush_top = flush_top
         self._restore = None
         self._drag_ready = False
         self._close_timer = None
@@ -117,9 +118,14 @@ class WindowFrame:
             if self._restore is None and self._drag_ready:
                 from System.Windows.Forms import SystemInformation
                 if not SystemInformation.HighContrast:
-                    self._restore = _extend_client(hwnd)
+                    self._restore = _extend_client(hwnd, flush_top=self._flush_top)
         elif self._restore is None:
             return None
+        elif action == "resize-top" and self._flush_top:
+            # The WebView child may receive the initial press before WM_NCHITTEST.
+            if not user.IsZoomed(hwnd) and user.GetAsyncKeyState(1) & 0x8000:
+                user.ReleaseCapture()
+                user.PostMessageW(hwnd, 0x0112, 0xF003, 0)  # SC_SIZE | WMSZ_TOP
         elif action == "close":
             self._close(form)
         elif action in ("minimize", "toggle"):
@@ -167,7 +173,7 @@ class WindowFrame:
 _callbacks = {}
 
 
-def _extend_client(hwnd):
+def _extend_client(hwnd, *, flush_top=False):
     """Keep WS_THICKFRAME and normal system commands. Only reclaim the caption height."""
     user = ctypes.windll.user32
     com = ctypes.WinDLL("comctl32")
@@ -178,15 +184,21 @@ def _extend_client(hwnd):
     com.SetWindowSubclass.argtypes = (wintypes.HWND, callback, ctypes.c_size_t, ctypes.c_size_t)
     com.RemoveWindowSubclass.argtypes = (wintypes.HWND, callback, ctypes.c_size_t)
 
+    resize_band = 0
+
     @callback
     def proc(handle, msg, wp, lp, uid, data):
+        nonlocal resize_band
         if msg == 0x0083 and wp:  # WM_NCCALCSIZE, NCCALCSIZE_PARAMS starts with the new RECT
             rect = wintypes.RECT.from_address(lp)
             left, top = rect.left, rect.top
             default(handle, msg, wp, lp)
             # Leave the invisible sizing frame outside the work area when maximized.
             border = rect.left - left
-            rect.top = top + (border if user.IsZoomed(handle) else max(1, border // 2))
+            # Launcher paints to the top edge so the drawer backdrop covers the sizing strip too.
+            resize_band = max(1, border // 2) if flush_top else 0
+            normal_inset = 0 if flush_top else max(1, border // 2)
+            rect.top = top + (border if user.IsZoomed(handle) else normal_inset)
             return 0
         if msg == 0x0084:  # WM_NCHITTEST: keep the strip above the WebView resizable.
             hit = default(handle, msg, wp, lp)
@@ -194,7 +206,7 @@ def _extend_client(hwnd):
                 return hit
             point = wintypes.POINT(ctypes.c_short(lp).value, ctypes.c_short(lp >> 16).value)
             user.ScreenToClient(handle, ctypes.byref(point))
-            if point.y < 0 and not user.IsZoomed(handle):
+            if point.y < resize_band and not user.IsZoomed(handle):
                 return 12  # HTTOP
             return hit
         if msg == 0x0082:  # WM_NCDESTROY

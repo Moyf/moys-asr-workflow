@@ -619,6 +619,15 @@ class GuiWebBridgeTests(CompactContainerAssertions, unittest.TestCase):
                     self.env_path.write_text(setting + "\n", encoding="utf-8")
                     self.assertFalse(self.api.get_config()["firstLauncherRun"])
 
+    def test_startup_media_only_reaches_the_trusted_launcher(self) -> None:
+        video = self.root / "clip.mp4"
+        api = LauncherApi(paths=self.paths, startup_media=video)
+        self.assertEqual(api.get_config()["startupMedia"], "")
+        api._trusted_launcher_source = lambda: True
+        self.assertEqual(api.get_config()["startupMedia"], str(video))
+        self.assertNotIn("startupMedia", api.get_config({"postprocessOnly": True}))
+        self.assertEqual(self.api.get_config()["startupMedia"], "")
+
     def test_get_config_returns_registry_and_masked_key_when_env_exists(self) -> None:
         """Given local config, When JS asks for config, Then secrets are masked and registries return."""
         _ = self.env_path.write_text("DASHSCOPE_API_KEY=sk-secret-abcd\nDASHSCOPE_REGION=singapore\nMAW_GUI_LANG=en\n", encoding="utf-8")

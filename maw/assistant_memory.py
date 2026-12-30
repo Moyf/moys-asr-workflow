@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import hashlib
+import os
 import re
 import unicodedata
 from contextlib import ExitStack
@@ -65,13 +66,33 @@ def personal_document(root: Path, kind: str, payload: dict, *, save: bool = Fals
     """Read one fixed file or replace exactly the version displayed in the editor."""
     if kind not in _FILES or not isinstance(payload, dict) or set(payload) != ({"text", "revision"} if save else set()):
         return {"ok": False, "code": "invalid_request"}
-    folder = root / "xiaomo"
-    path = folder / _FILES[kind]
+    return _local_text(root / "xiaomo" / _FILES[kind], kind, payload, _LIMIT[kind], save=save)
+
+
+def episode_words(root: Path, payload: dict, *, save: bool = False) -> dict:
+    """Keep pending episode words local, outside the reusable library and AI references."""
+    fields = {"mediaPath", "text", "revision"} if save else {"mediaPath"}
+    if not isinstance(payload, dict) or set(payload) != fields:
+        return {"ok": False, "code": "invalid_request"}
+    media = payload["mediaPath"]
+    if not isinstance(media, str) or not media.strip() or "\x00" in media:
+        return {"ok": False, "code": "invalid_request"}
+    try:
+        # Do not probe arbitrary files as the user types a path.
+        key = _revision(os.path.normcase(os.path.abspath(media.strip())))
+    except (OSError, ValueError):
+        return {"ok": False, "code": "invalid_request"}
+    path = root / "xiaomo" / "episode-words" / (key + ".txt")
+    return _local_text(path, "episode", payload, 2000, save=save)
+
+
+def _local_text(path: Path, kind: str, payload: dict, limit: int, *, save: bool) -> dict:
+    folder = path.parent
     if save:
         try:
-            updated = _normalize(kind, validate_requirements(payload["text"], limit=_LIMIT[kind]))
+            updated = _normalize(kind, validate_requirements(payload["text"], limit=limit))
         except ValueError:
-            return {"ok": False, "code": "invalid_text", "detail": f"最多 {_LIMIT[kind]} 字，请移除路径、链接和密钥。"}
+            return {"ok": False, "code": "invalid_text", "detail": f"最多 {limit} 字，请移除路径、链接和密钥。"}
     try:
         with _LOCK, ExitStack() as stack:
             directory = stack.enter_context(_directory(folder, create=save))
@@ -80,7 +101,7 @@ def personal_document(root: Path, kind: str, payload: dict, *, save: bool = Fals
                 fd, identity = directory
                 if save:
                     stack.enter_context(file_mutex(folder / ".memory.lock", timeout=2, directory_fd=fd, secure=True))
-                data, original = _read_bytes(path, fd, _LIMIT[kind] * 4 + 192)
+                data, original = _read_bytes(path, fd, limit * 4 + 192)
                 if data:
                     text = _normalize(kind, data.decode("utf-8-sig"))
                 if save:

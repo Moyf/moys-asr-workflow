@@ -662,6 +662,7 @@ class LauncherApi:
         paths: LauncherPaths | None = None,
         window_getter: Callable[[], object | None] | None = None,
         default_server_port: int | None = None,
+        startup_media: Path | None = None,
         log_sink: LocalLogSink | None = None,
         webview_editor: bool = False,
         editor_debug: bool = False,
@@ -671,6 +672,7 @@ class LauncherApi:
         self.paths = paths or default_paths()
         self.window_getter = window_getter or _active_window
         self.default_server_port = default_server_port
+        self._startup_media = startup_media
         self._log_sink = log_sink
         self._webview_editor = webview_editor
         self._editor_debug = editor_debug
@@ -679,6 +681,8 @@ class LauncherApi:
         self._webview_editor_process: subprocess.Popen[bytes] | None = None
         self._attached_editors: dict[int, Window] = {}
         self._task_ledger = task_ledger
+        # 每个 ledger 只有一个执行租约。画面扫描不能占用转写的租约。
+        self._term_ledger = TaskLedger(task_ledger.directory / "ocr-terms") if task_ledger else None
         self._supporter_directory: SupporterDirectory | None = None
         self._supporter_directory_lock = Lock()
         self.cancel_event: Event | None = None
@@ -721,12 +725,16 @@ class LauncherApi:
         self.alignment_media_path: Path | None = None
         self.alignment_gap_remove: dict[str, int | float] | None = None
         self._media_tool_lock = Lock()
+        self._term_evidence = None
+        self._term_live = None
+        self._term_checkpoint = None
         self.launcher_recent_projects = RecentProjects(
             default_app_data_root() / "launcher-recent-projects.json", load_recent_projects,
             editor_settings=default_server_settings_path(),
         )
         self.media_tool_process: subprocess.Popen[str] | None = None
         self.media_tool_cancel_event: Event | None = None
+        self._media_operation_id = ""
         self.result: TranscriptionResult | None = None
         self._managed_result: Mapping[str, str] | None = None
         self.alignment_retry_request: TranscriptionRequest | None = None
@@ -794,6 +802,20 @@ class LauncherApi:
         if not self._is_trusted_launcher_source():
             return {"ok": False, "code": "untrusted"}
         return personal_document(default_app_data_root(), "hotwords", payload, save=True)
+
+    def get_episode_words(self, payload: dict) -> dict:
+        from maw.assistant_memory import episode_words
+
+        if not self._is_trusted_launcher_source():
+            return {"ok": False, "code": "untrusted"}
+        return episode_words(default_app_data_root(), payload)
+
+    def save_episode_words(self, payload: dict) -> dict:
+        from maw.assistant_memory import episode_words
+
+        if not self._is_trusted_launcher_source():
+            return {"ok": False, "code": "untrusted"}
+        return episode_words(default_app_data_root(), payload, save=True)
 
     def list_review_terms(self, payload: Mapping[str, object]) -> dict[str, object]:
         return self._review_terms("list_review_terms", payload)
@@ -1057,6 +1079,7 @@ class LauncherApi:
             "theme": config.theme,
             "windowStyle": config.window_style,
             "startupPage": config.startup_page,
+            "startupMedia": str(self._startup_media) if self._startup_media and self._is_trusted_launcher_source() else "",
             "notifyOnComplete": config.notify_on_complete,
             "localRuntime": local_runtime,
             "ocrRuntime": ocr_runtime,
@@ -2202,6 +2225,188 @@ class LauncherApi:
             "ffconcatPath": str(result.ffconcat_path),
         }
 
+    def get_ocr_term_frame(self, payload: Mapping[str, object]) -> dict[str, object]:
+        if not self._is_trusted_launcher_source():
+            return {"ok": False, "code": "untrusted"}
+        evidence = self._term_evidence
+        if evidence:
+            try:
+                image = evidence.image(str(payload.get("sourceId")), str(payload.get("generation")),
+                                       str(payload.get("frame")))
+                return {"ok": True, "image": image}
+            except (OSError, ValueError, RuntimeError):
+                pass
+        return {"ok": False, "code": "ocr_term_frame_unavailable"}
+
+    def _term_cache_root(self) -> Path:
+        root = default_app_data_root()
+        try:
+            parent = Path((root / "ocr-terms-location.txt").read_text(encoding="utf-8").strip())
+        except FileNotFoundError:
+            parent = root
+        if not parent.is_absolute():
+            raise ValueError("Invalid cache location")
+        return parent / "ocr-terms"
+
+    def get_ocr_term_live(self, payload) -> dict[str, object]:
+        if not self._is_trusted_launcher_source():
+            return {"ok": False}
+        live = self._term_live
+        if live is None or live.operation_id != payload.get("operationId"):
+            return {"ok": False}
+        return {"ok": True, **live.read(payload.get("visible") is not False)}
+
+    def prepare_ocr_term_model(self, payload) -> dict[str, object]:
+        from maw.ocr_runtime import prepare_offline_ocr_model
+
+        if not self._is_trusted_launcher_source():
+            return {"ok": False, "code": "untrusted"}
+        model = payload.get("modelId")
+        if model not in OCR_MODEL_IDS or payload.get("confirmed") is not True:
+            return {"ok": False}
+        cancel = self._begin_media_tool(operation_id=str(payload.get("operationId") or "")[:64])
+        if cancel is None:
+            return {"ok": False, "code": "media_tool_busy"}
+        try:
+            status = self._ocr_runtime_status()
+            if not status.ready:
+                return {"ok": False, "code": "ocr_runtime_missing"}
+            prepare_offline_ocr_model(status, model, cancel)
+            return {"ok": True}
+        except (OSError, RuntimeError, ValueError):
+            return {"ok": False, "code": "media_tool_cancelled" if cancel.is_set() else "ocr_download_failed"}
+        finally:
+            self._finish_media_tool(cancel)
+
+    def get_ocr_term_options(self, payload=None) -> dict[str, object]:
+        """只允许使用原生目录选择器返回的位置。每个位置下单独创建 ocr-terms。"""
+        if not self._is_trusted_launcher_source():
+            return {"ok": False, "code": "untrusted"}
+        from maw.postprocess_io import _atomic_write
+        from maw.terms.service import has_cached_scan
+
+        action = (payload or {}).get("action")
+        try:
+            if action in ("choose", "reset"):
+                root = default_app_data_root()
+                parent = root
+                if action == "choose":
+                    chosen = _folder_dialog()
+                    if not chosen:
+                        return {"ok": False, "cancelled": True}
+                    parent = Path(chosen[0]).resolve(strict=True)
+                    if not parent.is_dir() or "\n" in str(parent) or "\r" in str(parent):
+                        return {"ok": False}
+                _atomic_write(root / "ocr-terms-location.txt", str(parent))
+            cache = self._term_cache_root()
+            providers = [
+                {key: item[key] for key in ("id", "label", "model", "baseUrl", "selected")}
+                for item in _postprocess_provider_payloads(self.paths.env_path)
+                if item["verified"] and item["hasBaseUrl"] and item["hasModel"]
+                and (item["hasApiKey"] or not item["apiKeyRequired"])
+            ]
+            video = str((payload or {}).get("mediaPath") or "")
+            return {"ok": True, "cacheRoot": str(cache), "providers": providers,
+                    "hasCache": bool(video) and has_cached_scan(Path(video), cache)}
+        except (OSError, ValueError):
+            return {"ok": False}
+
+    def run_ocr_terms(self, payload: Mapping[str, object]) -> dict[str, object]:
+        """桥接线程独立运行。仅主动提取进入后台任务历史。"""
+        if not self._is_trusted_launcher_source():
+            return {"ok": False, "code": "untrusted"}
+        if self._term_ledger is None or (payload.get("cacheOnly") is True and not payload.get("aiProvider")):
+            return self._extract_terms(payload, None)
+        try:
+            task = self._term_ledger.claim("ocr-terms")
+            token = SUBPROCESS_LEASE.set(task.lease)
+            try:
+                task.update("prepare", details={"mediaPath": Path(str(payload.get("mediaPath") or "")).name})
+                result = self._extract_terms(payload, task)
+                if result["ok"]:
+                    scan = result["scan"]
+                    partial_scan = scan["framesFailed"] or scan["truncated"] or result.get("aiStatus") in {"failed", "partial"}
+                    state = "partial" if partial_scan else "succeeded"
+                else:
+                    state = "cancelled" if result.get("code") == "media_tool_cancelled" else "failed"
+                task.update("complete", state=state)
+                return {**result, "taskId": task.id}
+            finally:
+                SUBPROCESS_LEASE.reset(token)
+                task.close()
+        except (TaskBusy, TaskUnavailable, OSError, ValueError, sqlite3.Error) as error:
+            return self._background_error(error)
+
+    def _extract_terms(self, payload: Mapping[str, object], task: TaskRun | None) -> dict[str, object]:
+        from maw.terms.ai_filter import FilterCheckpoint
+        from maw.terms.live import TermLive
+        from maw.terms.service import RescanRequired, extract_video_terms
+
+        field = "toolboxUtilityMediaPath"
+        identity = {"taskId": task.id} if task else {}
+        if payload.get("operationId"):
+            identity["operationId"] = str(payload["operationId"])[:64]
+        cancel = self._begin_media_tool(task.cancel if task else None, identity.get("operationId", ""))
+        if cancel is None:
+            return _error_result(field, "media_tool_busy")
+        try:
+            self._term_live = TermLive(identity["operationId"]) if "operationId" in identity else None
+            cache_only = payload.get("cacheOnly") is True
+            tools = runtime = None
+            if not cache_only:
+                if self.ocr_runtime_worker and self.ocr_runtime_worker.is_alive():
+                    return _error_result("ocrModel", "ocr_runtime_install_failed", "OCR 运行环境正在安装中。")
+                runtime = self._ocr_runtime_status()
+                if not runtime.ready:
+                    return _error_result("ocrModel", "ocr_runtime_missing", runtime.detail)
+                tools = _postprocess_ffmpeg_tools(self.paths.env_path)
+                if not tools.ffmpeg or not tools.ffprobe:
+                    return _error_result(field, "ffmpeg_missing", "找不到 FFmpeg 或 FFprobe。")
+            self.pump.start()
+            cache_root = self._term_cache_root()
+            if payload.get("cacheRoot", str(cache_root)) != str(cache_root):
+                return _error_result(field, "ocr_terms_location_changed")
+            ai = None
+            if payload.get("aiProvider"):
+                preset = preset_by_id(str(payload["aiProvider"]))
+                values = _postprocess_values(self.paths.env_path, preset.env_prefix)
+                ai = LlmSettings(
+                    provider_id=preset.id, api_key=values["apiKey"],
+                    base_url=values["baseUrl"] or preset.base_url, model=values["model"] or preset.model,
+                    reasoning_mode=values["reasoningMode"],
+                )
+                if (preset.id != payload["aiProvider"] or not is_llm_verified(self.paths.env_path, preset.id)
+                        or not payload.get("expectedModel") or not payload.get("expectedBaseUrl")
+                        or not ai.matches_preview(payload)
+                        or (not ai.api_key and _postprocess_api_key_required(preset.id, ai.base_url))):
+                    return _error_result(field, "llm_config_changed")
+                if (payload.get("lowReasoning") is True and preset.id == "zhipu"
+                        and ai.model.lower().startswith("glm-5.3")):
+                    ai = replace(ai, reasoning_mode="low")
+            if self._term_checkpoint is None:
+                self._term_checkpoint = FilterCheckpoint()
+            result = extract_video_terms(
+                Path(str(payload.get("mediaPath") or "")),
+                cache_root=cache_root, tools=tools, runtime_root=runtime.path if runtime else None, ai_settings=ai,
+                model_id=str(payload.get("modelId") or OCR_MODEL_ID), region=_ocr_region(payload),
+                fps=payload.get("fps", 1.0), max_frames=payload.get("maxFrames", 20000),
+                min_score=payload.get("minScore", 60), rescan=payload.get("rescan", False),
+                cache_only=cache_only, live=self._term_live, checkpoint=self._term_checkpoint,
+                on_evidence=lambda evidence: setattr(self, "_term_evidence", evidence),
+                on_status=lambda key, details: self._emit({"type": "ocr_terms_status", "key": key, **identity, **details}),
+                cancel_event=cancel,
+            )
+            return {"ok": True, **result}
+        except RescanRequired as error:
+            return _error_result(field, "ocr_terms_rescan_required", str(error))
+        except (OSError, RuntimeError, ValueError) as error:
+            if cancel.is_set() or isinstance(error, OcrRuntimeCancelled):
+                return _error_result(field, "media_tool_cancelled")
+            return _error_result(field, "media_tool_failed", str(error))
+        finally:
+            self._term_live = None
+            self._finish_media_tool(cancel)
+
     def probe_audio_tracks(self, payload: Mapping[str, object]) -> dict[str, object]:
         tools = _postprocess_ffmpeg_tools(self.paths.env_path)
         if tools.ffprobe is None:
@@ -2372,6 +2577,8 @@ class LauncherApi:
 
     def cancel_media_tool(self, _payload: Mapping[str, object] | None = None) -> dict[str, object]:
         with self._media_tool_lock:
+            if _payload and _payload.get("operationId") and _payload["operationId"] != self._media_operation_id:
+                return {"ok": True, "cancelling": False}
             cancel_event = self.media_tool_cancel_event
             process = self.media_tool_process
         active = cancel_event is not None
@@ -2389,12 +2596,13 @@ class LauncherApi:
             ).start()
         return {"ok": True, "cancelling": active}
 
-    def _begin_media_tool(self) -> Event | None:
+    def _begin_media_tool(self, event: Event | None = None, operation_id: str = "") -> Event | None:
         with self._media_tool_lock:
             if self.media_tool_cancel_event is not None:
                 return None
-            cancel_event = Event()
+            cancel_event = event if event is not None else Event()
             self.media_tool_cancel_event = cancel_event
+            self._media_operation_id = operation_id
             self.media_tool_process = None
             self._last_media_tool_log_at = 0.0
             return cancel_event
@@ -2425,6 +2633,7 @@ class LauncherApi:
         with self._media_tool_lock:
             if self.media_tool_cancel_event is cancel_event:
                 self.media_tool_cancel_event = None
+                self._media_operation_id = ""
                 self.media_tool_process = None
 
     def _emit_media_tool_progress(self, key: str, _details: Mapping[str, str]) -> None:
@@ -3763,6 +3972,8 @@ class LauncherApi:
             return {"ok": False, "code": "background_task_unavailable"}
         try:
             cancelled = self._task_ledger.cancel(task_id, kind=kind)
+            if not cancelled and kind is None and self._term_ledger:
+                cancelled = self._term_ledger.cancel(task_id, kind="ocr-terms")
             return {"ok": cancelled, "cancelling": cancelled}
         except Exception:
             return {"ok": False, "code": "background_task_unavailable"}
@@ -3773,7 +3984,11 @@ class LauncherApi:
         if not self._is_trusted_launcher_source():
             return {"ok": False}
         try:
-            return {"ok": True, "tasks": self._task_ledger.recent()}
+            tasks = self._task_ledger.recent()
+            if self._term_ledger:
+                tasks.extend(self._term_ledger.recent())
+                tasks.sort(key=lambda item: item["updatedAt"], reverse=True)
+            return {"ok": True, "tasks": tasks}
         except (OSError, ValueError, sqlite3.Error) as error:
             return self._background_error(error)
 
@@ -4395,10 +4610,17 @@ class LauncherApi:
 
     def get_ocr_runtime(self, _payload: Mapping[str, object] | None = None) -> dict[str, object]:
         status = self._ocr_runtime_status()
+        models = ocr_models_payload(status)
+        if _payload and _payload.get("offlineOnly") is True:
+            from maw.ocr_runtime import offline_ocr_models
+
+            available = offline_ocr_models(status)
+            for model in models:
+                model["offlineReady"] = model["id"] in available
         return {
             "ok": True,
             **status.to_payload(),
-            "models": ocr_models_payload(status),
+            "models": models,
         }
 
     def save_ocr_settings(self, payload: Mapping[str, object]) -> dict[str, object]:
@@ -5850,6 +6072,7 @@ def _launcher_url_matches(current: str | None, expected: str | None) -> bool:
 
 def run_app(
     *, debug: bool = False, devtools: bool = False, server_port: int | None = None, webview_editor: bool = True,
+    startup_media: Path | None = None,
 ) -> None:
     import webview
 
@@ -5877,7 +6100,7 @@ def run_app(
     ledger = TaskLedger(default_app_data_root() / "launcher-tasks-v1")
     api = LauncherApi(
         paths=paths, default_server_port=server_port, log_sink=log_sink, webview_editor=webview_editor,
-        editor_debug=debug, editor_devtools=devtools, task_ledger=ledger,
+        editor_debug=debug, editor_devtools=devtools, task_ledger=ledger, startup_media=startup_media,
     )
     install_stdio_tee(log_sink)
     launcher_url = paths.launcher_html.resolve().as_uri()
@@ -5898,7 +6121,7 @@ def run_app(
         api.window_getter = lambda: window
         api._native_burn_picker = partial(_pick_burn_target, window, api=api)
         window.events.closing += lambda: api.shutdown()
-        api._frame = WindowFrame(window, config.window_style, config.theme)
+        api._frame = WindowFrame(window, config.window_style, config.theme, flush_top=True)
         window.events.before_show += api._frame.prepare
 
         def _prepare_drop() -> None:

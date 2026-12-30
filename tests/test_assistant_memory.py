@@ -45,6 +45,35 @@ class PersonalContextTests(TestCase):
         with self.assertRaises(ValueError):
             selected_references({"arbitrary": "text"})
 
+    def test_episode_drafts_follow_media_paths_across_launcher_instances(self):
+        api = object.__new__(LauncherApi)
+        api._trusted_launcher_source = lambda: False
+        video = {"mediaPath": str(self.root / "A" / "测试上集.mp4")}
+        other = {"mediaPath": str(self.root / "B" / "测试上集.mp4")}
+        self.assertFalse(api.get_episode_words(video)["ok"])
+        self.assertFalse(api.save_episode_words(video)["ok"])
+        api._trusted_launcher_source = lambda: True
+        empty = api.get_episode_words(video)
+        self.assertEqual(empty["text"], "")
+        self.assertFalse(self.memory.parent.exists())
+        payload = dict(video, revision=empty["revision"], text="莱恩\n莱恩斯")
+        self.assertFalse(api.save_episode_words(dict(payload, path="other.txt"))["ok"])
+        self.assertFalse(api.save_episode_words(dict(payload, text="a" * 2001))["ok"])
+        self.assertFalse(api.save_episode_words(dict(payload, text="https://example.invalid"))["ok"])
+        saved = api.save_episode_words(payload)
+        self.assertEqual(saved["text"], payload["text"])
+        fresh = object.__new__(LauncherApi)
+        fresh._trusted_launcher_source = lambda: True
+        self.assertEqual(fresh.get_episode_words(video), saved)
+        self.assertEqual(fresh.get_episode_words(other), empty)
+        self.assertEqual(fresh.get_hotwords({})["text"], "")
+        file, = (self.memory.parent / "episode-words").glob("*.txt")
+        self.assertRegex(file.stem, "^[0-9a-f]{64}$")
+        self.assertEqual(file.read_text(encoding="utf-8").strip(), payload["text"])
+        self.assertEqual(api.save_episode_words(dict(payload, text=""))["code"], "stale")
+        self.assertEqual(fresh.save_episode_words(dict(video, text="", revision=saved["revision"])), empty)
+        self.assertEqual(api.get_episode_words(video), empty)
+
     def test_hotwords_shared_with_trusted_launcher_without_exposing_personal_notes(self):
         api = object.__new__(LauncherApi)
         api._trusted_launcher_source = lambda: False
