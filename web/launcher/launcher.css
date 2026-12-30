@@ -4075,7 +4075,14 @@ select[multiple] option {
 .llm-credentials:has(> #llmCustomDisplayNameField.hidden) > :first-child,
 #llmEndpointHint, #llmReasoningHint, #aiBatchSettings :is(.check-field,.hint) { grid-column: 1 / -1; }
 #llmSettingsSection #aiBatchSettings {gap:10px 16px;margin-block:12px}
-#aiBatchSettings .check-field {display:flex;align-items:center;gap:8px}
+#aiBatchSettings .check-field {
+  min-height: 34px;
+  height: auto;
+  gap: 8px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+#aiBatchSettings .check-field input { flex: none; }
 #llmSettingsSection .field {
   min-width: 0;
   grid-template-columns: minmax(0, 1fr);
