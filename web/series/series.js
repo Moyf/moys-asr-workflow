@@ -53,7 +53,7 @@
   };
   const types = ["人物", "技能", "地点", "组织", "道具", "其他"];
   const accepted = (x) => ["yes", "auto", "known"].includes(x.g);
-  let terms,
+  let terms = [],
     id,
     opened,
     q,
@@ -151,7 +151,7 @@
     const active = initial.topics || linked.topics || [];
     const model = initial.ai ?? info.providers.find((p) => p.selected)?.id ?? info.providers[0]?.id;
     const profile = info.profiles.find((p) => p.title === initial.title);
-    const preferred = initial.asr || (has && !info.source ? (multi ? "multi" : "single") : "none");
+    const preferred = info.source ? "none" : initial.asr || (has ? (multi ? "multi" : "single") : "none");
     const profileList = info.profiles.map((p, i) => option(String(i), p.title, profile === p)).join("");
     const saved = info.saved;
     stage(
@@ -159,10 +159,10 @@
       "01 准备任务　 /　 02 确认热词　 /　 03 核对字幕",
       '<div class="spread wrap"><div><h2>' +
         esc(info.media || info.source || "从已有字幕开始") +
-        '</h2><p class="muted">' +
+        '</h2><p class="muted" id="sourceSummary">' +
         esc(
           info.source
-            ? "使用已有字幕时读取 " + info.source
+            ? "已导入 " + info.source
             : has
               ? "沿用启动器中的媒体、声音轨道和转写模型"
               : "可导入 SRT 或 MOSP。要转写或扫描画面，请先在启动器选择视频。",
@@ -251,15 +251,14 @@
     if (phase !== "setup") return;
     const p = info.providers.find((p) => p.id === $("ai").value);
     $("aiTarget").textContent = p ? p.baseUrl : "可先在启动器的 AI 设置中验证模型。";
-    $("plan").textContent =
-      [
-        $("multi").checked ? "多路转写" : $("single").checked ? "单路转写" : info.source ? "已有字幕" : "",
-        $("ocr").checked ? "画面提取" : "",
-      ]
-        .filter(Boolean)
-        .join(" + ") +
-      " → 确认热词" +
-      (p ? " → 可选全文校对" : "");
+    const asr = $("multi").checked ? "多路转写" : $("single").checked ? "单路转写" : "";
+    if (info.source)
+      $("sourceSummary").textContent = asr
+        ? "将重新转写，替代本次导入的 " + info.source + "，可能再次计费。"
+        : "复用原稿 " + info.source + "，无需重新转写。";
+    const sources = [asr || (info.source ? "已有字幕" : ""), $("ocr").checked ? "画面提取" : ""].filter(Boolean);
+    const output = asr || info.source ? (p ? "可选全文校对 → 另存工程" : "另存工程") : "仅保存词表";
+    $("plan").textContent = (sources.join(" + ") || "手动整理") + " → 确认热词 → " + output;
   }
   function readOptions() {
     return {
@@ -532,10 +531,64 @@
         "</span>" +
         icon(k + "Next", "right", k === "shot" ? "下一张" : "下一句", i === n - 1 ? "disabled" : "") +
         "</div>";
+  // Keep original spelling, spacing and repeated headings intact when navigating the text library.
+  function wireLibrarySearch() {
+    const editor = $("library"), scope = $("libraryScope"), search = $("librarySearch");
+    let matches = [], cursor = -1;
+    function refresh() {
+      const counts = new Map([["", 0]]);
+      const rows = [];
+      let section = "", offset = 0;
+      editor.value.split("\n").forEach((raw, line) => {
+        const text = raw.trim(), tag = /^\[([^\[\]]*)\]\s*/.exec(text);
+        const word = tag ? text.slice(tag[0].length) : text;
+        if (tag && !word) section = tag[1].trim();
+        if (word) {
+          const topic = tag ? tag[1].trim() : section;
+          counts.set(topic, (counts.get(topic) || 0) + 1);
+          rows.push({ topic, word, line, start: offset + raw.lastIndexOf(word) });
+        }
+        offset += raw.length + 1;
+      });
+      const previous = scope.value;
+      scope.innerHTML = option("", "全部 · " + rows.length, true) +
+        Array.from(counts, ([name, count]) =>
+          option(":" + name, (name ? "专题 · " + name : "全局") + " · " + count, false),
+        ).join("");
+      if (previous && counts.has(previous.slice(1))) scope.value = previous;
+      const query = search.value.trim().toLowerCase();
+      matches = rows.filter(({ topic, word }) =>
+        (!scope.value || scope.value === ":" + topic) && word.toLowerCase().includes(query),
+      );
+      cursor = -1;
+      $("libraryCount").textContent = "匹配 " + matches.length + " 行";
+      $("libraryNext").disabled = !matches.length;
+    }
+    function nextMatch() {
+      if (!matches.length) return;
+      cursor = (cursor + 1) % matches.length;
+      const row = matches[cursor];
+      editor.focus();
+      editor.setSelectionRange(row.start, row.start + row.word.length);
+      editor.scrollTop = Math.max(0, (row.line - 3) * parseFloat(getComputedStyle(editor).lineHeight));
+      $("libraryCount").textContent = cursor + 1 + " / " + matches.length;
+    }
+    editor.oninput = scope.onchange = search.oninput = refresh;
+    $("libraryNext").onclick = nextMatch;
+    search.onkeydown = (event) => {
+      if (event.key === "Enter" && !event.isComposing) {
+        event.preventDefault();
+        event.stopPropagation();
+        nextMatch();
+      }
+    };
+    refresh();
+  }
   function manage() {
     open(
       "系列与词库",
-      '<p class="muted">最近定稿的本期词表。再次选择同一素材即可继续整理。</p>' +
+      '<details><summary>最近定稿 · ' + info.history.slice(0, 20).length + ' 期</summary>' +
+        '<p class="muted">再次选择同一素材即可继续整理。</p>' +
         '<div class="stack">' +
         (info.history
           .slice(0, 20)
@@ -550,8 +603,11 @@
               " 词</span></div>",
           )
           .join("") || "还没有记录") +
-        "</div>" +
-        '<label class="field">本机长期词库<textarea id="library" rows="12">' +
+        "</div></details>" +
+        '<div class="tags" id="libraryTools"><select id="libraryScope" aria-label="定位全局或专题"></select>' +
+        '<input type="search" class="grow" id="librarySearch" aria-label="查找词条" placeholder="搜索标准词或误写">' +
+        '<span id="libraryCount" role="status" class="muted"></span><button type="button" id="libraryNext">定位下一个</button></div>' +
+        '<label class="field">本机长期词库<textarea id="library" rows="12" wrap="off">' +
         esc(info.library.text) +
         "</textarea></label>" +
         '<p class="muted">一行一个标准词，可写「真希 | 真西」。独占一行的 [专题名] 开始新分组，[] 切回全局。删除或改名会影响关联工程。这里直接保存到本机。</p>' +
@@ -562,6 +618,7 @@
       "library",
       true,
     );
+    wireLibrarySearch();
   }
   function preview() {
     const items = included(),
@@ -867,6 +924,8 @@
   };
   async function restore(final) {
     const r = await api("resume", { final, ai: $("ai").value });
+    info.library = r.library;
+    notice(r.changed ? "词库已有变化，" + r.changed + " 个原先收录的词需要重新确认。" : "");
     options = r.options;
     options.ai = $("ai").value;
     startReview(r.terms);
@@ -921,7 +980,7 @@
         ? '<div class="reason">' +
           ic("spark", "purple") +
           "<div><b>" +
-          (t.manual ? "核对提示" : "AI 判断") +
+          (t.manual ? "核对提示" : "判断依据") +
           "</b>" +
           esc(t.note) +
           "</div></div>"

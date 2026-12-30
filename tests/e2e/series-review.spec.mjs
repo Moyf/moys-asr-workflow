@@ -19,6 +19,7 @@ test("series review keeps lifetime changes explicit and only exports selected co
       asr: [{ start: 12500, choices: { 1: "这里珍惜出场了", 2: "这里真希出场了" } }],
     }));
     let proof = false;
+    let source = "";
     window.calls = [];
     window.pywebview = {
       api: {
@@ -29,8 +30,8 @@ test("series review keeps lifetime changes explicit and only exports selected co
               return {
                 ok: true,
                 media: "episode.mp4",
-                source: "",
-                library: { text: "", revision: "1" },
+                source,
+                library: { text: "全局词\n[系列]\n人物 | 误写\n[旁支]旁支\n[]\n另一词", revision: "1" },
                 model: "Qwen",
                 models: ["MOSS"],
                 track: 0,
@@ -42,8 +43,10 @@ test("series review keeps lifetime changes explicit and only exports selected co
                 cache: true,
               };
             case "choose":
-              return { ok: true, source: "episode.srt", scope: null };
+              source = "episode.srt";
+              return { ok: true, source, scope: null };
             case "start":
+              source = "episode.mosp";
               return { ok: true };
             case "status":
               return {
@@ -79,6 +82,29 @@ test("series review keeps lifetime changes explicit and only exports selected co
       .locator('[data-act="' + k + '"]:visible')
       .first()
       .click();
+  await page.locator("#multi").uncheck();
+  await expect(page.locator("#plan")).toHaveText("手动整理 → 确认热词 → 仅保存词表");
+  await page.locator("#ocr").check();
+  await expect(page.locator("#plan")).toHaveText("画面提取 → 确认热词 → 仅保存词表");
+  await action("manage");
+  await page.locator("#libraryScope").selectOption(":系列");
+  await page.locator("#librarySearch").fill("误写");
+  await page.locator("#librarySearch").press("Enter");
+  await expect(page.locator("#libraryCount")).toHaveText("1 / 1");
+  expect(await page.locator("#library").evaluate((el) => el.value.slice(el.selectionStart, el.selectionEnd)))
+    .toBe("人物 | 误写");
+  await expect(page.locator("#libraryScope option").filter({ hasText: "全局" })).toHaveText("全局 · 2");
+  const gap = await page.evaluate(() => {
+    const box = (id) => document.getElementById(id).getBoundingClientRect();
+    return [box("librarySearch").left - box("libraryScope").right, box("library").top - box("libraryTools").bottom];
+  });
+  expect(Math.min(...gap)).toBeGreaterThanOrEqual(8);
+  await page.screenshot({ path: info.outputPath("manage.png"), fullPage: true });
+  await page.locator("#libraryScope").selectOption(":旁支");
+  await page.locator("#librarySearch").fill("旁支");
+  await page.locator("#libraryNext").click();
+  expect(await page.locator("#library").evaluate((el) => el.value[el.selectionStart - 1])).toBe("]");
+  await page.getByRole("button", { name: "取消", exact: true }).click();
   await page.locator("#analyze").uncheck();
   await page.locator("#cache").uncheck();
   await page.getByText("本期补充词", { exact: true }).click();
@@ -88,11 +114,20 @@ test("series review keeps lifetime changes explicit and only exports selected co
   await expect(page.locator("#analyze")).not.toBeChecked();
   await expect(page.locator("#cache")).not.toBeChecked();
   await page.locator("#profile").selectOption("0");
+  await expect(page.locator("#multi")).not.toBeChecked();
   await expect(page.locator("#analyze")).not.toBeChecked();
   await expect(page.locator("#cache")).not.toBeChecked();
   await page.locator("#ocr").check();
+  await page.locator("#multi").check();
   await page.locator("#single").check();
+  await expect(page.locator("#sourceSummary")).toContainText("可能再次计费");
   await page.screenshot({ path: info.outputPath("start.png"), fullPage: true });
+  for (const name of ["返回", "关闭"]) {
+    await action("start");
+    await page.getByRole("dialog").getByRole("button", { name, exact: true }).click();
+    await expect(page.getByRole("dialog")).not.toBeVisible();
+  }
+  expect(await page.evaluate(() => window.calls.some((c) => c.action === "start"))).toBe(false);
   await action("start");
   await action("launch");
   await expect(page.locator(".candidate")).toHaveCount(2);
@@ -137,5 +172,9 @@ test("series review keeps lifetime changes explicit and only exports selected co
   await action("export");
   await expect(page.locator("#stage")).toContainText("example.mosp");
   expect(await page.evaluate(() => window.calls.at(-1).data.ids)).toEqual(["1"]);
+  await action("home");
+  await expect(page.locator("#single")).not.toBeChecked();
+  await expect(page.locator("#multi")).not.toBeChecked();
+  await expect(page.locator("#sourceSummary")).toContainText("复用原稿 episode.mosp");
   expect(errors).toEqual([]);
 });

@@ -619,6 +619,21 @@ dialog h2 {
   display: grid;
   gap: 8px;
 }
+#libraryTools select {
+  max-width: 40%;
+  width: auto;
+}
+#libraryTools input {
+  min-width: 150px;
+}
+#library {
+  line-height: 1.6;
+  white-space: pre;
+}
+dialog details[open] > summary,
+dialog details p {
+  margin-bottom: 8px;
+}
 #errors {
   color: var(--red);
   font-size: 13px;

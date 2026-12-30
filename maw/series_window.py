@@ -12,7 +12,7 @@ from maw import series_review as review
 from maw.app_paths import default_app_data_root
 from maw.assistant_memory import _library_lines, hotword_scope, scoped_library, topic_names
 from maw.combo_validation import validate_requirements
-from maw.postprocess_io import read_project, verify_source
+from maw.postprocess_io import SourceChangedError, read_project, verify_source
 from maw.review_terms import _directory, _publish_text
 from maw.series_review import ReviewError
 
@@ -64,7 +64,7 @@ class SeriesWindow:
         self._stop = threading.Event()
         self._busy = False
         self._status = {"steps": {}}
-        self._source = self._project = self._digest = None
+        self._source = self._source_id = self._project = self._digest = None
         self._frame = None
         self._draft = None
         self._media_id = None
@@ -104,7 +104,7 @@ class SeriesWindow:
                 if self._busy:
                     raise ReviewError("任务正在处理。")
                 return {"ok": True, **self._handle(action, data)}
-        except ReviewError as error:
+        except (ReviewError, SourceChangedError) as error:
             return {"ok": False, "detail": str(error)}
         except Exception:
             return {"ok": False, "detail": "操作未完成，请检查文件权限、内容、字数或模型设置。"}
@@ -122,7 +122,7 @@ class SeriesWindow:
         options = self._host.get_ocr_term_options({"mediaPath": str(media or "")})
         self._providers = options.get("providers", [])
         catalog = review.document(self._catalog)
-        if media and media.is_file():
+        if media and media.is_file() and not self._media_id:
             self._media_id = review.identity(media)
         form = self._form
         plan = form.get("seriesMulti") or {}
@@ -135,9 +135,24 @@ class SeriesWindow:
                 "test": bool(form.get("testRun")), "saved": self._saved()}
 
     def _key(self):
-        if self._media_id:
-            return self._media_id
-        return review.identity(self._source) if self._source else None
+        return self._media_id or self._source_id
+
+    def _load_source(self, path):
+        source_id = review.identity(path)
+        project, digest = review.read_input(path)
+        if source_id != review.identity(path):
+            raise ReviewError("读取时字幕发生变化，请重新导入。")
+        self._source, self._source_id = path, source_id
+        self._project, self._digest = project, digest
+
+    def _check_inputs(self, *, full=True):
+        if self._media_id and review.identity(self._media) != self._media_id:
+            raise ReviewError("视频已变化，请重新打开。")
+        if self._source:
+            if review.identity(self._source) != self._source_id:
+                raise ReviewError("原字幕已变化，请重新导入。")
+            if full:
+                verify_source(self._source, self._digest)
 
     def _saved(self):
         key = self._key()
@@ -154,8 +169,7 @@ class SeriesWindow:
         key = self._key()
         if not key:
             raise ReviewError("请先选择素材。")
-        if self._media_id and review.identity(self._media) != key:
-            raise ReviewError("视频已变化，请重新打开。")
+        self._check_inputs(full=complete)
         data = {"options": self._options, "terms": self._terms, "complete": complete,
                 "source": self._source.name if self._source else "", "digest": self._digest}
         path = self._root / (key + ".json")
@@ -175,25 +189,29 @@ class SeriesWindow:
             path = Path(picked[0]).resolve(strict=True)
             if path.suffix.lower() not in {".mosp", ".srt"}:
                 raise ReviewError("请选择 MOSP 或 SRT。")
-            project, digest = review.read_input(path)
-            self._source, self._project, self._digest = path, project, digest
+            self._load_source(path)
             self._scope = self._draft = None
             self._suggestions = []
             self._diff = []
             return {"source": self._source.name if self._source else "", "saved": self._saved(),
                     "scope": (self._project or {}).get("hotword_scope")}
         if action == "resume":
+            self._check_inputs()
             suffix = ".final.json" if data.get("final") else ".json"
             saved = review.document(self._root / (self._key() + suffix))
             if saved["digest"] and saved["digest"] != self._digest:
                 raise ReviewError(f'请先选择原字幕「{saved["source"]}」，文件内容必须与上次一致。')
+            library = self._library()
+            opts = saved["options"]
+            changed = review.reconcile_library(library["text"], saved["terms"], opts["topics"], opts["global"])
+            opts["revision"] = library["revision"]
             self._suggestions = []
             self._draft = saved
             self._options = saved["options"]
             self._options["ai"] = data.get("ai", "")
             self._terms = saved["terms"]
             self._scope = None
-            return {"options": self._options, "terms": self._terms}
+            return {"options": self._options, "terms": self._terms, "library": library, "changed": changed}
         if action == "frame":
             f = data["frame"]
             if self._frame:
@@ -223,9 +241,8 @@ class SeriesWindow:
                 content = "\n".join(item["name"] for item in review.clean_terms(self._terms))
                 if not content:
                     raise ReviewError("还没有可导出的标准词。")
-            path = self._media or self._source
-            if review.identity(path) != self._key():
-                raise ReviewError("素材已变更。")
+            self._check_inputs()
+            path = self._media if self._media_id else self._source
             with _directory(path.parent, create=False) as (fd, folder):
                 target = path.with_name(path.name + suffix)
                 if target.exists():
@@ -233,13 +250,14 @@ class SeriesWindow:
                 _publish_text(target, fd, folder, None, content + "\n")
             return {"name": target.name}
         if action == "proof" and self._scope and self._project:
-            verify_source(self._source, self._digest)
+            self._check_inputs()
             self._suggestions = []
             self._launch(self._proof)
             return {}
         if action == "export" and self._scope and self._project:
+            self._check_inputs(full=False)
             out = review.export_review(self._source, self._digest, self._project, self._suggestions,
-                                       data["ids"], self._scope)
+                                       data["ids"], self._scope, media_path=self._media if self._media_id else None)
             return {"project": str(out.project_path), "srt": str(out.srt_path)}
         raise ReviewError("请先完成前一步。")
 
@@ -254,16 +272,17 @@ class SeriesWindow:
         if not self._key():
             raise ReviewError("请在启动器选择视频，或在这里导入字幕。")
         if options["asr"] == "none" and self._source:
-            verify_source(self._source, self._digest)
-        if options["asr"] != "none":
-            self._source = self._project = self._digest = None
-            self._diff = []
+            self._check_inputs()
         if options["title"]:
             review.word(options["title"])
         validate_requirements(options["prompt"])
         library = self._library()
         if library["revision"] != options["revision"]:
             raise ReviewError("词库已在别处修改，请重新打开。")
+        self._library_text = scoped_library(library["text"], self._base_scope(options))
+        if options["asr"] != "none":
+            self._source = self._source_id = self._project = self._digest = None
+            self._diff = []
         self._options = options
         self._draft = None
         self._scope = None
@@ -272,10 +291,9 @@ class SeriesWindow:
         self._frame = None
         self._terms = []
         self._suggestions = []
-        self._library_text = scoped_library(library["text"], self._base_scope())
 
-    def _base_scope(self):
-        opts = self._options
+    @staticmethod
+    def _base_scope(opts):
         return hotword_scope({"include_global": opts["global"], "topics": opts["topics"], "words": opts["words"]})
 
     def _provider(self):
@@ -326,7 +344,7 @@ class SeriesWindow:
 
     def _recognize(self):
         form = {**self._form, "outputFormats": ["srt", "mosp"], "autoPostprocess": None,
-                "generateHtml": False, "hotwordScope": self._base_scope(),
+                "generateHtml": False, "hotwordScope": self._base_scope(self._options),
                 "hotwordRevision": self._options["revision"]}
         plan = form.pop("seriesMulti", None)
         if self._options["asr"] in ("multi", "both"):
@@ -334,6 +352,11 @@ class SeriesWindow:
         delivery = Future()
         started = self._host._start_transcription(form, delivery=delivery)
         if not started["ok"]:
+            if started.get("code") == "multi_asr_invalid":
+                detail = started.get("detail", "")
+                if detail in {"参考热词最多 2000 字。", "热词最多 100 个，每个不超过 80 字符。"}:
+                    raise ReviewError(detail + "请减少关联专题、本期补充或多路参考词，也可直接导入已有字幕。")
+                raise ReviewError("请在启动器核对多路模型、热词和服务配置，再重新打开。也可导入已有字幕。")
             raise ReviewError("未开始转写，请检查启动器配置和后台任务。错误码 " + str(started.get("code", "")))
         self._task_id = started.get("taskId")
         try:
@@ -345,8 +368,7 @@ class SeriesWindow:
         if not paths or not paths.get("jsonPath"):
             raise ReviewError("转写未完成，请查看启动器任务。")
         path = Path(paths["jsonPath"])
-        self._project, self._digest = review.read_input(path)
-        self._source = path
+        self._load_source(path)
         sources = [read_project(Path(paths[key])) for key in sorted(paths) if key.startswith("asrSource")]
         if len(sources) > 1:
             from maw.asr_consensus import _differences
@@ -368,6 +390,10 @@ class SeriesWindow:
         finally:
             self._operation = ""
         if not result.get("ok"):
+            if result.get("code") in {"ocr_runtime_missing", "ocr_model_missing"}:
+                raise ReviewError("请在启动器安装 OCR 支持和模型，或仅读取已有画面缓存。")
+            if self._options["cache"]:
+                raise ReviewError("无法读取画面缓存，请检查素材或取消「仅读取已有画面缓存」后重新扫描。")
             raise ReviewError("请检查画面热词模型或扫描缓存。错误码 " + str(result.get("code", "")))
         self._ocr = result
         self._frame = self._host._term_evidence
@@ -424,6 +450,7 @@ class SeriesWindow:
         return {"terms": terms, "source": self._source.name if self._source else ""}
 
     def _commit(self, data):
+        self._check_inputs()
         terms = data["terms"]
         if any(t["g"] == "ask" for t in terms):
             raise ReviewError("还有待确认的词条。")

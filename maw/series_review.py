@@ -8,7 +8,7 @@ import os
 import re
 from pathlib import Path
 
-from maw.assistant_memory import _library_lines, hotword_scope, topic_names
+from maw.assistant_memory import _contains, _fold, _library_lines, hotword_scope, scoped_library, topic_names
 from maw.combo_validation import validate_requirements
 from maw.file_mutex import file_mutex
 from maw.postprocess_io import read_project, read_srt, source_digest, verify_source, write_artifacts
@@ -66,6 +66,24 @@ def clean_terms(terms):
             raise ReviewError("标准词、别称或误写重复，请先合并或修改。")
         seen.add(name)
         yield {"name": name, "aliases": aliases, "errors": errors, "dest": item.get("dest", "")}
+
+
+def reconcile_library(text, terms, topics, use_global):
+    """Reopen only inherited terms whose spelling or linked errors no longer match."""
+    scope = hotword_scope({"topics": topics, "include_global": use_global, "words": ""})
+    current = {}
+    for row in scoped_library(text, scope).splitlines():
+        name, *errors = row.split(" | ")
+        current[name] = set(errors)
+    changed = 0
+    for term in terms:
+        if term.get("dest") != "existing" or term["g"] not in ACTIVE:
+            continue
+        if current.get(term["n"]) != set(term["b"]):
+            term.update(g="ask", dest="", why="词库已变化",
+                        note="原词或关联的误写已变化。请核对原记录，确认后默认只保留在本期。")
+            changed += 1
+    return changed
 
 
 def plan_library(text, terms, topics, use_global):
@@ -168,13 +186,15 @@ def discover(project, differences, ocr, library, settings, context, cancel, prog
         name, *misspellings = [v.strip() for v in line.split("|")]
         if name:
             episode.setdefault(name, []).extend(v for v in misspellings if v)
-    combined = "\n".join(row["text"] for row in rows if "text" in row)
+    originals = {row["id"]: row.get("text") or "\n".join(row["choices"].values()) for row in rows}
+    folded = {key: _fold(value) for key, value in originals.items()}
+    combined = "\n".join(folded.values())
     known = {}
     for line in library.splitlines():
         name, *errors = [v.strip() for v in line.split("|")]
         if name:
             known[name] = errors
-            if any(w and w in combined for w in [name, *errors]):
+            if any(w and _contains(combined, _fold(w)) for w in [name, *errors]):
                 found[name] = _entry(name, "known", "", "已匹配本次关联词库。", errors=errors)
 
     for candidate in ocr.get("candidates", []):
@@ -221,16 +241,16 @@ def discover(project, differences, ocr, library, settings, context, cancel, prog
                 if not isinstance(term, dict) or str(term.get("source")) not in ids:
                     continue
                 row = by_id[str(term["source"])]
-                original = row.get("text", "") + "\n".join(row.get("choices", {}).values())
+                original = originals[row["id"]]
                 try:
                     name = word(term["name"])
                     aliases, errors = [[word(v) for v in term.get(k, []) if word(v) in original]
                                        for k in ("aliases", "errors")]
                 except (ValueError, KeyError, TypeError):
                     continue
-                if not any(v in original for v in (name, *aliases, *errors)):
+                if not any(_contains(original, v) for v in (name, *aliases, *errors)):
                     continue
-                certain = term.get("certain") is True and name in original and not errors and not aliases
+                certain = term.get("certain") is True and _contains(original, name) and not errors and not aliases
                 entry = found.setdefault(name, _entry(name, "auto" if certain else "ask", "写法存疑"))
                 attach(entry, row)
                 if entry["g"] in {"known", "yes"} and not aliases and set(errors) <= set(entry["b"]):
@@ -246,11 +266,11 @@ def discover(project, differences, ocr, library, settings, context, cancel, prog
         if cancel.is_set():
             raise ReviewError("已停止。")
         if item["g"] != "no":
-            forms = [item["n"], *item["a"], *item["b"]]
+            forms = [_fold(v) for v in (item["n"], *item["a"], *item["b"]) if v]
             for row in rows:
                 if len(item["asr"]) >= 30:
                     break
-                if any(v in (row.get("text") or "\n".join(row.get("choices", {}).values())) for v in forms if v):
+                if any(_contains(folded[row["id"]], v) for v in forms):
                     attach(item, row)
         item["asr"] = [by_id[k] for k in item["asr"]]
     return list(found.values())
@@ -296,7 +316,7 @@ def proofread(project, terms, context, settings, cancel, progress):
     return suggestions
 
 
-def export_review(path, digest, project, suggestions, choices, scope):
+def export_review(path, digest, project, suggestions, choices, scope, *, media_path=None):
     from copy import deepcopy
     from maw.review_workbench import _edit
 
@@ -314,5 +334,5 @@ def export_review(path, digest, project, suggestions, choices, scope):
         segments[i] = _edit(cue, {"text": change["after"]}, 4000, False)
     srt = path.suffix.lower() == ".srt"
     return write_artifacts(output, source_project_path=None if srt else path,
-                           source_srt_path=path if srt else None, operation="proofread",
+                           source_srt_path=path if srt else None, media_path=media_path, operation="proofread",
                            write_project=True, write_srt=True, grouped_pair=True, expected_source_digest=digest)

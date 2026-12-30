@@ -70,6 +70,80 @@ class SeriesTests(unittest.TestCase):
         with self.assertRaises(SourceChangedError):
             export(["0"])
 
+    def test_export_links_selected_media_without_replacing_existing_project_media(self):
+        w = self.window
+        folder = self.root / "subtitles"
+        folder.mkdir()
+        source = folder / "import.srt"
+        source.write_bytes(self.source.read_bytes())
+        w._load_source(source)
+        w._scope = self.scope
+        result = w.call("export", {"ids": []})
+        self.assertTrue(result["ok"], result)
+        path = Path(result["project"])
+        project, digest = review.read_input(path)
+        self.assertEqual((path.parent / project["media"]).resolve(), self.media)
+        other = self.root / "other.mp4"
+        other.touch()
+        saved = review.export_review(path, digest, project, [], [], self.scope, media_path=other)
+        self.assertEqual((saved.project_path.parent / read_project(saved.project_path)["media"]).resolve(), self.media)
+        self.media.write_bytes(b"changed")
+        self.assertFalse(w.call("export", {"ids": []})["ok"])
+
+    def test_import_identity_stays_fixed_if_file_changes_or_setup_is_rejected(self):
+        w = self.window
+        w._media_id = w._media = None
+        w._load_source(self.source)
+        key = w._key()
+        w._options = dict(self.options, asr="none", ocr=False)
+        w._terms = [entry("真希", "")]
+        w._save(complete=True)
+        final = w._root / (key + ".final.json")
+        before = final.read_bytes()
+        self.assertFalse(w.call("start", {"options": dict(self.options, asr="single", title="[invalid]")})["ok"])
+        self.assertEqual(w._source, self.source)
+        self.source.write_text("replacement", encoding="utf8")
+        self.assertEqual(w._key(), key)
+        self.assertFalse(w.call("draft", {"topics": [], "terms": []})["ok"])
+        self.assertFalse(w.call("snapshot", {})["ok"])
+        self.assertFalse(w.call("save", {"topics": [], "terms": [], "revision": self.options["revision"]})["ok"])
+        self.assertEqual(final.read_bytes(), before)
+        self.assertFalse((w._root / (review.identity(self.source) + ".json")).exists())
+
+    def test_invalid_transcription_settings_preserve_import(self):
+        w = self.window
+        w._load_source(self.source)
+        result = w.call("start", {"options": dict(self.options, asr="single", title="[invalid]")})
+        self.assertFalse(result["ok"])
+        self.assertEqual(w._source, self.source)
+        self.assertEqual(w._digest, self.digest)
+        w._options = self.options
+        self.host._start_transcription.return_value = {"ok": False, "code": "multi_asr_invalid",
+                                                       "detail": "热词最多 100 个，每个不超过 80 字符。"}
+        with self.assertRaisesRegex(review.ReviewError, "减少关联专题"):
+            w._form["seriesMulti"] = {"models": []}
+            w._recognize()
+
+    def test_resume_rechecks_only_changed_inherited_words(self):
+        w = self.window
+        w._options = self.options
+        w._terms = [entry("保留", "existing", g="known"), entry("消失", "existing", g="known"),
+                    entry("改写", "existing", g="known", b=["旧字"]), entry("手动", "")]
+        w._save()
+        self.host.save_hotwords({"text": "[系列]\n保留\n改写 | 新字", "revision": self.options["revision"]})
+        result = w.call("resume", {})
+        self.assertTrue(result["ok"], result)
+        self.assertEqual(result["changed"], 2)
+        self.assertEqual([(row["g"], row["dest"]) for row in result["terms"]],
+                         [("known", "existing"), ("ask", ""), ("ask", ""), ("yes", "")])
+        self.assertEqual(result["options"]["revision"], result["library"]["revision"])
+
+    def test_library_match_in_alternate_with_word_boundary(self):
+        diff = [{"start": 12, "choices": {"1": "mail", "2": "MAW"}}]
+        terms = review.discover(None, diff, {}, "AI\nmaw", None, "", threading.Event(), Mock())
+        self.assertEqual([row["n"] for row in terms], ["maw"])
+        self.assertEqual(terms[0]["asr"][0]["choices"]["2"], "MAW")
+
     def test_episode_revision_exclusion_and_global_destination(self):
         rows = review.discover(None, [], {}, "", None, "", threading.Event(), Mock(), "移除\n保留 | 误写")
         rows[0]["g"] = "no"
