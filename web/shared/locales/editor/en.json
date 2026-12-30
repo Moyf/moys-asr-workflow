@@ -1211,7 +1211,7 @@
   "ui.click.start.practice.first": "Click “Start practice” first",
   "ui.click.the.button.below.to.render.the.actual.frame": "Render the frame at the playhead.",
   "ui.click.the.project.or.media.name.in.the.editor": "Click the project or media name in the editor toolbar to copy its full path, or just the file name if the browser cannot access the path.",
-  "ui.click.the.undo.button.to.undo.or.paste.a.new": "Paste another script to continue.",
+  "ui.click.the.undo.button.to.undo.or.paste.a.new": "Use the Undo button to undo the last line, or paste another script.",
   "ui.click.to.add.a.sticker": "Click to add a sticker",
   "ui.click.to.copy.the.full.media.path": "Click to copy the full media path",
   "ui.click.to.copy.the.full.project.path": "Click to copy the full project path",

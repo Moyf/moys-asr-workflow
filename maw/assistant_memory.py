@@ -19,6 +19,10 @@ _LIMIT = {"memory": 2000, "hotwords": 20000}
 _LOCK = Lock()
 
 
+class PersonalRevisionChanged(ValueError):
+    """An approved memory or hotword revision is no longer current."""
+
+
 def _revision(text: str) -> str:
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
@@ -106,7 +110,7 @@ def selected_references(revisions: object) -> dict[str, str]:
     for kind, revision in revisions.items():
         document = personal_document(default_app_data_root(), kind, {})
         if not document["ok"] or document["revision"] != revision:
-            raise ValueError("记忆或全局热词已变化，请在小墨中重新确认后再发送。")
+            raise PersonalRevisionChanged("记忆或全局热词已变化，请在小墨中重新确认后再发送。")
         try:
             text = validate_requirements(document["text"], limit=_LIMIT[kind])
         except ValueError:

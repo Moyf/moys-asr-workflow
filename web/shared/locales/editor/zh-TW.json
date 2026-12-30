@@ -1211,7 +1211,7 @@
   "ui.click.start.practice.first": "請先點選“開始練習”",
   "ui.click.the.button.below.to.render.the.actual.frame": "算繪目前播放位置的實際畫面。",
   "ui.click.the.project.or.media.name.in.the.editor": "點選編輯器右上角的專案名或媒體名，複製完整路徑。瀏覽器拿不到完整路徑時，會複製檔名。",
-  "ui.click.the.undo.button.to.undo.or.paste.a.new": "貼上新文稿即可繼續。",
+  "ui.click.the.undo.button.to.undo.or.paste.a.new": "可按復原按鈕復原最後一句，或貼上新文稿。",
   "ui.click.to.add.a.sticker": "點選新增表情包",
   "ui.click.to.copy.the.full.media.path": "點選複製媒體完整路徑",
   "ui.click.to.copy.the.full.project.path": "點選複製專案完整路徑",

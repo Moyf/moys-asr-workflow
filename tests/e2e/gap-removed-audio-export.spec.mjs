@@ -1,14 +1,13 @@
 import { handler } from './gap-export-handler.mjs';
 import { test, expect } from '@playwright/test';
 import fs from 'node:fs';
-import { initModuleSource, invokedInitModuleSource } from '../helpers/init-module-source.mjs';
+import { invokedInitModuleSource } from '../helpers/init-module-source.mjs';
 import http from 'node:http';
 import { execFileSync } from 'node:child_process';
 import { join } from 'node:path';
 import { makeTempDir, cleanupTempDir, generateWav, generateProjectJson, startServer, findFreePort } from './helpers.mjs';
 
 const projectLoad = invokedInitModuleSource('editor/io/editor-project-load.js', 'initMaweProjectLoad');
-const i18n = initModuleSource('shared/editor-i18n.js');
 
 async function fixture(page, mode, run) {
   const requests = [];
@@ -89,7 +88,7 @@ test('audio source uses WAV picker, media capability, exact intervals and comple
     await expect.poll(() => page.evaluate(() => window.saved)).toBe(true);
     expect(await page.evaluate(() => window.hints.find(hint => hint.text.includes('精确裁切'))?.level)).toBe('info');
     const picker = await page.evaluate(() => window.picker);
-    expect(picker.suggestedName).toBe('music_gap-removed.wav');
+    expect(picker.suggestedName).toBe('music_去空隙.wav');
     expect(picker.types).toEqual([{ description: '重组后音频', accept: { 'audio/wav': ['.wav'] } }]);
     expect(job.payload).toEqual({ requestToken: 'audio', bindingGeneration: 1, sourceMediaId: 'audio-source', selectedAudioTrack: 0, keepToSourceEnd: true, editorDurationMs: 1502,
       admissionToken: expect.stringMatching(/^[a-f0-9]{64}$/), admissionDeadline: expect.any(Number),
@@ -169,10 +168,10 @@ for (const selection of [{ selected_audio_track: 1 }, { audio_tracks: [{ audio_i
 
 test('English export failures translate the backend user message', async ({ page }) => {
   await fixture(page, 'stop', async ({ job }) => {
-    await page.addScriptTag({ content: i18n });
     await page.evaluate(() => MAWE_I18N.applyLanguage('en'));
     await page.click('#download-gap-removed-video');
     await expect.poll(() => Boolean(job.payload)).toBe(true);
+    expect(await page.evaluate(() => window.picker.suggestedName)).toBe('music_gap-removed.wav');
     Object.assign(job, { state: 'failed', cleanupComplete: true, error: '保留区间超出了音频实际时长，请重新加载工程后再试' });
     await expect.poll(() => page.evaluate(() => window.hints.at(-1).text)).toContain('The kept intervals exceed the audio duration');
     await expect(page.locator('#download-gap-removed-video')).toBeEnabled();
@@ -201,7 +200,6 @@ for (const field of ['gapRemovedMediaKind', 'gapRemovedMediaSourceName', 'gapRem
 test('detach clears all capabilities and label follows media and language changes', async ({ page }) => {
   await fixture(page, 'save', async () => {
     await page.addScriptTag({ content: projectLoad });
-    await page.addScriptTag({ content: i18n });
     const bindingEpoch = await page.evaluate(() => MaweProjectLoad.projectBindingEpoch);
     await page.evaluate(() => MaweProjectLoad.detachServerProjectSaving());
     expect(await page.evaluate(() => window.projectIndicatorRefreshes)).toBe(1);

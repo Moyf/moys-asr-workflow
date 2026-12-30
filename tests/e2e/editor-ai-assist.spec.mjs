@@ -545,7 +545,7 @@ productionTest('生产入口启动时 AI 设置读取失败，进入设置页后
   await page.locator('#ai-feature-toggle').check();
   await expect(page.locator('#ai-feature-toggle')).toBeChecked();
   expect(await page.evaluate(() => Object.hasOwn(window, 'MaweAi'))).toBe(false);
-  const gap = await page.locator('.ai-settings-actions').evaluate(actions =>
+  const gap = await page.locator('.ai-settings-actions:has(#ai-settings-save)').evaluate(actions =>
     actions.children[1].getBoundingClientRect().left - actions.children[0].getBoundingClientRect().right);
   expect(gap).toBeGreaterThanOrEqual(8);
   await page.locator('#editor-settings-panel').screenshot({ path: test.info().outputPath('ai-settings.png') });

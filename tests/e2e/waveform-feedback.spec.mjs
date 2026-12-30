@@ -159,7 +159,8 @@ test('occupied cue creation suggests overlap only while overlap is disabled', as
     const hints = page.locator('.hint-card');
     await expect(hints).toHaveCount(2);
     for (const text of await hints.allTextContents()) {
-      expect(text.includes('如果你需要重叠字幕')).toBe(!enabled);
+      expect(text).toContain('已有字幕');
+      expect(text.includes('请先开启「重叠」功能')).toBe(!enabled);
     }
   }
 });

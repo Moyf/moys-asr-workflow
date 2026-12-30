@@ -1211,7 +1211,7 @@
   "ui.click.start.practice.first": "请先点击“开始练习”",
   "ui.click.the.button.below.to.render.the.actual.frame": "渲染当前播放位置的实际画面。",
   "ui.click.the.project.or.media.name.in.the.editor": "点击编辑器右上角的工程名或媒体名，复制完整路径。浏览器拿不到完整路径时，会复制文件名。",
-  "ui.click.the.undo.button.to.undo.or.paste.a.new": "可粘贴新文稿继续。",
+  "ui.click.the.undo.button.to.undo.or.paste.a.new": "可点击撤销按钮撤销最后一句，或粘贴新文稿。",
   "ui.click.to.add.a.sticker": "点击添加表情包",
   "ui.click.to.copy.the.full.media.path": "点击复制媒体完整路径",
   "ui.click.to.copy.the.full.project.path": "点击复制工程完整路径",

@@ -29,7 +29,7 @@ from typing import Any
 
 from maw import jev
 from maw.ui_errors import editor_error, failure_id, ui_error
-from maw.assistant_memory import hotword_scope, relevant_hotwords, selected_references
+from maw.assistant_memory import PersonalRevisionChanged, hotword_scope, relevant_hotwords, selected_references
 from maw.editor_assistant import context_block, run_chat, run_combo, run_memory_review
 from maw.editor_speech import run_speech_range
 from maw.editor_spoken import run_spoken
@@ -243,6 +243,11 @@ def task_llm_settings(env_path: Path, payload: Mapping[str, Any], purpose: str =
             scope = None
             if "hotwords" in payload["personalRevisions"]:
                 scope = hotword_scope(payload.get("hotwordScope", {"include_global": True, "topics": [], "words": ""}))
+        except PersonalRevisionChanged:
+            raise AiTaskError(
+                "ai_personal_stale", "记忆或全局热词已变化，请在小墨中重新确认后再发送。",
+                message_id="ui.ai.personal.review",
+            ) from None
         except ValueError as error:
             raise LlmClientError(str(error)) from None
         if library or (scope and scope["words"]):

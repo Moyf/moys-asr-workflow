@@ -382,8 +382,8 @@ export function initWiringAssCuePositionModule() {
       input.setCustomValidity('');
     };
     const coordinate = axis => segment => segment.assOverride?.pos?.[axis] ?? null;
-    set(xInput, coordinate('x'), MAWE_I18N.t('editor.wave.auto'), roundPosition);
-    set(yInput, coordinate('y'), MAWE_I18N.t('editor.wave.auto'), roundPosition);
+    set(xInput, coordinate('x'), MAWE_I18N.t('ui.auto'), roundPosition);
+    set(yInput, coordinate('y'), MAWE_I18N.t('ui.auto'), roundPosition);
     set(scaleInput, segment => currentScale(segment).toFixed(2), '');
     /** @type {HTMLButtonElement} */ (document.getElementById('ass-cue-reset')).disabled = !segments.some(segment => segment.assOverride?.pos);
     /** @type {HTMLButtonElement} */ (document.getElementById('ass-cue-scale-reset')).disabled = !segments.some(segment => segment.assOverride?.scale);

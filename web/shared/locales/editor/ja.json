@@ -1211,7 +1211,7 @@
   "ui.click.start.practice.first": "まずは「スタート練習」をクリックします。",
   "ui.click.the.button.below.to.render.the.actual.frame": "現在の再生位置の映像を描画します。",
   "ui.click.the.project.or.media.name.in.the.editor": "エディターツールバーのプロジェクト名やメディア名をクリックすると、フルパスをコピーしたり、ブラウザがパスにアクセスできない場合にファイル名だけをクリックします。",
-  "ui.click.the.undo.button.to.undo.or.paste.a.new": "新しい原稿を貼り付けて続けられます。",
+  "ui.click.the.undo.button.to.undo.or.paste.a.new": "「元に戻す」ボタンで最後の行を取り消すか、新しい原稿を貼り付けてください。",
   "ui.click.to.add.a.sticker": "クリックしてステッカーを追加",
   "ui.click.to.copy.the.full.media.path": "クリックしてメディアのフルパスをコピー",
   "ui.click.to.copy.the.full.project.path": "クリックしてプロジェクトのフルパスをコピー",

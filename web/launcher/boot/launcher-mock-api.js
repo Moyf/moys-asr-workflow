@@ -486,7 +486,11 @@ save_local_settings: async ({ runtimePath }) => { state.config.localRuntime = { 
      save_prefs: async (payload) => {
        if (Object.prototype.hasOwnProperty.call(payload, "startupPage")) {
          if (!["workbench", "transcribe"].includes(payload.startupPage)) return { ok: false, code: "config_save_failed" };
-         localStorage.setItem("maw.launcher.startup-page", payload.startupPage);
+         try {
+           localStorage.setItem("maw.launcher.startup-page", payload.startupPage);
+         } catch {
+           return { ok: false, code: "config_save_failed" };
+         }
        }
        if (Object.prototype.hasOwnProperty.call(payload, "guiLang")) { saved.guiLang = payload.guiLang; localStorage.setItem("maw.launcher.ui-language", payload.guiLang); } if (Object.prototype.hasOwnProperty.call(payload, "modelId")) localStorage.setItem(LAST_MODEL_KEY, payload.modelId || ""); if (Object.prototype.hasOwnProperty.call(payload, "localModelPaths")) saved.localModelPaths = payload.localModelPaths; if (Object.prototype.hasOwnProperty.call(payload, "language")) localStorage.setItem(LAST_LANGUAGE_KEY, payload.language || ""); if (Object.prototype.hasOwnProperty.call(payload, "showRareLangs")) saved.showRareLangs = Boolean(payload.showRareLangs); for (const key of ["outputSubfolder", "perVideoSubfolder", "attachModelName", "notifyOnComplete"]) { if (Object.prototype.hasOwnProperty.call(payload, key)) saved[key] = Boolean(payload[key]); } if (["gapSplit", "minLen", "maxLen", "minWords", "maxWords"].some((key) => Object.prototype.hasOwnProperty.call(payload, key))) { for (const key of ["gapSplit", "minLen", "maxLen", "minWords", "maxWords"]) { saved[key] = String(payload[key] ?? "").trim(); } } if (Object.prototype.hasOwnProperty.call(payload, "theme")) saved.theme = payload.theme || "system"; if (Object.prototype.hasOwnProperty.call(payload, "zoomPercent")) localStorage.setItem(ZOOM_PERCENT_KEY, String(payload.zoomPercent)); return { ok: true, zoomPercent: Number(localStorage.getItem(ZOOM_PERCENT_KEY)) || ZOOM_DEFAULT }; },
     open_url: async ({ url }) => { window.open(url, "_blank"); return { ok: true }; },

@@ -112,7 +112,7 @@ for (const failure of ['invalid-report', 'cannot-apply', 'exception', 'stale', '
       }
     }, failure);
     await page.keyboard.press(failure === 'stale-items' ? 'Control+Shift+s' : 'Control+s');
-    await expect(warning(page)).toContainText(failure.startsWith('stale') ? 'The subtitles changed' : 'Cannot apply text changes');
+    await expect(warning(page)).toContainText(failure.startsWith('stale') ? 'Subtitles changed while this window was open' : 'Cannot apply text changes');
     await expect(warning(page)).not.toContainText(/[\u4e00-\u9fff]/);
     await expect(modal(page)).toHaveClass(/show/);
     await expect(page.locator('#timed-text-edit-rows textarea').first()).toHaveValue(draftText);
@@ -413,8 +413,8 @@ test('stale draft warning tells users to copy their retained work before reopeni
     AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments[0].text = 'External edit';
   }));
   await page.keyboard.press('Control+s');
-  await expect(warning(page)).toContainText('draft was kept');
-  await expect(warning(page)).toContainText('copy');
+  await expect(warning(page)).toContainText('Your draft is still here.');
+  await expect(warning(page)).toContainText('Copy what you need, then close and reopen the window.');
   await expect(page.locator('#timed-text-edit-rows textarea').first()).toHaveValue(draftText);
   await expect(modal(page)).toHaveClass(/show/);
 });
