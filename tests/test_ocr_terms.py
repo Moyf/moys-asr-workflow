@@ -139,7 +139,13 @@ class VideoTermsTests(unittest.TestCase):
         blocks = [dict(text=text, tMs=i * 10000, box=[0, 0, 90, 25], score=.98, frame=f"{i}.jpg")
                   for i, text in enumerate(texts)]
         candidates = [dict(word=name, ai={"verdict": "keep"}) for name in ("莱恩斯", texts[2])]
-        proposals = [dict(word="莱恩", source=line, type="人物", reason="称呼") for line in texts[:3]]
+        rows = [dict(id=1, word="莱恩斯", contexts=[*texts[:3], texts[2]])]
+        answer = dict(keep=[dict(id=1, type="人物", reason="人名")], reject=[], additions=[
+            dict(id=1, word="莱恩", type="人物", reason="称呼"),
+        ])
+        proposals = []
+        ai_filter._parse_video(json.dumps(answer), rows, proposals)
+        self.assertEqual([p["source"] for p in proposals], texts[:3])
         short, = apply_ai_additions(candidates, proposals, blocks, 1, separate_nested=True)
         self.assertEqual(short["aiAddition"]["sources"], [texts[2]])
         self.assertEqual((short["rawBlockHits"], short["eventCount"]), (2, 2))

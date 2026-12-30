@@ -448,6 +448,7 @@ def _parse_video(content: str, rows: list[dict[str, object]], proposed: list[dic
         raise _ProtocolError("本批每个 id 在 keep 和 reject 中必须恰好出现一次。")
     if len(payload["additions"]) > 60:
         raise _ProtocolError("增补项不能超过 60 个。")
+    addition_count = 0
     for item in payload["additions"]:
         row = decision(item, added=True)
         word = item["word"]
@@ -456,16 +457,20 @@ def _parse_video(content: str, rows: list[dict[str, object]], proposed: list[dic
         if len(word.strip()) < 2:
             continue
         word = word.strip()
-        # 模板可能已截掉“获得”等前缀，优先引用能在原始 OCR 中完整匹配的上下文。
-        for source in [*row["contexts"], row["word"]]:
-            if word in source and len(word) < len(source):
+        # 首次命中可能嵌在另一个长名称里。保留所有不同的原句，由聚合阶段核验独立出现。
+        sources = [source for source in dict.fromkeys(row["contexts"]) if word in source and word != source]
+        # word 可能是模板生成的片段，仅在没有可引用的原句时回退。
+        if not sources and word in row["word"] and word != row["word"]:
+            sources = [row["word"]]
+        if sources:
+            addition_count += 1
+            for source in sources:
                 proposed.append({"word": word, "source": source, "type": item["type"], "reason": item["reason"][:120]})
-                break
     # 有些模型把整句放进 keep，只在理由里用“作品名…”明确点名。
     # 仅补回原句中完整出现的名称，不从自由解释或推理流猜词。
     for item in payload["keep"]:
         source = by_id[item["id"]]["word"]
-        if len(source) <= LENGTH_OVER_LIMIT or len(proposed) >= 60:
+        if len(source) <= LENGTH_OVER_LIMIT or addition_count >= 60:
             continue
         match = re.fullmatch(r"(?:作品名|人名|角色名|地名|技能名|道具名)[：:\s]*([\w·-]{2,12})", item["reason"].strip())
         if match and (name := match[1]) in source:
@@ -473,6 +478,7 @@ def _parse_video(content: str, rows: list[dict[str, object]], proposed: list[dic
             verdicts[source] = {"verdict": "reject", "type": "非术语", "reason": ""}
             if not any(a["word"] == name and a["source"] == source for a in proposed):
                 proposed.append({"word": name, "source": source, "type": item["type"], "reason": item["reason"]})
+                addition_count += 1
     return verdicts
 
 
