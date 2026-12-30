@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 from threading import Lock
 
+from maw import ai_batches
 from maw.file_mutex import file_mutex
 from maw.postprocess_llm import LlmClientError
 from maw.review_terms import _directory, _Error, _publish_json, _read_bytes
@@ -96,6 +97,7 @@ class ReviewDraft:
         self.replay = False
         self.incompatible = False
         self.calls = []
+        self._batches = {}
         self.cursor = 0
         self.view_key = None
 
@@ -173,19 +175,31 @@ class ReviewDraft:
             if not isinstance(entry.get("result"), dict):
                 raise ValueError("无法读取本机草稿。")
             return entry["result"]
+        # A retry replaces only this batch. Keep recursive repair calls in their
+        # original order so a later serial replay matches the saved inputs.
+        calls = self.calls
+        number = ai_batches.batch_number.get()
+        if number:
+            attempt = ai_batches.attempt_id.get()
+            if number not in self._batches or self._batches[number][0] is not attempt:
+                self._batches[number] = (attempt, [])
+            calls = self._batches[number][1]
         try:
             result = send()
         except LlmClientError as error:
-            self.calls.append({"key": key, "status": error.status_code or 0, "category": error.category})
+            calls.append({"key": key, "status": error.status_code or 0, "category": error.category})
             raise
         except ValueError:
-            self.calls.append({"key": key, "status": 0})
+            calls.append({"key": key, "status": 0})
             raise
-        self.calls.append({"key": key, "result": {k: result[k] for k in
+        calls.append({"key": key, "result": {k: result[k] for k in
                            ("atoms", "bold", "end_ids", "groups", "annotations", "draft") if k in result}})
         return result
 
     def attach(self, view):
+        for index in sorted(self._batches):
+            self.calls.extend(self._batches[index][1])
+        self._batches.clear()
         self.view_key = _digest(draft_view(view))
         if self.replay and (self.cursor != len(self.calls) or self.saved.get("view") != self.view_key):
             self._mismatch()

@@ -150,7 +150,10 @@ export function wireMoyAssistant(openSettings) {
     const enabled = cues.length > 0 && cues.length <= 80;
     tabs.forEach(tab => tab.setAttribute('aria-pressed', String(tab.dataset.moyMode === mode)));
     for (const key of Object.keys(modes)) el(key).hidden = mode !== key;
-    quick.forEach(control => { control.disabled = !enabled || pending; });
+    quick.forEach(control => {
+      const independent = ['ai-proofread', 'ai-bold', 'ai-translate'].includes(control.dataset.moyRun);
+      control.disabled = pending || !cues.length || cues.length > (independent ? 800 : 80);
+    });
     if (checking) return;
     const share = mode !== 'chat' && Boolean(projectAiContext());
     const [question, submit, placeholder] = modes[mode]();

@@ -82,7 +82,7 @@ export function initMaweAiWiring() {
     window.addEventListener('focus', () => {
       if (MaweAiSettings.serverAvailable() && !saving()) void refreshSettingsPanel();
     });
-    for (const id of ['ai-provider-select', 'ai-base-url-input', 'ai-model-input', 'ai-api-key-input', 'ai-reasoning-select']) {
+    for (const id of ['ai-provider-select', 'ai-base-url-input', 'ai-model-input', 'ai-api-key-input', 'aiBatchDefault', 'aiBatchProvider', 'aiBatchReduce', 'ai-reasoning-select']) {
       for (const event of ['input', 'change']) element(id)?.addEventListener(event, MaweAiSettings.markEdited);
     }
     element('editor-settings-tab-ai')?.addEventListener('mawe:settings-tab-activated', () => {
@@ -113,7 +113,7 @@ export function initMaweAiWiring() {
     function bindSettingsAction(id, action) {
       element(id)?.addEventListener('click', async () => {
         const fields = ['ai-provider-select', 'ai-base-url-input', 'ai-model-input', 'ai-api-key-input',
-          'ai-reasoning-select', 'ai-settings-save', 'ai-settings-test', 'ai-models-refresh']
+          'aiBatchDefault', 'aiBatchProvider', 'aiBatchReduce', 'ai-reasoning-select', 'ai-settings-save', 'ai-settings-test', 'ai-models-refresh']
           .map(name => /** @type {HTMLInputElement|HTMLSelectElement|HTMLButtonElement|null} */ (element(name)))
           .filter(control => control && !control.disabled);
         fields.forEach(control => { control.disabled = true; });

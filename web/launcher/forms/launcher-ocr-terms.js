@@ -48,7 +48,19 @@ function wireOcrTerms(linked) {
     el("Privacy").textContent = !el("Ai").checked ? tr("offline") :
       model ? tr("privacy", destination) : tr("no_ai");
   }
-  el("Ai").onchange = el("Provider").onchange = privacy;
+  function inheritBatches() {
+    const model = provider();
+    const limit = model?.providerParallelism || model?.defaultParallelism || 5;
+    const cap = model?.providerParallelism || model?.defaultParallelism || 10;
+    for (const option of el("Concurrency").options) option.disabled = Number(option.value) > cap;
+    el("Parallel").disabled = cap === 1;
+    el("Cap").textContent = tr("cap", cap);
+    el("Parallel").checked = limit > 1;
+    el("Concurrency").value = String(limit > 1 ? limit : 5);
+    el("Concurrency").hidden = limit === 1;
+    privacy();
+  }
+  el("Ai").onchange = el("Provider").onchange = inheritBatches;
   el("AiSetup").onclick = () => { dialog.close(); openSettings("llmSettingsSection"); };
   function loadOptions(options) {
     cacheRoot = options.cacheRoot || "";
@@ -57,7 +69,7 @@ function wireOcrTerms(linked) {
     const chosen = el("Provider").value;
     el("Provider").replaceChildren(...providers.map(p => new Option(p.label + " · " + p.model, p.id)));
     el("Provider").value = (providers.find(p => p.id === chosen) || providers.find(p => p.selected) || providers[0])?.id || "";
-    privacy();
+    inheritBatches();
   }
   function resultPath() {
     return cacheRoot + (cacheRoot.includes("\\") ? "\\" : "/") + result.sourceId;
@@ -577,7 +589,7 @@ function wireOcrTerms(linked) {
     el("Stop").textContent = t(el("Stop").dataset.i18n);
     el("Downloads").hidden = value || !el("DownloadList").childElementCount;
     if (value) el("Downloads").open = false;
-    for (const field of [...settings, el("Choose"), el("Default"), el("Ai"), el("Low"), el("Parallel"), el("Concurrency"), el("Provider"), el("AiSetup")]) field.disabled = value;
+    for (const field of [...settings, el("Choose"), el("Default"), el("Ai"), el("Low"), el("Parallel"), el("Concurrency"), el("Provider"), el("AiSetup")]) field.disabled = value || (field === el("Parallel") && el("Concurrency").options[0].disabled);
     el("Refine").hidden = value || !result;
     el("Review").inert = value;
     updateSelection();

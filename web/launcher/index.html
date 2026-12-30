@@ -1911,6 +1911,18 @@
           </div>
           <p id="llmReasoningHint" class="hint" data-i18n="llm_reasoning_model">按模型匹配可用档位。自动跟随模型默认值。</p>
         </div>
+        <div class="llm-connection" id="aiBatchSettings">
+          <div class="field">
+            <label for="aiBatchDefault" data-i18n="ai_batch_default">默认并行批次</label>
+            <select id="aiBatchDefault"></select>
+          </div>
+          <div class="field">
+            <label for="aiBatchProvider" data-i18n="ai_batch_provider">当前供应商</label>
+            <select id="aiBatchProvider"></select>
+          </div>
+          <label class="check-field"><input id="aiBatchReduce" type="checkbox" checked><span data-i18n="ai_batch_reduce">遇到限流时降低并发并重试一次</span></label>
+          <p class="hint" data-i18n="ai_batch_hint">启动器与编辑器共用。只并行处理互不依赖的批次。</p>
+        </div>
         <div class="llm-footer">
           <p id="llmTestCostHint" class="hint" data-i18n="llm_test_cost">仅测固定短句，不含字幕。云端服务可能计费或扣减额度。</p>
           <div class="settings-actions">
@@ -2644,6 +2656,7 @@
       <div id="termsAiOptions" hidden>
         <label class="terms-check"><input id="termsParallel" type="checkbox" checked><span data-i18n="terms_parallel">并行筛选</span></label>
         <select id="termsConcurrency" data-i18n-aria-label="terms_concurrency"></select>
+        <span class="hint" id="termsCap"></span>
         <label id="termsEffort" class="terms-check" hidden><input id="termsLow" type="checkbox" checked><span data-i18n="terms_low">低推理强度</span></label>
       </div>
       <p id="termsPrivacy" class="hint"></p>

@@ -3,6 +3,7 @@
 """Automatic subtitle post-processing after a successful transcription."""
 
 from __future__ import annotations
+from maw import ai_batches
 from maw.project_tracks import get_main_track, get_track
 
 import hashlib
@@ -1582,6 +1583,7 @@ def _run_step(
     provider_id = str(step.get("providerId") or "deepseek")
     values = dict(llm_settings.get(provider_id)) if llm_settings and provider_id in llm_settings else _llm_values(env_path, provider_id)
     settings = LlmSettings(
+        batches=ai_batches.policy(env_path, provider_id),
         provider_id=provider_id,
         api_key=values["apiKey"],
         base_url=values["baseUrl"],
@@ -1591,15 +1593,14 @@ def _run_step(
     def complete(prompt: str, cues: list[dict[str, JsonValue]]) -> Mapping[str, JsonValue]:
         _check_cancel(cancel_event)
         completion = complete_boundaries if step_id == "resegment" else complete_subtitle_groups
-        if review is not None or step_id == "resegment":
-            return completion(settings, prompt, cues, is_cancelled=cancel_event.is_set)
-        return completion(settings, prompt, cues)
+        return completion(settings, prompt, cues, is_cancelled=cancel_event.is_set)
 
     def on_status(key: str, details: Mapping[str, int]) -> None:
         _check_cancel(cancel_event)
         _emit(on_event, {"stage": "detail", "step": step_id, "key": key, **dict(details)})
 
     request = LlmPostprocessRequest(
+        batches=settings.batches,
         trigger="pipeline",
         project_path=project_path,
         srt_path=None if step_id == "combo" else srt_path,
@@ -1637,9 +1638,7 @@ def _run_step(
         result = run_file(request, Options(**step["comboOptions"]), settings, on_status=on_status,
                           is_cancelled=cancel_event.is_set, begin_commit=review.begin_commit)
     elif review is None:
-        if step_id == "resegment":
-            return run_llm_postprocess(request, complete=complete, on_status=on_status, is_cancelled=cancel_event.is_set)
-        return run_llm_postprocess(request, complete=complete, on_status=on_status)
+        return run_llm_postprocess(request, complete=complete, on_status=on_status, is_cancelled=cancel_event.is_set)
     else:
         result = run_llm_postprocess(request, complete=complete, on_status=on_status,
                                      is_cancelled=cancel_event.is_set, begin_commit=review.begin_commit)
@@ -1664,13 +1663,14 @@ def _run_ai_cleanup_step(
     provider_id = str(step.get("providerId") or "deepseek")
     values = dict(llm_settings.get(provider_id)) if llm_settings and provider_id in llm_settings else _llm_values(env_path, provider_id)
     settings = LlmSettings(
+        batches=ai_batches.policy(env_path, provider_id),
         provider_id=provider_id,
         api_key=values["apiKey"],
         base_url=values["baseUrl"],
         model=values["model"],
         reasoning_mode=normalize_reasoning_mode(values.get("reasoningMode", DEFAULT_REASONING_MODE)),
     )
-    transport = llm_complete(settings, is_cancelled=cancel_event.is_set) if review is not None else llm_complete(settings)
+    transport = llm_complete(settings, is_cancelled=cancel_event.is_set)
 
     def complete(prompt: str, clips: list[dict[str, str]]) -> Mapping[str, object]:
         _check_cancel(cancel_event)
@@ -1683,6 +1683,7 @@ def _run_ai_cleanup_step(
         _emit(on_event, {"stage": "detail", "step": "cleanup", "key": key})
 
     request = AiCleanupRequest(
+        batches=settings.batches,
         project_path=project_path,
         srt_path=srt_path,
         script_path=Path(str(step["scriptPath"])).expanduser() if str(step.get("scriptPath") or "").strip() else None,
@@ -1696,7 +1697,7 @@ def _run_ai_cleanup_step(
         **({"review": review} if review is not None else {}),
     )
     if review is None:
-        return run_ai_cleanup(request, complete=complete, on_status=on_status)
+        return run_ai_cleanup(request, complete=complete, on_status=on_status, is_cancelled=cancel_event.is_set)
     result = run_ai_cleanup(request, complete=complete, on_status=on_status,
                             is_cancelled=cancel_event.is_set, begin_commit=review.begin_commit)
     _check_cancel(cancel_event)

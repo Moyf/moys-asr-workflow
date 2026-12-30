@@ -167,6 +167,10 @@ function mockApi() {
   const savePostprocessSettings = ({ providerId, apiKey, ...values }) => {
     const previous = postprocessSettings[providerId] || {};
     const next = { ...previous };
+    if (values.defaultParallelism) {
+      saved.batchSettings = {defaultParallelism:values.defaultParallelism, reduceOnLimit:values.reduceOnLimit};
+      next.providerParallelism = values.providerParallelism;
+    }
     for (const key of ["baseUrl", "model", "reasoningMode", "displayName"]) {
       if (typeof values[key] === "string") next[key] = values[key].trim();
     }
@@ -272,7 +276,7 @@ function mockApi() {
         const baseUrl = values.baseUrl ?? item.baseUrl;
         const model = values.model ?? item.model;
         return {
-          ...item, ...values, baseUrl, model,
+          ...item, ...values, ...saved.batchSettings, baseUrl, model,
           label: values.displayName || item.defaultLabel || item.label,
           maskedApiKey: saved.postprocessApiKeys[item.id] ? "sk-…mock" : "",
           hasApiKey: Boolean(saved.postprocessApiKeys[item.id]),

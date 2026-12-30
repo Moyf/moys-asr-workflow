@@ -19,6 +19,7 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Final
 
+from maw import ai_batches
 from maw.project_tracks import get_main_track, get_tracks_by_role
 from maw.postprocess import OutputMode
 from maw.postprocess_ai_cleanup_safety import (
@@ -168,6 +169,7 @@ class AiCleanupRequest:
     clean_markdown_symbols: bool = True
     notes: str = ""
     review_enabled: bool = False
+    batches: ai_batches.BatchPolicy = field(default=ai_batches.BatchPolicy(), kw_only=True)
     generate_comparison: bool = False
     review: Callable[[dict], dict] | None = field(default=None, repr=False, compare=False)
 
@@ -282,7 +284,7 @@ def run_ai_cleanup(
     trace = CleanupTrace(complete, base=source_project or source_srt, directory=request.output_directory)
     try:
         decisions = _collect_decisions(
-            trace, clips, script_lines, on_status=on_status, notes=request.notes,
+            trace, clips, script_lines, on_status=on_status, notes=request.notes, batches=request.batches, is_cancelled=is_cancelled,
             on_protocol_error=trace.reject,
         )
         _raise_if_cancelled(is_cancelled)
@@ -290,7 +292,7 @@ def run_ai_cleanup(
         trace.checkpoint("首次整理本地校验", decisions=decisions, resolved=resolved, reasons=reasons)
         if request.review_enabled and clips:
             candidates = _collect_decisions(
-                trace, clips, script_lines, on_status=on_status, notes=request.notes,
+                trace, clips, script_lines, on_status=on_status, notes=request.notes, batches=request.batches, is_cancelled=is_cancelled,
                 scan_state=(decisions, resolved), on_protocol_error=trace.reject,
             )
             _raise_if_cancelled(is_cancelled)
@@ -308,7 +310,7 @@ def run_ai_cleanup(
                 trace,
                 _readthrough_rows(segments, clips, decisions, resolved),
                 notes=request.notes,
-                on_status=on_status, on_protocol_error=trace.reject,
+                on_status=on_status, on_protocol_error=trace.reject, batches=request.batches, is_cancelled=is_cancelled,
             )
             _raise_if_cancelled(is_cancelled)
             for clip_id, reason in flags.items():
@@ -620,27 +622,33 @@ def _collect_decisions(
     *,
     on_status: Callable[[str], None] | None,
     notes: str = "",
+    batches: ai_batches.BatchPolicy = ai_batches.BatchPolicy(),
+    is_cancelled: Callable[[], bool] | None = None,
     scan_state: tuple[Mapping[str, Mapping[str, object]], Mapping[str, str]] | None = None,
     on_protocol_error: Callable[[str], None] | None = None,
 ) -> dict[str, Mapping[str, object]]:
     decisions: dict[str, Mapping[str, object]] = {}
-    for batch_start in range(0, len(clips), CLIPS_PER_REQUEST):
-        if on_status is not None:
-            on_status("toolbox_status_ai_cleanup")
+
+    def process(batch_start):
         batch_end = batch_start + CLIPS_PER_REQUEST
         batch = clips[batch_start:batch_end]
         if scan_state is not None:
             batch = [clip for clip in batch if scan_state[1][clip.id] != DECISION_DISCARD]
             if not batch:
-                continue
+                return {}
         context = clips[
             max(0, batch_start - CONTEXT_CLIPS) : min(
                 len(clips), batch_end + CONTEXT_CLIPS
             )
         ]
-        decisions.update(
-            _complete_batch(complete, batch, script_lines, context=context, notes=notes, scan_state=scan_state, on_protocol_error=on_protocol_error)
-        )
+        return _complete_batch(complete, batch, script_lines, context=context, notes=notes, scan_state=scan_state,
+                               on_protocol_error=on_protocol_error)
+
+    for result in ai_batches.run_batches(
+        range(0, len(clips), CLIPS_PER_REQUEST), process, batches, cancel=is_cancelled,
+        started=lambda _: on_status and on_status("toolbox_status_ai_cleanup"),
+    ):
+        decisions.update(result)
     return decisions
 
 

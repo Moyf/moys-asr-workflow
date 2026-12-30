@@ -12,7 +12,6 @@ import json
 import os
 import re
 from collections.abc import Callable, Mapping, Sequence
-from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from dataclasses import dataclass, field
 from threading import Event
 from typing import Final
@@ -20,6 +19,7 @@ from typing import Final
 from .live import BatchStream, TermLive
 from .score import LENGTH_OVER_LIMIT
 
+from maw import ai_batches
 from maw.postprocess_llm import (
     LlmClientError,
     LlmSettings,
@@ -270,53 +270,19 @@ def filter_candidates(
             on_status(f"AI 筛选 {start}-{start + len(rows) - 1} / {len(candidates)}")
         return live.begin(index) if live else None
 
+    def run(item):
+        index, rows, start = item
+        return process(index, rows, begin(index, rows, start))
+
     try:
-        if parallelism == 1 or len(pending) <= 1:
-            for index, rows, start in pending:
-                record(index, *process(index, rows, begin(index, rows, start)))
-        else:
-            with ThreadPoolExecutor(max_workers=parallelism, thread_name_prefix="ocr-ai") as pool:
-                queue = iter(pending)
-                limited = []
-                limit = parallelism
-                active = {}
-                failure = None
-                while True:
-                    while not failure and not limited and len(active) < limit:
-                        item = next(queue, None)
-                        if item is None:
-                            break
-                        index, rows, start = item
-                        stream = begin(index, rows, start)
-                        active[pool.submit(process, index, rows, stream)] = item
-                    if not active:
-                        break
-                    done, _ = wait(active, return_when=FIRST_COMPLETED)
-                    for future in done:
-                        item = active.pop(future)
-                        index = item[0]
-                        try:
-                            result = future.result()
-                        except (LlmClientError, TermAiFilterError) as error:
-                            # 只对并发时的 HTTP 429 退让一次，避免持续冲击限额。
-                            if getattr(error, "status_code", None) == 429 and limit == parallelism:
-                                limited.append(item)
-                                if live:
-                                    live.throttled(index, max(1, limit // 2))
-                            else:
-                                failure = failure or error
-                                if live:
-                                    live.failed(index)
-                        else:
-                            record(index, *result)
-                    if limited and not active and not failure:
-                        limit = max(1, parallelism // 2)
-                        queue = iter([*limited, *queue])
-                        limited.clear()
-                        if (cancel_event or Event()).wait(1):
-                            check_cancelled(cancel_event)
-                if failure:
-                    raise failure
+        policy = getattr(settings, "batches", ai_batches.BatchPolicy())
+        ai_batches.run_batches(
+            pending, run, ai_batches.BatchPolicy(parallelism, policy.reduce),
+            cancel=cancel_event.is_set if cancel_event else None,
+            finished=lambda item, result: record(item[0], *result),
+            failed=(lambda item: live.failed(item[0])) if live else None,
+            throttled=(lambda item, limit: live.throttled(item[0], limit)) if live else None,
+        )
     finally:
         # 并发返回顺序不能影响最终增补词的证据顺序。
         if additions is not None:

@@ -4108,6 +4108,13 @@ for (const entry of ['cleanup', 'llm']) {
       { type: 'postprocess_stream', operationId: 'unrelated-operation', kind: 'content', text: 'wrong result' },
     ]);
     await expect(page.locator('#toolboxModelOutput')).toHaveText('queued result');
+    await sendAiLifecycleEvents(page, 0, [
+      { type: 'postprocess_stream', kind: 'content', text: 'newer', batch: 2 },
+      { type: 'postprocess_stream', kind: 'content', text: 'late', batch: 1 },
+      { type: 'postprocess_stream', kind: 'content', text: ' batch', batch: 2 },
+    ]);
+    await expect(page.locator('#toolboxModelOutput')).toHaveText('newer batch');
+    await expect(page.locator('#toolboxThinkingOutput')).toBeEmpty();
 
     await run.click();
     await expect.poll(() => page.evaluate(() => window.__aiLifecycleRuns.length)).toBe(2);
@@ -4317,4 +4324,28 @@ test('alignment cache keeps installed models and downloads only verified missing
     await expect(button).toBeHidden();
     expect(await page.evaluate(() => window.MAWLauncher.config.modelCacheRoot)).toBe('D:/Demo/' + name);
   }
+});
+
+test('shared batch settings follow provider selection without changing connection verification', async ({page}, info) => {
+  await gotoLauncher(page);
+  await page.locator('#settingsButton').click();
+  await page.locator('#settingsLlmTab').click();
+  await expect(page.locator('#aiBatchDefault')).toHaveValue('5');
+  await expect(page.locator('#aiBatchProvider')).toHaveValue('0');
+  await expect(page.locator('#aiBatchReduce')).toBeChecked();
+  await page.locator('#aiBatchDefault').selectOption('4');
+  await page.locator('#aiBatchProvider').selectOption('2');
+  await page.locator('#aiBatchReduce').uncheck();
+  await page.locator('#saveLlmSettings').click();
+  await expect(page.locator('#llmSettingsSaveStatus')).not.toBeEmpty();
+  await page.locator('#llmProvider').selectOption('zhipu');
+  await expect(page.locator('#aiBatchDefault')).toHaveValue('4');
+  await expect(page.locator('#aiBatchProvider')).toHaveValue('0');
+  await page.locator('#llmProvider').selectOption('deepseek');
+  await expect(page.locator('#aiBatchProvider')).toHaveValue('2');
+  await page.locator('#aiBatchSettings').scrollIntoViewIfNeeded();
+  await page.locator('#llmSettingsSection').screenshot({path:info.outputPath('launcher-batches.png')});
+  const gap = await page.evaluate(() => document.querySelector('#aiBatchReduce').getBoundingClientRect().top
+      - document.querySelector('#aiBatchProvider').getBoundingClientRect().bottom);
+  expect(gap).toBeGreaterThanOrEqual(8);
 });

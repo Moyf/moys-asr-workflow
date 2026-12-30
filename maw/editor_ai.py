@@ -28,6 +28,7 @@ from pathlib import Path
 from typing import Any
 
 from maw import jev
+from maw import ai_batches
 from maw.ui_errors import editor_error, failure_id, ui_error
 from maw.assistant_memory import PersonalRevisionChanged, hotword_scope, relevant_hotwords, selected_references
 from maw.editor_assistant import context_block, run_chat, run_combo, run_memory_review
@@ -111,6 +112,7 @@ def provider_payloads(env_path: Path) -> list[dict[str, Any]]:
         values = _provider_values(env_path, preset.id)
         payloads.append({
             "id": preset.id,
+            **ai_batches.preferences(file_values, preset.env_prefix),
             # Persist the sharing choice without copying a custom endpoint into preferences.
             "personalScope": _scope(preset.id, values["model"], values["baseUrl"]),
             "label": (file_values.get(f"{preset.env_prefix}_DISPLAY_NAME") if is_custom_slot(preset.id) else "") or preset.label,
@@ -164,7 +166,7 @@ def resolve_llm_settings(env_path: Path, provider_id: str | None = None) -> LlmS
     preset_by_id(resolved)  # 校验 provider 存在
     current = _provider_values(env_path, resolved)
     return LlmSettings(
-        provider_id=resolved,
+        provider_id=resolved, batches=ai_batches.policy(env_path, resolved),
         api_key=current["apiKey"],
         base_url=current["baseUrl"],
         model=current["model"],
@@ -192,6 +194,7 @@ def write_settings(env_path: Path, payload: Mapping[str, Any]) -> dict[str, Any]
         raise ValueError("未知的 AI 供应商")
     updates: dict[str, str] = {LAST_PROVIDER_ENV_KEY: provider_id}
     prefix = preset.env_prefix
+    updates.update(ai_batches.updates(payload, prefix))
 
     base_url = payload.get("baseUrl")
     if base_url is not None:
@@ -474,8 +477,10 @@ def run_ai_text_task(
     cues = normalize_task_cues(payload.get("cues"))
     if not cues:
         raise AiTaskError("ai_text_empty", "没有可处理的字幕文本")
-    if len(cues) > TEXT_TASK_MAX_CUES:
-        raise AiTaskError("ai_text_limit", "一次最多处理 {0} 条字幕，请分批选择。", TEXT_TASK_MAX_CUES)
+    independent = kind in {"ai-proofread", "ai-translate", "ai-bold", "ai-emoji"}
+    maximum = TEXT_TASK_MAX_CUES * (10 if independent and payload.get("splitSelection") is True else 1)
+    if len(cues) > maximum:
+        raise AiTaskError("ai_text_limit", "一次最多处理 {0} 条字幕，请分批选择。", maximum)
     report("connecting", 10)
     spellings: dict[str, Spelling] | None = {} if kind == "ai-proofread" else None
     settings = task_llm_settings(env_path, payload, spellings=spellings)
@@ -521,8 +526,25 @@ def run_ai_text_task(
         )
     prompt += context_block(payload)
     report("waiting_provider", 30)
-    response = complete_subtitle_groups(settings, prompt, request_cues, is_cancelled=cancel)
-    texts = collect_group_texts(response, request_cues)
+    def complete(rows):
+        response = complete_subtitle_groups(settings, prompt, rows, is_cancelled=cancel)
+        return collect_group_texts(response, rows)
+
+    if independent and not ai_batches.batch_number.get() and len(request_cues) > 40 and (
+        settings.batches.limit > 1 or len(request_cues) > TEXT_TASK_MAX_CUES
+    ):
+        chunks = [request_cues[i:i + 40] for i in range(0, len(request_cues), 40)]
+        done = 0
+
+        def progress(rows, result):
+            nonlocal done
+            done += len(rows)
+            report("waiting_provider", 30 + 65 * done // len(request_cues))
+
+        parts = ai_batches.run_batches(chunks, complete, settings.batches, cancel=cancel, finished=progress)
+        texts = {key: value for part in parts for key, value in part.items()}
+    else:
+        texts = complete(request_cues)
     if spellings:
         texts = {cue["id"]: texts[row["id"]] for cue, row in zip(cues, request_cues, strict=True)
                  if row["id"] in texts}
@@ -1002,6 +1024,34 @@ class AiTaskManager:
                     break
                 self._run_one(task_id)
 
+    def _run_window(self, task, runner, report, cancel):
+        """One editor task owns a bounded window of independent, read-only snapshots."""
+        groups = task.payload["cueBatches"]
+        if (task.kind not in {"ai-proofread", "ai-spoken"} or not isinstance(groups, list)
+                or not 1 <= len(groups) <= ai_batches.MAX):
+            raise ValueError("Invalid AI batches")
+        for group in groups:
+            if (not isinstance(group, dict) or set(group) - {"cues", "lang"}
+                    or not isinstance(group.get("cues"), list) or not 1 <= len(group["cues"]) <= 86):
+                raise ValueError("Invalid AI batch")
+        common = {k: v for k, v in task.payload.items() if k != "cueBatches"}
+        policy = task_llm_settings(self.env_path, {**common, **groups[0]}).batches
+        parts = {}
+
+        def run(index):
+            return runner(self.env_path, {**common, **groups[index]}, lambda *_: None, cancel)
+
+        def publish(index, result):
+            parts[str(index)] = result
+            with self._lock:
+                if not cancel():
+                    task.result = {"parts": dict(parts)}
+            report("waiting_provider", 100 * len(parts) // len(groups))
+
+        report("waiting_provider", 0)
+        ai_batches.run_batches(range(len(groups)), run, policy, cancel=cancel, finished=publish)
+        return {"parts": parts}
+
     def _run_one(self, task_id: str) -> None:
         with self._lock:
             task = self._tasks.get(task_id)
@@ -1030,7 +1080,10 @@ class AiTaskManager:
             from maw.editor_ai_usage import TrackUsage
 
             with TrackUsage(self.usage_path, task.kind):
-                result = runner(self.env_path, task.payload, report, event.is_set)
+                if "cueBatches" in task.payload:
+                    result = self._run_window(task, runner, report, event.is_set)
+                else:
+                    result = runner(self.env_path, task.payload, report, event.is_set)
         except (LlmClientError, AiTaskError) as error:
             with self._lock:
                 if task.status != TASK_STATUS_CANCELLED:
@@ -1051,9 +1104,9 @@ class AiTaskManager:
                     )
                     task.updated_at = time.time()
             return
-        if event.is_set():
-            return
         with self._lock:
+            if event.is_set():
+                return
             task.status = TASK_STATUS_DONE
             task.stage = "done"
             task.percent = 100

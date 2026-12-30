@@ -32,6 +32,7 @@ from typing import TYPE_CHECKING, BinaryIO, Final, final
 
 from send2trash import send2trash
 
+from maw import ai_batches
 from maw.project_tracks import get_main_track, make_project
 from maw.editor_entry_policy import RETIREMENT_MESSAGE, standalone_editor_supported
 from maw.app_paths import DEFAULT_EDITOR_PORT, EDITOR_SERVICE, application_directory, default_app_data_root, default_server_settings_path
@@ -299,17 +300,17 @@ class _PostprocessOperation:
         self._lifecycle_lock = Lock()
         self._committing = False
         self._response_lock = Lock()
-        self._response: object | None = None
+        self._responses: dict[object, object] = {}
 
-    def observe_response(self, response: object | None) -> None:
+    def observe_response(self, response: object | None, *, slot=None) -> None:
         close_response: object | None = None
         with self._response_lock:
             if response is None:
-                self._response = None
+                self._responses.pop(slot, None)
             elif self.cancel_event.is_set():
                 close_response = response
             else:
-                self._response = response
+                self._responses[slot] = response
         if close_response is not None:
             self._close(close_response)
 
@@ -319,8 +320,8 @@ class _PostprocessOperation:
                 return False
             self.cancel_event.set()
         with self._response_lock:
-            response = self._response
-        if response is not None:
+            responses = list(self._responses.values())
+        for response in responses:
             self._close(response)
         return True
 
@@ -1128,6 +1129,7 @@ class LauncherApi:
         return {
             "ok": True,
             "providerId": preset.id,
+            **ai_batches.preferences(load_env(self.paths.env_path), preset.env_prefix),
             "apiKey": values["apiKey"],
             "maskedApiKey": masked_secret(values["apiKey"]),
             "baseUrl": values["baseUrl"] or preset.base_url,
@@ -1367,6 +1369,7 @@ class LauncherApi:
         if is_custom_slot(preset.id):
             updates[f"{preset.env_prefix}_DISPLAY_NAME"] = display_name
         try:
+            updates.update(ai_batches.updates(payload, preset.env_prefix))
             save_env(self.paths.env_path, updates)
         except (OSError, UnicodeError, ValueError) as error:
             field = "postprocessApiKey"
@@ -1394,6 +1397,7 @@ class LauncherApi:
         return {
             "ok": True,
             "providerId": preset.id,
+            **ai_batches.preferences(load_env(self.paths.env_path), preset.env_prefix),
             "label": display_name if is_custom_slot(preset.id) and display_name else preset.label,
             "displayName": display_name if is_custom_slot(preset.id) else "",
             "maskedApiKey": masked_secret(api_key),
@@ -1512,6 +1516,8 @@ class LauncherApi:
             return result
         if bool(payload.get("save")):
             saved = self.save_postprocess_settings({
+                **{key: payload[key] for key in ("defaultParallelism", "providerParallelism", "reduceOnLimit")
+                   if key in payload},
                 "providerId": preset.id,
                 "apiKey": settings.api_key,
                 "baseUrl": settings.base_url,
@@ -1864,6 +1870,7 @@ class LauncherApi:
         except ValueError as error:
             return _error_result("postprocessReasoningMode", "invalid_reasoning_mode", error)
         settings = LlmSettings(
+            batches=ai_batches.policy(self.paths.env_path, preset.id),
             provider_id=preset.id,
             api_key=str(payload.get("apiKey") or "").strip() or file_values["apiKey"],
             base_url=str(payload.get("baseUrl") or "").strip() or file_values["baseUrl"] or preset.base_url,
@@ -1883,27 +1890,23 @@ class LauncherApi:
         def emit_status(key: str, details: Mapping[str, int] | None = None) -> None:
             self._emit_postprocess_status(key, details, operation_id=operation.operation_id)
 
-        batch_number = 0
-
-        def emit_delta(kind: str, text: str) -> None:
-            if operation.cancel_event.is_set():
-                raise LlmClientError("操作已取消。", category="cancelled", operation="completion")
-            self._emit_postprocess_stream(
-                kind, text, batch_number, operation_id=operation.operation_id
-            )
-
-        transport = llm_complete(
-            settings,
-            on_delta=emit_delta,
-            is_cancelled=operation.cancel_event.is_set,
-            on_response=operation.observe_response,
-        )
+        from itertools import count
+        sequence = count(1)
 
         def complete(prompt: str, cues: list[dict[str, str]]) -> Mapping[str, object]:
-            nonlocal batch_number
             if operation.cancel_event.is_set():
                 raise LlmClientError("操作已取消。", category="cancelled", operation="completion")
-            batch_number += 1
+            number = next(sequence)
+
+            def emit_delta(kind: str, text: str) -> None:
+                if operation.cancel_event.is_set():
+                    raise LlmClientError("操作已取消。", category="cancelled", operation="completion")
+                self._emit_postprocess_stream(kind, text, number, operation_id=operation.operation_id)
+
+            transport = llm_complete(
+                settings, on_delta=emit_delta, is_cancelled=operation.cancel_event.is_set,
+                on_response=partial(operation.observe_response, slot=object()),
+            )
             return transport(prompt, cues)
 
         self._emit_postprocess_status("toolbox_status_reading")
@@ -1912,6 +1915,7 @@ class LauncherApi:
             gate = self._toolbox_review_gate(payload, operation.cancel_event, "ai_cleanup")
             result = process_ai_cleanup(
                 AiCleanupRequest(
+                    batches=settings.batches,
                     project_path=project_path,
                     srt_path=srt_path,
                     script_path=script_path,
@@ -2068,6 +2072,7 @@ class LauncherApi:
         except ValueError as error:
             return _error_result("postprocessReasoningMode", "invalid_reasoning_mode", error)
         settings = LlmSettings(
+            batches=ai_batches.policy(self.paths.env_path, preset.id),
             provider_id=preset.id,
             api_key=str(payload.get("apiKey") or "").strip() or file_values["apiKey"],
             base_url=str(payload.get("baseUrl") or "").strip() or file_values["baseUrl"] or preset.base_url,
@@ -2099,16 +2104,18 @@ class LauncherApi:
             nonlocal batch_number
             if operation_state.cancel_event.is_set():
                 raise LlmClientError("操作已取消。", category="cancelled", operation="completion")
-            if operation != "resegment" or not batch_number:
-                batch_number += 1
-            current_batch = batch_number
+            current_batch = ai_batches.batch_number.get()
+            if not current_batch:
+                if operation != "resegment" or not batch_number:
+                    batch_number += 1
+                current_batch = batch_number
             completion = complete_boundaries if operation == "resegment" else complete_subtitle_groups
             def send():
                 return completion(
                     settings, prompt, cues,
                     on_delta=lambda kind, text: emit_delta(kind, text, current_batch),
                     is_cancelled=operation_state.cancel_event.is_set,
-                    on_response=operation_state.observe_response,
+                    on_response=partial(operation_state.observe_response, slot=object()),
                 )
             if journal is None:
                 return send()
@@ -2165,6 +2172,7 @@ class LauncherApi:
                 return (gate is None or gate.begin_commit()) and operation_state.begin_commit()
 
             request = LlmPostprocessRequest(
+                    batches=ai_batches.BatchPolicy() if restoring else settings.batches,
                     project_path=_optional_path(payload.get("projectPath")),
                     srt_path=_optional_path(payload.get("srtPath")),
                     output_mode=_output_mode(payload.get("outputMode")),
@@ -2329,7 +2337,8 @@ class LauncherApi:
                 _atomic_write(root / "ocr-terms-location.txt", str(parent))
             cache = self._term_cache_root()
             providers = [
-                {key: item[key] for key in ("id", "label", "model", "baseUrl", "selected")}
+                {key: item[key] for key in ("id", "label", "model", "baseUrl", "selected",
+                                            "defaultParallelism", "providerParallelism") if key in item}
                 for item in _postprocess_provider_payloads(self.paths.env_path)
                 if item["verified"] and item["hasBaseUrl"] and item["hasModel"]
                 and (item["hasApiKey"] or not item["apiKeyRequired"])
@@ -2400,6 +2409,7 @@ class LauncherApi:
                 preset = preset_by_id(str(payload["aiProvider"]))
                 values = _postprocess_values(self.paths.env_path, preset.env_prefix)
                 ai = LlmSettings(
+                    batches=ai_batches.policy(self.paths.env_path, preset.id),
                     provider_id=preset.id, api_key=values["apiKey"],
                     base_url=values["baseUrl"] or preset.base_url, model=values["model"] or preset.model,
                     reasoning_mode=values["reasoningMode"],
@@ -2412,6 +2422,9 @@ class LauncherApi:
                 if (payload.get("lowReasoning") is True and preset.id == "zhipu"
                         and ai.model.lower().startswith("glm-5.3")):
                     ai = replace(ai, reasoning_mode="low")
+            parallelism = payload.get("aiParallelism", ai.batches.limit if ai else 1)
+            if ai and type(parallelism) is int and ai.batches.limit < parallelism <= ai_batches.MAX:
+                parallelism = ai.batches.limit
             if self._term_checkpoint is None:
                 self._term_checkpoint = FilterCheckpoint()
             result = extract_video_terms(
@@ -2421,7 +2434,7 @@ class LauncherApi:
                 fps=payload.get("fps", 1.0), max_frames=payload.get("maxFrames", 20000),
                 min_score=payload.get("minScore", 60), rescan=payload.get("rescan", False),
                 cache_only=cache_only, live=self._term_live, checkpoint=self._term_checkpoint,
-                parallelism=payload.get("aiParallelism", 1),
+                parallelism=parallelism,
                 on_evidence=lambda evidence: setattr(self, "_term_evidence", evidence),
                 on_status=lambda key, details: self._emit({"type": "ocr_terms_status", "key": key, **identity, **details}),
                 cancel_event=cancel,
@@ -7267,6 +7280,7 @@ def _postprocess_provider_payloads(env_path: Path) -> list[dict[str, object]]:
         providers.append({
             "id": preset.id,
             "label": display_name or preset.label,
+            **ai_batches.preferences(file_values, preset.env_prefix),
             "defaultLabel": preset.label,
             "displayName": display_name,
             "baseUrl": values["baseUrl"] or preset.base_url,

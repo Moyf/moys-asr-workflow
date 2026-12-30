@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
 
+from maw import ai_batches
 from maw.postprocess_llm import LlmClientError, MAX_RESPONSE_ATTEMPTS
 
 
@@ -69,15 +70,16 @@ def review_decisions(
     rows: Sequence[dict[str, str]],
     *,
     notes: str = "",
+    batches: ai_batches.BatchPolicy = ai_batches.BatchPolicy(),
+    is_cancelled: Callable[[], bool] | None = None,
     on_status: Callable[[str], None] | None = None,
     on_protocol_error: Callable[[str], None] | None = None,
 ) -> dict[str, str]:
     """Return review flags only; failed validation writes no partial artifact."""
     reasons: dict[str, str] = {}
     prompt = readthrough_prompt(notes)
-    for payload in readthrough_batches(rows):
-        if on_status:
-            on_status("toolbox_status_ai_cleanup_review")
+
+    def process(payload):
         targets = {row["id"] for row in payload if row.get("contextOnly") != "true"}
         error = ""
         for _attempt in range(MAX_RESPONSE_ATTEMPTS):
@@ -85,10 +87,14 @@ def review_decisions(
             response = complete(prompt + retry, payload)
             error = _review_error(response, targets)
             if error is None:
-                reasons.update({item["id"]: item["reason"].strip() for item in response["reviews"]})
-                break
+                return {item["id"]: item["reason"].strip() for item in response["reviews"]}
             if on_protocol_error:
                 on_protocol_error(error)
         else:
             raise LlmClientError(f"AI 剪后复查在重试后仍未通过协议校验：{error}", category="protocol", operation="ai_cleanup")
+    for result in ai_batches.run_batches(
+        readthrough_batches(rows), process, batches, cancel=is_cancelled,
+        started=lambda _: on_status and on_status("toolbox_status_ai_cleanup_review"),
+    ):
+        reasons.update(result)
     return reasons

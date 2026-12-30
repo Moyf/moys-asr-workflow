@@ -1,3 +1,4 @@
+import { fillBatchSettings, readBatchSettings } from '../../shared/llm-batches.js';
 import { MAWE_I18N } from '../../shared/editor-i18n.js';
 import { reasoningChoices, syncReasoningSelect } from '../../shared/llm-reasoning.js';
 // AI 设置：编辑器侧供应商/模型/密钥面板与 /api/ai/settings 读写。
@@ -176,7 +177,7 @@ export function initMaweAiSettings() {
 
   // 按供应商切换时展示该槽位的配置；只改表单，点「保存设置」才写入。
   // 未提交的密钥不跨供应商：切换即清空，避免 A 的密钥被保存进 B 并发往 B 地址。
-  function applyProviderSelection(providerId) {
+  function applyProviderSelection(providerId, refreshGlobal = false) {
     const data = serverSettings;
     if (!data) return;
     const entry = (data.providers || []).find((provider) => provider.id === providerId) || null;
@@ -188,6 +189,7 @@ export function initMaweAiSettings() {
     if (catalog?.providerId !== providerId || catalog?.url !== entry?.baseUrl) catalog = null;
     fillModelDatalist(catalog?.models || []);
     syncReasoning(entry?.reasoningMode || 'off');
+    fillBatchSettings(entry, id => MAWE_I18N.t(id.replace('ai_batch_', 'ui.ai.batch.'), '{n}'), refreshGlobal);
     const keyStatus = element('ai-api-key-status');
     if (keyStatus) keyStatus.textContent = apiKeyStatusText(entry);
   }
@@ -208,7 +210,7 @@ export function initMaweAiSettings() {
         select.appendChild(option);
       }
     }
-    applyProviderSelection(data.providerId);
+    applyProviderSelection(data.providerId, true);
   }
 
 
@@ -220,6 +222,7 @@ export function initMaweAiSettings() {
       baseUrl: String(field('ai-base-url-input')?.value || '').trim(),
       model: String(field('ai-model-input')?.value || '').trim(),
       reasoningMode: String(field('ai-reasoning-select')?.value || '').trim(),
+      ...readBatchSettings(),
       apiKey: apiKey || null,
     };
   }

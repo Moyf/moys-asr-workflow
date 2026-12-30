@@ -8,6 +8,7 @@ import json
 import uuid
 from contextvars import ContextVar
 from pathlib import Path
+from threading import local
 
 from maw.local_log import redact_sensitive_text
 from maw.postprocess_io import _atomic_write, _available_output
@@ -38,6 +39,7 @@ class LlmFailureTrace:
         self.operation = operation
         self.calls: list[dict] = []
         self._tokens: dict[str, str] = {}
+        self._local = local()
         self.metadata = {"provider": "", "model": "", "reasoning_mode": "", "secret": ""}
 
     def _snapshot(self, value, allowed):
@@ -53,8 +55,7 @@ class LlmFailureTrace:
             safe_ids = [item if isinstance(item, str) and item in allowed else "[redacted]" for item in ids]
             text = group.get("text")
             if isinstance(text, str):
-                if text not in self._tokens:
-                    self._tokens[text] = uuid.uuid4().hex
+                self._tokens.setdefault(text, uuid.uuid4().hex)
                 text_shape = {"token": self._tokens[text], "length": len(text), "empty": not text.strip()}
             else:
                 text_shape = {"state": "missing_or_invalid"}
@@ -72,6 +73,7 @@ class LlmFailureTrace:
             ]})
         else:
             call = {"prompt": prompt, "input": copy.deepcopy(rows)}
+        self._local.call = call
         self.calls.append(call)
         token = _active_call.set(call)
         try:
@@ -89,7 +91,7 @@ class LlmFailureTrace:
 
     def record_cleaned(self, response, missing, signals):
         if self.operation == "proofread" and self.calls:
-            call = self.calls[-1]
+            call = self._local.call
             call["cleanedResponse"] = call["_snapshot"](response)
             allowed = set(call["inputIds"])
             call["missingIds"] = [item for item in sorted(missing) if item in allowed]

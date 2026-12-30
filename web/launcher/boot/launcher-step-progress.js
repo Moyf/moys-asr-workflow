@@ -140,7 +140,7 @@ function setupPostprocessProgress({make,button,icon}) {
     }
     const unit = t(frame ? "asr_step_frames" : "asr_step_batches");
     // Both OCR frame and LLM batch notifications fire before the unit is processed.
-    const completed=finished?current:current-1;
+    const completed=finished?current:(event.completed ?? current-1);
     item.bar.max=total;
     item.bar.value=completed;
     item.bar.setAttribute("aria-valuetext",t("asr_step_completed").replace("{index}", completed).replace("{total}", total));

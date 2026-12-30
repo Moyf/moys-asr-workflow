@@ -214,6 +214,8 @@ datas = [
     (str(ROOT / "maw" / "native_burn_output.py"), "ocr-runtime/maw"),
     (str(ROOT / "maw" / "burn_diagnostics.py"), "ocr-runtime/maw"),
     (str(ROOT / "maw" / "media_export_audio.py"), "ocr-runtime/maw"),
+    (str(ROOT / "maw" / "ai_batches.py"), "ocr-runtime/maw"),
+    (str(ROOT / "maw" / "file_mutex.py"), "ocr-runtime/maw"),
     (str(ROOT / "maw" / "postprocess.py"), "ocr-runtime/maw"),
     (str(ROOT / "maw" / "inline_bold.py"), "ocr-runtime/maw"),
     (str(ROOT / "maw" / "inline_color.py"), "ocr-runtime/maw"),

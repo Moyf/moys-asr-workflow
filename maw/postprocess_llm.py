@@ -9,7 +9,7 @@ import ipaddress
 import json
 import re
 from collections.abc import Callable, Iterable, Mapping
-from contextvars import ContextVar
+from contextvars import ContextVar, copy_context
 from dataclasses import dataclass, field
 from threading import Event, Lock, Thread
 from typing import Final
@@ -19,6 +19,7 @@ import requests
 from requests.exceptions import HTTPError, JSONDecodeError, RequestException
 
 from maw import editor_ai_usage
+from maw import ai_batches
 from maw.asr_errors import api_key_error_code
 from maw.local_log import redact_sensitive_text
 from maw.project_preview import JsonValue
@@ -56,6 +57,7 @@ class LlmSettings:
     base_url: str
     model: str
     reasoning_mode: str = DEFAULT_REASONING_MODE
+    batches: ai_batches.BatchPolicy = field(default=ai_batches.BatchPolicy(), kw_only=True, repr=False, compare=False)
     personal_context: Mapping[str, str] | None = field(default=None, repr=False, hash=False)
 
     def matches_preview(self, payload: Mapping[str, object]) -> bool:
@@ -524,7 +526,7 @@ def _request_completion_once(
     _raise_if_cancelled(is_cancelled)
     try:
         request = _post_completion_request(
-            endpoint,
+            endpoint, batches=settings.batches,
             headers=headers,
             payload=payload,
             streaming=streaming,
@@ -574,7 +576,7 @@ def _request_completion_once(
 
                 response_owned_by_worker = True
                 worker = Thread(
-                    target=consume_response,
+                    target=copy_context().run, args=(consume_response,),
                     name="maw-llm-response-body",
                     daemon=True,
                 )
@@ -618,7 +620,8 @@ def _request_completion_once(
 class _CompletionResponseLease:
     """Keep the originating Session open until the response body is consumed."""
 
-    def __init__(self, session: requests.Session, response: requests.Response) -> None:
+    def __init__(self, session: requests.Session, response: requests.Response, slot) -> None:
+        self._slot = slot
         self.session = session
         self.response = response
         self._close_lock = Lock()
@@ -634,6 +637,8 @@ class _CompletionResponseLease:
             self.session.close()
         except Exception:  # noqa: BLE001 - cleanup must not hide the request result.
             pass
+        finally:
+            self._slot.close()
 
 
 class _PendingCompletionBody:
@@ -772,6 +777,7 @@ class _PendingCompletionResponse:
 def _post_completion_request(
     endpoint: str,
     *,
+    batches: ai_batches.BatchPolicy,
     headers: Mapping[str, str],
     payload: Mapping[str, JsonValue],
     streaming: bool,
@@ -783,7 +789,11 @@ def _post_completion_request(
     def post() -> _CompletionResponseLease:
         _raise_if_cancelled(is_cancelled)
         session = requests.Session()
+        slot = None
         try:
+            # The HTTP worker owns the slot even if the waiting task is cancelled.
+            slot = ai_batches.provider_slot(batches, is_cancelled)
+            _raise_if_cancelled(is_cancelled)
             if dispatched is not None:
                 dispatched.set()
             response = session.post(
@@ -795,8 +805,10 @@ def _post_completion_request(
             )
         except BaseException:
             _close_session(session)
+            if slot is not None:
+                slot.close()
             raise
-        return _CompletionResponseLease(session, response)
+        return _CompletionResponseLease(session, response, slot)
 
     if is_cancelled is None:
         return post()

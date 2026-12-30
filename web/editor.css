@@ -6006,6 +6006,8 @@ dialog .dialog-heading > h3 { margin: 0; overflow-wrap: anywhere; }
     color: var(--text-primary); background-color: var(--bg-input); font: inherit; font-size: 13px;
     transition: border-color var(--t-fast), box-shadow var(--t-fast);
   }
+  #editor-settings-page-ai .ai-control #aiBatchReduce {width:16px;height:16px;padding:0;accent-color:var(--accent)}
+  #editor-settings-page-ai .ai-control label:has(#aiBatchReduce) {display:flex;align-items:center;gap:8px}
   #editor-settings-page-ai :is(.ai-control, .jev-fields) input::placeholder { color: var(--text-muted); }
   #editor-settings-page-ai :is(.ai-control, .jev-fields) :is(input, select):focus {
     outline: none; border-color: var(--accent); box-shadow: var(--focus-ring);

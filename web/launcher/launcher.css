@@ -4073,7 +4073,9 @@ select[multiple] option {
 #llmSettingsSection .llm-credentials,
 #llmSettingsSection .settings-grid { grid-template-columns: minmax(0, 1.65fr) minmax(0, 1fr); }
 .llm-credentials:has(> #llmCustomDisplayNameField.hidden) > :first-child,
-#llmEndpointHint, #llmReasoningHint { grid-column: 1 / -1; }
+#llmEndpointHint, #llmReasoningHint, #aiBatchSettings :is(.check-field,.hint) { grid-column: 1 / -1; }
+#llmSettingsSection #aiBatchSettings {gap:10px 16px;margin-block:12px}
+#aiBatchSettings .check-field {display:flex;align-items:center;gap:8px}
 #llmSettingsSection .field {
   min-width: 0;
   grid-template-columns: minmax(0, 1fr);

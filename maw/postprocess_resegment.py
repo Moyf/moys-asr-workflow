@@ -879,6 +879,8 @@ def run_resegment(
     try:
         with ThreadPoolExecutor(max_workers=1, thread_name_prefix="maw-boundary") as pool:
             transport = BoundaryRequests(complete, request.pack_boundaries, pool)
+            if request.batches.slots is not None and request.batches.limit == 1:
+                transport.throttled = True
             artifact = _run_resegment(request, transport=transport, on_status=on_status,
                                       is_cancelled=is_cancelled, begin_commit=begin_commit, trace=trace)
     except Exception as error:
