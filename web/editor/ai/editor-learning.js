@@ -5,6 +5,7 @@ import { MAWE_I18N } from '../../shared/editor-i18n.js';
 import { MaweAiSettings } from './editor-ai-settings.js';
 import { MaweAiTasks } from './editor-ai-tasks.js';
 import { aiLibrary } from './editor-ai-library.js';
+import { projectWords, setProjectWords } from './editor-hotwords.js';
 import { termCandidate, termIssue } from './editor-ai-checks.js';
 
 const tr = text => MAWE_I18N.translateText(text);
@@ -130,15 +131,20 @@ export function wireLearning(enabled, documentsChanged) {
     value.type = 'text';
     value.maxLength = 140;
     if (!item.habit) {
+      const topics = projectWords().topics;
+      if (topics.length) kind.add(new Option(tr('工程热词'), 'project'));
+      for (const topic of topics) kind.add(new Option(tr('专题热词') + ' · ' + topic, 'topic:' + topic));
       kind.add(new Option(tr('全局热词'), 'hotword'));
+      if (!topics.length) kind.add(new Option(tr('工程热词'), 'project'));
       kind.add(new Option(tr('核验词库'), 'rule'));
     }
     kind.add(new Option(tr('个人记忆'), 'memory'));
     kind.add(new Option(tr('忽略'), 'ignore'));
     function setKind(key, note = '') {
-      kind.value = item.habit && key === 'hotword' ? 'ignore' : key;
+      kind.value = key;
+      if (!kind.value) kind.value = 'ignore';
       value.disabled = kind.value === 'ignore' || kind.value === 'rule';
-      value.value = kind.value === 'hotword' ? item.after + ' | ' + item.before
+      value.value = (['hotword', 'project'].includes(kind.value) || kind.value.startsWith('topic:')) ? item.after + ' | ' + item.before
         : kind.value === 'ignore' ? tr('不保存这条修改') : note || pair;
     }
     kind.onchange = () => { setKind(kind.value); check.checked = true; sync(); };
@@ -173,27 +179,38 @@ export function wireLearning(enabled, documentsChanged) {
     try {
       if (action === 'ai') {
         const edits = group.map(({ item: { before, after, count } }) => ({ before, after, count }));
-        const result = await MaweAiTasks.begin('ai-memory', { edits }, tr('记忆整理'), { includeContext: false });
+        const result = await MaweAiTasks.begin('ai-memory', { edits, topics: projectWords().topics }, tr('记忆整理'), { includeContext: false });
         if (!valid()) return;
         if (!current(group)) { show(); return; }
-        result.suggestions.forEach(({ kind, note }, i) => group[i].setKind(kind, note));
+        result.suggestions.forEach(({ kind, note, topic }, i) => group[i].setKind(kind === 'topic' ? 'topic:' + topic : kind, note));
         status.textContent = tr('AI 已整理，请核对后保存。');
         return;
       }
       if (action === 'save') {
-        for (const kind of ['hotwords', 'memory']) {
-          const picked = group.filter(row => row.kind.value === (kind === 'memory' ? 'memory' : 'hotword'));
+        for (const kind of ['project', 'hotwords', 'memory']) {
+          const picked = group.filter(row => kind === 'hotwords'
+            ? row.kind.value === 'hotword' || row.kind.value.startsWith('topic:') : row.kind.value === kind);
           if (!picked.length) continue;
-          const doc = await aiLibrary('get_' + kind);
+          const doc = kind === 'project' ? { text: projectWords().words } : await aiLibrary('get_' + kind);
           if (!valid() || !current(picked)) return;
           const lines = picked.map(row => row.value.value.trim());
           if (lines.some(line => !line)) throw new Error(tr('请填写保存内容。'));
           const existing = new Set(doc.text.split('\n'));
-          const additions = new Set(lines.map(line => kind === 'memory' ? '- ' + line : line));
+          const additions = new Set(lines.map((line, i) => {
+            const target = picked[i].kind.value;
+            if (target.startsWith('topic:')) return '[' + target.slice(6) + '] ' + line;
+            return kind === 'memory' ? '- ' + line : line;
+          }));
           const merged = [doc.text, ...[...additions].filter(line => !existing.has(line))].filter(Boolean).join('\n');
           if (merged !== doc.text) {
-            await aiLibrary('save_' + kind, { text: merged, revision: doc.revision });
-            documentsChanged([kind]);
+            if (kind === 'project') {
+              if (merged.length > 2000) throw new Error(tr('本期补充热词最多 2000 字。'));
+              setProjectWords({ ...projectWords(), words: merged });
+              documentsChanged([]);
+            } else {
+              await aiLibrary('save_' + kind, { text: merged, revision: doc.revision });
+              documentsChanged([kind]);
+            }
           }
           if (!valid()) return;
           for (const row of picked) ignored.add(row.item.key);

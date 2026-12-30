@@ -280,6 +280,7 @@ if standalone_editor_supported():
 
 opencc_datas = collect_data_files("opencc")
 datas.extend(opencc_datas)
+datas.extend(collect_data_files("pypinyin"))
 # 托管 Runtime 依赖清单（CI 构建时由 maw/runtimes/freezer.py 生成，frozen
 # 后随包分发；缺失时跳过——源码模式不打包 runtime txt）。CPU 变体由
 # freezer 从声明源剥离 GPU 参数后原生冻结（带 CPU wheel 真实哈希），供无

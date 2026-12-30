@@ -1516,6 +1516,7 @@ dependencies = [
 build = [
     { name = "pillow" },
     { name = "pyinstaller" },
+    { name = "pypinyin" },
 ]
 dev = [
     { name = "pillow" },
@@ -1575,6 +1576,7 @@ requires-dist = [
 build = [
     { name = "pillow", specifier = ">=10.0.0" },
     { name = "pyinstaller", specifier = "==6.16.0" },
+    { name = "pypinyin", specifier = ">=0.55,<0.56" },
 ]
 dev = [
     { name = "pillow", specifier = ">=10.0.0" },

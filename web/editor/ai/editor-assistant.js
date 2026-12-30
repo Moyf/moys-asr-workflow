@@ -13,6 +13,7 @@ import { MaweAiStructureTasks } from './editor-ai-structure-tasks.js';
 import { projectAiContext } from './editor-project-context.js';
 import { aiLibrary } from './editor-ai-library.js';
 import { personalRevisions, wirePersonal } from './editor-personal.js';
+import { taskHotwordScope } from './editor-hotwords.js';
 import { runCombo } from './editor-ai-combo.js';
 import { wireFullCheck } from './editor-full-check.js';
 import { MaweDom } from '../ui/editor-dom.js';
@@ -352,7 +353,8 @@ export function wireMoyAssistant(openSettings) {
   function modelScope() {
     return JSON.stringify(['chat', 'edit'].map(purpose => {
       const item = MaweAiSettings.selectedProvider(undefined, purpose);
-      return [item?.id, item?.model, item?.baseUrl, item?.reasoningMode, personalRevisions(item)];
+      const revisions = personalRevisions(item);
+      return [item?.id, item?.model, item?.baseUrl, item?.reasoningMode, revisions, revisions.hotwords && taskHotwordScope(item)];
     }));
   }
   function showModel() {

@@ -5771,6 +5771,18 @@ dialog .dialog-heading > h3 { margin: 0; overflow-wrap: anywhere; }
   .personal-meta { justify-content: space-between; }
   #personal-dialog #personal-status { color: var(--accent); }
   #personal-dialog .actions { gap: 10px; }
+  #personal-dialog.is-vocabulary { width: min(540px, 94vw); max-height: 92vh; gap: clamp(8px, 1.1vh, 12px); }
+  #personal-dialog.is-vocabulary #personal-text { height: clamp(110px, 14vh, 150px); }
+  #personal-scope:not([hidden]) { display: grid; min-width: 0; gap: 10px; padding: 12px; border: 1px solid var(--border); border-radius: 10px; font-size: 13px; }
+  #personal-scope .words-topics { display: flex; flex-wrap: wrap; gap: 8px; max-height: 110px; overflow: auto; color: var(--text-secondary); }
+  #personal-scope .words-topics label { padding: 5px 9px; border: 1px solid var(--border); border-radius: 16px; overflow-wrap: anywhere; }
+  #personal-scope .words-topics label:has(:checked) { border-color: var(--accent); color: var(--accent); background: var(--accent-tint-strong); }
+  #personal-scope .words-topics .is-missing { border-style: dashed; }
+  #personal-scope .words-extra { display: grid; gap: 8px; }
+  #personal-scope .words-local { padding: 8px; box-sizing: border-box; min-width: 0; width: 100%; resize: vertical; background: var(--bg-input); color: inherit; border-radius: 6px; border: 1px solid var(--border); font: inherit; }
+  #personal-scope summary { cursor: pointer; color: var(--accent); }
+  #personal-scope .words-preview { margin-top: 8px; max-height: 96px; overflow: auto; user-select: text; }
+  #project-topic-open { margin-top: 10px; align-self: flex-start; }
   #personal-text { flex: none; min-height: 110px; width: 100%; box-sizing: border-box; padding: 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg-input); color: inherit; font: inherit; font-size: 14px; line-height: 1.6; resize: vertical; }
   #personal-text:focus { outline: none; border-color: var(--accent); box-shadow: var(--focus-ring); }
   #moy-dialog :is(h3, label, p, .actions) { margin: 0; }

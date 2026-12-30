@@ -106,6 +106,15 @@ class EmptyTranscriptionTests(unittest.TestCase):
         self.assertEqual(run_transcription(self.request).srt_path, self.request.srt_path)
         self.empty_error.assert_not_called()
 
+    def test_only_topic_references_and_episode_words_travel_with_output(self):
+        from dataclasses import replace
+        scope = {"include_global": False, "topics": ["游戏", "解说"], "words": "嘉宾"}
+        segments = [{"start": 0, "end": 1000, "text": "原文"}]
+        self.write_outputs(segments)
+        request = replace(self.request, hotword_scope=scope, qwen_audio_hotwords="仅本地词库")
+        result = run_transcription(request)
+        self.assertEqual(json.loads(result.json_path.read_text("utf-8")), {"segments": segments, "hotword_scope": scope})
+
     def test_explicit_empty_failure_ignores_stale_nonempty_output(self):
         self.write_outputs([{'text': 'old result'}])
         self.process.returncode = 1

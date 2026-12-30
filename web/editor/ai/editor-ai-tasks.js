@@ -17,6 +17,7 @@ import { MaweAiStructureTasks } from './editor-ai-structure-tasks.js';
 import { MaweAiTextTasks } from './editor-ai-text-tasks.js';
 import { projectAiContext } from './editor-project-context.js';
 import { personalRevisions } from './editor-personal.js';
+import { taskHotwordScope } from './editor-hotwords.js';
 import { MaweAi } from './editor-wiring-ai.js';
 
 export let MaweAiTasks;
@@ -457,6 +458,7 @@ export function initMaweAiTasks() {
           expectedReasoningMode: item.reasoningMode };
         const revisions = kind === 'ai-memory' ? {} : personalRevisions(item);
         if (Object.keys(revisions).length) payload.personalRevisions = revisions;
+        if (revisions.hotwords) payload.hotwordScope = taskHotwordScope(item);
       }
       const response = await MaweHost.server.fetch(TASK_URL, {
         method: 'POST',

@@ -107,6 +107,7 @@ class TranscriptionRequest:
     transcript_edits: dict | None = None
     burn_output: bool = False
     output_names: dict[str, str] | None = None
+    hotword_scope: dict | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -597,7 +598,8 @@ def run_transcription(
     _require_output(paths.json, "JSON")
     try:
         from maw.project import normalize_project
-        project = normalize_project(json.loads(paths.json.read_text(encoding="utf-8")))
+        generated = json.loads(paths.json.read_text(encoding="utf-8"))
+        project = normalize_project(generated)
     except (OSError, UnicodeError, ValueError):
         # Preserve existing optional-HTML handling for unreadable projects;
         # malformed output is not evidence of an empty ASR response.
@@ -610,6 +612,14 @@ def run_transcription(
         if cancel_event and cancel_event.is_set():
             raise TranscriptionCancelledError
         raise error
+    if request.hotword_scope is not None and not request.srt_only:
+        # Bind before checkpointing or running post-processing. Preserve the
+        # child writer's media paths, timings, and optional metadata verbatim.
+        from maw.project_io import write_serialized_mosp
+        if project is None:
+            raise ValueError("无法为转写结果关联专题热词。")
+        generated["hotword_scope"] = request.hotword_scope
+        write_serialized_mosp(paths.json, json.dumps(generated, ensure_ascii=False, indent=2) + "\n")
     raw_path = (
         local_debug_manifest_path(
             paths.srt,

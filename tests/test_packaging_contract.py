@@ -273,6 +273,11 @@ class PackagingContractTests(CompactContainerAssertions, unittest.TestCase):
         self.assertRegex(pyproject, r'(?s)\[dependency-groups\].*build = \[[^\]]*"pyinstaller==6\.16\.0"')
         self.assertIn('name = "pyinstaller"', lockfile)
 
+    def test_desktop_proofreading_bundles_mandarin_readings(self) -> None:
+        groups = tomllib.loads(read_text("pyproject.toml"))["dependency-groups"]
+        self.assertIn({"include-group": "term-phonetic"}, groups["build"])
+        self.assertIn('collect_data_files("pypinyin")', read_text("scripts/packaging/MAW.spec"))
+
     def test_local_runtime_sherpa_pair_is_pinned_together(self) -> None:
         """Given uv lock drops sherpa-onnx's transitive core edge, When the local group is read, Then both packages are declared directly with the same exact pin."""
         project = tomllib.loads(read_text("pyproject.toml"))

@@ -120,6 +120,24 @@ test('drag modes, temporary ASR on a gap, review and undo', async ({ page }, inf
   expect(await cues(page)).toHaveLength(2);
 });
 
+test('range transcription resolves only linked topics and episode words on request', async ({ page }) => {
+  await mockTask(page, { segments: [] });
+  await page.evaluate(() => {
+    MaweBoot.DATA.hotword_scope = { include_global: false, topics: ['节目', '游戏'], words: '本期嘉宾 | 误写' };
+  });
+  await page.route('**/api/ai/library', route => route.fulfill({
+    json: { ok: true, text: '全局名\n[节目] 主播\n[游戏] 芙宁娜 | 福宁娜\n[别处] 不共享' },
+  }));
+  await page.locator('#waveform-drag-mode').selectOption('range');
+  await drag(page, 0.6, 0.22);
+  await page.locator('#speech-range-transcribe').click();
+  await expect(page.locator('#speech-range-terms')).toHaveValue('');
+  await expect(page.locator('#speech-range-import')).toHaveText('填入生效热词');
+  await page.locator('#speech-range-import').click();
+  await expect(page.locator('#speech-range-terms')).toHaveValue('本期嘉宾\n主播\n芙宁娜');
+  await expect(page.locator('#speech-range-group')).toBeHidden();
+});
+
 test('overlaps are kept and inserted on overlay only after review', async ({ page }) => {
   await mockTask(page, { segments: [{ start: 1100, end: 3000, text: '叠加' }] });
   await page.locator('#waveform-drag-mode').selectOption('range');

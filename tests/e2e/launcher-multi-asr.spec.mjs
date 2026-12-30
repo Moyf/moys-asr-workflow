@@ -2,6 +2,48 @@ import { test, expect } from '@playwright/test';
 import { launcherFixtureUrl } from '../helpers/launcher-browser-fixture.mjs';
 import { completeStaticLauncherDiscovery, disableLauncherStartupCard } from './launcher-ready.mjs';
 
+test('topic links flow into single and batch jobs without copying shared terms', async ({ page }, info) => {
+  await disableLauncherStartupCard(page);
+  await page.goto(launcherFixtureUrl());
+  await completeStaticLauncherDiscovery(page);
+  await page.waitForFunction(() => window.MAWLauncher?.config?.providers?.length);
+  const open = page.locator('#topicWordsOpen'), dialog = page.locator('#globalWordsDialog');
+  await open.click();
+  await page.locator('#globalWordsText').fill('Moy\n[原神] 芙宁娜 | 福宁娜\n[原神] 那维莱特\n[游戏通用] 大招\n[其他] 不共享');
+  await dialog.locator('input[value="原神"]').check();
+  await dialog.locator('input[value="游戏通用"]').check();
+  await dialog.locator('.words-local').fill('本期嘉宾\nMoy');
+  await dialog.locator('summary').click();
+  await expect(dialog.locator('.words-preview')).toHaveText('本期嘉宾、Moy、芙宁娜、那维莱特、大招');
+  expect(await page.locator('#globalWordsScope').evaluate(el => parseFloat(getComputedStyle(el).gap))).toBeGreaterThanOrEqual(8);
+  await dialog.screenshot({ path: info.outputPath('topics-launcher.png') });
+  await page.locator('#globalWordsUse').click();
+  await expect(page.locator('#topicWordsSummary')).toContainText('原神 + 游戏通用');
+  await page.locator('#recognitionCard').screenshot({ path: info.outputPath('topics-card.png') });
+  const scope = { include_global: true, topics: ['原神', '游戏通用'], words: '本期嘉宾\nMoy' };
+  const start = () => page.evaluate(async () => {
+    const api = window.MAWLauncher;
+    const sent = [];
+    api.callBackend = async (method, data) => { sent.push(data.settings || data); return { ok: sent.length !== 1 }; };
+    await api.startBackgroundTask('start_transcription', {});
+    await api.startBackgroundTask('start_batch_transcription', { settings: {}, items: [] });
+    await api.startBackgroundTask('start_transcription', {});
+    return sent;
+  });
+  const requests = await start();
+  expect(requests).toHaveLength(3);
+  for (const body of requests.slice(0, 2)) {
+    expect(body).toMatchObject({ hotwordScope: scope, hotwordRevision: expect.any(String) });
+    expect(JSON.stringify(body)).not.toContain('芙宁娜');
+  }
+  expect(requests[2].hotwordScope).toEqual({ ...scope, words: '' });
+  await open.click();
+  await expect(dialog.locator('input[value="原神"]')).toBeChecked();
+  await expect(dialog.locator('.words-local')).toHaveValue('');
+  await page.locator('#topicWordsClear').click();
+  expect(await start()).toEqual([{}, {}, {}]);
+});
+
 test('single media can opt into two or more distinct ASR models and preserve choices', async ({ page }, info) => {
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));

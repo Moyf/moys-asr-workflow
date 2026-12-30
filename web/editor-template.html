@@ -1299,6 +1299,7 @@ __WAVEFORM_CSS__
       </label>
       <label class="toggle editor-settings-item"><input type="checkbox" id="project-ai-share"> 本次打开工程时，向内置 AI 提供这些资料</label>
       <small class="editor-settings-hint">仅随内置 AI 文字请求发送，不自动发给临时转写、字词对齐或外部 AI。重开工程需重新勾选。</small>
+      <button type="button" id="project-topic-open" aria-haspopup="dialog">专题热词</button>
     </div>
   </div>
 </div>
@@ -3660,7 +3661,7 @@ __WAVEFORM_CSS__
   <div class="moy-body">
     <div class="moy-personal">
       <button type="button" id="moy-memory" aria-haspopup="dialog">记忆</button>
-      <button type="button" id="moy-hotwords" aria-haspopup="dialog">全局热词</button>
+      <button type="button" id="moy-hotwords" aria-haspopup="dialog" title="专题热词">全局热词</button>
       <button type="button" id="moy-suggestions" hidden aria-haspopup="dialog">待确认</button>
       <span id="moy-sharing" class="moy-note"></span>
     </div>
@@ -3803,10 +3804,21 @@ __WAVEFORM_CSS__
   <p id="personal-help" class="modal-desc"></p>
   <textarea id="personal-text" aria-labelledby="personal-title" aria-describedby="personal-help" rows="8" maxlength="2000" spellcheck="false" data-ai-preview-content></textarea>
   <div class="personal-meta"><span id="personal-file" data-ai-preview-content></span><span id="personal-count"></span></div>
+  <section class="words-scope" id="personal-scope" hidden>
+    <label><input type="checkbox" class="words-global"><span>使用未分组的全局热词</span></label>
+    <strong>关联专题（可多选）</strong>
+    <div class="words-topics" data-ai-preview-content></div>
+    <label class="words-extra"><span>本期补充热词</span>
+      <textarea class="words-local" rows="2" maxlength="2000" spellcheck="false" placeholder="每行一个，例「阿墨 | 阿莫」" data-ai-preview-content></textarea>
+    </label>
+    <details><summary data-ai-preview-content></summary><p class="words-preview" data-ai-preview-content></p></details>
+    <p class="hint">专题关联与补充词随工程保存。共享词库留在本机。</p>
+  </section>
   <label><input id="personal-share" type="checkbox"><span id="personal-share-label">随小墨问答和内置字幕处理发送给此模型</span></label>
   <p id="personal-model" data-ai-preview-content></p>
   <label id="personal-edit-label" hidden><input id="personal-share-edit" type="checkbox">字幕处理时发送给此模型</label>
   <p id="personal-edit-model" data-ai-preview-content></p>
+  <label id="personal-episode-label" hidden><input type="checkbox" id="personal-episode">本次打开工程时，也允许向上方勾选的模型发送匹配的本期补充词</label>
   <label id="personal-suggest-field"><input id="personal-suggest" type="checkbox">在本机整理本次编辑的记忆建议</label>
   <p id="personal-status" role="status"></p>
   <div class="actions">
@@ -3819,7 +3831,7 @@ __WAVEFORM_CSS__
     <h3 id="learning-title">待确认的修改</h3>
     <button type="button" id="learning-close" class="dialog-dismiss-button" aria-label="关闭">×</button>
   </div>
-  <p>仅保留本次工程中的候选。点「AI 整理所选」只会发送勾选的修改片段和次数，可能计费。</p>
+  <p>AI 整理只发送所选片段、次数和关联的专题名，可能计费。未保存的候选在关闭工程后清空。</p>
   <div class="learning-toolbar">
     <label><input type="checkbox" id="learning-all">全选</label>
     <button type="button" id="learning-ai">AI 整理所选</button>
@@ -3827,7 +3839,7 @@ __WAVEFORM_CSS__
   <p id="learning-model" data-ai-preview-content></p>
   <div id="learning-list" data-ai-preview-content></div>
   <p id="learning-status" role="status"></p>
-  <p>确认后只保存到本机。更新过的记忆或热词需要重新勾选才会随请求发送。</p>
+  <p>工程热词随工程保存。更新共享词库或记忆后，需重新勾选发送。</p>
   <div class="actions">
     <button type="button" id="learning-ignore">忽略所选</button>
     <button type="button" id="learning-save" class="primary">保存所选</button>

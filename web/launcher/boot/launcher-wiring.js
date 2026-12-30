@@ -68,7 +68,7 @@ $("openMenu").addEventListener("click", () => $("htmlMenu").classList.toggle("hi
 $("mediaCard").addEventListener("dragenter", onDragEnter); $("mediaCard").addEventListener("dragleave", onDragLeave);
 bindDropField("mediaPath", "media");
 bindDropField("qwenAudioHotwordsTextField", "text", "qwenAudioHotwords");
-wireGlobalWords();
+const linkedHotwords = wireGlobalWords();
 bindDropField("qwenAudioHotwordsFileField", "file", "qwenAudioHotwordsFile");
 bindDropField("projectDrop", "json", "jsonPath");
 bindDropField("projectDropZone", "json", "jsonPath");

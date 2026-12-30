@@ -61,6 +61,7 @@ test = [
     "soundfile>=0.12",
 ]
 build = [
+    { include-group = "term-phonetic" },
     "pyinstaller==6.16.0",
     "pillow>=10.0.0",
 ]
@@ -109,5 +110,5 @@ ocr = [
     "pillow>=10.0.0",
     "rapidocr>=3.9.0",
 ]
-# Opt-in source-tool experiment; excluded from the OCR worker/runtime bundle.
+# Shared by desktop proofreading and the optional OCR word-list review tool.
 term-phonetic = ["pypinyin>=0.55,<0.56"]

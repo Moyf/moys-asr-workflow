@@ -1,5 +1,5 @@
 import { MaweBoot } from '../boot/editor-boot.js';
-import { globalWordSelection } from '../../shared/global-hotwords.js';
+import { hotwords, projectWords } from './editor-hotwords.js';
 import { MaweHost } from '../boot/editor-host.js';
 import { MaweCoreState } from '../state/editor-core-state.js';
 import { MaweState } from '../state/editor-state.js';
@@ -124,6 +124,7 @@ export function wireEditorSpeechRange() {
       return;
     }
     context = current;
+    field('import').textContent = (MaweBoot.DATA.hotword_scope ? MAWE_I18N.translateText('填入生效热词') : MAWE_I18N.translateText('填入全局热词'));
     field('group').hidden = true;
     field('group').replaceChildren();
     startField.value = (selection.startMs / 1000).toFixed(3);
@@ -157,15 +158,18 @@ export function wireEditorSpeechRange() {
     try {
       const { text } = await aiLibrary('get_hotwords');
       if (!dialog.open || context !== current || field('terms-field').hidden) return;
-      if (!text) throw new Error('请先在小墨的全局热词中保存常用词。');
+      const linked = MaweBoot.DATA.hotword_scope;
+      if (!text && !linked) throw new Error('请先在小墨的全局热词中保存常用词。');
       const group = /** @type {HTMLSelectElement} */ (field('group'));
       const first = group.hidden, previousGroup = group.value;
-      const words = globalWordSelection(text, group, MAWE_I18N.translateText('全部分组'), MAWE_I18N.translateText('未分组'));
-      if ((first && !group.hidden) || previousGroup !== group.value) {
+      const words = linked ? hotwords.effective(text, projectWords())
+        : hotwords.selection(text, group, MAWE_I18N.translateText('全部分组'), MAWE_I18N.translateText('未分组'));
+      if (!linked && ((first && !group.hidden) || previousGroup !== group.value)) {
         field('status').textContent = MAWE_I18N.translateText('请选择分组，再点「填入全局热词」。');
         group.focus();
         return;
       }
+      if (!words.length) throw new Error('当前工程没有生效热词。');
       const merged = [...new Set([...termsField.value.split('\n').map(s => s.trim()).filter(Boolean), ...words])].join('\n');
       if (merged.length > termsField.maxLength) throw new Error('热词最多 4096 字。');
       termsField.value = merged;

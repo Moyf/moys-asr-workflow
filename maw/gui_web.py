@@ -3861,6 +3861,7 @@ class LauncherApi:
         if error := self._review_preflight(payload.get("autoPostprocess")):
             return error
         try:
+            payload = _linked_hotwords(payload)
             request = _request_from_payload(payload, self.paths.env_path)
             multi = _recognition_plan(payload, request, self.paths.env_path)
         except PreflightError as error:
@@ -3920,6 +3921,10 @@ class LauncherApi:
         settings = dict(shared) if isinstance(shared, Mapping) else {key: value for key, value in payload.items() if key != "items"}
         if error := self._review_preflight(settings.get("autoPostprocess")):
             return error
+        try:
+            settings = _linked_hotwords(settings)
+        except PreflightError as error:
+            return error.as_result()
         items: list[BatchItem] = []
         reserved: set[Path] = set()
         for index, raw_item in enumerate(raw_items):
@@ -6061,6 +6066,31 @@ def _transcribe_extra_strong_punct(env_path: Path) -> str:
     return "".join(_match_step_symbols(env_path, "extraSplitPunctuation"))
 
 
+def _linked_hotwords(payload):
+    """Resolve the reviewed library once per run, including all batch items."""
+    if "hotwordScope" not in payload:
+        return payload
+    from maw.assistant_memory import hotword_scope, scoped_library, selected_references
+
+    try:
+        scope = hotword_scope(payload["hotwordScope"])
+        library = selected_references({"hotwords": payload.get("hotwordRevision")}).get("hotwords", "")
+    except ValueError as error:
+        raise PreflightError("topicWordsOpen", "topic_words_invalid", "请打开「专题热词」重新核对词库和本期补充词。") from error
+    words = [line.split("|", 1)[0].strip() for line in scoped_library(library, scope).splitlines()]
+    resolved = {**payload, "hotwordScope": scope}
+    if isinstance(payload.get("multiAsr"), dict):
+        plan = payload["multiAsr"]
+        combined = dict.fromkeys([*_shared_asr_words(plan), *words])
+        resolved["multiAsr"] = {**plan, "hotwords": "\n".join(combined)}
+    else:
+        provider = provider_by_id(str(payload.get("providerId") or "qwen"))
+        requested = payload.get("modelId")
+        model = next((m for m in provider.models if requested in (m.id, m.label)), provider.models[0])
+        resolved = _with_recognition_words(resolved, provider, model, words)
+    return resolved
+
+
 def _shared_asr_words(plan):
     raw = plan.get("hotwords", "") if isinstance(plan, dict) else ""
     if not isinstance(raw, str) or len(raw) > 2000:
@@ -6086,6 +6116,10 @@ def _with_recognition_words(payload, provider, model, terms):
     else:
         return payload
     current = str(payload.get(key) or "").strip().splitlines()
+    if key == "qwenAudioHotwords":
+        from maw.qwen_audio import split_qwen_audio_hotwords
+        existing = {re.sub(r"\s*[:：]\s*[0-9]+$", "", word) for word in split_qwen_audio_hotwords("\n".join(current))}
+        terms = [word for word in terms if word not in existing]
     return {**payload, key: "\n".join(dict.fromkeys([*current, *terms]))}
 
 
@@ -6559,6 +6593,7 @@ def _request_from_payload(payload: Mapping[str, object], env_path: Path, *, batc
         generate_html=bool(payload.get("generateHtml")) and not no_project,
         srt_only=no_project, omit_srt=omit_srt, transcript=transcript,
         transcript_edits=transcript_edits, burn_output=burn, output_names=output_names,
+        hotword_scope=payload.get("hotwordScope"),
         debug_raw=bool(payload.get("debugRaw")),
         engine=model.engine if provider.kind == "local" else "",
         firered_punc=firered_punc,

@@ -272,6 +272,11 @@ def write_mosp(
         ffprobe_path=ffprobe_path,
         selected_audio_track=selected_audio_track,
     )
+    return write_serialized_mosp(target, content)
+
+
+def write_serialized_mosp(target: Path, content: str) -> Path:
+    """Atomically publish a project that has already been serialized for this path."""
     target.parent.mkdir(parents=True, exist_ok=True)
     descriptor, temporary = tempfile.mkstemp(prefix=f".{target.name}-", suffix=".tmp", dir=target.parent)
     try:

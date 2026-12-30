@@ -8,9 +8,9 @@ from unittest import TestCase
 from unittest.mock import patch
 
 from maw.assistant_memory import relevant_hotwords, selected_references
-from maw.editor_ai import read_settings, task_llm_settings, write_settings
+from maw.editor_ai import read_settings, run_ai_text_task, task_llm_settings, write_settings
 from maw.editor_assistant import library_request, run_chat, run_memory_review
-from maw.gui_web import LauncherApi
+from maw.gui_web import LauncherApi, PreflightError, _linked_hotwords, _request_from_payload
 from maw.postprocess_llm import LlmClientError
 
 
@@ -95,7 +95,8 @@ class PersonalContextTests(TestCase):
         self.assertTrue(saved["ok"])
         self.assertEqual(self.request("get_hotwords"), saved)
         path = self.root / "config"
-        base = {"personalRevisions": {"hotwords": saved["revision"]}}
+        base = {"personalRevisions": {"hotwords": saved["revision"]},
+                "hotwordScope": {"include_global": True, "topics": ["游戏"], "words": ""}}
         match = task_llm_settings(path, {**base, "cues": [{"text": "给福宁娜配队，用 maw。"}]})
         self.assertEqual(set(match.personal_context["hotwords"].splitlines()), {"芙宁娜", "MAW"})
         self.assertIsNone(task_llm_settings(path, {**base, "cues": [{"text": "mail, maws"}]}).personal_context)
@@ -106,15 +107,162 @@ class PersonalContextTests(TestCase):
         self.assertLessEqual(len(terms), 480)
         self.assertFalse(self.request("save_hotwords", text="y" * 20001, revision=saved["revision"])["ok"])
 
+    def test_episode_library_takes_priority_and_unlinked_topics_are_isolated(self):
+        library = "公共词\n通用版 | 重名\n[原神] 芙宁娜 | 福宁娜\n[原神] 游戏版 | 重名\n[解说] 片头\n[其他] 外部角色"
+        saved = self.request("save_hotwords", text=library, revision=self.request("get_hotwords")["revision"])
+        config = self.root / "config"
+        base = {"personalRevisions": {"hotwords": saved["revision"]}, "question": "公共词，福宁娜，重名，片头，外部角色"}
+        def resolve(scope=None):
+            data = {**base, "hotwordScope": scope} if scope else base
+            return set(task_llm_settings(config, data, "chat").personal_context["hotwords"].splitlines())
+        scope = {"include_global": True, "topics": ["原神", "解说"], "words": ""}
+        self.assertEqual(resolve(), {"公共词", "通用版"})
+        self.assertEqual(resolve(scope), {"公共词", "游戏版", "芙宁娜", "片头"})
+        scoped = {**scope, "include_global": False, "words": "本期版 | 重名"}
+        self.assertEqual(resolve(scoped), {"本期版", "芙宁娜", "片头"})
+        self.assertEqual(resolve({**scoped, "topics": ["已删除"]}), {"本期版"})
+        self.assertIsNone(task_llm_settings(config, {"hotwordScope": scoped, "question": "重名"}, "chat").personal_context)
+
+    def test_launcher_link_resolves_for_single_and_multi_asr_and_detects_changes(self):
+        saved = self.request("save_hotwords", text="Moy\n[游戏] 芙宁娜 | 福宁娜\n[别处] 不外发",
+                             revision=self.request("get_hotwords")["revision"])
+        scope = {"include_global": True, "topics": ["游戏"], "words": "本期嘉宾"}
+        media = self.root / "clip.wav"
+        media.write_bytes(b"fixture")
+        settings = dict(providerId="qwen", modelId="qwen-audio-3.0-asr-flash-filetrans", apiKey="fixture",
+                        mediaPath=str(media), srtPath=str(self.root / "preview.srt"),
+                        hotwordScope=scope, hotwordRevision=saved["revision"], qwenAudioHotwords="Moy: 5")
+        actual = _linked_hotwords(settings)
+        self.assertEqual(actual["qwenAudioHotwords"], "Moy: 5\n本期嘉宾\n芙宁娜")
+        self.assertEqual(_request_from_payload(actual, self.root / "config", batch=True).hotword_scope, scope)
+        self.assertEqual(_linked_hotwords({**settings, "qwenAudioHotwordsMode": "file"})["qwenAudioHotwords"], "Moy: 5")
+        unsupported = _linked_hotwords({**settings, "modelId": "fun-asr", "qwenAudioHotwords": ""})
+        self.assertEqual(unsupported["qwenAudioHotwords"], "")
+        self.assertEqual(_request_from_payload(unsupported, self.root / "config").hotword_scope, scope)
+        multi = _linked_hotwords({**settings, "multiAsr": {"hotwords": "Moy,另一个词"}})
+        self.assertEqual(multi["multiAsr"]["hotwords"], "Moy\n另一个词\n本期嘉宾\n芙宁娜")
+        self.request("save_hotwords", text="新词", revision=saved["revision"])
+        with self.assertRaises(PreflightError):
+            _linked_hotwords(settings)
+
     def test_optional_phonetics_only_returns_whole_matching_syllables(self):
         library = "达芬奇\n其他\n已经命中"
         text = "达分奇已经命中"
         with patch.dict("sys.modules", {"pypinyin": None}):
             self.assertEqual(relevant_hotwords(library, text), "已经命中")
-        readings = {"达芬奇": ["da", "fen", "qi"], "其他": ["qi", "ta"],
+        readings = {"达芬奇": ["da", "fen", "qi"], "其他": ["qi", "ta"], "已经命中": ["yi", "jing", "ming", "zhong"],
                     text: ["da", "fen", "qi", "yi", "jing", "ming", "zhong"]}
         with patch.dict("sys.modules", {"pypinyin": SimpleNamespace(lazy_pinyin=readings.__getitem__)}):
             self.assertEqual(relevant_hotwords(library, text), "已经命中\n达芬奇")
+
+    def test_spelling_candidates_cover_asr_errors_without_saved_aliases(self):
+        library = "Orca\nPaseo\nFigma\nOpenAI\nAI\nMAW"
+        for source, name in [("OCA", "Orca"), ("Oka", "Orca"), ("ＯＣＡ", "Orca"),
+                             ("passal", "Paseo"), ("Pascal", "Paseo"),
+                             ("Figam", "Figma"), ("OpenAl", "OpenAI")]:
+            with self.subTest(source=source):
+                self.assertEqual(relevant_hotwords(library, f"试试{source}吧"), name)
+        self.assertEqual(relevant_hotwords(library, "OCA_24 TeamPascal mail maws Figma7 1Oka"), "")
+        self.assertEqual(relevant_hotwords("Paseo\nPastel", "Pascal"), "")
+        self.assertEqual(relevant_hotwords("Paseo\nPascal", "Pascal"), "Pascal")
+        self.assertEqual(relevant_hotwords("Paseo\nOther | Pascal", "Pascal"), "Other")
+
+    def test_candidate_budget_prefers_likely_errors_over_known_spellings(self):
+        names = [f"Known{i}" for i in range(15)]
+        query = " ".join(names) + " OCA 欧卡 Pascal"
+        library = "\n".join([*names, "Orca | 欧卡", "Paseo"])
+        pairs = {}
+        selected = relevant_hotwords(library, query, spellings=pairs)
+        self.assertEqual(len(selected.splitlines()), 12)
+        self.assertLessEqual(len(selected), 480)
+        self.assertEqual(selected.splitlines()[0], "Orca")
+        self.assertEqual(set(pairs), {"oca", "欧卡"})
+        self.assertNotIn("Paseo", selected)
+        self.assertEqual(relevant_hotwords(library, "OCA Pascal", asr=False), "")
+
+    def test_transliteration_requires_whole_adjacent_syllables_and_unambiguous_readings(self):
+        readings = {"欧卡": ["ou", "ka"], "欧卡车": ["ou", "ka", "che"], "偶开": ["ou", "kai"]}
+        with patch.dict("sys.modules", {"pypinyin": SimpleNamespace(lazy_pinyin=readings.__getitem__)}):
+            self.assertEqual(relevant_hotwords("Orca", "欧卡车"), "Orca")
+            self.assertEqual(relevant_hotwords("Orca", "欧\n卡"), "")
+            self.assertEqual(relevant_hotwords("Orca", "偶开"), "")
+            self.assertEqual(relevant_hotwords("Orca\nOrka", "欧卡"), "")
+        with patch.dict("sys.modules", {"pypinyin": None}):
+            self.assertEqual(relevant_hotwords("Orca | 欧卡", "欧卡"), "Orca")
+            self.assertEqual(relevant_hotwords("Orca", "欧卡"), "")
+
+    def test_proofreading_only_sends_local_candidates_for_approved_cues(self):
+        config = self.root / "config"
+        write_settings(config, {"providerId": "custom", "baseUrl": "http://127.0.0.1:8100/v1", "model": "offline"})
+        doc = self.request("save_hotwords", text="[工具] Orca | 欧卡 | 某个私有别名\n[工具] Paseo\n[其他] Figma\n"
+                                                 "[工具] Blender\n[工具] CapCut\n全局词",
+                           revision=self.request("get_hotwords")["revision"])
+        cues = [{"id": "a", "text": "先说OCA，然后回到OCA。"}, {"id": "b", "text": "OCA 和 Pascal 的仓库"},
+                {"id": "c", "text": "OCA_24 TeamPascal Figam 全局词"}, {"id": "d", "text": "欧卡。"},
+                {"id": "e", "text": "Pascal 是一种语言。"}, {"id": "f", "text": "OCA 是十七万"},
+                {"id": "g", "text": "Pascal 是两万七"}, {"id": "h", "text": "Pascal 是人名"}]
+        base = {"cues": cues, "hotwordScope": {"include_global": False, "topics": ["工具"], "words": ""}}
+        authorized = {**base, "personalRevisions": {"hotwords": doc["revision"]}}
+        with patch("maw.postprocess_llm.complete_subtitle_groups") as send:
+            def echo(_settings, _prompt, rows, **kwargs):
+                return {"groups": [{"source_ids": [c["id"]], "text": c["text"]} for c in reversed(rows)]}
+
+            send.side_effect = echo
+            result = run_ai_text_task("ai-proofread", config, {
+                **authorized, "cues": [*cues, {"text": "CapCat"}], "instruction": "Blendar",
+            }, lambda *_: None, lambda: False)
+            self.assertEqual(result["texts"], {c["id"]: c["text"] for c in cues})
+            send.assert_called_once()
+            settings, prompt, rows = send.call_args.args
+            self.assertEqual(set(settings.personal_context["hotwords"].splitlines()), {"Orca", "Paseo"})
+            self.assertEqual([r["id"] for r in rows], [str(i) for i in range(1, len(cues) + 1)])
+            self.assertEqual([r["text"] for r in rows], [c["text"] for c in cues])
+            self.assertEqual(rows[0]["alternative"], "先说Orca，然后回到Orca。")
+            self.assertIn("Pascal", rows[1]["spellings"])
+            self.assertEqual(rows[1]["alternative"], "Orca 和 Paseo 的仓库")
+            self.assertIn("Orca", rows[3]["spellings"])
+            self.assertEqual(rows[5]["alternative"], "Orca 是十七万")
+            self.assertEqual(rows[6]["spellings"], "Pascal → Paseo")
+            for i in (2, 4, 7):
+                self.assertEqual(set(rows[i]), {"id", "text"})
+            for private in ("某个私有别名", "Figma", "[工具]"):
+                self.assertNotIn(private, str((settings.personal_context, prompt, rows)))
+            self.assertNotIn("spellings", cues[0])
+            send.side_effect = None
+            send.return_value = {"groups": [{"source_ids": ["6"], "text": "Orca 是十七万"},
+                                             {"source_ids": ["a"], "text": "无效结果"}]}
+            partial = run_ai_text_task("ai-proofread", config, authorized, lambda *_: None, lambda: False)
+            self.assertEqual(partial["texts"], {"f": "Orca 是十七万"})
+            send.side_effect = echo
+            run_ai_text_task("ai-proofread", config, base, lambda *_: None, lambda: False)
+            self.assertIsNone(send.call_args.args[0].personal_context)
+            self.assertEqual(send.call_args.args[2], cues)
+            run_ai_text_task("ai-bold", config, authorized, lambda *_: None, lambda: False)
+            self.assertEqual(send.call_args.args[2], cues)
+        chat = task_llm_settings(config, {**authorized, "question": "OCA Pascal"}, "chat")
+        self.assertIsNone(chat.personal_context)
+
+    def test_proofread_drops_insertions_that_do_not_replace_a_candidate(self):
+        from maw.hotword_matching import Spelling, check_spellings
+
+        cues = [{"id": "a", "text": "Oracle 的 OCA 认证"}, {"id": "b", "text": "先看欧卡的数量"},
+                {"id": "c", "text": "OCA 和欧卡"}, {"id": "d", "text": "常规校队"},
+                {"id": "e", "text": "OCA_01 的标题"}, {"id": "f", "text": "账号 OCA_24"}]
+        out = {"a": "Orca 的 OCA 认证", "b": "先看欧卡的数量 Orca 的数量", "c": "Orca 和Orca",
+               "d": "常规校对", "e": "Orca 的标题", "f": "账号 Orca_24"}
+        check_spellings(cues, out, {"oca": Spelling("Orca"), "欧卡": Spelling("Orca")})
+        self.assertEqual(out, {"a": "Oracle 的 OCA 认证", "b": "先看欧卡的数量", "c": "Orca 和Orca",
+                               "d": "常规校对", "e": "OCA_01 的标题", "f": "账号 OCA_24"})
+
+    def test_proofread_rejects_runs_of_shifted_ids_but_allows_individual_repetitions(self):
+        from maw.hotword_matching import Spelling, check_spellings
+
+        original = {"a": "OCA 仓库", "b": "下面", "c": "看看", "d": "结果", "e": "仓库", "f": "苍库"}
+        cues = [{"id": key, "text": text} for key, text in original.items()]
+        for wrong in ({"b": "OCA 仓库", "c": "下面", "d": "看看"}, {"b": "看看", "c": "结果"}):
+            out = {**original, **wrong, "a": "Orca 仓库", "f": "仓库"}
+            check_spellings(cues, out, {"oca": Spelling("Orca")})
+            self.assertEqual(out, {**original, "a": "Orca 仓库", "f": "仓库"})
 
     def test_task_profile_does_not_change_other_tasks_or_credentials(self):
         path = self.root / "config"
@@ -157,6 +305,12 @@ class PersonalContextTests(TestCase):
             self.assertEqual(review()["suggestions"], [{"kind": "memory", "note": "统一用芙宁娜"}])
             data["edits"] = [{**edit, "count": 1}]
             self.assertEqual(review()["suggestions"], [{"kind": "ignore"}])
+            data["topics"] = ["原神"]
+            for text, expected in [("topic|原神", {"kind": "topic", "topic": "原神"}),
+                                   ("topic|别的游戏", {"kind": "ignore"}), ("project", {"kind": "project"})]:
+                send.return_value = {"groups": [{"source_ids": ["0"], "text": text}]}
+                self.assertEqual(review()["suggestions"], [expected])
+                self.assertEqual(json.loads(send.call_args.args[2][0]["text"])["topics"], ["原神"])
             for ids in (["0", "1"], ["1"], [{}]):
                 send.return_value = {"groups": [{"source_ids": ids, "text": "memory|假设"}]}
                 with self.assertRaises(LlmClientError):

@@ -11,6 +11,7 @@ from threading import Lock
 from maw.app_paths import default_app_data_root
 from maw.combo_validation import validate_requirements
 from maw.file_mutex import file_mutex
+from maw.hotword_matching import Spelling, nearby_spellings
 from maw.review_terms import _Error, _directory, _publish_text, _read_bytes
 
 _FILES = {"memory": "Memory.md", "hotwords": "global-hotwords.txt"}
@@ -89,6 +90,54 @@ def _fold(text: str) -> str:
     return unicodedata.normalize("NFKC", text).casefold()
 
 
+def topic_names(value: object) -> list[str]:
+    if not isinstance(value, list) or any(
+        not isinstance(item, str) or not item.strip() or re.search(r"[\[\]|\r\n]", item) for item in value
+    ):
+        raise ValueError("专题名称无效。")
+    names = list(dict.fromkeys(item.strip() for item in value))
+    validate_requirements("\n".join(names), limit=_LIMIT["hotwords"])
+    return names
+
+
+def hotword_scope(value: object) -> dict:
+    """Only the names of local topics and the episode's own words travel with a project."""
+    if (not isinstance(value, dict) or set(value) != {"include_global", "topics", "words"}
+            or type(value["include_global"]) is not bool):
+        raise ValueError("请重新选择专题热词。")
+    return {"include_global": value["include_global"], "topics": topic_names(value["topics"]),
+            "words": validate_requirements(value["words"]).strip()}
+
+
+def scoped_library(library: str, scope: dict) -> str:
+    """Resolve each spelling once, in project, linked topics, global order."""
+    topics = set(scope["topics"])
+    layers = [scope["words"].splitlines(), [], []]
+    for line in library.splitlines():
+        tag = re.match(r"^\[([^\]\n]+)\]\s*", line)
+        if tag and tag[1].strip() in topics:
+            layers[1].append(line[tag.end():])
+        elif not tag and scope["include_global"]:
+            layers[2].append(line)
+    result: dict[str, list[str]] = {}
+    owners = {}
+    for layer in layers:
+        for line in layer:
+            name, *aliases = (part.strip() for part in line.split("|"))
+            if not name:
+                continue
+            key = _fold(name)
+            owner = owners.setdefault(key, key)
+            if owner != key:
+                continue
+            entry = result.setdefault(key, [name])
+            for alias in aliases:
+                if alias and _fold(alias) not in owners:
+                    owners[_fold(alias)] = key
+                    entry.append(alias)
+    return "\n".join(" | ".join(parts) for parts in result.values())
+
+
 def _contains(text: str, word: str) -> bool:
     # Don't match AI inside "mail" or a player ID inside a longer ID.
     start = text.find(word)
@@ -106,34 +155,36 @@ def _identifier(char: str) -> bool:
     return char.isascii() and (char.isalnum() or char == "_")
 
 
-def relevant_hotwords(library: str, text: str) -> str:
-    """Search only the current request. Never transmit categories or unrelated aliases."""
+def relevant_hotwords(library: str, text: str, *, asr: bool = True,
+                      spellings: dict[str, Spelling] | None = None) -> str:
+    """Select approved standards. Only observed spellings may accompany proofreading."""
     query = _fold(text)
     if not query.strip():
         return ""
-    matches: dict[str, int] = {}
-    names: list[str] = []
+    # For proofreading, reserve the limited context for likely mistakes ahead
+    # of names already spelled correctly. Other tasks keep exact hits first.
+    exact, alias_hit, close = (2, 0, 1) if spellings is not None else (0, 1, 2)
+    names, known, matches, pairs = {}, set(), {}, {}
     for line in library.splitlines():
         name, *aliases = (v.strip() for v in re.sub(r"^\[[^\]\n]+\]\s*", "", line).split("|"))
         if not name or len(name) > 100:
             continue
-        if _contains(query, _fold(name)):
-            matches[name] = 0
-        elif any(alias and _contains(query, _fold(alias)) for alias in aliases):
-            matches.setdefault(name, 1)
-        elif re.fullmatch(r"[\u4e00-\u9fff]{2,12}", name):
-            names.append(name)
-    # Reuse the optional term-phonetic dependency. Plain installs keep exact and alias lookup.
-    if names and len(matches) < 12 and re.search(r"[\u4e00-\u9fff]{2}", query):
-        try:
-            from pypinyin import lazy_pinyin
-        except ImportError:
-            pass
-        else:
-            sounds = " " + " ".join(lazy_pinyin(query)) + " "
-            for name in names:
-                if " " + " ".join(lazy_pinyin(name)) + " " in sounds:
-                    matches.setdefault(name, 2)
+        key = _fold(name)
+        names[key] = name
+        known.add(key)
+        if _contains(query, key):
+            matches[name] = exact
+        for alias in filter(None, aliases):
+            source = _fold(alias)
+            known.add(source)
+            if _contains(query, source):
+                matches[name] = min(matches.get(name, alias_hit), alias_hit)
+                pairs[source] = Spelling(name)
+
+    for source, option in nearby_spellings(names, query, known, asr=asr):
+        priority = 3 if option.weak else close
+        matches[option.name] = min(matches.get(option.name, priority), priority)
+        pairs[source] = option
     selected, budget = [], 480
     for name in sorted(matches, key=lambda word: (matches[word], -len(word))):
         if len(selected) >= 12:
@@ -141,4 +192,8 @@ def relevant_hotwords(library: str, text: str) -> str:
         if len(name) <= budget:
             selected.append(name)
             budget -= len(name) + 1
+    if spellings is not None:
+        for source, option in pairs.items():
+            if option.name in selected and len(source) <= 40:
+                spellings[source] = option
     return "\n".join(selected)

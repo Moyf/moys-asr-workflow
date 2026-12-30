@@ -12,6 +12,8 @@ function rememberTask(kind, response) {
 }
 
 async function startBackgroundTask(method, payload) {
+  const link = (method === "start_transcription" || method === "start_batch_transcription") && linkedHotwords.current();
+  if (link) payload = payload.settings ? { ...payload, settings: { ...payload.settings, ...link } } : { ...payload, ...link };
   const plan = (payload.settings || payload).autoPostprocess;
   const providers = plan?.enabled ? (plan.steps || []).filter(step => step.enabled && step.providerId
     && !(method === "start_batch_transcription" && ["match", "cleanup"].includes(step.id))).map(step => step.providerId) : [];
@@ -35,12 +37,15 @@ async function startBackgroundTask(method, payload) {
     const batch = method === "start_batch_transcription";
     launcherRuntime.reviewWorkbench?.watch(batch ? "batch" : "single", true, (payload.settings || payload).outputFormats?.includes("mosp") === false || payload.settings?.batchSrtOnly ? "srt" : undefined);
   }
-  const result = await launcherRuntime.callBackend(method, payload);
-  if (result?.code !== "background_billing_unknown") return result;
-  if (!await confirmAction(t("background_confirm_new"))) return {
-    ok: false, code: "background_billing_unknown",
-  };
-  return launcherRuntime.callBackend(method, { ...payload, confirmNewRecognition: true });
+  let result = await launcherRuntime.callBackend(method, payload);
+  if (result?.code === "background_billing_unknown") {
+    if (!await confirmAction(t("background_confirm_new"))) return {
+      ok: false, code: "background_billing_unknown",
+    };
+    result = await launcherRuntime.callBackend(method, { ...payload, confirmNewRecognition: true });
+  }
+  if (link && result?.ok) linkedHotwords.admitted(link);
+  return result;
 }
 
 // A fast worker may finish before the bridge returns its admitted id.

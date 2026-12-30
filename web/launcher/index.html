@@ -306,6 +306,11 @@
         <div id="recognitionSummary" class="summary-chips" aria-live="polite"></div>
         <button id="asrConfigure" class="inline-link" type="button" aria-haspopup="dialog" aria-controls="asrModelSheet" data-i18n-aria-label="asr_configure" data-i18n="auto_configure">配置</button>
       </div>
+      <div class="asr-task-row topic-words-row">
+        <strong data-i18n="topic_words_topic">专题热词</strong>
+        <span id="topicWordsSummary" class="asr-task-overview" aria-live="polite" data-i18n="topic_words_none">未关联</span>
+        <button id="topicWordsOpen" class="inline-link" type="button" aria-haspopup="dialog" aria-controls="globalWordsDialog" data-i18n="topic_words_open">选择专题</button>
+      </div>
       <div class="asr-task-row multi-asr-header">
         <strong><label for="multiAsrEnabled" data-multi-copy="title">多 ASR 转写</label></strong>
         <span id="multiAsrSummary" class="asr-task-overview" aria-live="polite"></span>
@@ -2586,8 +2591,19 @@
     <textarea id="globalWordsText" rows="8" maxlength="20000" autocomplete="off" spellcheck="false" aria-labelledby="globalWordsTitle" aria-describedby="globalWordsHint"></textarea>
     <button type="button" class="inline-link" id="globalWordsAdd" data-i18n="global_words_add">从本次热词追加</button>
     <select id="globalWordsGroup" hidden aria-label="填入热词分组" data-i18n-aria-label="global_words_group"></select>
+    <section class="words-scope" id="globalWordsScope" hidden>
+      <label><input type="checkbox" class="words-global"><span data-i18n="topic_words_global">使用未分组的全局热词</span></label>
+      <strong data-i18n="topic_words_choose">关联专题（可多选）</strong>
+      <div class="words-topics" data-ai-preview-content></div>
+      <label class="words-extra"><span data-i18n="topic_words_local">本期补充热词</span>
+        <textarea class="words-local" rows="2" maxlength="2000" spellcheck="false" placeholder="每行一个，例「阿墨 | 阿莫」" data-i18n-placeholder="topic_words_example" data-ai-preview-content></textarea>
+      </label>
+      <details><summary data-ai-preview-content></summary><p class="words-preview" data-ai-preview-content></p></details>
+      <p class="hint" data-i18n="topic_words_launch">专题沿用至解除或关闭启动器。本期补充词只用于下一次提交，批量时整批共用。支持的模型会收到生效词，千问文件模式优先用文件。</p>
+    </section>
     <p class="hint" role="status" id="globalWordsStatus"></p>
     <footer>
+      <button type="button" class="inline-link" id="topicWordsClear" data-i18n="topic_words_clear" hidden>解除关联</button>
       <button type="button" class="ghost" id="globalWordsClose" data-i18n="close">关闭</button>
       <button type="button" class="ghost" id="globalWordsSave" data-i18n="review_term_save">保存到本机</button>
       <button type="button" class="primary" id="globalWordsUse" data-i18n="global_words_use">填入本次</button>

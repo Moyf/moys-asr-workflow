@@ -151,7 +151,9 @@ const multiRecognition = (() => {
       const item = choice(m);
       return (i + 1) + ". " + item.providerLabel + " · " + item.modelLabel;
     }),
-      "", tr("judge") + " · " + judge.selectedOptions[0].text, "", tr("note")].join("\n");
+      "", tr("judge") + " · " + judge.selectedOptions[0].text,
+      ...(linkedHotwords.current() ? [t("topic_words_topic") + " · " + $("topicWordsSummary").textContent] : []),
+      "", tr("note")].join("\n");
     const plan = { models: selected.map(value => {
       const [providerId, modelId] = JSON.parse(value);
       return { providerId, modelId };

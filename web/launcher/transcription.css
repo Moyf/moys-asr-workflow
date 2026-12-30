@@ -319,6 +319,22 @@
 #globalWordsStatus:empty {display:none}
 #globalWordsStatus {color:var(--accent)}
 #globalWordsDialog footer {display:flex;justify-content:flex-end;flex-wrap:wrap;gap:10px}
+.topic-words-row {padding-bottom:12px}
+#topicWordsSummary {overflow-wrap:anywhere}
+#topicWordsClear {margin-right:auto}
+#globalWordsDialog [hidden] {display:none}
+#globalWordsDialog:has(#globalWordsScope:not([hidden])) #globalWordsText {height:clamp(100px,16vh,140px)}
+#globalWordsScope:not([hidden]) {display:grid;gap:10px;min-width:0;font-size:13px;border:1px solid var(--border-subtle);border-radius:10px;padding:12px}
+#globalWordsScope label {display:flex;align-items:center;gap:8px;cursor:pointer;margin:0}
+#globalWordsScope input {width:15px;height:15px;margin:0;flex:none;accent-color:var(--accent)}
+#globalWordsScope .words-topics {display:flex;flex-wrap:wrap;gap:8px;max-height:110px;overflow:auto;color:var(--text-muted)}
+#globalWordsScope .words-topics label {border:1px solid var(--border-subtle);border-radius:16px;padding:6px 10px;overflow-wrap:anywhere}
+#globalWordsScope .words-topics label:has(:checked) {border-color:var(--accent);color:var(--accent)}
+#globalWordsScope .words-topics .is-missing {border-style:dashed}
+#globalWordsScope .words-extra {display:grid;gap:8px}
+#globalWordsScope .words-local {height:60px;min-height:50px}
+#globalWordsScope summary {color:var(--accent);cursor:pointer}
+#globalWordsScope .words-preview {margin-top:8px;max-height:96px;overflow:auto;overflow-wrap:anywhere;user-select:text}
 @container (max-width:479px){
   #recognitionCard :is(.recognition-summary-row,.asr-task-row) {grid-template-columns:minmax(0,1fr) auto;column-gap:8px}
   #recognitionCard #recognitionSummary,.asr-task-overview {grid-row:2;grid-column:1/-1}

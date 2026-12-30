@@ -51,6 +51,9 @@ test.beforeAll(async () => {
     if (data.model === 'fixture-review') {
       answer.groups = (input.input ?? input).map(item => ({ source_ids: [item.id], text: 'hotword' }));
     }
+    if (row.id === '0' && row.text?.includes('"topics"')) {
+      answer.groups = [{ source_ids: ['0'], text: 'topic|剪辑' }];
+    }
     if (type === 'chat') {
       const question = JSON.parse(row.text).question;
       if (question.includes('查找达分奇') || question.includes('换成达芬奇')) {
@@ -225,7 +228,7 @@ test('personal memory is confirmed locally, scoped to a model and sent only as u
   await expect(page.locator('#moy-messages p')).toHaveCount(0);
   await page.locator('#moy-hotwords').click();
   // Real multi-byte hotword lists can exceed the old 32 KiB HTTP limit.
-  const library = ['[剪辑] 达芬奇 | 达分奇', 'MAW', '[游戏] 芙宁娜 | 福宁娜',
+  const library = ['达芬奇 | 达分奇', 'MAW', '[游戏] 芙宁娜 | 福宁娜',
     ...Array.from({ length: 1350 }, (_, i) => '[主播] 游戏频道' + i)].join('\n');
   expect(Buffer.byteLength(library)).toBeGreaterThan(32768);
   await text.fill(library);
@@ -541,4 +544,96 @@ test('independent profiles reach the configured endpoint and memory sends select
   expect(JSON.parse(sent[0].text)).toEqual({ before: '达分奇', after: '达芬奇', count: 1 });
   await page.locator('#learning-ignore').click();
   await expect(page.locator('#moy-pending-count')).toBeHidden();
+});
+
+test('topic references survive saving, follow library edits and accept reviewed suggestions', async ({ page }, info) => {
+  const before = await projected(page);
+  const path = join(directory, 'lesson.mosp');
+  const dialog = page.locator('#personal-dialog');
+  const open = async () => {
+    if (!await page.locator('#moy-hotwords').isVisible()) await page.locator('#moy-assistant').click();
+    await page.locator('#moy-hotwords').click();
+    await expect(dialog.locator('.words-local')).toBeVisible();
+  };
+  const save = async () => {
+    await page.locator('#personal-save').click();
+    await expect(dialog).toBeHidden();
+  };
+  await open();
+  await page.locator('#personal-text').fill('Moy\n[剪辑] 时间线\n[游戏] 芙宁娜 | 福宁娜\n[另一部] 不共享');
+  await dialog.locator('input[value="剪辑"]').check();
+  await dialog.locator('input[value="游戏"]').check();
+  await dialog.locator('.words-local').fill('本期嘉宾 | 本期佳宾');
+  await page.locator('#personal-share').check();
+  await page.locator('#personal-episode').check();
+  await dialog.locator('summary').click();
+  await expect(dialog.locator('.words-preview')).toHaveText('本期嘉宾、时间线、芙宁娜、Moy');
+  const metrics = await page.locator('#personal-scope').evaluate(el => ({
+    gap: parseFloat(getComputedStyle(el).gap), overflow: el.scrollWidth - el.clientWidth,
+  }));
+  expect(metrics.gap).toBeGreaterThanOrEqual(8);
+  expect(metrics.overflow).toBeLessThanOrEqual(1);
+  await dialog.screenshot({ path: info.outputPath('topics-editor.png') });
+  await save();
+  await page.locator('[data-moy-mode=chat]').click();
+  await page.locator('#moy-input').fill('请解释本期佳宾和福宁娜、不共享。');
+  await page.locator('#moy-submit').click();
+  await expect(page.locator('#moy-messages')).toContainText('这是剪辑软件。');
+  expect(JSON.parse(requests.at(-1).messages[1].content).personalContext.hotwords.split('\n').sort()).toEqual(['本期嘉宾', '芙宁娜'].sort());
+  await page.locator('#moy-close').click();
+  // Wait for the atomic save to finish before opening the target on Windows.
+  const saved = page.waitForResponse(response => response.url().endsWith('/api/project') && response.request().method() === 'POST');
+  await page.keyboard.press('Control+s');
+  expect((await saved).ok()).toBe(true);
+  const scope = { include_global: true, topics: ['剪辑', '游戏'], words: '本期嘉宾 | 本期佳宾' };
+  const episode1 = readFileSync(path, 'utf8');
+  expect(JSON.parse(episode1).hotword_scope).toEqual(scope);
+  expect(episode1).not.toContain('芙宁娜');
+  const third = join(directory, 'episode-3.mosp');
+  const other = JSON.parse(episode1);
+  other.hotword_scope = { ...scope, words: '第三期嘉宾' };
+  writeFileSync(third, JSON.stringify(other));
+  // Separate editor process, same user data root. The third episode never
+  // edits the first episode's project, including the original subtitles.
+  const secondServer = await startServer(third, join(directory, 'sample.wav'), await findFreePort(), {
+    readinessPath: '/api/startup-status', env: { MAW_ENV_FILE: join(directory, 'fixture-prefs.txt') },
+  });
+  try {
+    await page.goto(secondServer.url);
+    await open();
+    await expect(dialog.locator('.words-local')).toHaveValue('第三期嘉宾');
+    const library = page.locator('#personal-text');
+    await library.fill(await library.inputValue() + '\n[游戏] 那维莱特');
+    await save();
+    await page.goto(editor.url);
+  } finally { await secondServer.stop(); }
+  await expect(page.locator('.waveform-cue-block').first()).toBeVisible();
+  expect(await projected(page)).toEqual(before);
+  await open();
+  await expect(dialog.locator('input[value="剪辑"]')).toBeChecked();
+  await expect(dialog.locator('.words-preview')).toContainText('那维莱特');
+  await expect(dialog.locator('.words-preview')).not.toContainText('第三期嘉宾');
+  await expect(dialog.locator('.words-local')).toHaveValue('本期嘉宾 | 本期佳宾');
+  expect(readFileSync(path, 'utf8')).toBe(episode1);
+  await expect(dialog.locator('#personal-episode')).not.toBeChecked();
+  await page.locator('#personal-cancel').click();
+  await page.locator('#moy-close').click();
+  await page.locator('#cues-container .cue .text').first().dblclick();
+  await page.locator('.cue.editing .text').fill('试试达芬奇');
+  await page.locator('.cue.editing .text').press('Enter');
+  await page.locator('#moy-assistant').click();
+  await page.locator('#moy-suggestions').click();
+  await page.locator('#learning-all').check();
+  await page.locator('#learning-ai').click();
+  await expect(page.locator('.learning-row select')).toHaveValue('topic:剪辑');
+  const review = JSON.parse(requests.at(-1).messages[1].content);
+  expect(JSON.parse(review[0].text)).toEqual({ before: '达分奇', after: '达芬奇', count: 1, topics: scope.topics });
+  await page.locator('#learning-dialog').screenshot({ path: info.outputPath('topics-learning.png') });
+  await page.locator('#learning-save').click();
+  await expect(page.locator('#learning-dialog')).toBeHidden();
+  await open();
+  await expect(page.locator('#personal-text')).toHaveValue(/\[剪辑\] 达芬奇 \| 达分奇/);
+  await expect(dialog.locator('.words-preview')).toContainText('达芬奇');
+  await expect(page.locator('#personal-share')).not.toBeChecked();
+  expect(JSON.parse(readFileSync(path, 'utf8')).hotword_scope).toEqual(scope);
 });

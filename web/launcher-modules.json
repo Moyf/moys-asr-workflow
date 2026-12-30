@@ -39,8 +39,8 @@
       "file": "shared/global-hotwords.js",
       "kind": "transition",
       "name": "global_hotwords",
-      "exportName": "globalWordSelection",
-      "binding": "globalWordSelection"
+      "exportName": "createHotwordTools",
+      "binding": "createHotwordTools"
     },
     {
       "file": "launcher/batch.js",
