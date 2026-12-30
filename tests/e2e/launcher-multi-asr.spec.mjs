@@ -66,7 +66,8 @@ test('multi-ASR shows Configure only while enabled and stays out of batch', asyn
   await disableLauncherStartupCard(page);
   await page.goto(new URL('../../web/launcher/index.html', import.meta.url).href);
   await completeStaticLauncherDiscovery(page);
-  const configure = page.getByRole('button', { name: '配置 多 ASR 转写' });
+  await page.locator('#advancedExpand').click();
+  const configure = page.getByRole('button', { name: '配置 多重转写对比' });
   const sheet = page.locator('#multiAsrSheet');
   const toggle = page.locator('#multiAsrEnabled');
   const inside = page.locator('#multiAsrSheetEnabled');
@@ -76,7 +77,7 @@ test('multi-ASR shows Configure only while enabled and stays out of batch', asyn
   await expect(page.locator('#multiAsrConfigure')).toBeHidden();
   await card.screenshot({ path: info.outputPath('multi-asr-off.png') });
   await toggle.check();
-  await expect(sheet).toHaveAccessibleName('多 ASR 转写');
+  await expect(sheet).toHaveAccessibleName('多重转写对比');
   await expect(inside).toBeChecked();
   await expect(page.locator('#multiAsrProvider1')).toBeFocused();
   await page.locator('#multiAsrWords').fill('MAW');

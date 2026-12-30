@@ -50,6 +50,7 @@ function wireGlobalWords() {
       mediaPath: cache.mediaPath, text: value, revision: cache.revision,
     });
     if (!result.ok) {
+      if (result.code === "stale" && media === cache.mediaPath) media = null;
       status.textContent = t(result.code === "stale" ? "topic_words_cache_stale" : "topic_words_cache_error");
       return false;
     }
@@ -286,6 +287,7 @@ function wireGlobalWords() {
       const cache = { ...episode }, link = linked;
       const stored = await bridge("get_episode_words", { mediaPath: cache.mediaPath });
       if (!stored.ok || stored.revision !== cache.revision || linked !== link) {
+        if (stored.ok && stored.revision !== cache.revision && media === cache.mediaPath) media = null;
         return { error: t(stored.ok ? "topic_words_cache_stale" : "topic_words_cache_error") };
       }
       return { link, cache };
