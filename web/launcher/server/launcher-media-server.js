@@ -6,14 +6,16 @@ function isInsideMediaCard(node) { return node instanceof Node && $("mediaCard")
 function onDragEnter(event) { if (!hasFileDrag(event) || !isInsideMediaCard(event.target)) return; event.preventDefault(); if (isInsideMediaCard(event.relatedTarget)) return; dragState.depth += 1; setDropHighlight(true); }
 function onDragLeave(event) { if (!isInsideMediaCard(event.target)) return; if (isInsideMediaCard(event.relatedTarget)) return; dragState.depth = Math.max(0, dragState.depth - 1); if (dragState.depth === 0) setDropHighlight(false); }
 function bindDropField(id, target, controlId) { const field = $(id); const control = $(controlId || id); field.addEventListener("dragenter", (event) => { if (!hasFileDrag(event) || control.getAttribute("aria-disabled") === "true") return; event.preventDefault(); state.dropTarget = target; control.classList.add("drag-over"); }); field.addEventListener("dragover", (event) => { if (!hasFileDrag(event) || control.getAttribute("aria-disabled") === "true") return; event.preventDefault(); state.dropTarget = target; control.classList.add("drag-over"); }); field.addEventListener("dragleave", (event) => { if (!field.contains(event.relatedTarget)) { control.classList.remove("drag-over"); if (state.dropTarget === target) state.dropTarget = ""; } }); }
-// WebView2 returns native paths in FileList order, without a request ID.
-// Keep one request in flight so two drops with the same basename cannot mix.
+// Preserve batch order. A timed-out reply must never resolve a later drop,
+// even if it contains identical filenames from a different directory.
 let nativeDropQueue = Promise.resolve();
+let nativeDropSequence = 0;
 let latestMediaDrop;
 function readNativeDrop(files) {
   const host = window.chrome?.webview;
   return new Promise(resolve => {
     if (!host?.postMessageWithAdditionalObjects) return resolve([]);
+    const requestId = window.crypto?.randomUUID?.() ?? `drop-${Date.now()}-${++nativeDropSequence}`;
     const timer = setTimeout(() => finish([]), 3000);
     function finish(paths) {
       clearTimeout(timer);
@@ -21,14 +23,18 @@ function readNativeDrop(files) {
       resolve(paths);
     }
     function receive({ data }) {
-      if (data?.type !== "maw-launcher-drop") return;
+      if (data?.type !== "maw-launcher-drop" || data.requestId !== requestId) return;
       const paths = data.paths;
-      if (!Array.isArray(paths) || !paths.length) return finish([]);
-      if (paths.length === files.length && paths.every((path, i) => baseName(path) === files[i].name)) finish(paths);
+      const matches = Array.isArray(paths) && paths.length === files.length
+        && paths.every((path, i) => typeof path === "string" && baseName(path) === files[i].name);
+      finish(matches ? paths : []);
     }
     host.addEventListener("message", receive);
     try {
-      host.postMessageWithAdditionalObjects("FilesDropped", files);
+      // pywebview also receives this message. Use its normal event format
+      // with an unregistered node so it won't dispatch a duplicate DOM drop.
+      const payload = { nodeId: "maw-launcher-drop", event: { type: "maw-launcher-drop" } };
+      host.postMessageWithAdditionalObjects(["pywebviewEventHandler", JSON.stringify(payload), requestId], files);
     } catch {
       finish([]);
     }
@@ -49,7 +55,7 @@ async function handleFileDrop(event) {
     const single = activePage === "transcribe" && (!target || target === "media")
       && files.length === 1 && MEDIA_EXTS.has(ext(files[0].name));
     const probe = state.audioTrackProbeToken;
-    const request = nativeDropQueue.then(() => readNativeDrop(files));
+    const request = nativeDropQueue.then(() => readNativeDrop(files)).catch(() => []);
     nativeDropQueue = request;
     if (single) {
       latestMediaDrop = request;
@@ -81,11 +87,16 @@ async function handleFileDrop(event) {
   handleRoutedDrop(paths[0], files.length, targetId, target);
 }
 
-function handleRoutedDrop(path, fileCount, targetId, dropTarget = state.dropTarget) {
+function handleRoutedDrop(path, fileCount, targetId, dropTarget) {
+  // The native path can arrive after another drag has already started.
+  // Only the fallback DOM callback still needs to consume the active target.
+  if (dropTarget === undefined) {
+    dropTarget = state.dropTarget;
+    clearDropState();
+  }
   const target = fileCount === 1 && ["jsonPath", "projectDrop", "projectDropZone", "pickJson"].includes(targetId) ? "json"
     : fileCount === 1 && targetId === "mediaPath" ? "media" : dropTarget;
   const droppedOnMedia = (targetId === "dropZone" || targetId === "mediaPath") && !$('singleMediaFields').classList.contains('hidden');
-  clearDropState();
   if (target === "toolboxUtilityMedia" && $("toolboxUtilityMediaPath").disabled) return;
   const value = String(path || "").trim();
   const suffix = ext(value);

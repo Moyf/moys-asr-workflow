@@ -6648,8 +6648,10 @@ class LauncherRuntimeTests(unittest.TestCase):
         post = view.CoreWebView2.PostWebMessageAsJson
         paths = [str(Path.cwd() / sub / "样例%20.wav") for sub in ("one", "two")]
         files = [CoreWebView2File(path) for path in paths]
+        payload = {"nodeId": "maw-launcher-drop", "event": {"type": "maw-launcher-drop"}}
+        message = ["pywebviewEventHandler", json.dumps(payload), "request-1"]
         args = SimpleNamespace(
-            Source=url, get_WebMessageAsJson=lambda: '"FilesDropped"', get_AdditionalObjects=lambda: files,
+            Source=url, get_WebMessageAsJson=lambda: json.dumps(message), get_AdditionalObjects=lambda: files,
         )
         other = "https://example.invalid/"
         for sender, current in ((url, other), (other, url)):
@@ -6660,9 +6662,17 @@ class LauncherRuntimeTests(unittest.TestCase):
         receive(view, args)
         window.original_url = url
         receive(view, SimpleNamespace(get_WebMessageAsJson=lambda: '"unrelated"'))
+        message[2] = ""
+        receive(view, args)
+        message[2] = "request-1"
+        message[1] = json.dumps({"nodeId": "document", "event": {"type": "drop"}})
+        receive(view, args)
+        message[1] = json.dumps(payload)
         post.assert_not_called()
         receive(view, args)
-        self.assertEqual(json.loads(post.call_args.args[0]), {"type": "maw-launcher-drop", "paths": paths})
+        self.assertEqual(json.loads(post.call_args.args[0]), {
+            "type": "maw-launcher-drop", "requestId": "request-1", "paths": paths,
+        })
         for invalid in (SimpleNamespace(Path=paths[0]), CoreWebView2File("only-a-name.wav")):
             files[0] = invalid
             post.reset_mock()

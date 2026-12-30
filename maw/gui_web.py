@@ -5987,7 +5987,15 @@ def _bind_webview2_drop(window, launcher_url: str) -> bool:
 
     def receive(_sender, args) -> None:
         try:
-            if args.get_WebMessageAsJson() != '"FilesDropped"':
+            # Share pywebview's event envelope. Its DOM dispatcher ignores this
+            # private node, and we can correlate late replies even after reload.
+            message = json.loads(args.get_WebMessageAsJson())
+            if not isinstance(message, list) or len(message) != 3 or message[0] != "pywebviewEventHandler":
+                return
+            _, payload, request_id = message
+            if not isinstance(request_id, str) or not request_id or len(request_id) > 64:
+                return
+            if json.loads(payload) != {"nodeId": "maw-launcher-drop", "event": {"type": "maw-launcher-drop"}}:
                 return
             if (
                 window.original_url != launcher_url
@@ -5999,7 +6007,8 @@ def _bind_webview2_drop(window, launcher_url: str) -> bool:
             paths = [str(item.Path) for item in files if type(item).__name__ == "CoreWebView2File"]
             if len(paths) != len(files) or not all(Path(path).is_absolute() for path in paths):
                 paths = []
-            view.CoreWebView2.PostWebMessageAsJson(json.dumps({"type": "maw-launcher-drop", "paths": paths}))
+            reply = {"type": "maw-launcher-drop", "requestId": request_id, "paths": paths}
+            view.CoreWebView2.PostWebMessageAsJson(json.dumps(reply))
         except Exception:
             # The view can close during a drop. The page times out a missing reply.
             return
