@@ -219,21 +219,23 @@
           ? '<p class="muted">多路包含基准原稿，同时勾选只运行一次基准模型。仅本地比对，术语分析可参考分歧。</p>'
           : "") +
         check("ocr", "从视频画面提取热词", has && !!initial.ocr, !has) +
-        (info.cache ? check("cache", "仅读取已有画面缓存", true) : "") +
+        (info.cache ? check("cache", "仅读取已有画面缓存", initial.cache ?? true) : "") +
         '<label class="field">AI 模型<select id="ai">' +
         option("", "不使用 AI", !model) +
         info.providers.map((p) => option(p.id, p.label + " · " + p.model, model === p.id)).join("") +
         "</select></label>" +
-        check("analyze", "用 AI 筛选画面词并从字幕归纳术语", !!model, !model) +
+        check("analyze", "用 AI 筛选画面词并从字幕归纳术语", !!model && (initial.analyze ?? true), !model) +
         '<p class="muted" id="aiTarget"></p><p class="muted">可单独提取画面词、导入字幕或只整理词表。关闭 AI 时仅使用本地筛选和已有词匹配。</p></section></div>' +
         '<div class="spread bar"><span class="muted grow" id="plan"></span>' +
         btn("start", "核对并开始 " + ic("arrow"), "primary") +
         "</div>",
       btn("manage", ic("book") + "系列与词库", "ghost"),
     );
-    $("profile")?.addEventListener("change", (e) =>
-      setup(e.target.value === "" ? {} : info.profiles[+e.target.value]),
-    );
+    $("profile")?.addEventListener("change", (e) => {
+      const { ai, analyze, cache, words } = readOptions();
+      const profile = e.target.value === "" ? {} : info.profiles[+e.target.value];
+      setup({ ...profile, ai, analyze, cache, words });
+    });
     $("title").onchange = () => {
       if (!$("topics").value) $("topics").value = $("title").value.trim();
     };

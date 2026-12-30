@@ -36,11 +36,13 @@ test("series review keeps lifetime changes explicit and only exports selected co
                 track: 0,
                 linked: {},
                 providers: [{ id: "test", label: "本地模型", model: "测试", baseUrl: "local" }],
-                profiles: [],
+                profiles: [{ title: "系列", asr: "multi", topics: ["系列"], global: false }],
                 topics: ["系列"],
                 history: [],
                 cache: true,
               };
+            case "choose":
+              return { ok: true, source: "episode.srt", scope: null };
             case "start":
               return { ok: true };
             case "status":
@@ -77,7 +79,17 @@ test("series review keeps lifetime changes explicit and only exports selected co
       .locator('[data-act="' + k + '"]:visible')
       .first()
       .click();
-  await page.locator("#title").fill("系列");
+  await page.locator("#analyze").uncheck();
+  await page.locator("#cache").uncheck();
+  await page.getByText("本期补充词", { exact: true }).click();
+  await page.locator("#words").fill("旧工程词");
+  await action("choose");
+  await expect(page.locator("#words")).toHaveValue("");
+  await expect(page.locator("#analyze")).not.toBeChecked();
+  await expect(page.locator("#cache")).not.toBeChecked();
+  await page.locator("#profile").selectOption("0");
+  await expect(page.locator("#analyze")).not.toBeChecked();
+  await expect(page.locator("#cache")).not.toBeChecked();
   await page.locator("#ocr").check();
   await page.locator("#single").check();
   await page.screenshot({ path: info.outputPath("start.png"), fullPage: true });
@@ -87,6 +99,8 @@ test("series review keeps lifetime changes explicit and only exports selected co
   expect(await page.evaluate(() => window.calls.find((c) => c.action === "start").data.options)).toMatchObject({
     asr: "both",
     ocr: true,
+    analyze: false,
+    cache: false,
   });
   for (const width of [1210, 760]) {
     await page.setViewportSize({ width, height: 800 });
