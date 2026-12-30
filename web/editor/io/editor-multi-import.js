@@ -337,7 +337,7 @@ export function initMaweMultiImport() {
     MaweSelection.clearSelection({ commitCuePanel: false });
     command.commit({ cueList: true, waveform: 'full', preview: 'update' });
 
-    MaweHint.flashHint(`已交换主副字幕：主轨 ${result.mainCount} 条，副轨 ${result.extensionCount} 条`, 'success');
+    MaweHint.flashHint(`已交换主副字幕：主轨 ${result.mainCount} 条，副轨 ${result.extensionCount} 条`, 'success', { passive: true });
     return true;
   });
 }

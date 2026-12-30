@@ -425,6 +425,8 @@ test('single secondary swap undo restores all track metadata and bindings', asyn
   const before = await projectContent(page);
   expect(await page.evaluate(() => MaweMultiSubtitleCore.getActiveExtensionTrack().id)).toBe(second.id);
   expect(await page.evaluate(() => MaweMultiImport.swapMainAndExtensionSubtitles())).toBe(true);
+  const notice = page.locator('#hint-stack .hint-success').filter({ hasText: '已交换主副字幕' });
+  await expect(notice).toHaveCSS('pointer-events', 'none');
   const swapped = await projectContent(page);
   expect(swapped.tracks.find(track => track.role === 'main').id).toBe(second.id);
   expect(swapped.tracks.find(track => track.id === 'main').role).toBe('secondary');
