@@ -9,8 +9,10 @@ OCR 运行时的安装 / 状态 / 路径 / 依赖生命周期已与 local runtim
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
+import re
 import sys
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
@@ -150,6 +152,34 @@ def ocr_model_payload(status: OcrRuntimeStatus, model_id: str | None = None) -> 
     }
 
 
+def offline_ocr_models(status: OcrRuntimeStatus) -> set[str]:
+    """检查 worker 实际加载的 RapidOCR 目录，不把运行时就绪等同于权重已下载。"""
+    if not status.ready:
+        return set()
+    package = OCR.site_packages(status.path) / "rapidocr"
+    try:
+        # 读取 RapidOCR 随包的 ONNX 文件名及校验值，不导入推理引擎或触发下载。
+        manifest = (package / "default_models.yaml").read_text(encoding="utf-8")
+        checksums = dict(re.findall(r"/([^/\s]+\.onnx)\s+SHA256:\s*([0-9a-fA-F]{64})", manifest))
+    except (OSError, UnicodeError):
+        return set()
+
+    def ready(filename: str) -> bool:
+        expected = checksums.get(filename)
+        if not expected:
+            return False
+        try:
+            with (package / "models" / filename).open("rb") as stream:
+                return hashlib.file_digest(stream, "sha256").hexdigest() == expected.lower()
+        except OSError:
+            return False
+
+    if not ready("ch_ppocr_mobile_v2.0_cls_mobile.onnx"):
+        return set()
+    return {key for key, model in OCR_MODEL_TYPES.items()
+            if all(ready(f"PP-OCRv6_{part}_{model}.onnx") for part in ("det", "rec"))}
+
+
 def ocr_models_payload(status: OcrRuntimeStatus) -> list[dict[str, object]]:
     return [ocr_model_payload(status, model_id) for model_id in OCR_MODEL_IDS]
 
@@ -243,6 +273,21 @@ def run_ocr_in_runtime(
     return result
 
 
+def prepare_offline_ocr_model(status: OcrRuntimeStatus, model_id: str, cancel: Event) -> None:
+    """仅供用户主动选择下载时调用。由同一托管 RapidOCR 环境下载并加载模型。"""
+    if not status.ready or model_id not in OCR_MODEL_IDS:
+        raise OcrRuntimeError("OCR runtime or model unavailable")
+    worker = _runtime_bundle_path("ocr-runtime/maw/ocr_runtime_worker.py")
+    _run_process(
+        [status.python_path, str(worker), "prepare-model", "--model-id", model_id],
+        env=_runtime_env(Path(status.path)), cancel=cancel, on_line=lambda _: None,
+        cwd=str(worker.parent.parent), error_class=OcrRuntimeError, cancelled_class=OcrRuntimeCancelled,
+        cancelled_message="OCR 模型下载已取消。", message_prefix="OCR 模型",
+    )
+    if model_id not in offline_ocr_models(status):
+        raise OcrRuntimeError("OCR model verification failed")
+
+
 def run_ocr_scan_in_runtime(
     video_path: Path | str,
     *,
@@ -253,6 +298,8 @@ def run_ocr_scan_in_runtime(
     model_id: str = OCR_MODEL_ID,
     frames_dir: Path | str | None = None,
     max_frames: int = 20000,
+    offline_only: bool = False,
+    on_preview: Callable[[int, str], None] | None = None,
     runtime_root: str | Path | None = None,
     on_status: OcrStatus | None = None,
     cancel_event: Event | None = None,
@@ -296,13 +343,17 @@ def run_ocr_scan_in_runtime(
         "--region-y2",
         str(scan_region.y2),
     ]
+    if offline_only:
+        command.append("--offline-only")
+    if on_preview:
+        command.append("--preview")
     _append_path(command, "--frames-dir", Path(frames_dir) if frames_dir else None)
 
     result: dict[str, object] = {}
     blocks: list[dict[str, object]] = []
     worker_error = ""
 
-    def handle_line(line: str) -> None:
+    def handle_line(line: str) -> bool | None:
         nonlocal worker_error
         try:
             message = json.loads(line)
@@ -316,6 +367,10 @@ def run_ocr_scan_in_runtime(
             details = message.get("details")
             if on_status is not None:
                 on_status(key, details if isinstance(details, Mapping) else {})
+        elif message_type == "preview":
+            if on_preview and isinstance(message.get("tMs"), int) and isinstance(message.get("jpeg"), str):
+                on_preview(message["tMs"], message["jpeg"])
+            return False
         elif message_type == "blocks":
             t_ms = message.get("tMs")
             frame = message.get("frame")
@@ -330,6 +385,7 @@ def run_ocr_scan_in_runtime(
                             "frame": str(frame) if frame else None,
                         }
                     )
+            return False
         elif message_type == "result":
             result.update({str(key): value for key, value in message.items() if key != "type"})
         elif message_type == "error":

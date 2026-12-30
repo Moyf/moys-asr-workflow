@@ -73,7 +73,7 @@ UV_MISSING_WARNING: Final = (
 )
 
 RuntimeEvent = Callable[[str, int | None, str], None]
-RuntimeLine = Callable[[str], None]
+RuntimeLine = Callable[[str], bool | None]
 
 
 class ManagedRuntimeError(RuntimeError):
@@ -1537,8 +1537,10 @@ def _run_process(
                 break
             line = raw_line.rstrip("\r\n")
             if line:
-                output.append(line)
-                on_line(line)
+                # Large transient payloads (e.g. preview JPEGs) must not accumulate
+                # in diagnostics or appear in a worker failure message.
+                if on_line(line) is not False:
+                    output.append(line)
         # A worker may close stdout before exiting; cancellation must remain
         # responsive while waiting for its final exit as well.
         while True:
