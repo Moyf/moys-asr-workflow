@@ -141,5 +141,5 @@ export function createHotwordTools() {
     }
     return { reset, read, refresh, words };
   }
-  return { selection, picker, scope, effective, appendToLibrary, example, fillExample };
+  return { entries, selection, picker, scope, effective, appendToLibrary, example, fillExample };
 }

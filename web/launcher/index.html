@@ -306,32 +306,6 @@
         <div id="recognitionSummary" class="summary-chips" aria-live="polite"></div>
         <button id="asrConfigure" class="inline-link" type="button" aria-haspopup="dialog" aria-controls="asrModelSheet" data-i18n-aria-label="asr_configure" data-i18n="auto_configure">配置</button>
       </div>
-      <div class="asr-task-row topic-words-row">
-        <strong data-i18n="topic_words_topic">专题热词</strong>
-        <span id="topicWordsSummary" class="asr-task-overview" aria-live="polite" data-i18n="topic_words_none">未关联</span>
-        <button id="topicWordsOpen" class="inline-link" type="button" aria-haspopup="dialog" aria-controls="globalWordsDialog" data-i18n="topic_words_open">选择专题</button>
-      </div>
-      <div class="asr-task-row multi-asr-header">
-        <strong><label for="multiAsrEnabled" data-multi-copy="title">多 ASR 转写</label></strong>
-        <span id="multiAsrSummary" class="asr-task-overview" aria-live="polite"></span>
-        <input type="checkbox" id="multiAsrEnabled" class="auto-head-switch" aria-controls="multiAsrOptions">
-      </div>
-      <fieldset id="multiAsrOptions" hidden>
-        <legend data-multi-copy="legend">识别与分歧处理</legend>
-        <div id="multiAsrSources"></div>
-        <button type="button" id="multiAsrAdd" class="inline-link" data-multi-copy="add">＋ 添加模型</button>
-        <div class="multi-asr-field">
-          <label for="multiAsrJudge" data-multi-copy="judge">分歧判断</label>
-          <select id="multiAsrJudge"></select>
-        </div>
-        <div class="multi-asr-field">
-          <label for="multiAsrWords" data-multi-copy="words">参考热词</label>
-          <textarea id="multiAsrWords" rows="2" maxlength="2000" spellcheck="false" placeholder="MAW, Moy, Orca"></textarea>
-        </div>
-        <button type="button" class="inline-link" data-global-words="multiAsrWords" data-i18n="global_words">全局热词</button>
-        <p class="hint" data-multi-copy="note">每路独立转写并保留原稿。仅向判断模型发送分歧片段和热词。云端服务分别计费。</p>
-        <p class="hint" id="multiAsrWarning" role="alert"></p>
-      </fieldset>
       <div class="asr-task-row asr-disclosure">
         <strong data-i18n="asr_settings">转写配置</strong>
         <span id="asrOptionsSummary" class="asr-task-overview"></span>
@@ -388,6 +362,44 @@
             </div>
           </div>
         </div>
+      </div>
+      <div class="asr-task-row asr-disclosure" id="advancedHeader">
+        <strong data-i18n="terms_advanced">进阶功能</strong>
+        <span class="asr-task-overview" id="advancedSummary"></span>
+        <button id="advancedExpand" class="inline-link" type="button" aria-expanded="false" aria-controls="advancedBody" data-i18n-aria-label="terms_advanced" data-i18n="asr_expand">展开</button>
+      </div>
+      <div id="advancedBody" class="hidden">
+        <div class="asr-task-row terms-row">
+          <strong data-i18n="terms_title">画面热词提取</strong>
+          <span class="asr-task-overview" data-i18n="tool_hint_ocrTerms">从视频画面识别人名和术语</span>
+          <button id="termsOpen" class="inline-link" type="button" aria-haspopup="dialog" aria-controls="termsDialog" data-i18n="terms_open">提取热词</button>
+        </div>
+        <div class="asr-task-row topic-words-row">
+          <strong data-i18n="terms_library">热词库</strong>
+          <span id="topicWordsSummary" class="asr-task-overview" aria-live="polite" data-i18n="topic_words_none">未关联</span>
+          <button id="topicWordsOpen" class="inline-link" type="button" aria-haspopup="dialog" aria-controls="globalWordsDialog" data-i18n="topic_words_open">管理热词</button>
+        </div>
+        <div class="asr-task-row multi-asr-header">
+          <strong><label for="multiAsrEnabled" data-multi-copy="title">多重转写对比</label></strong>
+          <span id="multiAsrSummary" class="asr-task-overview" aria-live="polite"></span>
+          <input type="checkbox" id="multiAsrEnabled" class="auto-head-switch" aria-controls="multiAsrOptions">
+        </div>
+        <fieldset id="multiAsrOptions" hidden>
+          <legend data-multi-copy="legend">识别与分歧处理</legend>
+          <div id="multiAsrSources"></div>
+          <button type="button" id="multiAsrAdd" class="inline-link" data-multi-copy="add">＋ 添加模型</button>
+          <div class="multi-asr-field">
+            <label for="multiAsrJudge" data-multi-copy="judge">分歧判断</label>
+            <select id="multiAsrJudge"></select>
+          </div>
+          <div class="multi-asr-field">
+            <label for="multiAsrWords" data-multi-copy="words">参考热词</label>
+            <textarea id="multiAsrWords" rows="2" maxlength="2000" spellcheck="false" placeholder="MAW, Moy, Orca"></textarea>
+          </div>
+          <button type="button" class="inline-link" data-global-words="multiAsrWords" data-i18n="global_words">全局热词</button>
+          <p class="hint" data-multi-copy="note">每路独立转写并保留原稿。仅向判断模型发送分歧片段和热词。云端服务分别计费。</p>
+          <p class="hint" id="multiAsrWarning" role="alert"></p>
+        </fieldset>
       </div>
      </section>
 
@@ -925,6 +937,10 @@
           <p id="toolboxAudioTrackError" class="field-error"></p>
         </div>
         <div class="toolbox-utility-panels">
+      <section id="toolboxOcrTermsPanel" class="toolbox-panel hidden toolbox-utility-panel" role="tabpanel" aria-labelledby="toolboxOcrTermsTab">
+        <p class="hint toolbox-panel-hint" data-i18n="terms_hint">在本机扫描视频，核对候选和原始画面。再次打开时可复用扫描结果。</p>
+        <p class="hint" data-i18n="terms_local">本机识别画面，可用 AI 筛选热词。</p>
+      </section>
       <section id="toolboxWaveformPanel" class="toolbox-panel hidden toolbox-utility-panel" role="tabpanel" aria-labelledby="toolboxWaveformTab">
         <p class="hint toolbox-panel-hint" data-i18n="toolbox_waveform_hint">直接生成带波形的工程，无需字幕或转写。可在编辑器扫描静音并导出去空隙 OTIO。</p>
         <div class="field toolbox-waveform-spectral-field">
@@ -1631,6 +1647,9 @@
       </div>
       <p id="toolboxConfigOnlyHint" class="toolbox-config-only-hint hidden" role="status" data-i18n="toolbox_config_only_hint">这里只配置自动后处理；生成后会自动执行。</p>
       <div class="toolbox-output-action">
+        <div class="toolbox-action-slot hidden" data-tool-action="ocrTerms">
+          <button id="toolboxTermsOpen" class="primary" type="button" aria-haspopup="dialog" aria-controls="termsDialog" data-i18n="terms_open">提取热词</button>
+        </div>
         <div class="toolbox-action-slot hidden" data-tool-action="waveform">
           <button id="generateWaveform" class="ghost" type="button" data-i18n="toolbox_generate_waveform">生成波形文件</button>
           <button id="runWaveform" class="primary" type="button" data-i18n="toolbox_run_waveform">生成波形并打开编辑器</button>
@@ -2585,26 +2604,149 @@
     </footer>
   </dialog>
 
-  <dialog id="globalWordsDialog" class="project-dialog" aria-labelledby="globalWordsTitle">
-    <div class="global-words-heading">
-      <h2 id="globalWordsTitle" data-i18n="global_words">全局热词</h2>
-      <button type="button" class="inline-link" id="globalWordsExample" hidden data-i18n="topic_words_insert">填入示例</button>
+  <dialog id="termsDialog" aria-labelledby="termsTitle" closedby="any">
+    <header class="postprocess-sheet-head">
+      <h2 id="termsTitle" data-i18n="terms_title">画面热词提取</h2>
+      <button type="button" id="termsClose" class="ghost small" data-i18n-aria-label="close">×</button>
+    </header>
+    <div class="terms-content">
+      <div class="terms-source">
+        <strong id="termsVideo"></strong>
+        <span class="hint" id="termsTopics"></span>
+      </div>
+      <div class="terms-bar">
+        <label class="terms-check"><input id="termsAi" type="checkbox" checked><span data-i18n="terms_ai">AI 筛选</span></label>
+        <select id="termsProvider" hidden data-i18n-aria-label="settings_tab_llm"></select>
+        <label id="termsEffort" class="terms-check" hidden><input id="termsLow" type="checkbox" checked><span data-i18n="terms_low">低推理强度</span></label>
+        <button id="termsAiSetup" type="button" class="inline-link" data-i18n="settings_tab_llm" hidden>AI 模型</button>
+      </div>
+      <p id="termsPrivacy" class="hint"></p>
+      <details id="termsStorage">
+        <summary data-i18n="terms_storage">截图与识别文本的保存位置</summary>
+        <p class="hint" id="termsPath" data-ai-preview-content></p>
+        <p class="hint" data-i18n="terms_files">每个视频单独保存。截图在 frames，文本在 ocr.json。更换目录不会移动旧文件。</p>
+        <div class="terms-bar">
+          <button type="button" id="termsChoose" class="inline-link" data-i18n="terms_choose_folder">更换目录</button>
+          <button type="button" id="termsDefault" class="inline-link" data-i18n="terms_default_folder">恢复默认目录</button>
+        </div>
+      </details>
+      <details id="termsDownloads" hidden>
+        <summary id="termsDownloadsTitle"></summary>
+        <div class="terms-bar" id="termsDownloadList"></div>
+        <div id="termsDownloadPrompt" hidden>
+          <p id="termsDownloadQuestion" class="hint"></p>
+          <div class="terms-bar">
+            <button id="termsDownloadBack" type="button" class="ghost small" data-i18n="cancel">取消</button>
+            <button id="termsDownloadConfirm" type="button" class="primary small" data-i18n="terms_download_confirm">确认下载</button>
+          </div>
+        </div>
+      </details>
+      <div class="terms-bar">
+        <details id="termsOptions">
+          <summary id="termsConfig"></summary>
+          <div class="terms-fields">
+            <label><span data-i18n="toolbox_ocr_model">OCR 模型</span><select id="termsModel"></select></label>
+            <label><span data-i18n="toolbox_ocr_region">识别区域</span><select id="termsRegion">
+              <option value="full" data-i18n="toolbox_ocr_region_full">100% 完整画面</option>
+              <option value="bottom30" data-i18n="toolbox_ocr_region_bottom">底部 30%</option>
+            </select></label>
+            <label><span data-i18n="terms_rate">采样间隔</span><select id="termsFps">
+              <option value="0.2">5 s</option><option value="0.5">2 s</option><option value="1" selected>1 s</option><option value="2">0.5 s</option>
+            </select></label>
+          </div>
+        </details>
+        <button type="button" id="termsRefine" class="primary" hidden data-i18n="terms_refine">用缓存筛选</button>
+        <button type="button" id="termsScan" class="primary" data-i18n="terms_scan">开始提取</button>
+        <button type="button" id="termsBackground" hidden class="primary" data-i18n="terms_background">后台运行</button>
+        <button type="button" id="termsStop" hidden class="ghost" data-i18n="terms_stop">取消扫描</button>
+      </div>
+      <div class="terms-bar">
+        <p class="hint" id="termsStatus" role="status"></p>
+        <button type="button" class="inline-link" id="termsFolder" data-i18n="terms_folder" hidden>打开目录</button>
+        <button id="termsSetup" type="button" class="inline-link" data-i18n="ocr_settings_link" hidden>OCR 设置</button>
+      </div>
+      <progress id="termsProgress" aria-labelledby="termsStatus" hidden></progress>
+      <p id="termsTiming" class="hint" data-i18n="terms_timing" hidden>扫描时也可以开始转写。要使用提取的热词，请先确认热词，再开始转写。</p>
+      <section id="termsLive" data-ai-preview-content hidden>
+        <div class="terms-bar">
+          <strong id="termsLiveLabel"></strong>
+          <span class="hint" id="termsLiveTime"></span>
+        </div>
+        <img id="termsLiveFrame" alt="" hidden>
+        <p class="hint" id="termsLiveMeta"></p>
+        <pre id="termsLiveText" aria-labelledby="termsLiveLabel" tabindex="0" hidden></pre>
+      </section>
+      <section id="termsReview" hidden>
+        <div class="terms-bar">
+          <details id="termsLimits">
+            <summary><span data-i18n="terms_limits">筛选条件</span> <span id="termsMatches"></span></summary>
+            <div class="terms-fields">
+              <label><span data-i18n="terms_length">字数 ≤</span><input id="termsLength" type="number" min="1" value="6"></label>
+              <label><span data-i18n="terms_frequency">出现 ≥</span><input id="termsFrequency" type="number" min="1" value="1"></label>
+              <label><span data-i18n="terms_minimum">分数 ≥</span><input id="termsMinimum" type="number" step="5"></label>
+              <label><span data-i18n="terms_verdict">AI 判定</span><select id="termsVerdict">
+                <option value="any" data-i18n="terms_all">全部</option>
+                <option value="keep" data-i18n="terms_kept">保留和增补</option>
+                <option value="added" data-i18n="terms_added">AI 增补</option>
+                <option value="reject" data-i18n="terms_rejected">AI 排除</option>
+                <option id="termsUnchecked" value="unchecked" data-i18n="terms_unchecked" hidden>AI 未筛选</option>
+              </select></label>
+            </div>
+            <div class="terms-bar">
+              <label class="terms-check"><input id="termsSentences" type="checkbox" checked><span data-i18n="terms_sentences">隐藏整句</span></label>
+              <label class="terms-check"><input id="termsCompact" type="checkbox"><span data-i18n="terms_compact">精简显示</span></label>
+              <button type="button" class="inline-link" id="termsReset" data-i18n="terms_reset">重置筛选</button>
+            </div>
+          </details>
+          <button type="button" class="inline-link" id="termsUnfiltered" data-i18n="terms_unfiltered">显示全部</button>
+        </div>
+        <div class="terms-bar">
+          <input type="search" id="termsSearch" data-i18n-aria-label="terms_search" data-i18n-placeholder="terms_search">
+          <select id="termsFilter" data-i18n-aria-label="terms_filter"></select>
+          <button type="button" class="inline-link" id="termsSelect" data-i18n="terms_select">全选筛选结果</button>
+        </div>
+        <div id="termsList" data-ai-preview-content></div>
+        <button type="button" class="inline-link" id="termsMore" data-i18n="terms_more">显示更多</button>
+      </section>
     </div>
-    <p class="hint" id="globalWordsHint" data-i18n="global_words_hint">每行一个标准词。单独一行写 [专题名] 开始分区，写 [] 回到全局。误写可选，如 Orca | OCA。转写时只填入标准词。</p>
-    <textarea id="globalWordsText" rows="8" maxlength="20000" autocomplete="off" spellcheck="false" aria-labelledby="globalWordsTitle" aria-describedby="globalWordsHint"></textarea>
-    <button type="button" class="inline-link" id="globalWordsAdd" data-i18n="global_words_add">从本次热词追加</button>
-    <select id="globalWordsGroup" hidden aria-label="填入热词分组" data-i18n-aria-label="global_words_group"></select>
-    <section class="words-scope" id="globalWordsScope" hidden>
-      <label><input type="checkbox" class="words-global"><span data-i18n="topic_words_global">使用未分组的全局热词</span></label>
-      <strong data-i18n="topic_words_choose">关联专题（可多选）</strong>
-      <div class="words-topics" data-ai-preview-content></div>
-      <label class="words-extra"><span data-i18n="topic_words_local">本期补充热词</span>
-        <textarea class="words-local" rows="2" maxlength="2000" spellcheck="false" placeholder="每行一个，例「阿墨 | 阿莫」" data-i18n-placeholder="topic_words_example" data-ai-preview-content></textarea>
-      </label>
-      <details><summary data-ai-preview-content></summary><p class="words-preview" data-ai-preview-content></p></details>
-      <p class="hint" data-i18n="topic_words_launch">专题沿用至解除或关闭启动器。本期补充词只用于下一次提交，批量时整批共用。支持的模型会收到生效词，千问文件模式优先用文件。</p>
-    </section>
-    <p class="hint" role="status" id="globalWordsStatus"></p>
+    <footer>
+      <details id="termsPreview"><summary id="termsCount"></summary><p data-ai-preview-content></p></details>
+      <div class="terms-bar">
+        <span class="hint" role="status" id="termsFeedback"></span>
+        <button type="button" class="ghost" id="termsCopy" data-i18n="terms_copy">复制所选</button>
+        <button type="button" class="primary" id="termsApply" data-i18n="terms_apply">带到本期补充</button>
+      </div>
+    </footer>
+  </dialog>
+  <dialog id="globalWordsDialog" class="project-dialog" aria-labelledby="globalWordsTitle">
+    <div class="global-words-content">
+      <div class="global-words-heading">
+        <h2 id="globalWordsTitle" data-i18n="global_words">全局热词</h2>
+        <button type="button" class="inline-link" id="globalWordsExample" hidden data-i18n="topic_words_insert">填入示例</button>
+      </div>
+      <p class="hint" id="globalWordsHint" data-i18n="global_words_hint">每行一个标准词。单独一行写 [专题名] 开始分区，写 [] 回到全局。误写可选，如 Orca | OCA。转写时只填入标准词。</p>
+      <div id="topicManager" hidden>
+        <select id="topicDestination" data-i18n-aria-label="topic_words_destination" aria-label="长期专题"></select>
+        <input id="topicName" type="text" autocomplete="off" data-i18n-placeholder="topic_words_name" data-i18n-aria-label="topic_words_name" placeholder="专题名称" aria-label="专题名称">
+        <button type="button" class="ghost" id="topicCreate" data-i18n="topic_words_create">新建专题</button>
+        <button type="button" class="inline-link" id="topicCopy" hidden data-i18n="topic_words_copy">复制本期词到专题</button>
+      </div>
+      <textarea id="globalWordsText" rows="8" maxlength="20000" autocomplete="off" spellcheck="false" aria-labelledby="globalWordsTitle" aria-describedby="globalWordsHint"></textarea>
+      <button type="button" class="inline-link" id="globalWordsAdd" data-i18n="global_words_add">从本次热词追加</button>
+      <select id="globalWordsGroup" hidden aria-label="填入热词分组" data-i18n-aria-label="global_words_group"></select>
+      <section class="words-scope" id="globalWordsScope" hidden>
+        <label><input type="checkbox" class="words-global"><span data-i18n="topic_words_global">使用未分组的全局热词</span></label>
+        <strong data-i18n="topic_words_choose">关联专题（可多选）</strong>
+        <div class="words-topics" data-ai-preview-content></div>
+        <label class="words-extra"><span data-i18n="topic_words_local">本期补充热词</span>
+          <textarea class="words-local" rows="2" maxlength="2000" spellcheck="false" placeholder="每行一个，例「阿墨 | 阿莫」" data-i18n-placeholder="topic_words_example" data-ai-preview-content></textarea>
+        </label>
+        <p class="hint" id="episodeBinding"></p>
+        <details><summary data-ai-preview-content></summary><p class="words-preview" data-ai-preview-content></p></details>
+        <p class="hint" data-i18n="topic_words_launch">专题保存在本机，勾选状态保留到解除或关闭启动器。支持热词的模型会收到生效词，千问文件模式优先用文件。</p>
+      </section>
+      <p class="hint" role="status" id="globalWordsStatus"></p>
+    </div>
     <footer>
       <button type="button" class="inline-link" id="topicWordsClear" data-i18n="topic_words_clear" hidden>解除关联</button>
       <button type="button" class="ghost" id="globalWordsClose" data-i18n="close">关闭</button>

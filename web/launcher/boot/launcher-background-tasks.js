@@ -12,7 +12,9 @@ function rememberTask(kind, response) {
 }
 
 async function startBackgroundTask(method, payload) {
-  const link = (method === "start_transcription" || method === "start_batch_transcription") && linkedHotwords.current();
+  const { link, cache, error } = method === "start_transcription" || method === "start_batch_transcription"
+    ? await linkedHotwords.forTask(method === "start_batch_transcription", payload.mediaPath) : {};
+  if (error) return { ok:false, field:"topicWordsOpen", code:"topic_words_invalid", detail:error, error };
   if (link) payload = payload.settings ? { ...payload, settings: { ...payload.settings, ...link } } : { ...payload, ...link };
   const plan = (payload.settings || payload).autoPostprocess;
   const providers = plan?.enabled ? (plan.steps || []).filter(step => step.enabled && step.providerId
@@ -44,7 +46,7 @@ async function startBackgroundTask(method, payload) {
     };
     result = await launcherRuntime.callBackend(method, { ...payload, confirmNewRecognition: true });
   }
-  if (link && result?.ok) linkedHotwords.admitted(link);
+  if (link && result?.ok) await linkedHotwords.admitted(link, cache);
   return result;
 }
 
@@ -110,7 +112,7 @@ let taskRefresh = 0;
 async function refreshLauncherTasks() {
   if (!$("backgroundTaskHistory").open) return;
   const refresh = ++taskRefresh;
-  const result = await bridge("get_background_tasks", {});
+  const result = await launcherRuntime.callBackend("get_background_tasks", {});
   if (taskRefresh !== refresh) return;
   const status = $("backgroundTaskStatus"), list = $("backgroundTaskList");
   if (!result?.ok || !Array.isArray(result.tasks)) {
@@ -123,12 +125,14 @@ async function refreshLauncherTasks() {
     const row = document.createElement("li"), label = document.createElement("span");
     row.className = "task-history-row";
     label.className = "task-history-copy";
-    const taskType = t("background_kind_" + task.kind.replaceAll("-", "_"));
+    const terms = task.kind === "ocr-terms";
+    const taskType = terms ? t("terms_title") : t("background_kind_" + task.kind.replaceAll("-", "_"));
     const actualState = task.billingUnknown && !["running", "queued", "cancelling"].includes(task.state)
       ? "needs_attention" : task.state;
     const time = task.updatedAt ? new Date(task.updatedAt * 1000).toLocaleString(document.documentElement.lang) : "";
     const identity = [task.mediaName || taskType, time, task.taskId.slice(0, 8)].filter(Boolean).join(" · ");
-    label.textContent = (task.mediaName || taskType) + " · " + t("background_status_" + actualState);
+    const title = terms ? [taskType, task.mediaName].filter(Boolean).join(" · ") : task.mediaName || taskType;
+    label.textContent = title + " · " + t("background_status_" + actualState);
     if (task.result?.total != null) label.textContent += " (" + (task.result.done || 0) + "/" + task.result.total + ")";
     const metadata = document.createElement("small");
     metadata.className = "task-history-meta";
@@ -154,6 +158,14 @@ async function refreshLauncherTasks() {
       });
       row.append(node);
     };
+    if (terms && ocrTerms.canView(task.taskId)) {
+      if (["queued", "running", "cancelling"].includes(task.state)) {
+        const bar = document.createElement("progress");
+        ocrTerms.syncMeter(bar);
+        label.append(bar);
+      }
+      button("terms_view", () => ocrTerms.viewTask(task.taskId));
+    }
     if (task.canResume) button("background_resume", () => resumeLauncherTask(task.taskId, identity));
     if (task.kind !== "batch-item" && ["running", "queued"].includes(task.state)) button("background_cancel", async () => {
       const outcome = await bridge("cancel_background_task", { taskId: task.taskId });

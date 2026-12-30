@@ -19,7 +19,7 @@ function createLauncherPostprocessUI({ steps, checkboxes, tools, panels, label, 
   let movedPanel = null;
   let panelHome = null;
   const nav = $("toolboxToolNav");
-  const icons = { match: "doc", replace: "text", ocr: "eye", timestamps: "clock", scriptAlignment: "text", ai_cleanup: "spark", combo: "spark", proofread: "check", resegment: "cut", translate: "language", custom: "text", burnSubtitle: "play", alignment: "mic", extractAudio: "music", waveform: "wave" };
+  const icons = { ocrTerms: "eye", match: "doc", replace: "text", ocr: "eye", timestamps: "clock", scriptAlignment: "text", ai_cleanup: "spark", combo: "spark", proofread: "check", resegment: "cut", translate: "language", custom: "text", burnSubtitle: "play", alignment: "mic", extractAudio: "music", waveform: "wave" };
   const slot = $("toolboxPanelSlot");
   const toolItems = [
     ["match", "toolboxMatchTab", "toolbox_match"],
@@ -37,6 +37,7 @@ function createLauncherPostprocessUI({ steps, checkboxes, tools, panels, label, 
     ["alignment", "toolboxAlignmentTab", "toolbox_alignment"],
     ["extractAudio", "toolboxExtractAudioTab", "toolbox_extract_audio"],
     ["waveform", "toolboxWaveformTab", "toolbox_waveform"],
+    ["ocrTerms", "toolboxOcrTermsTab", "terms_title"],
   ];
   toolItems.forEach(([tool, id, key, operation]) => {
     if (tool === "match" || tool === "scriptAlignment") {

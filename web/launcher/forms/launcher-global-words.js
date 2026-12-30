@@ -15,7 +15,108 @@ function wireGlobalWords() {
     count: () => t("topic_words_count"), missing: () => t("topic_words_missing"), empty: () => t("topic_words_empty"),
   });
   let target, revision, loading = 0, saving = false, linked = null, sharedCount = 0;
+  let episode = null, media = "", restoring = Promise.resolve();
+  const mediaPath = () => $("mediaPath").value.trim();
+  const clearWords = () => link({ ...linked.hotwordScope, words: "" }, sharedCount, linked.hotwordRevision);
+  function mediaChanged() {
+    const path = mediaPath();
+    if (media === path) return restoring;
+    media = path;
+    if (episode?.text && linked?.hotwordScope.words) clearWords();
+    episode = null;
+    if (!path || !MEDIA_EXTS.has(ext(path))) return restoring = Promise.resolve();
+    const current = { mediaPath: path };
+    episode = current;
+    restoring = (async () => {
+      const stored = await bridge("get_episode_words", { mediaPath: path });
+      if (episode !== current) return;
+      if (!stored.ok) { setStatus(t("topic_words_cache_error")); return; }
+      Object.assign(current, { revision: stored.revision, text: stored.text || "" });
+      if (!current.text) return;
+      const library = await bridge("get_hotwords");
+      if (episode !== current) return;
+      if (!library.ok) { setStatus(t("topic_words_cache_error")); return; }
+      // Restoring a single-file draft never opts the user into new shared words.
+      const active = { ...tools.scope(linked?.hotwordScope || { include_global:false }), words: current.text };
+      link(active, tools.effective(library.text, active).length, linked?.hotwordRevision ?? library.revision);
+    })();
+    return restoring;
+  }
+  $("mediaPath").addEventListener("input", mediaChanged);
+  async function saveEpisode(cache, value) {
+    if (!cache) return true;
+    if (value === cache.text && !value) return true;
+    const result = await bridge("save_episode_words", {
+      mediaPath: cache.mediaPath, text: value, revision: cache.revision,
+    });
+    if (!result.ok) {
+      status.textContent = t(result.code === "stale" ? "topic_words_cache_stale" : "topic_words_cache_error");
+      return false;
+    }
+    Object.assign(cache, { text: value, revision: result.revision });
+    return true;
+  }
+  const manager = $("topicManager"), destination = $("topicDestination"), name = $("topicName");
+  const create = $("topicCreate"), copy = $("topicCopy");
+  function topicControls() {
+    name.hidden = !!destination.value;
+    create.dataset.i18n = destination.value ? "topic_words_locate" : "topic_words_create";
+    create.textContent = t(create.dataset.i18n);
+    copy.hidden = !picker.words.value.trim();
+  }
+  function topics() {
+    const previous = destination.value;
+    const names = new Set(tools.entries(text.value).map(row => row.group));
+    for (const line of text.value.split("\n")) {
+      const match = line.trim().match(/^\[([^\[\]]+)\]$/u);
+      if (match) names.add(match[1].trim());
+    }
+    names.delete("");
+    destination.replaceChildren(new Option(t("topic_words_new"), ""),
+      ...Array.from(names, value => new Option(value, value)));
+    destination.value = names.has(previous) ? previous : "";
+    topicControls();
+  }
+  function editTopic(includeEpisode) {
+    const topic = destination.value || name.value.trim();
+    if (!topic || /[\[\]|\r\n]/u.test(topic)) {
+      status.textContent = t("topic_words_bad_name");
+      name.focus();
+      return;
+    }
+    const lines = text.value.split("\n");
+    const index = lines.findIndex(line => line.trim().match(/^\[([^\[\]]+)\]/u)?.[1].trim() === topic);
+    let next = text.value;
+    if (index < 0) next = (next.trimEnd() ? next.trimEnd() + "\n\n" : "") + "[" + topic + "]\n";
+    if (includeEpisode) {
+      const entries = tools.entries(picker.words.value, false);
+      next = tools.appendToLibrary(next, entries.map(({value}) => ({group:topic, value})));
+    }
+    if (next.length > text.maxLength) { status.textContent = t("global_words_overflow"); return; }
+    text.value = next;
+    text.dispatchEvent(new Event("input", { bubbles:true }));
+    destination.value = topic;
+    name.value = "";
+    topicControls();
+    if (index < 0 || includeEpisode) {
+      const active = picker.read();
+      picker.reset({ ...active, topics: [...active.topics, topic] });
+    }
+    text.focus();
+    const start = index < 0 ? next.length : lines.slice(0, index).reduce((n, line) => n + line.length + 1, 0);
+    text.setSelectionRange(start, start);
+    text.scrollTop = index < 0 ? text.scrollHeight : index * parseFloat(getComputedStyle(text).lineHeight);
+    if (includeEpisode) status.textContent = t("topic_words_copied");
+  }
+  destination.onchange = topicControls;
+  create.onclick = () => editTopic(false);
+  copy.onclick = () => editTopic(true);
+  name.onkeydown = event => {
+    if (event.key === "Enter" && !event.isComposing) { event.preventDefault(); editTopic(false); }
+  };
+  picker.words.addEventListener("input", () => { status.textContent = ""; topicControls(); });
   function busy(value) {
+    manager.inert = value;
     text.disabled = save.disabled = use.disabled = group.disabled = value;
     example.hidden = value || !!text.value.trim();
     scope.inert = value;
@@ -58,12 +159,15 @@ function wireGlobalWords() {
     }
     return true;
   }
-  async function open(field) {
+  async function open(field, draft = null) {
     const token = ++loading;
+    if (!field) await mediaChanged();
+    if (token !== loading) return;
     target = field;
     group.hidden = true;
     group.value = "";
-    scope.hidden = !!target;
+    scope.hidden = manager.hidden = !!target;
+    destination.value = name.value = "";
     clear.hidden = !!target || !linked;
     add.hidden = save.hidden = !target;
     for (const [id, key] of [["globalWordsTitle", target ? "global_words" : "topic_words_topic"],
@@ -74,17 +178,25 @@ function wireGlobalWords() {
     }
     busy(true);
     text.value = status.textContent = "";
-    if (!target) picker.reset(linked?.hotwordScope);
+    if (!target) {
+      picker.reset(draft?.scope ?? linked?.hotwordScope);
+      $("episodeBinding").textContent = episode
+        ? t("topic_words_bound").replace("{name}", baseName(episode.mediaPath)) : t("topic_words_unbound");
+    }
     dialog.showModal();
-    const result = await bridge("get_hotwords");
+    dialog.querySelector(".global-words-content").scrollTop = 0;
+    const result = draft?.library ?? await bridge("get_hotwords");
     if (!dialog.open || token !== loading) return;
     if (!result.ok) { status.textContent = t("global_words_error"); return; }
     revision = result.revision;
     text.value = result.text;
     if (target) selectedWords();
-    else picker.refresh();
+    else { picker.refresh(); topics(); }
     busy(false);
-    if (target || !text.value) text.focus();
+    if (draft) {
+      status.textContent = t("terms_draft");
+      picker.words.focus();
+    } else if (target || !text.value) text.focus();
   }
   $("topicWordsOpen").onclick = () => open(null);
   for (const button of document.querySelectorAll("[data-global-words]")) {
@@ -94,6 +206,7 @@ function wireGlobalWords() {
     status.textContent = "";
     example.hidden = !!text.value.trim();
     if (target) selectedWords();
+    else topics();
   };
   add.onclick = () => append(text, tools.effective(text.value, tools.scope(null)), currentWords());
   async function persist() {
@@ -126,11 +239,25 @@ function wireGlobalWords() {
     delete summary.dataset.i18n;
     summary.textContent = names.filter(Boolean).join(" + ") + " · " + count;
   }
-  clear.onclick = () => { link(null); dialog.close(); };
+  clear.onclick = async () => {
+    saving = true;
+    busy(true);
+    const ok = await saveEpisode(episode, "");
+    saving = false;
+    busy(false);
+    if (ok) { link(null); sharedCount = 0; dialog.close(); }
+  };
   use.onclick = async () => {
     if (!target) {
       const active = picker.read();
+      const cache = episode;
       if (!await persist()) return;
+      saving = true;
+      busy(true);
+      const ok = await saveEpisode(cache, active.words);
+      saving = false;
+      busy(false);
+      if (!ok || cache !== episode) return;
       sharedCount = tools.effective(text.value, { ...active, words: "" }).length;
       link(active, tools.effective(text.value, active).length, revision);
       dialog.close();
@@ -145,10 +272,36 @@ function wireGlobalWords() {
   $("globalWordsClose").onclick = () => { if (!saving) dialog.close(); };
   return {
     current: () => linked,
-    admitted(snapshot) {
-      if (linked === snapshot && linked?.hotwordScope.words) {
-        link({ ...linked.hotwordScope, words: "" }, sharedCount, linked.hotwordRevision);
+    reviewEpisode: (library, scope) => open(null, { library, scope }),
+    mediaChanged,
+    async forTask(batch, path) {
+      await mediaChanged();
+      if (!linked) return {};
+      if (episode?.text && (batch || path !== episode.mediaPath)) {
+        const shared = { ...linked.hotwordScope, words: "" };
+        return shared.include_global || shared.topics.length
+          ? { link: { ...linked, hotwordScope: shared } } : {};
+      }
+      if (!episode?.text || !linked.hotwordScope.words) return { link: linked };
+      const cache = { ...episode }, link = linked;
+      const stored = await bridge("get_episode_words", { mediaPath: cache.mediaPath });
+      if (!stored.ok || stored.revision !== cache.revision || linked !== link) {
+        return { error: t(stored.ok ? "topic_words_cache_stale" : "topic_words_cache_error") };
+      }
+      return { link, cache };
+    },
+    async admitted(snapshot, cache) {
+      if (!snapshot.hotwordScope.words) return;
+      if (linked === snapshot) {
+        clearWords();
         picker.words.value = "";
+      }
+      if (!cache) return;
+      const previous = cache.revision;
+      if (!await saveEpisode(cache, "")) setStatus(status.textContent);
+      else if (episode?.mediaPath === cache.mediaPath && episode.revision === previous) {
+        Object.assign(episode, cache);
+        if (linked?.hotwordScope.words === snapshot.hotwordScope.words) clearWords();
       }
     },
   };

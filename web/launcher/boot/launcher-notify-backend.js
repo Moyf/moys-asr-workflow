@@ -161,6 +161,7 @@ function handleBackendEvent(event) {
     const step = recoveryStepLabel(event.step);
     if (state.running && event.stage === "step_start" && step) setStatus(t("recovery_running_step").replace("{step}", step));
   }
+  if (event.type === "ocr_terms_status") return ocrTerms.progress(event);
   if (event.type === "media_tool_log") launcherRuntime?.onMediaToolLog?.(event);
   if (event.type === "modelProgress") {
     if (!state.localPreparing) return;

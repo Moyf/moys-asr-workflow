@@ -260,11 +260,11 @@
 }
 #recognitionCard #asrConfigure:is(:hover,:focus-visible) {color:var(--drawer-accent);border-color:currentColor}
 .asr-task-row.asr-disclosure {cursor:pointer}
-.asr-task-row.asr-disclosure:hover #recognitionExpand {color:var(--text-primary)}
-:root #recognitionExpand {grid-column:-2;grid-row:1;display:inline-flex;align-items:center;gap:6px;padding:4px 2px 4px 8px;color:var(--text-secondary);font-weight:550}
-#recognitionExpand::after {content:"";width:6px;height:6px;border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:translateY(-2px) rotate(45deg)}
-#recognitionExpand[aria-expanded=true]::after {transform:translateY(2px) rotate(225deg)}
-#recognitionExpand:hover {text-decoration:none;color:var(--text-primary)}
+.asr-task-row.asr-disclosure:hover :is(#recognitionExpand,#advancedExpand) {color:var(--text-primary)}
+:root :is(#recognitionExpand,#advancedExpand) {grid-column:-2;grid-row:1;display:inline-flex;align-items:center;gap:6px;padding:4px 2px 4px 8px;color:var(--text-secondary);font-weight:550}
+:is(#recognitionExpand,#advancedExpand)::after {content:"";width:6px;height:6px;border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:translateY(-2px) rotate(45deg)}
+:is(#recognitionExpand,#advancedExpand)[aria-expanded=true]::after {transform:translateY(2px) rotate(225deg)}
+:is(#recognitionExpand,#advancedExpand):hover {text-decoration:none;color:var(--text-primary)}
 #recognitionCard #recognitionSettingsBody {margin-top:12px}
 .asr-preset-details small,.asr-preset-modal-card footer {font-size:13px;color:var(--text-muted)}
 #recognitionSettingsBody .auto-head-switch:focus-visible {outline:2px solid var(--accent);outline-offset:3px}
@@ -310,22 +310,28 @@
 #asrSaveDialog label {display:grid;gap:6px;font-size:13px;margin-top:16px}
 #asrSaveDialog footer {display:flex;justify-content:flex-end;gap:8px;margin-top:18px}
 #asrModelSheet [data-global-words] {margin:10px 0 4px;justify-self:start}
-#globalWordsDialog[open] {display:grid;gap:14px;max-height:90vh;overflow:auto}
+#globalWordsDialog[open] {display:grid;gap:8px;grid-template-rows:minmax(0,1fr) auto;max-height:90vh;overflow:hidden;padding:0}
+#globalWordsDialog .global-words-content {display:grid;grid-template-columns:minmax(0,1fr);gap:14px;padding:20px 24px 12px;overflow:auto}
 #globalWordsDialog :is(h2,p) {margin:0}
 #globalWordsDialog h2 {font-size:17px}
 #globalWordsDialog .global-words-heading {display:flex;align-items:center;justify-content:space-between;gap:12px}
 #globalWordsExample {flex:none}
+#topicManager {display:flex;flex-wrap:wrap;gap:8px;align-items:center;min-width:0}
+#topicManager :is(input,select) {flex:1 1 120px;min-width:0;max-width:100%}
+#topicManager button {flex:none}
+#episodeBinding {overflow-wrap:anywhere}
+#globalWordsDialog:has(#globalWordsScope:not([hidden])) {width:min(640px,94vw)}
 #globalWordsDialog .hint {line-height:1.6}
 #globalWordsDialog textarea {min-width:0;height:clamp(100px,25vh,180px);resize:vertical;line-height:1.6}
 #globalWordsAdd {justify-self:start}
 #globalWordsStatus:empty {display:none}
 #globalWordsStatus {color:var(--accent)}
-#globalWordsDialog footer {display:flex;justify-content:flex-end;flex-wrap:wrap;gap:10px}
+#globalWordsDialog footer {display:flex;justify-content:flex-end;align-items:center;flex-wrap:wrap;gap:10px;padding:12px 24px;border-top:1px solid var(--border)}
 .topic-words-row {padding-bottom:12px}
 #topicWordsSummary {overflow-wrap:anywhere}
 #topicWordsClear {margin-right:auto}
 #globalWordsDialog [hidden] {display:none}
-#globalWordsDialog:has(#globalWordsScope:not([hidden])) #globalWordsText {height:clamp(140px,22vh,180px);line-height:20px}
+#globalWordsDialog:has(#globalWordsScope:not([hidden])) #globalWordsText {height:clamp(108px,16vh,160px);line-height:20px}
 #globalWordsScope:not([hidden]) {display:grid;gap:10px;min-width:0;font-size:13px;border:1px solid var(--border-subtle);border-radius:10px;padding:12px}
 #globalWordsScope label {display:flex;align-items:center;gap:8px;cursor:pointer;margin:0}
 #globalWordsScope input {width:15px;height:15px;margin:0;flex:none;accent-color:var(--accent)}
@@ -349,47 +355,47 @@
   #asrPresetModal .asr-preset-list-header .hint {display:none}
   #asrPresetModal .asr-preset-modal-card {height:calc(100dvh - 16px)}
 }
-:root :is(#asrModelSheet,#postprocessSheet,#asrApiSheet) {
+:root :is(#asrModelSheet,#postprocessSheet,#asrApiSheet,#termsDialog) {
   inset:0 auto 0 0;width:clamp(320px,100vw - 180px,640px);max-width:100vw;
   border:0;border-right:1px solid var(--border)
 }
 :root #postprocessSheet:not(.open) {transform:translateX(-105%)}
-:is(#asrModelSheet,#asrApiSheet) {
+:is(#asrModelSheet,#asrApiSheet,#termsDialog) {
   position:fixed;margin:0;padding:0;flex-direction:column;
   height:100dvh;max-height:none;line-height:1.55;
   color:var(--text-primary);background:var(--bg-panel);box-shadow:var(--shadow-3)
 }
-:is(#asrModelSheet,#asrApiSheet)[open] {display:flex}
-:is(#asrModelSheet,#asrApiSheet)::backdrop {background:color-mix(in srgb,var(--bg-base) 35%,transparent);backdrop-filter:brightness(.7)}
+:is(#asrModelSheet,#asrApiSheet,#termsDialog)[open] {display:flex}
+:is(#asrModelSheet,#asrApiSheet,#termsDialog)::backdrop {background:color-mix(in srgb,var(--bg-base) 35%,transparent);backdrop-filter:brightness(.7)}
 @media(prefers-reduced-motion:no-preference){
   /* 关闭原生 dialog 后，保留顶层和遮罩直到滑出结束。 */
-  :is(#asrModelSheet,#asrApiSheet) {
+  :is(#asrModelSheet,#asrApiSheet,#termsDialog) {
     transform:translateX(-105%);
     transition:transform .22s cubic-bezier(.2,.8,.2,1),display .22s allow-discrete,overlay .22s allow-discrete
   }
-  :is(#asrModelSheet,#asrApiSheet)::backdrop {
+  :is(#asrModelSheet,#asrApiSheet,#termsDialog)::backdrop {
     opacity:0;
     transition:opacity .2s ease,display .22s allow-discrete,overlay .22s allow-discrete
   }
-  :is(#asrModelSheet,#asrApiSheet)[open] {transform:none}
-  :is(#asrModelSheet,#asrApiSheet)[open]::backdrop {opacity:1}
-  :is(#asrModelSheet,#asrApiSheet):not([open]),:is(#asrModelSheet,#asrApiSheet):not([open])::backdrop {pointer-events:none}
+  :is(#asrModelSheet,#asrApiSheet,#termsDialog)[open] {transform:none}
+  :is(#asrModelSheet,#asrApiSheet,#termsDialog)[open]::backdrop {opacity:1}
+  :is(#asrModelSheet,#asrApiSheet,#termsDialog):not([open]),:is(#asrModelSheet,#asrApiSheet,#termsDialog):not([open])::backdrop {pointer-events:none}
   @starting-style {
-    :is(#asrModelSheet,#asrApiSheet)[open] {transform:translateX(-105%)}
-    :is(#asrModelSheet,#asrApiSheet)[open]::backdrop {opacity:0}
+    :is(#asrModelSheet,#asrApiSheet,#termsDialog)[open] {transform:translateX(-105%)}
+    :is(#asrModelSheet,#asrApiSheet,#termsDialog)[open]::backdrop {opacity:0}
   }
 }
 @media(prefers-reduced-motion:reduce){
   :root :is(#postprocessSheet,#postprocessScrim) {transition:none}
 }
 /* 配置抽屉共用标题栏、导航和滚动行为。未启用的步骤仍可选中和配置。 */
-:is(#asrModelSheet,#postprocessSheet,#asrApiSheet) .postprocess-sheet-body {min-width:0;overscroll-behavior:contain;scrollbar-width:thin}
-:is(#asrModelSheet,#postprocessSheet,#asrApiSheet) .postprocess-sheet-head {line-height:1.55}
-:is(#asrModelSheet,#postprocessSheet,#asrApiSheet) .postprocess-sheet-head button {
+:is(#asrModelSheet,#postprocessSheet,#asrApiSheet,#termsDialog) .postprocess-sheet-body {min-width:0;overscroll-behavior:contain;scrollbar-width:thin}
+:is(#asrModelSheet,#postprocessSheet,#asrApiSheet,#termsDialog) .postprocess-sheet-head {line-height:1.55}
+:is(#asrModelSheet,#postprocessSheet,#asrApiSheet,#termsDialog) .postprocess-sheet-head button {
   display:grid;place-items:center;flex:none;width:32px;height:32px;padding:0;border:0;border-radius:8px;
   font-size:20px;line-height:1;color:var(--text-secondary);background:none
 }
-:is(#asrModelSheet,#postprocessSheet,#asrApiSheet) .postprocess-sheet-head button:is(:hover,:focus-visible) {
+:is(#asrModelSheet,#postprocessSheet,#asrApiSheet,#termsDialog) .postprocess-sheet-head button:is(:hover,:focus-visible) {
   color:var(--text-primary);background:var(--bg-raised)
 }
 :is(#asrModelSheet,#postprocessSheet) .postprocess-step-rail {
@@ -591,12 +597,14 @@
 .asr-step-data.measured {display:flex;align-items:center;justify-content:flex-start;gap:12px;overflow:visible;color:var(--text-secondary)}
 .asr-step-data .retry {color:var(--amber)}
 .asr-step-data progress {
-  display:block;height:6px;min-width:0;flex:1 1 120px;max-width:180px;border:0;
-  appearance:none;border-radius:4px;background:color-mix(in srgb,var(--text-muted) 14%,transparent)
+  display:block;height:6px;min-width:0;flex:1 1 120px;max-width:180px
 }
-.asr-step-data progress::-webkit-progress-bar {background:transparent;border-radius:4px}
-.asr-step-data progress::-webkit-progress-value {border-radius:4px;background:var(--accent);transition:width .28s ease-out}
-.asr-step-data progress::-moz-progress-bar {background:var(--accent);border-radius:4px}
+.asr-step-data progress,:is(#termsProgress,.task-history-copy progress)[value] {
+  appearance:none;border:0;border-radius:4px;background:color-mix(in srgb,var(--text-muted) 14%,transparent)
+}
+:is(.asr-step-data progress,#termsProgress[value],.task-history-copy progress[value])::-webkit-progress-bar {background:transparent;border-radius:4px}
+:is(.asr-step-data progress,#termsProgress[value],.task-history-copy progress[value])::-webkit-progress-value {border-radius:4px;background:var(--accent);transition:width .28s ease-out}
+:is(.asr-step-data progress,#termsProgress[value],.task-history-copy progress[value])::-moz-progress-bar {background:var(--accent);border-radius:4px}
 .asr-step-details {padding:10px 0 14px 34px;line-height:1.55;color:var(--text-secondary);font-size:13px;overflow-wrap:anywhere}
 .asr-post-running :is(#taskProgressDetail,#workflowStages) {display:none!important}
 .asr-post-running #asrStepJump {
@@ -624,7 +632,7 @@
   .asr-step-data.measured {flex-wrap:nowrap}
 }
 @media(prefers-reduced-motion:reduce) {
-  .asr-step-run>summary,.asr-step-run>summary>svg.i,.asr-step-data progress::-webkit-progress-value {transition:none}
+  .asr-step-run>summary,.asr-step-run>summary>svg.i,:is(.asr-step-data progress,#termsProgress[value],.task-history-copy progress[value])::-webkit-progress-value {transition:none}
   .asr-step-run[data-phase=active] .asr-step-mark::before {animation:none}
 }
 
@@ -831,3 +839,86 @@
 
 .asr-confirmation[open] {width:100vw;height:100dvh;max-width:none;max-height:none;border:0;background:none;padding:0;color:inherit}
 .asr-confirmation::backdrop {background:transparent}
+
+/* 进阶功能与画面热词审阅 */
+#advancedHeader {margin-top:12px}
+#advancedSummary {overflow-wrap:anywhere}
+#advancedSummary:empty {display:none}
+#advancedBody {margin-top:12px}
+#advancedBody .terms-row {padding-bottom:12px}
+#advancedBody .multi-asr-header:has(+[hidden]) {padding-bottom:0}
+#advancedBody #multiAsrOptions {margin-bottom:0}
+#termsDialog {overflow:hidden;font-size:14px}
+#termsProgress,.task-history-copy progress {display:block;width:100%;height:8px;accent-color:var(--accent)}
+.task-history-copy progress {margin-top:8px}
+#termsDialog [hidden] {display:none!important}
+#termsDialog :is(h2,p,label,input,select,button) {margin:0}
+#termsDialog h2 {font-size:18px}
+#termsDialog :is(header,footer,.terms-content) {padding:16px 22px;min-width:0}
+#termsDialog :is(header,footer) {flex:none}
+#termsDialog header {border-bottom:1px solid var(--border-subtle)}
+#termsDialog footer {border-top:1px solid var(--border);max-height:38dvh;overflow:auto}
+#termsDialog :is(.terms-content,#termsReview,footer,.term-evidence) {display:grid;gap:12px;grid-template-columns:minmax(0,1fr)}
+#termsDialog .terms-content {flex:1;align-content:start;overflow:auto;overscroll-behavior:contain}
+#termsDialog .terms-bar {display:flex;gap:10px;align-items:center;flex-wrap:wrap;justify-content:space-between}
+#termsDialog .terms-source {display:flex;flex-wrap:wrap;gap:8px 18px;align-items:center;overflow-wrap:anywhere}
+#termsDialog .terms-source strong {font-size:15px}
+#termsDialog summary {cursor:pointer;color:var(--text-secondary);overflow-wrap:anywhere}
+#termsDialog summary:hover {color:var(--accent)}
+#termsDialog :is(#termsBackground,#termsStop,#termsScan,#termsRefine) {min-height:42px}
+#termsDialog .terms-check {display:inline-flex;align-items:center;gap:8px;cursor:pointer}
+#termsDialog .terms-check input {width:16px;height:16px;accent-color:var(--accent)}
+#termsDialog #termsProvider {flex:1;min-width:120px;max-width:100%}
+#termsDialog :is(#termsStorage,#termsLimits,#termsDownloads) {font-size:13px;min-width:0}
+#termsDialog :is(#termsStorage,#termsLimits,#termsDownloads) > :not(summary) {margin-top:12px}
+#termsDialog #termsPath {overflow-wrap:anywhere;user-select:text}
+#termsDownloadPrompt .terms-bar {margin-top:10px}
+#termsDownloadList button {white-space:normal;text-align:start;overflow-wrap:anywhere}
+#termsDialog #termsLive {display:grid;grid-template-columns:minmax(0,1fr);gap:10px;min-width:0;font-size:13px}
+#termsLiveTime {font-variant-numeric:tabular-nums}
+#termsLiveFrame {display:block;width:100%;max-height:42dvh;object-fit:contain;border-radius:9px;background:var(--bg-input)}
+#termsLiveMeta:empty {display:none}
+#termsLiveMeta[data-stalled] {color:var(--amber)}
+#termsDialog #termsLiveText {
+  margin:0;min-height:72px;max-height:36dvh;padding:12px 14px;overflow:auto;overscroll-behavior:contain;
+  border:1px solid var(--border-subtle);border-radius:9px;background:var(--bg-input);line-height:1.6;
+  white-space:pre-wrap;overflow-wrap:anywhere;user-select:text;font-size:13px;
+}
+#termsDialog:has(#termsLive:not([hidden])) :is(#termsReview,footer) {display:none}
+#termsDialog #termsLimits[open] {flex:1 1 100%}
+#termsLimits .terms-fields input {width:100%;min-width:0}
+#termsDialog #termsLimits .terms-fields label {flex:1 1 85px}
+#termsDialog #termsLimits .terms-fields label:last-child {flex-basis:140px}
+#termsList.compact .term-head {padding-block:6px;grid-template-columns:auto minmax(0,1fr) auto}
+#termsList.compact .term-word {grid-column:auto}
+#termsList.compact .term-head>span,#termsList.compact .term-word span:not([data-category=conflict]) {display:none}
+#termsDialog .terms-fields {display:flex;gap:12px;flex-wrap:wrap;margin-top:12px}
+#termsDialog .terms-fields label {display:grid;gap:8px;flex:1 1 auto;min-width:0}
+#termsDialog .terms-fields select {width:100%}
+#termsDialog :is(#termsOptions,#termsStatus,#termsFeedback,#termsSearch) {min-width:0;flex:1 1 200px;overflow-wrap:anywhere}
+#termsDialog #termsFilter {width:auto;max-width:100%}
+#termsDialog :is(#termsSearch,#termsFilter) {height:36px;font-size:13px}
+#termsList {border:1px solid var(--border);border-radius:10px;overflow:hidden}
+#termsList article+article {border-top:1px solid var(--border-subtle)}
+#termsList>p {text-align:center;padding:24px;color:var(--text-muted)}
+#termsList .term-head {display:grid;grid-template-columns:auto minmax(0,1fr) auto auto;gap:12px;align-items:center;padding:10px 14px}
+#termsList .term-head:has(:checked) {background:var(--accent-tint)}
+#termsList .term-head>input {width:16px;height:16px;accent-color:var(--accent)}
+#termsList .term-head span {color:var(--text-muted);font-size:12px;overflow-wrap:anywhere}
+#termsList .term-word {display:grid;gap:8px;min-width:0}
+#termsList .term-word input {font-size:14px;font-weight:550;height:32px;width:100%;min-width:0;padding:4px 8px}
+#termsList span[data-category="new"] {color:var(--green)}
+#termsList :is(span[data-category="conflict"],span[data-category="alias"]) {color:var(--amber)}
+#termsList .term-evidence {font-size:13px;padding:14px;background:var(--bg-input);overflow-wrap:anywhere}
+#termsList .term-evidence canvas {display:block;max-width:100%;max-height:40vh;margin:auto}
+#termsList .term-evidence span {flex:1;text-align:center}
+#termsPreview p {white-space:pre-wrap;user-select:text;max-height:14vh;overflow:auto;overflow-wrap:anywhere;margin-top:8px}
+@media (max-width:560px) {
+  #termsDialog :is(header,footer,.terms-content) {padding:12px}
+  #termsDialog #termsOptions[open] {flex-basis:100%}
+  #termsDialog #termsFeedback:empty {display:none}
+  #termsDialog #termsFeedback {flex-basis:100%}
+  #termsList .term-head {grid-template-columns:auto minmax(0,1fr) auto;gap:8px;padding:10px}
+  #termsList .term-word {grid-column:2/-1}
+  #termsList .term-head>span {grid-column:2}
+}

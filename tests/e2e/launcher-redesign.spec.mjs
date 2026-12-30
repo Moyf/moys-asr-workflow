@@ -110,7 +110,7 @@ test('production AI and Toolbox remember separate selections and keep keyboard f
   const tabs = page.locator('#toolboxToolNav .toolbox-tab:visible');
   const ai = page.locator('#navAI');
   await toolbox(page, 'toolboxTimestampsTab');
-  await expect(tabs).toHaveCount(9);
+  await expect(tabs).toHaveCount(10);
   await page.locator('#toolboxTimestampsTab').press('ArrowDown');
   await expect(page.locator('#toolboxScriptAlignmentTab')).toBeFocused();
   await ai.click();
@@ -405,6 +405,7 @@ test('global hotwords preserve local weights, merge once and stay out of file mo
     await entry.locator('..').screenshot({ path: info.outputPath(field + '.png') });
   }
   await page.locator('#asrModelDone').click();
+  await page.locator('#advancedExpand').click();
   await page.locator('#multiAsrEnabled').check();
   await expect(page.locator('#multiAsrSources strong').last()).toContainText('Soniox Async STT（v6');
   await page.locator('#multiAsrWords').fill('Orca, 阿墨');

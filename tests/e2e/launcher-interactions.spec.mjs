@@ -59,9 +59,12 @@ test('desktop title bar stays out of the browser and follows window and theme ch
     expect(title.x - (mark.x + mark.width)).toBeGreaterThanOrEqual(8);
   };
   await checkFrame();
+  await page.locator('.launcher-resize-top').click();
+  await expect.poll(() => page.evaluate(() => window.frameProbe.actions)).toContain('resize-top');
   await page.locator('.topbar.maw-frame').screenshot({ path: testInfo.outputPath('dark-titlebar.png') });
   await buttons.nth(1).click();
   await expect(page.locator('.maw-caption')).toHaveClass(/is-maximized/);
+  await expect(page.locator('.launcher-resize-top')).toBeHidden();
   await page.locator('#settingsButton').click();
   await page.locator('#themeLight').click();
   await expect.poll(() => page.evaluate(() => window.frameProbe.actions)).toContain('light');
@@ -2087,9 +2090,13 @@ test('Utilities use the vertical grouped tool navigation with arrow-key navigati
   await openLauncher(page);
   await page.locator('#toolboxAlignmentTab').click();
   await expect(page.locator('#toolboxToolNav')).toHaveAttribute('aria-orientation', 'vertical');
-  await expect(page.locator('#toolboxToolNav .toolbox-tab:visible')).toHaveCount(9);
+  await expect(page.locator('#toolboxToolNav .toolbox-tab:visible')).toHaveCount(10);
 
-  // 媒体工具依次为文稿匹配、烧录、口播对齐、提取音频、生成波形；隐藏的媒体重组不参与键盘导航。
+  // 媒体工具依次为文稿匹配、烧录、口播对齐、提取音频、生成波形、画面热词提取；隐藏的媒体重组不参与键盘导航。
+  await page.locator('#toolboxWaveformTab').press('ArrowDown');
+  await expect(page.locator('#toolboxOcrTermsTab')).toBeFocused();
+  await expect(page.locator('#toolboxOcrTermsPanel')).toBeVisible();
+  await page.locator('#toolboxAlignmentTab').click();
   await page.locator('#toolboxAlignmentTab').focus();
   await page.keyboard.press('ArrowDown');
   await expect(page.locator('#toolboxExtractAudioTab')).toBeFocused();
