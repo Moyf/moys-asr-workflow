@@ -28,6 +28,16 @@ class WindowFrame:
         self._drag_ready = False
         self._close_timer = None
 
+    def bind_close(self, handler):
+        def closing():
+            # WinForms can dispatch another WM_CLOSE while WebView2 is disposing.
+            # pywebview has already removed this window from its instance map.
+            if self.window.events.closed.is_set():
+                return False
+            return handler()
+
+        self.window.events.closing += closing
+
     def prepare(self):
         """Run on the native UI thread before the first page load."""
         if sys.platform == "darwin" and self.style == "integrated":
@@ -139,7 +149,7 @@ class WindowFrame:
         def close(sender, _event):
             sender.Dispose()
             self._close_timer = None
-            if not form.IsDisposed and self._restore is not None:
+            if not form.IsDisposed and self._restore is not None and not self.window.events.closed.is_set():
                 form.Close()
 
         self._close_timer = Timer()
@@ -177,26 +187,31 @@ def _extend_client(hwnd):
     default.argtypes, default.restype = args, ctypes.c_ssize_t
     com.SetWindowSubclass.argtypes = (wintypes.HWND, callback, ctypes.c_size_t, ctypes.c_size_t)
     com.RemoveWindowSubclass.argtypes = (wintypes.HWND, callback, ctypes.c_size_t)
+    resize_height = 0
 
     @callback
     def proc(handle, msg, wp, lp, uid, data):
+        nonlocal resize_height
         if msg == 0x0083 and wp:  # WM_NCCALCSIZE, NCCALCSIZE_PARAMS starts with the new RECT
             rect = wintypes.RECT.from_address(lp)
             left, top = rect.left, rect.top
             default(handle, msg, wp, lp)
-            # Leave the invisible sizing frame outside the work area when maximized.
+            # A restored window only needs the one-pixel system outline above the
+            # WebView. Keep the full invisible frame outside the maximized work area.
             border = rect.left - left
-            rect.top = top + (border if user.IsZoomed(handle) else max(1, border // 2))
+            maximized = user.IsZoomed(handle)
+            rect.top = top + (border if maximized else 1)
+            resize_height = 0 if maximized else max(1, border // 2)
             return 0
-        if msg == 0x0084:  # WM_NCHITTEST: keep the strip above the WebView resizable.
-            hit = default(handle, msg, wp, lp)
-            if hit != 1:
-                return hit
-            point = wintypes.POINT(ctypes.c_short(lp).value, ctypes.c_short(lp >> 16).value)
-            user.ScreenToClient(handle, ctypes.byref(point))
-            if point.y < 0 and not user.IsZoomed(handle):
-                return 12  # HTTOP
-            return hit
+        if msg == 0x0084 and resize_height:  # WM_NCHITTEST
+            bounds = wintypes.RECT()
+            y = ctypes.c_short(lp >> 16).value
+            if user.GetWindowRect(handle, ctypes.byref(bounds)) and 0 <= y - bounds.top < resize_height:
+                # Hit-test the real top edge at the same x so Windows still
+                # distinguishes the two resize corners at the current DPI.
+                edge = (lp & 0xffff) | ((bounds.top & 0xffff) << 16)
+                hit = default(handle, msg, wp, edge)
+                return 12 if hit == 1 else hit  # HTCLIENT -> HTTOP
         if msg == 0x0082:  # WM_NCDESTROY
             com.RemoveWindowSubclass(handle, proc, uid)
             _callbacks.pop(handle, None)

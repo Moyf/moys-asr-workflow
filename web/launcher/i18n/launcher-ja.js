@@ -1684,6 +1684,7 @@ Object.assign(STRINGS["ja"], {
   "agent_pairing_display_failed": "エディターは起動しましたが、承認コードを表示できません。保存してサーバーを停止し、ペアリングを再度有効にしてください。",
   "editor_window_failed": "MAWE を開けませんでした。プロジェクト画面で「エディターを開く」を押して再試行してください。",
   "webview_editor_running": "エディター実行中",
+  "webview_editor_open_hint": "エディターはすでに開いています",
   "webview_editor_requested": "ランチャーから別のプロジェクトを開く前に、現在のエディターを閉じてください。",
   "plan_recovery_providerManaged": "前回は完了しませんでした。準備済みのファイルを確認して再利用します。未完了のファイルを続きからダウンロードできるかは配布元によります。",
   "plan_recovery_restartFile": "前回は完了しませんでした。準備済みのコンポーネントを再利用します。未完了の FireRed アーカイブは再ダウンロードが必要です。",

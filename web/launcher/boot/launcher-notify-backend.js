@@ -140,7 +140,6 @@ function handleBackendEvent(event) {
     $("projectWebviewStatus").classList.add("hidden");
     renderServerButton();
     if (event.exitCode) applyErrorResult({ code: "webview_editor_exited", detail: String(event.exitCode) });
-    else if ($("status").textContent === t("webview_editor_requested")) setStatus(t("ready"));
     return;
   }
   if (event.type === "batch_started" || event.type === "batchStarted") {

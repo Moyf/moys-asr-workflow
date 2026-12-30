@@ -1684,6 +1684,7 @@ Object.assign(STRINGS["zh-TW"], {
   "agent_pairing_display_failed": "編輯器已啟動，但無法顯示核准碼。請儲存工程並停止伺服器，再重新啟用配對。",
   "editor_window_failed": "無法開啟 MAWE 視窗。請到專案頁點「開啟編輯器」重試。",
   "webview_editor_running": "編輯器執行中",
+  "webview_editor_open_hint": "目前已開啟編輯器",
   "webview_editor_requested": "從啟動器開啟其他專案前，請關閉目前的編輯器視窗。",
   "plan_recovery_providerManaged": "上次未完成，將複核並複用已就緒檔案。部分檔案能否續傳由下載源決定。",
   "plan_recovery_restartFile": "上次未完成；複用已就緒元件，未完成的 FireRed 壓縮包需重新下載。",

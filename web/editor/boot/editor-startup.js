@@ -275,13 +275,14 @@ if (new URLSearchParams(window.location.search).get('maw-webview') === '1') {
   const enableNativeClose = async () => {
     try {
       if (await window.pywebview?.api?.editor_close_available?.() !== true) return;
-      MaweServerSave.configureServerSaveControls();
-      MaweStickerRoot.enableNativePicker();
       window.MAWE_WINDOW_CLOSE = Object.freeze({
         request: requestWindowClose,
         cancel: cancelWindowClose,
         ping: id => windowCloseOperation?.id === id && !windowCloseOperation.cancelled,
       });
+      await window.pywebview.api.editor_close_ready?.();
+      MaweServerSave.configureServerSaveControls();
+      MaweStickerRoot.enableNativePicker();
     } catch (_) { /* Unsupported or untrusted native hosts retain their own confirmation. */ }
   };
   window.addEventListener('pywebviewready', enableNativeClose);

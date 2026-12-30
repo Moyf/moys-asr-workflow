@@ -3633,6 +3633,7 @@ export function initLauncherPostprocess(launcherRuntime) {
     prompt.innerHTML = '<span data-i18n="asr_ai_before"></span> <button type="button" class="inline-link" data-i18n="asr_ai_verify"></button>';
     const sheet = document.createElement("dialog");
     sheet.id = "asrApiSheet";
+    sheet.className = "config-sheet";
     sheet.setAttribute("aria-labelledby","asrApiTitle");
     sheet.innerHTML = '<header class="postprocess-sheet-head"><div><p class="hint"></p><h2 id="asrApiTitle" data-i18n="asr_ai_title"></h2></div>'+
       '<button type="button" class="ghost small" data-i18n-aria-label="close">×</button></header>'+

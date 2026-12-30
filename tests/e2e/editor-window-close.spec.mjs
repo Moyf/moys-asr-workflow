@@ -14,7 +14,26 @@ test.afterAll(async () => { await server?.stop(); cleanupTempDir(temp); });
 test.beforeEach(async ({ page }) => {
   // Simulate only the native capability attestation; the close decision and
   // actual editor/save behavior run in the real browser page.
-  await page.addInitScript(() => { window.pywebview = { api: { editor_close_available: async () => true } }; });
+  await page.addInitScript(() => {
+    window.pywebview = { api: {
+      editor_close_available: async () => true,
+      editor_close_ready: async () => { window.closeReady = typeof window.MAWE_WINDOW_CLOSE?.request === 'function'; },
+    } };
+  });
+});
+
+test('a missing hotword example button does not prevent the editor from registering close', async ({ page }) => {
+  await disableOnboarding(page);
+  const url = `${server.url}?lang=zh&maw-webview=1`;
+  await page.route(url, async route => {
+    const response = await route.fetch();
+    const body = (await response.text()).replace('id="personal-example"', 'id="legacy-example"');
+    await route.fulfill({ response, body });
+  });
+  await page.goto(url);
+  await expect(page.locator('#legacy-example')).toHaveCount(1);
+  await page.waitForFunction(() => window.closeReady === true);
+  await expect(page.getByRole('button', { name: '保存工程', exact: true })).toBeVisible();
 });
 
 test('desktop close protects edits, retries failed save and saves the project', async ({ page }, info) => {

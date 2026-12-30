@@ -206,7 +206,36 @@ test('opt-in opens the selected project in desktop mode instead of starting the 
   });
   expect(gap).toBeGreaterThanOrEqual(8);
   await page.locator('footer.actions').screenshot({path:testInfo.outputPath('editor-button.png')});
-  await expect(page.locator('#status')).toContainText('请关闭当前编辑器窗口');
+  await expect(page.locator('#status')).toBeHidden();
+  await expect(editor).toHaveAccessibleDescription('当前编辑器已打开');
+});
+
+test('open editor explains the disabled button on hover without resizing the footer', async ({page}, info) => {
+  await page.setViewportSize({width: 1008, height: 720});
+  await openLauncher(page, projects, true);
+  await page.locator('#navTranscribe').click();
+  const footer = page.locator('footer.actions');
+  const editor = footer.locator('#openMawe');
+  const tooltip = page.locator('.mawe-tooltip.show');
+  const before = await footer.boundingBox();
+  await editor.click();
+  await page.mouse.move(10, 10);
+  await expect(editor).toHaveAccessibleDescription('当前编辑器已打开');
+  await expect(editor).toBeDisabled();
+  await expect(tooltip).toBeHidden();
+  await expect(page.locator('#status')).toBeHidden();
+  expect(await footer.boundingBox()).toEqual(before);
+  await editor.hover();
+  await expect(tooltip).toHaveText('当前编辑器已打开');
+  expect(await footer.boundingBox()).toEqual(before);
+  await page.screenshot({path: info.outputPath('editor-hover.png'), animations: 'disabled',
+    clip: {x: 0, y: before.y - 80, width: 1008, height: before.height + 80}});
+  await closeDesktopEditor(page);
+  await expect(editor).toBeEnabled();
+  await expect(editor).not.toHaveAttribute('data-title');
+  await expect(editor).not.toHaveAttribute('aria-description');
+  await expect(tooltip).toBeHidden();
+  expect(await footer.boundingBox()).toEqual(before);
 });
 
 test('explicitly opening a blank WebView does not request the selected project or last project', async ({page}) => {

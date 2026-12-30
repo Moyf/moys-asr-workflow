@@ -15,16 +15,17 @@ const dots = page => dialog(page).locator('.maw-feature-dot');
 const gapRow = page => dialog(page).locator('[data-feature-row="export-without-gaps"]');
 const archivePager = page => dialog(page).locator('.maw-feature-archive-pager');
 const rowIds = page => rows(page).evaluateAll(nodes => nodes.map(row => row.dataset.featureRow));
-async function expectArchiveHint(page, label, hint) {
-  const all = dialog(page).getByRole('button', { name: label, exact: true });
-  const tooltip = dialog(page).locator('#maw-feature-all-tooltip');
-  await expect(all).toHaveAttribute('aria-describedby', 'maw-feature-all-tooltip');
-  await expect(tooltip).toBeHidden();
-  await all.hover();
-  await expect(tooltip).toBeVisible();
-  await expect(tooltip).toHaveText(hint);
-  await all.click();
-  await expect(title(page)).toHaveText(label);
+async function expectFeatureHint(page, button, hint) {
+  await expect(button).toHaveAccessibleDescription(hint);
+  await button.hover();
+  const tooltip = dialog(page).locator('.mawe-tooltip.show');
+  const text = tooltip.locator('.mawe-tooltip-text');
+  await expect(text).toHaveText(hint);
+  await expect(tooltip.locator('.mawe-tooltip-arrow')).toBeVisible();
+  await expect(text).toBeInViewport({ ratio: 1 });
+  const box = await button.boundingBox();
+  const tip = await text.boundingBox();
+  expect(Math.max(tip.y - box.y - box.height, box.y - tip.y - tip.height)).toBeGreaterThanOrEqual(8);
 }
 // Use Chromium's mouse for both endpoints; pointercancel is explicitly
 // simulated because Playwright cannot ask the OS to cancel a mouse gesture.
@@ -465,6 +466,8 @@ test('Launcher detail keeps paging and footer stable while long content scrolls'
   expect(Math.abs(allBox.y + allBox.height / 2 - preferenceBox.y - preferenceBox.height / 2)).toBeLessThan(3);
   expect(allBox.y - pagerBox.y - pagerBox.height).toBeGreaterThanOrEqual(8);
   await page.screenshot({ path: testInfo.outputPath('launcher-feedback-detail.png') });
+  await expectFeatureHint(page, all, '查看过的卡片会自动隐藏，可点此重看。');
+  await page.screenshot({ path: testInfo.outputPath('launcher-archive-hint.png'), animations: 'disabled' });
   await preference.uncheck();
   await expect(preference).not.toBeChecked();
   await preference.check();
@@ -501,6 +504,7 @@ test('Launcher detail keeps paging and footer stable while long content scrolls'
   await expect(next).toBeVisible();
   await expect(all).toBeVisible();
   await expect(preference).toBeVisible();
+  await expectFeatureHint(page, all, '查看过的卡片会自动隐藏，可点此重看。');
   await page.screenshot({ path: testInfo.outputPath('launcher-feedback-small.png') });
   await next.click();
   await all.click();
@@ -822,7 +826,11 @@ test('Editor card actions locate Help, locate the gap tool without modifying the
     await expect(title(page)).toHaveText('Edit subtitles before adding media');
     await expect(dots(page)).toHaveCount(5);
     await expect(dialog(page).locator('.maw-feature-dot[aria-label*="Remove gaps"]')).toHaveCount(0);
-    await expectArchiveHint(page, 'All new features', 'Viewed cards are automatically hidden. Select here to see them again.');
+    const archiveButton = dialog(page).getByRole('button', { name: 'All new features', exact: true });
+    await expectFeatureHint(page, archiveButton, 'Viewed cards are automatically hidden. Select here to see them again.');
+    await page.screenshot({ path: test.info().outputPath('editor-archive-hint.png'), animations: 'disabled' });
+    await archiveButton.click();
+    await expect(title(page)).toHaveText('All new features');
     await expect(rows(page)).toHaveCount(6);
     await expect(gapRow(page).locator('.maw-feature-version')).toHaveText('Release version: 1.13.0');
     await gapRow(page).click();
@@ -2285,10 +2293,8 @@ test('Launcher browses only its own cards and retains its automatic preference',
   await filter.selectOption('unread');
   expect(await rowIds(page)).toEqual(launcherCardIds.slice(1));
   const restart = dialog(page).getByRole('button', { name: '重置已读' });
-  const hint = dialog(page).getByRole('tooltip');
-  await expect(restart).toHaveAccessibleDescription(/保留「自动显示新功能」设置/);
-  await restart.hover();
-  await expect(hint).toBeVisible();
+  await expectFeatureHint(page, restart, /保留「自动显示新功能」设置/);
+  await page.screenshot({ path: testInfo.outputPath('launcher-restart-hint.png'), animations: 'disabled' });
   const layout = await restart.evaluate(node => {
     const actions = node.parentElement;
     const toggle = actions.querySelector('label').getBoundingClientRect();

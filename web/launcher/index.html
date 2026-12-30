@@ -312,26 +312,14 @@
         <button id="topicWordsOpen" class="inline-link" type="button" aria-haspopup="dialog" aria-controls="globalWordsDialog" data-i18n="topic_words_open">选择专题</button>
       </div>
       <div class="asr-task-row multi-asr-header">
-        <strong><label for="multiAsrEnabled" data-multi-copy="title">多 ASR 转写</label></strong>
+        <strong><label id="multiAsrLabel" for="multiAsrEnabled" data-multi-copy="title">多 ASR 转写</label></strong>
         <span id="multiAsrSummary" class="asr-task-overview" aria-live="polite"></span>
-        <input type="checkbox" id="multiAsrEnabled" class="auto-head-switch" aria-controls="multiAsrOptions">
-      </div>
-      <fieldset id="multiAsrOptions" hidden>
-        <legend data-multi-copy="legend">识别与分歧处理</legend>
-        <div id="multiAsrSources"></div>
-        <button type="button" id="multiAsrAdd" class="inline-link" data-multi-copy="add">＋ 添加模型</button>
-        <div class="multi-asr-field">
-          <label for="multiAsrJudge" data-multi-copy="judge">分歧判断</label>
-          <select id="multiAsrJudge"></select>
+        <div class="multi-asr-actions">
+          <button id="multiAsrConfigure" class="inline-link" type="button" aria-haspopup="dialog" aria-controls="multiAsrSheet" aria-labelledby="multiAsrConfigure multiAsrLabel" data-i18n="auto_configure">配置</button>
+          <input type="checkbox" id="multiAsrEnabled" class="auto-head-switch" aria-describedby="multiAsrSummary">
         </div>
-        <div class="multi-asr-field">
-          <label for="multiAsrWords" data-multi-copy="words">参考热词</label>
-          <textarea id="multiAsrWords" rows="2" maxlength="2000" spellcheck="false" placeholder="MAW, Moy, Orca"></textarea>
-        </div>
-        <button type="button" class="inline-link" data-global-words="multiAsrWords" data-i18n="global_words">全局热词</button>
-        <p class="hint" data-multi-copy="note">每路独立转写并保留原稿。仅向判断模型发送分歧片段和热词。云端服务分别计费。</p>
         <p class="hint" id="multiAsrWarning" role="alert"></p>
-      </fieldset>
+      </div>
       <div class="asr-task-row asr-disclosure">
         <strong data-i18n="asr_settings">转写配置</strong>
         <span id="asrOptionsSummary" class="asr-task-overview"></span>
@@ -2332,7 +2320,7 @@
   </main>
 
   <div id="postprocessScrim" class="postprocess-scrim"></div>
-  <aside id="postprocessSheet" class="postprocess-sheet" role="dialog" aria-modal="true" aria-labelledby="postprocessSheetHeading">
+  <aside id="postprocessSheet" class="config-sheet postprocess-sheet" role="dialog" aria-modal="true" aria-labelledby="postprocessSheetHeading">
     <header class="postprocess-sheet-head">
       <div><p class="hint" data-i18n="redesign_sheet_hint">对本次转写结果按顺序执行</p><h2 id="postprocessSheetHeading" data-i18n="redesign_sheet_heading">配置处理步骤</h2></div>
       <button id="postprocessSheetClose" class="ghost small" type="button" data-i18n-aria-label="close" aria-label="关闭">×</button>
@@ -2345,8 +2333,8 @@
       </div>
     </div>
     <footer class="postprocess-sheet-foot">
-      <button id="postprocessSheetPrev" class="ghost small" type="button" data-i18n="redesign_previous">上一步</button>
-      <button id="postprocessSheetNext" class="ghost small" type="button" data-i18n="redesign_next">下一步</button>
+      <button id="postprocessSheetPrev" class="ghost" type="button" data-i18n="redesign_previous">上一步</button>
+      <button id="postprocessSheetNext" class="ghost" type="button" data-i18n="redesign_next">下一步</button>
       <button id="postprocessSheetToolbox" class="inline-link" type="button" data-i18n="redesign_run_in_toolbox">在工具箱中单独运行</button>
       <button id="postprocessSheetDone" class="primary" type="button" data-i18n="redesign_done">完成</button>
     </footer>
@@ -2358,7 +2346,41 @@
     <button id="artifactOpenFile" type="button" role="menuitem" data-i18n="artifact_open_file">打开文件</button>
   </div>
 
-  <dialog id="asrModelSheet" aria-labelledby="asrModelTitle">
+  <dialog id="multiAsrSheet" class="config-sheet" aria-labelledby="multiAsrTitle">
+    <header class="postprocess-sheet-head">
+      <div><p class="hint" data-multi-copy="off">比较不同模型的结果</p><h2 id="multiAsrTitle" data-multi-copy="title">多 ASR 转写</h2></div>
+      <button id="multiAsrClose" type="button" class="ghost small" data-i18n-aria-label="close" data-dialog-close>×</button>
+    </header>
+    <div class="postprocess-sheet-body">
+      <fieldset id="multiAsrOptions">
+        <legend data-multi-copy="legend">识别与分歧处理</legend>
+        <div class="multi-asr-field">
+          <div class="multi-asr-heading">
+            <h3 data-i18n="asr_model">转写模型</h3>
+            <button type="button" id="multiAsrAdd" class="inline-link" data-multi-copy="add">＋ 添加模型</button>
+          </div>
+          <div id="multiAsrSources"></div>
+        </div>
+        <div class="multi-asr-field">
+          <label for="multiAsrJudge" data-multi-copy="judge">分歧判断</label>
+          <select id="multiAsrJudge"></select>
+        </div>
+        <div class="multi-asr-field">
+          <div class="multi-asr-heading">
+            <label for="multiAsrWords" data-multi-copy="words">参考热词</label>
+            <button type="button" class="inline-link" data-global-words="multiAsrWords" data-i18n="global_words">全局热词</button>
+          </div>
+          <textarea id="multiAsrWords" rows="3" maxlength="2000" spellcheck="false" placeholder="MAW, Moy, Orca"></textarea>
+        </div>
+        <p class="hint" data-multi-copy="note">每路独立转写并保留原稿。仅向判断模型发送分歧片段和热词。云端服务分别计费。</p>
+      </fieldset>
+    </div>
+    <footer class="postprocess-sheet-foot">
+      <label class="check-field"><input id="multiAsrSheetEnabled" type="checkbox" class="auto-head-switch"><span data-i18n="redesign_step_enabled">启用</span></label>
+      <button id="multiAsrDone" class="primary" type="button" data-i18n="redesign_done" data-dialog-close>完成</button>
+    </footer>
+  </dialog>
+  <dialog id="asrModelSheet" class="config-sheet" aria-labelledby="asrModelTitle">
     <header class="postprocess-sheet-head">
       <div><p class="hint" data-i18n="asr_service">识别设置 · 转写服务</p><h2 id="asrModelTitle" data-i18n="asr_configure">配置转写模型</h2></div>
       <button id="asrModelClose" type="button" class="ghost small" data-i18n-aria-label="close">×</button>

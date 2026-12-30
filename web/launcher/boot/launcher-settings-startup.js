@@ -193,7 +193,6 @@ async function openServerEditor({ allowBlank = false, agentPairing = false, resu
       // The bridge returns on process creation. Keep the single-editor lock until exit.
       const requestId = crypto.randomUUID();
       state.webviewEditorRequestId = requestId;
-      setStatus(t("webview_editor_requested"));
       $("projectWebviewStatus").classList.remove("hidden");
       const result = await bridge("open_webview_editor", { ...requestedPayload, blank: !projectPath, requestId });
       // An early exit may have already restored the controls and reported the error.

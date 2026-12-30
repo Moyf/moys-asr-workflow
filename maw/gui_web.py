@@ -5897,8 +5897,8 @@ def run_app(
         # Keep native pairing prompts bound to the same window as the URL check.
         api.window_getter = lambda: window
         api._native_burn_picker = partial(_pick_burn_target, window, api=api)
-        window.events.closing += lambda: api.shutdown()
         api._frame = WindowFrame(window, config.window_style, config.theme)
+        api._frame.bind_close(api.shutdown)
         window.events.before_show += api._frame.prepare
 
         def _prepare_drop() -> None:

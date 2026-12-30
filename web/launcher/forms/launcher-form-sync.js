@@ -33,7 +33,15 @@ function renderServerButton() {
     ? SERVER_STARTING_TEXT[state.lang]
     : t("open_editor");
   const resumeBrowser = !$("jsonPath").value.trim() && (state.serverRunning || state.detectedServerUrl);
-  button.disabled = state.serverStarting || (Boolean(state.webviewEditorRequestId) && !resumeBrowser);
+  const editorOpen = Boolean(state.webviewEditorRequestId) && !resumeBrowser;
+  button.disabled = state.serverStarting || editorOpen;
+  if (editorOpen && !state.serverStarting) {
+    button.dataset.title = t("webview_editor_open_hint");
+    button.setAttribute("aria-description", button.dataset.title);
+  } else {
+    delete button.dataset.title;
+    button.removeAttribute("aria-description");
+  }
   const sampleButton = $("openSampleProject");
   if (sampleButton) sampleButton.disabled = state.serverStarting || state.serverStopping;
   $("stopServer").classList.toggle("hidden", !state.serverRunning && !state.detectedServerUrl);

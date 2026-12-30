@@ -51,22 +51,16 @@ function drawPreparePlan(result) {
       link.type = "button";
       link.className = "inline-link plan-path";
       link.textContent = t("plan_local_path");
-      const wrap = document.createElement("span");
-      wrap.className = "plan-path-wrap";
-      const hint = document.createElement("span");
-      hint.className = "plan-path-tooltip";
-      hint.id = `plan-path-tooltip-${resourceIndex}`;
-      hint.setAttribute("role", "tooltip");
-      hint.textContent = row.path;
-      link.setAttribute("aria-describedby", hint.id);
+      link.dataset.title = row.path;
+      link.dataset.tooltipOnFocus = "";
+      link.setAttribute("aria-description", row.path);
       link.addEventListener("click", async () => {
         link.disabled = true;
         const opened = await bridge("open_local_prepare_resource", { ...selection, resourceIndex, kind: row.kind, label: row.label });
         if (!opened.ok) $("localPlanStatus").textContent = t("plan_open_failed");
         link.disabled = false;
       });
-      wrap.append(link, hint);
-      li.append(wrap);
+      li.append(link);
     } else if (row.path) {
       // Pending rows still show which directory the user is about to prepare.
       const path = document.createElement("span");

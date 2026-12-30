@@ -88,3 +88,17 @@ test('below placement anchors the bubble to the target left edge instead of its 
   });
   expect(Math.abs(boxes.bubbleLeft - boxes.targetLeft)).toBeLessThanOrEqual(2);
 });
+
+for (const zoom of [0.8, 1.5]) {
+  test(`tooltip stays anchored at ${zoom * 100}% interface zoom`, async ({ page }) => {
+    await page.evaluate(scale => { document.documentElement.style.zoom = String(scale); }, zoom);
+    const button = page.locator('#tooltip-test');
+    await button.hover();
+    const text = page.locator('.mawe-tooltip.show .mawe-tooltip-text');
+    await expect(text).toHaveText('original');
+    const box = await button.boundingBox();
+    const tip = await text.boundingBox();
+    expect(Math.abs(tip.x - box.x)).toBeLessThanOrEqual(1);
+    expect(Math.abs(tip.y - box.y - box.height - 9 * zoom)).toBeLessThanOrEqual(1);
+  });
+}

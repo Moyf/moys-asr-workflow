@@ -379,6 +379,7 @@ class EditorWebviewTests(CompactContainerAssertions, unittest.TestCase):
         navigation = ClosingEvent()
         window = mock.Mock()
         window.events.closing = event
+        window.events.closed = threading.Event()
         window.events.before_show = ClosingEvent()
         window.native.webview.NavigationStarting = navigation
         window.get_current_url.return_value = 'http://127.0.0.1:1234/?maw-webview=1'
@@ -399,6 +400,8 @@ class EditorWebviewTests(CompactContainerAssertions, unittest.TestCase):
         def start(**_kwargs):
             window.events.before_show.handler()
             attest = window.expose.call_args.args[0]
+            ready = window.expose.call_args.args[-1]
+            self.assertEqual(ready.__name__, 'editor_close_ready')
             self.assertTrue(attest())
             update_title = window.expose.call_args.args[1]
             update_title('zh-CN')
@@ -467,7 +470,15 @@ class EditorWebviewTests(CompactContainerAssertions, unittest.TestCase):
             allowed = SimpleNamespace(Uri='http://127.0.0.1:1234/?maw-webview=1', Cancel=False)
             navigation.handler(None, allowed)
             self.assertFalse(allowed.Cancel)
+            # A failed page bootstrap cannot answer close requests. Keep WinForms'
+            # confirmation until the trusted page has installed its own handler.
+            self.assertTrue(event.handler())
+            self.assertTrue(window.confirm_close)
+            self.assertFalse(requested.is_set())
+            ready()
+            self.assertTrue(window.confirm_close)  # Do not change an in-progress native confirmation.
             self.assertFalse(event.handler())
+            self.assertFalse(window.confirm_close)
             self.assertTrue(requested.wait(3))
             self.assertFalse(event.handler())
             self.assertEqual(len(callbacks), 1)
@@ -482,6 +493,8 @@ class EditorWebviewTests(CompactContainerAssertions, unittest.TestCase):
                 threading.Event().wait(.01)
             window.destroy.assert_called_once()
             self.assertTrue(event.handler())
+            window.events.closed.set()
+            self.assertFalse(event.handler())
 
         view.start.side_effect = start
         with mock.patch.dict(sys.modules, {"webview": view, "webview.platforms": platforms}), mock.patch("maw.editor_webview.sys.platform", "win32"):
@@ -648,6 +661,7 @@ class EditorWebviewTests(CompactContainerAssertions, unittest.TestCase):
         window = mock.Mock()
         window.events.before_show = Handler()
         window.events.closing = Handler()
+        window.events.closed = threading.Event()
         window.native.webview.NavigationStarting = None
         window.get_current_url.return_value = 'http://127.0.0.1:1234/?maw-webview=1'
         view = SimpleNamespace(settings={'ALLOW_FILE_URLS': True, 'OPEN_EXTERNAL_LINKS_IN_BROWSER': True}, create_window=mock.Mock(return_value=window), start=mock.Mock())
