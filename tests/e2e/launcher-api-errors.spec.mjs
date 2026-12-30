@@ -1,4 +1,4 @@
-import { completeStaticLauncherDiscovery } from './launcher-ready.mjs';
+import { completeStaticLauncherDiscovery, dismissLauncherIntro } from './launcher-ready.mjs';
 import { test, expect } from '@playwright/test';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 const launcherPath = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../web/launcher/index.html');
 
 async function openLauncher(page, language) {
+  await dismissLauncherIntro(page);
   await page.goto('file://' + launcherPath);
   await completeStaticLauncherDiscovery(page);
   await page.waitForFunction(() => window.MAWLauncher?.config?.providers?.length > 0);
@@ -16,6 +17,233 @@ async function openLauncher(page, language) {
   }
 }
 
+test('WebView2 media drop waits for a native path, recovers and keeps the newest file', async ({ page }, info) => {
+  await page.setViewportSize({ width: 760, height: 760 });
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await openLauncher(page, 'zh');
+  await page.locator('#mediaPath').focus();
+  await page.evaluate(() => {
+    window.MAWLauncher.backend = 'real';
+    window.MAWLauncher.config.webview2Drop = true;
+    window.chrome ??= {};
+    const host = window.chrome.webview = new EventTarget();
+    window.__requests = [];
+    host.postMessageWithAdditionalObjects = ([handler, payload, requestId], files) => {
+      window.__requests.push({ handler, payload: JSON.parse(payload), requestId, names: files.map(file => file.name) });
+    };
+  });
+  const drop = (names, target = 'dropZone', events = ['dragenter', 'dragover', 'drop']) =>
+    page.evaluate(({ names, target, events }) => {
+      const dataTransfer = new DataTransfer();
+      for (const name of names) dataTransfer.items.add(new File(['test'], name));
+      for (const type of events) {
+        document.getElementById(target).dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer }));
+      }
+    }, { names: [names].flat(), target, events });
+  const reply = (paths, index = -1) => page.evaluate(({ paths, index }) => {
+    const { requestId } = window.__requests.at(index);
+    window.chrome.webview.dispatchEvent(new MessageEvent('message', { data: { type: 'maw-launcher-drop', requestId, paths } }));
+  }, { paths, index });
+  const status = page.locator('#mediaReadStatus');
+  const input = page.locator('#mediaPath');
+  await drop('test.mp4');
+  await expect(status).toBeVisible();
+  await expect(status).toHaveText('正在读取媒体…');
+  await expect(input).toHaveValue('');
+  expect(await page.evaluate(() => window.__requests[0])).toMatchObject({
+    handler: 'pywebviewEventHandler', names: ['test.mp4'], requestId: expect.any(String),
+    payload: { nodeId: 'maw-launcher-drop', event: { type: 'maw-launcher-drop' } },
+  });
+  const animation = () => status.evaluate(el => getComputedStyle(el, '::before').animationName);
+  expect(await animation()).toBe('media-reading-spin');
+  const gaps = await status.evaluate(el => {
+    const rect = el.getBoundingClientRect();
+    return [rect.left - el.previousElementSibling.getBoundingClientRect().right,
+      document.getElementById('dropZone').getBoundingClientRect().top - rect.bottom];
+  });
+  expect(Math.min(...gaps)).toBeGreaterThanOrEqual(8);
+  await page.locator('#mediaCard').screenshot({ path: info.outputPath('media-reading.png') });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  expect(await animation()).toBe('none');
+  await reply([]);
+  await expect(status).toBeHidden();
+  await expect(page.locator('#mediaPathError')).toContainText('重新拖入');
+  await expect(input).toHaveValue('');
+  await drop('录音%20.wav');
+  await drop('录音%20.wav');
+  expect(await page.evaluate(() => window.__requests.length)).toBe(2);
+  await reply(['C:\\first\\录音%20.wav']);
+  await expect(input).toHaveValue('');
+  await expect.poll(() => page.evaluate(() => window.__requests.length)).toBe(3);
+  await reply(['D:\\last\\录音%20.wav']);
+  await expect(input).toHaveValue('D:\\last\\录音%20.wav');
+  await expect(page.locator('#mediaPathError')).toBeEmpty();
+  await expect(status).toBeHidden();
+
+  // A timeout must not let a late same-name response satisfy a new request.
+  await drop('same.wav');
+  await expect(page.locator('#mediaPathError')).toContainText('重新拖入');
+  await drop('same.wav');
+  await reply(['C:/old/same.wav'], -2);
+  await reply(['D:/new/same.wav']);
+  await expect(input).toHaveValue('D:/new/same.wav');
+
+  await drop(['first.wav', 'last.wav']);
+  await input.fill('C:/manual.wav');
+  await expect(input).toHaveValue('C:/manual.wav');
+  await reply(['C:/first.wav', 'C:/last.wav']);
+  await expect(input).toHaveValue('C:/manual.wav');
+  await drop(['a.wav', 'b.wav']);
+  await drop('c.wav');
+  await reply(['C:/a.wav', 'C:/b.wav']);
+  await expect(input).toHaveValue('C:/manual.wav');
+  await drop('server.wav', 'serverMediaPath', ['dragenter', 'dragover']);
+  await reply(['C:/c.wav']);
+  await expect(input).toHaveValue('C:/c.wav');
+  await drop('server.wav', 'serverMediaPath', ['drop']);
+  await reply(['C:/server.wav']);
+  await expect(page.locator('#serverMediaPath')).toHaveValue('C:/server.wav');
+  await expect(input).toHaveValue('C:/c.wav');
+
+  await page.evaluate(() => Object.defineProperty(window.crypto, 'randomUUID', { value: undefined }));
+  await drop(['one.wav', 'two.wav']);
+  await reply(['C:/one.wav', 'C:/two.wav']);
+  await expect(input).toHaveValue('C:/two.wav');
+
+  await drop('pending.wav');
+  await page.locator('#batchMode').click();
+  await reply(['C:/pending.wav']);
+  await expect(status).toBeHidden();
+  await expect(input).toHaveValue('C:/two.wav');
+  await expect(page.locator('.batch-path')).toHaveCount(0);
+  await drop(['same.wav', 'same.wav']);
+  await reply(['C:/one/same.wav', 'D:/two/same.wav']);
+  await expect(page.locator('.batch-path')).toHaveText(['C:/one/same.wav', 'D:/two/same.wav']);
+});
+
+test('WebView2 batch drops preserve project and hotword routes alongside ordered media', async ({ page }) => {
+  await openLauncher(page, 'zh');
+  await page.evaluate(() => {
+    window.MAWLauncher.backend = 'real';
+    window.MAWLauncher.config.webview2Drop = true;
+    window.chrome ??= {};
+    const host = window.chrome.webview = new EventTarget();
+    window.__requests = [];
+    host.postMessageWithAdditionalObjects = ([, , requestId], files) => {
+      window.__requests.push({ requestId, names: files.map(file => file.name) });
+    };
+  });
+  const drop = (paths, target = 'dropZone', events = ['dragenter', 'dragover', 'drop']) =>
+    page.evaluate(({ paths, target, events }) => {
+      const dataTransfer = new DataTransfer();
+      for (const path of paths) dataTransfer.items.add(new File(['test'], path.split('/').at(-1)));
+      for (const type of events) {
+        document.getElementById(target).dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer }));
+      }
+    }, { paths, target, events });
+  let requestIndex = 0;
+  const reply = async paths => {
+    await expect.poll(() => page.evaluate(() => window.__requests.length)).toBeGreaterThan(requestIndex);
+    await page.evaluate(({ paths, index }) => {
+      const { requestId } = window.__requests[index];
+      window.chrome.webview.dispatchEvent(new MessageEvent('message', { data: { type: 'maw-launcher-drop', requestId, paths } }));
+    }, { paths, index: requestIndex++ });
+  };
+  const queue = page.locator('.batch-path');
+  const project = page.locator('#jsonPath');
+  const notice = page.locator('#batchDropNotice');
+
+  // Project-only drops outside an explicit field must reach the editor, not the queue.
+  await page.locator('#batchMode').click();
+  await drop(['D:/only.MOSP']);
+  await reply(['D:/only.MOSP']);
+  await expect(project).toHaveValue('D:/only.MOSP');
+  await expect(queue).toHaveCount(0);
+  await expect(notice).toBeHidden();
+  await expect(page.locator('#toolboxDrawer')).toBeHidden();
+
+  // Mixed drops preserve queue order and route nonmedia independently.
+  const mixed = ['C:/a.wav', 'C:/first.mosp', 'D:/last.JSON', 'D:/words.txt', 'D:/b.wav', 'D:/unknown.ext'];
+  await drop(mixed);
+  await reply(mixed);
+  await expect(queue).toHaveText(['C:/a.wav', 'D:/b.wav']);
+  await expect(project).toHaveValue('D:/last.JSON');
+  await expect(page.locator('#qwenAudioHotwordsFile')).toHaveValue('D:\\Demo\\hotwords.txt');
+  await expect(notice).toHaveText('已忽略 1 个不支持的文件。');
+
+  // Explicit project/server-media fields must not be swallowed by the batch.
+  await drop(['C:/explicit.mosp'], 'jsonPath');
+  await reply(['C:/explicit.mosp']);
+  await expect(project).toHaveValue('C:/explicit.mosp');
+  await drop(['C:/server.wav'], 'serverMediaPath');
+  await reply(['C:/server.wav']);
+  await expect(page.locator('#serverMediaPath')).toHaveValue('C:/server.wav');
+  await expect(queue).toHaveCount(2);
+
+  // Rapid consecutive drops use their own native path results and captured targets.
+  await drop(['C:/c.wav', 'C:/next.mosp']);
+  await drop(['D:/other.json'], 'jsonPath');
+  await reply(['C:/c.wav', 'C:/next.mosp']);
+  await reply(['D:/other.json']);
+  await expect(project).toHaveValue('D:/other.json');
+  await expect(queue).toHaveText(['C:/a.wav', 'D:/b.wav', 'C:/c.wav']);
+
+  // A delayed server-media drop belongs to the project and field at initiation.
+  await drop(['C:/stale.wav'], 'serverMediaPath');
+  await page.evaluate(() => window.MAWLauncher.setJsonPath('D:/replacement.mosp'));
+  await reply(['C:/stale.wav']);
+  await expect(page.locator('#serverMediaPath')).toHaveValue('');
+  await drop(['C:/roundtrip.wav'], 'serverMediaPath');
+  await page.evaluate(() => {
+    window.MAWLauncher.setJsonPath('D:/other-project.mosp');
+    window.MAWLauncher.setJsonPath('D:/replacement.mosp');
+  });
+  await reply(['C:/roundtrip.wav']);
+  await expect(page.locator('#serverMediaPath')).toHaveValue('');
+  await drop(['C:/pending.wav'], 'serverMediaPath');
+  await page.locator('#serverMediaPath').evaluate(input => {
+    input.value = 'D:/manual-server.wav';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  await reply(['C:/pending.wav']);
+  await expect(page.locator('#serverMediaPath')).toHaveValue('D:/manual-server.wav');
+
+  // A delayed project drop must not overwrite a newer typed/picked project.
+  await drop(['C:/stale.mosp'], 'jsonPath');
+  await project.evaluate(input => {
+    input.value = 'D:/manual.mosp';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  await reply(['C:/stale.mosp']);
+  await expect(project).toHaveValue('D:/manual.mosp');
+  await drop(['C:/first-project.mosp'], 'jsonPath');
+  await drop(['D:/newest-project.mosp'], 'jsonPath');
+  await reply(['C:/first-project.mosp']);
+  await reply(['D:/newest-project.mosp']);
+  await expect(project).toHaveValue('D:/newest-project.mosp');
+  // Legacy special-file routes still report the media-field error.
+  await drop(['C:/subtitles.srt', 'C:/concat.ffconcat']);
+  await reply(['C:/subtitles.srt', 'C:/concat.ffconcat']);
+  await expect(page.locator('#mediaPathError')).not.toBeEmpty();
+  await expect(queue).toHaveCount(3);
+
+  // Single mode retains the project route and the last media path.
+  await page.locator('#singleMode').click();
+  const single = ['C:/old.wav', 'C:/single.mosp', 'D:/latest.wav'];
+  await drop(single);
+  await reply(single);
+  await expect(project).toHaveValue('C:/single.mosp');
+  await expect(page.locator('#mediaPath')).toHaveValue('D:/latest.wav');
+  await expect(queue).toHaveCount(3);
+
+  // A newer media drop supersedes only the media from an earlier mixed drop.
+  await drop(['C:/stale-media.wav', 'C:/keep-project.mosp']);
+  await drop(['D:/new-media.wav']);
+  await reply(['C:/stale-media.wav', 'C:/keep-project.mosp']);
+  await reply(['D:/new-media.wav']);
+  await expect(project).toHaveValue('C:/keep-project.mosp');
+  await expect(page.locator('#mediaPath')).toHaveValue('D:/new-media.wav');
+});
 for (const language of ['zh', 'en']) {
   test('known missing tracks block start, failed and pending probes stay unknown (' + language + ')', async ({ page }, testInfo) => {
     await openLauncher(page, language);
@@ -73,6 +301,9 @@ for (const language of ['zh', 'en']) {
     await page.evaluate(() => { window.__probeMode = 'pending'; });
     await page.locator('#mediaPath').fill('C:/media/pending.mp4');
     await page.waitForFunction(() => typeof window.__releaseProbe === 'function');
+    await expect(page.locator('#mediaReadStatus')).toBeVisible();
+    await expect(page.locator('#mediaReadStatus')).toHaveText(language === 'zh' ? '正在读取媒体…' : 'Reading media…');
+    await expect(page.locator('#audioTrackField')).toBeHidden();
     expect(await page.evaluate(() => window.MAWLauncher.getTranscriptionPayload().audioTrackCount)).toBeNull();
     await page.locator('#start').click();
     expect(await page.evaluate(() => window.__starts.length)).toBe(3);
@@ -83,6 +314,7 @@ for (const language of ['zh', 'en']) {
     await page.locator('#errorNotice').screenshot({ path: testInfo.outputPath('audio-extraction-pending-' + language + '.png') });
     // An old probe finishing after a file change cannot block the new file.
     await page.locator('#mediaPath').fill('C:/media/voice.mp3');
+    await expect(page.locator('#mediaReadStatus')).toBeHidden();
     await page.evaluate(() => window.__releaseProbe({ ok: true, tracks: [] }));
     expect(await page.evaluate(() => window.MAWLauncher.getTranscriptionPayload().audioTrackCount)).toBeNull();
     expect(await page.evaluate(() => window.__probes.length)).toBe(4);

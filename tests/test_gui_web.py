@@ -6165,7 +6165,8 @@ class _FakeEventHook:
 
 class _FakeLauncherWindow:
     def __init__(self) -> None:
-        self.events = SimpleNamespace(closing=_FakeEventHook(), shown=_FakeEventHook(), loaded=_FakeEventHook())
+        self.events = SimpleNamespace(before_show=_FakeEventHook(), closing=_FakeEventHook(),
+                                      shown=_FakeEventHook(), loaded=_FakeEventHook())
         self.loaded_urls: list[str] = []
         self.original_url = self.real_url = self.current_url = None
 
@@ -6178,6 +6179,56 @@ class _FakeLauncherWindow:
 
 @final
 class LauncherRuntimeTests(unittest.TestCase):
+    def test_webview2_drop_uses_only_native_files_from_the_launcher(self) -> None:
+        from maw.gui_web import _bind_webview2_drop
+
+        class CoreWebView2File:
+            def __init__(self, path):
+                self.Path = str(path)
+
+        window = _FakeLauncherWindow()
+        url = window.original_url = window.real_url = "file:///demo/MAW%20Launcher/index.html"
+        view = SimpleNamespace(
+            Source=url.replace("%20", " "), WebMessageReceived=_FakeEventHook(), CoreWebView2=mock.Mock(),
+        )
+        window.native = SimpleNamespace(webview=view)
+        self.assertTrue(_bind_webview2_drop(window, url))
+        receive, = view.WebMessageReceived.callbacks
+        post = view.CoreWebView2.PostWebMessageAsJson
+        paths = [str(Path.cwd() / sub / "样例%20.wav") for sub in ("one", "two")]
+        files = [CoreWebView2File(path) for path in paths]
+        payload = {"nodeId": "maw-launcher-drop", "event": {"type": "maw-launcher-drop"}}
+        message = ["pywebviewEventHandler", json.dumps(payload), "request-1"]
+        args = SimpleNamespace(
+            Source=url, get_WebMessageAsJson=lambda: json.dumps(message), get_AdditionalObjects=lambda: files,
+        )
+        other = "https://example.invalid/"
+        for sender, current in ((url, other), (other, url)):
+            args.Source, view.Source = sender, current
+            receive(view, args)
+        args.Source, view.Source = url, url.replace("%20", " ")
+        window.original_url = other
+        receive(view, args)
+        window.original_url = url
+        receive(view, SimpleNamespace(get_WebMessageAsJson=lambda: '"unrelated"'))
+        message[2] = ""
+        receive(view, args)
+        message[2] = "request-1"
+        message[1] = json.dumps({"nodeId": "document", "event": {"type": "drop"}})
+        receive(view, args)
+        message[1] = json.dumps(payload)
+        post.assert_not_called()
+        receive(view, args)
+        self.assertEqual(json.loads(post.call_args.args[0]), {
+            "type": "maw-launcher-drop", "requestId": "request-1", "paths": paths,
+        })
+        for invalid in (SimpleNamespace(Path=paths[0]), CoreWebView2File("only-a-name.wav")):
+            files[0] = invalid
+            post.reset_mock()
+            receive(view, args)
+            post.assert_called_once()
+            self.assertEqual(json.loads(post.call_args.args[0])["paths"], [])
+
     def test_windows_rejects_missing_webview_before_creating_window(self) -> None:
         from maw.webview_startup import WebView2Unavailable
 
@@ -6343,8 +6394,19 @@ class LauncherRuntimeTests(unittest.TestCase):
         fake_window.current_url = "http://127.0.0.1:4321/launcher.html"
         self.assertFalse(trust())
         fake_window.events.shown.fire()
-        fake_window.events.loaded.fire()
-        launcher_api_cls.return_value.pump.start.assert_called_once_with()
+        api = launcher_api_cls.return_value
+        api._webview2_drop = False
+        with mock.patch("maw.gui_web.bind_launcher_drop") as bind:
+            fake_window.events.loaded.fire()
+            api.pump.start.assert_called_once_with()
+            bind.assert_not_called()
+            fake_window.current_url = fake_window.real_url
+            fake_window.events.loaded.fire()
+            fake_window.events.loaded.fire()
+            self.assertEqual(bind.call_args_list, [mock.call(fake_window, api)] * 2)
+            api._webview2_drop = True
+            fake_window.events.loaded.fire()
+            self.assertEqual(bind.call_count, 2)
 
 
 @final
@@ -6917,9 +6979,11 @@ class LauncherAssetContractTests(CompactContainerAssertions, unittest.TestCase):
         self.assertIn('generateThumbnails: $("generateThumbnails").checked', script)
         self.assertIn('$("generateKeyframes").addEventListener("change", syncThumbnailFields)', script)
         self.assertIn('$("generateThumbnailsField").classList.toggle("hidden", !baseOn)', script)
-        self.assertIn('syncDefaultOutput(); syncThumbnailFields(); scheduleAudioTrackProbe(', script,
+        # Keep the call order contract independent of line wrapping and indentation.
+        media_wiring = " ".join(script.split())
+        self.assertIn('syncDefaultOutput(); syncThumbnailFields(); scheduleAudioTrackProbe(', media_wiring,
             "mediaPath 输入联动：手输路径即时切换缩略图开关禁用态")
-        self.assertIn('syncDefaultOutput(); syncThumbnailFields(); void refreshAudioTracks(path)', script,
+        self.assertIn('syncDefaultOutput(); syncThumbnailFields(); void refreshAudioTracks(path)', media_wiring,
             "setMedia（选择/拖入媒体）联动同一禁用逻辑")
         self.assertIn('checkbox.disabled = audioOnly', script)
         self.assertIn('const audioOnly = Boolean(media) && !VIDEO_EXTS.has(ext(media));', script,

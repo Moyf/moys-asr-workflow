@@ -70,21 +70,7 @@ bindDropField("postprocessScriptPath", "script");
 document.addEventListener("dragover", (event) => { if (hasFileDrag(event)) event.preventDefault(); });
 document.addEventListener("dragend", clearDropState);
 document.addEventListener("dragleave", (event) => { if (!event.relatedTarget && event.target === document.documentElement) clearDropState(); });
-// 真实后端模式下 drop 由 Python 侧异步回传事件，不能在这里清理 dropTarget，否则 handleRoutedDrop 读不到目标。
-document.addEventListener("drop", (event) => {
-  event.preventDefault();
-  if (window.MAWLauncher.backend === "real") return;
-  const files = Array.from(event.dataTransfer?.files || []);
-  const file = files[0];
-  if (state.dropTarget) {
-    handleRoutedDrop(file?.path || file?.name || "", files.length, event.target.id);
-    return;
-  }
-  let handled = false;
-  if (window.MAWLauncher?.onBatchDrop) files.forEach((item) => { handled = window.MAWLauncher.onBatchDrop(item.path || item.name || "") || handled; });
-  if (handled) return;
-  handleRoutedDrop(file?.path || file?.name || "", files.length, event.target.id);
-});
+document.addEventListener("drop", handleFileDrop);
 setupScrollbarFlash();
 syncFixedFooterClearance();
 window.addEventListener("resize", syncFixedFooterClearance);

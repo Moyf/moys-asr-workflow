@@ -402,7 +402,7 @@
     window.MAWLauncher.onBatchEvent = handleBatchEvent;
     window.MAWLauncher.onBatchDrop = (path) => {
       if (state.mode !== "batch" || state.running || !path) return false;
-      addPaths([path]);
+      addPaths(Array.isArray(path) ? path : [path]);
       return true;
     };
     window.MAWLauncher.onBatchDropReject = (path) => {
