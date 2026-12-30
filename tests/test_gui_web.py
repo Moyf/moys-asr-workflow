@@ -1875,6 +1875,7 @@ class GuiWebBridgeTests(CompactContainerAssertions, unittest.TestCase):
         self.assertFalse(result["ok"])
         self.assertEqual(result["code"], "postprocess_connection_failed")
         self.assertEqual(result["httpStatus"], 401)
+        self.assertEqual(result["messageId"], "system.auth")
         self.assertEqual(result["providerId"], "custom")
         self.assertEqual(result["operation"], "connection test")
         self.assertNotIn("test-only-key", str(result))

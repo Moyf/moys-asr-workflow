@@ -670,8 +670,19 @@ export function initEditorI18n(startupStatus = 'ready') {
   // Errors from older hosts and saved operations can still contain only a message.
   // Keep their diagnostic detail when no catalog entry is available.
   function feedback(error) {
-    if (error?.messageId && Object.hasOwn(zhCatalog, error.messageId)) {
-      return t(error.messageId, ...(Array.isArray(error.args) ? error.args : []));
+    if (typeof error?.messageId === 'string' && Object.hasOwn(zhCatalog, error.messageId)) {
+      // Keep specific validation messages ahead of generic HTTP fallbacks.
+      // Never reinterpret a typed provider failure as a translation template.
+      if (error.messageId.startsWith('system.') && typeof error.error === 'string'
+          && ['system.invalid', 'system.changed', 'system.unexpected'].includes(error.messageId)) {
+        const translated = translateText(error.error);
+        if (translated !== error.error || sourceIds.has(error.error) || renderedIds.has(error.error)) return translated;
+      }
+      const args = Array.isArray(error.args) ? error.args : [];
+      if (typeof error.causeId === 'string' && error.causeId.startsWith('system.') && Object.hasOwn(zhCatalog, error.causeId)) {
+        return t(error.messageId, t(error.causeId));
+      }
+      return t(error.messageId, ...args);
     }
     const message = error?.error ?? error?.message ?? (typeof error === 'object' ? '' : error);
     return typeof message === 'string' ? translateText(message) : String(message ?? '');

@@ -231,12 +231,12 @@ async function refreshServerMedia() {
     hint.textContent = t(hint.dataset.i18n);
   }
   $("serverMediaField").classList.toggle("hidden", state.serverMediaOk || projectError);
-  if (projectError) setError("jsonPath", errText(result.code, result.detail));
+  if (projectError) setError("jsonPath", errText(result.code, result.detail, result));
   else if (result.ok || result.status) setError("jsonPath", "");
   return result;
 }
 async function refreshFfmpeg() { const requestId = ++ffmpegRequest; const result = await bridge("check_ffmpeg"); if (requestId !== ffmpegRequest) return result; $("modalFfmpegFound").classList.toggle("hidden", !result.found); $("modalFfmpegMissing").classList.toggle("hidden", Boolean(result.found)); $("ffmpegPathBox").classList.toggle("hidden", Boolean(result.found)); $("settingsDot").classList.toggle("hidden", Boolean(result.found)); $("modalFfmpegFound").title = result.directory || ""; $("ffmpegDir").textContent = result.directory || ""; return result; }
-function ffmpegSaveError(result) { if (result.code) return errText(result.code, result.detail || result.error); if (result.found === false) return t("ffmpeg_missing"); return compactDetail(result.error) || t("failed"); }
+function ffmpegSaveError(result) { if (result.code) return errText(result.code, result.detail || result.error, result); if (result.found === false) return t("ffmpeg_missing"); return compactDetail(result.error) || t("failed"); }
 // 编辑器后台加载完成、启动器重新获得焦点时，也刷新合并后的列表。
 async function loadRecentProjects() {
   try {

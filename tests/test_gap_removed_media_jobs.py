@@ -202,6 +202,7 @@ class MediaJobsTests(unittest.TestCase):
         self.wait(job, "failed")
         self.assertFalse(job.directory.exists())
         self.assertIn("timed out", job.error)
+        self.assertEqual(job.snapshot()["messageId"], "system.timeout")
 
     def test_terminal_worker_state_is_not_published_before_disposal(self):
         observations = []

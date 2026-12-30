@@ -182,7 +182,7 @@ async function openServerEditor({ allowBlank = false, agentPairing = false, resu
       if (JSON.stringify(serverPayload()) !== JSON.stringify(requestedPayload)) return;
       if (mediaState.field === "jsonPath") {
         expandServer();
-        return fail("jsonPath", errText(mediaState.code, mediaState.detail));
+        return fail("jsonPath", errText(mediaState.code, mediaState.detail, mediaState));
       }
       if (!mediaState.canEditWithoutMedia && mediaState.status !== "verification_needed" && (!mediaState.hasMedia || !mediaState.mediaExists) && !requestedPayload.mediaPath) {
         expandServer("serverMediaPath");

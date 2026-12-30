@@ -1,12 +1,17 @@
 """Keep desktop error identifiers and interpolation arguments in sync with the UI."""
 
 import ast
+import errno
 import json
 import unittest
 from pathlib import Path
 from string import Formatter
 
-from maw.ui_errors import editor_error
+from urllib.error import HTTPError, URLError
+
+import requests
+
+from maw.ui_errors import editor_error, failure_fields, failure_id
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -30,6 +35,33 @@ class UiErrorTests(unittest.TestCase):
                     for template in (fallback.value, catalog[key]):
                         slots = {int(name) for _, name, _, _ in Formatter().parse(template) if name is not None}
                         self.assertEqual(slots, set(range(len(values))))
+
+    def test_os_and_transport_errors_use_metadata_not_exception_text(self):
+        response = requests.Response()
+        response.status_code = 429
+        for error, key in [
+            (OSError(errno.ENOSPC, "HTTP 401"), "space"),
+            (FileNotFoundError("foreign text"), "missing"),
+            (PermissionError(errno.EACCES, "denied"), "access"),
+            (PermissionError("invalid token"), "denied"),
+            (HTTPError("https://example.invalid", 503, "private", {}, None), "service"),
+            (URLError(TimeoutError()), "timeout"),
+            (requests.HTTPError("private", response=response), "limit"),
+            (requests.ConnectionError("private"), "network"),
+            (requests.Timeout("private"), "timeout"),
+        ]:
+            with self.subTest(key=key):
+                self.assertEqual(failure_fields(error), {"messageId": f"system.{key}", "args": []})
+        self.assertFalse(failure_id(RuntimeError("HTTP 401")))
+
+    def test_nested_cause_does_not_replace_the_export_error_code(self):
+        error = RuntimeError("encoder failed")
+        error.__cause__ = OSError(errno.ENOSPC, "full")
+        result = editor_error("dynamic_export", "Export failed: {0}", error)
+        self.assertEqual(result["causeId"], "system.space")
+        self.assertEqual(result["messageId"], "editor.error.dynamic_export")
+        self.assertEqual(result["error"], "Export failed: encoder failed")
+        self.assertEqual(result["args"], ["encoder failed"])
 
     def test_diagnostic_is_not_interpreted_as_a_template(self):
         detail = "Device {0} / {1} / $&"

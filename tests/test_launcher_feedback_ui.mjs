@@ -1000,3 +1000,21 @@ test("native bridge verified provider refreshes readiness and invalidates change
   await gate.context.saveSettings();
   assert.equal(gate.ready(), false);
 });
+
+test("launcher and editor share system messages and never interpolate raw provider responses", () => {
+  const state = { lang: "zh" };
+  const scope = vm.createContext({ state });
+  for (const name of ["strings", "ja", "zh-TW", "labels"]) {
+    vm.runInContext(readFileSync(new URL("i18n/launcher-" + name + ".js", launcherDir), "utf8"), scope);
+  }
+  for (const locale of ["zh", "en", "zh-TW", "ja"]) {
+    state.lang = locale;
+    const editor = JSON.parse(readFileSync(new URL("../shared/locales/editor/" + locale + ".json", launcherDir), "utf8"));
+    for (const [messageId, text] of Object.entries(editor).filter(([id]) => id.startsWith("system."))) {
+      assert.equal(scope.errText("postprocess_provider_response", "private", { messageId }), text);
+    }
+    assert.equal(scope.errText("postprocess_provider_response", "private", {
+      messageId: "system.limit", httpStatus: 429,
+    }), "HTTP 429 · " + editor["system.limit"]);
+  }
+});

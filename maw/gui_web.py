@@ -50,7 +50,7 @@ from maw.asr_presets import (
     write_preset,
 )
 from maw import jev
-from maw.ui_errors import ui_error
+from maw.ui_errors import failure_fields, failure_id, ui_error
 from maw.asr_errors import api_key_error_code, asr_error_code, redact_asr_text
 from maw.ass_styles import find_ass_style, load_ass_style_library
 from maw.ffmpeg import MACOS_FFMPEG_CANDIDATE_DIRECTORIES, FfmpegTools, bundled_ffmpeg_directory, ffmpeg_search_path, media_duration_seconds, resolve_ffmpeg_tools
@@ -1333,7 +1333,7 @@ class LauncherApi:
                 payload.get("reasoningMode") if "reasoningMode" in payload else file_values["reasoningMode"]
             )
         except ValueError as error:
-            return _error_result("postprocessReasoningMode", "invalid_reasoning_mode", str(error))
+            return _error_result("postprocessReasoningMode", "invalid_reasoning_mode", error)
         updates = {
             f"{preset.env_prefix}_API_KEY": api_key,
             f"{preset.env_prefix}_BASE_URL": str(payload.get("baseUrl") or file_values["baseUrl"] or preset.base_url).strip(),
@@ -1385,7 +1385,7 @@ class LauncherApi:
         try:
             plan = save_postprocess_plan(self.paths.env_path, payload.get("plan"))
         except (OSError, UnicodeError, ValueError) as error:
-            return _error_result("autoPostprocess", "config_save_failed", str(error))
+            return _error_result("autoPostprocess", "config_save_failed", error)
         return {"ok": True, "plan": plan}
 
     def list_combo_presets(self, _payload: Mapping[str, object]) -> dict[str, object]:
@@ -1453,7 +1453,7 @@ class LauncherApi:
         try:
             reasoning_mode = _postprocess_reasoning_mode(payload, file_values)
         except ValueError as error:
-            return _error_result("postprocessReasoningMode", "invalid_reasoning_mode", str(error))
+            return _error_result("postprocessReasoningMode", "invalid_reasoning_mode", error)
         settings = LlmSettings(
             provider_id=preset.id,
             api_key=str(payload.get("apiKey") or "").strip() or file_values["apiKey"],
@@ -1576,7 +1576,7 @@ class LauncherApi:
             return _launcher_error(
                 file_error_code(error) or "toolbox_failed",
                 field="postprocessInput",
-                detail=str(error),
+                detail=error,
             )
         return _subtitle_artifact_result(result)
 
@@ -1602,7 +1602,7 @@ class LauncherApi:
             )
             return {"ok": True, "report": report.to_payload()}
         except (OSError, UnicodeError, ValueError, RuntimeError) as error:
-            return _error_result(field, "alignment_failed", str(error))
+            return _error_result(field, "alignment_failed", error)
         finally:
             if temporary is not None:
                 temporary.cleanup()
@@ -1625,7 +1625,7 @@ class LauncherApi:
         try:
             model = alignment_model_by_id(model_id)
         except ValueError as error:
-            return _error_result("alignmentModel", "alignment_model_missing", str(error))
+            return _error_result("alignmentModel", "alignment_model_missing", error)
         project_path = _optional_path(payload.get("projectPath"))
         srt_path = _optional_path(payload.get("srtPath"))
         media_path = _optional_path(payload.get("mediaPath"))
@@ -1730,7 +1730,7 @@ class LauncherApi:
             )
             self._emit_postprocess_status("toolbox_status_writing")
         except (OSError, UnicodeError, ValueError, RuntimeError, TimestampAlignmentError) as error:
-            return _error_result(script_field if script_mode else "postprocessInput", "alignment_failed", str(error))
+            return _error_result(script_field if script_mode else "postprocessInput", "alignment_failed", error)
         finally:
             if temporary is not None:
                 temporary.cleanup()
@@ -1790,16 +1790,16 @@ class LauncherApi:
                 project_path=project_path,
                 srt_path=srt_path,
             )
-            return _error_result(field, code, str(error))
+            return _error_result(field, code, error)
         except ProjectValidationFailed as error:
-            return _error_result(field, "subtitle_invalid", str(error))
+            return _error_result(field, "subtitle_invalid", error)
         except SubtitleMatchError as error:
-            return _error_result(field, "subtitle_invalid", str(error))
+            return _error_result(field, "subtitle_invalid", error)
         except (OSError, UnicodeError, ValueError) as error:
             return _launcher_error(
                 "script_invalid" if inline is not None else (file_error_code(error) or "toolbox_failed"),
                 field=field,
-                detail=str(error),
+                detail=error,
             )
         return _subtitle_artifact_result(result)
 
@@ -1839,7 +1839,7 @@ class LauncherApi:
         try:
             reasoning_mode = _postprocess_reasoning_mode(payload, file_values)
         except ValueError as error:
-            return _error_result("postprocessReasoningMode", "invalid_reasoning_mode", str(error))
+            return _error_result("postprocessReasoningMode", "invalid_reasoning_mode", error)
         settings = LlmSettings(
             provider_id=preset.id,
             api_key=str(payload.get("apiKey") or "").strip() or file_values["apiKey"],
@@ -1917,9 +1917,9 @@ class LauncherApi:
                 project_path=project_path,
                 srt_path=srt_path,
             )
-            return _error_result("postprocessCleanupScriptPath", code, str(error))
+            return _error_result("postprocessCleanupScriptPath", code, error)
         except ProjectValidationFailed as error:
-            return _error_result("postprocessCleanupScriptPath", "subtitle_invalid", str(error))
+            return _error_result("postprocessCleanupScriptPath", "subtitle_invalid", error)
         except LlmClientError as error:
             if error.category == "cancelled" or operation.cancel_event.is_set():
                 return _launcher_error("postprocess_cancelled", detail="AI cleanup was cancelled.")
@@ -1930,7 +1930,7 @@ class LauncherApi:
             return _launcher_error(
                 file_error_code(error) or "postprocess_failed",
                 field="postprocessCleanupScriptPath",
-                detail=str(error),
+                detail=error,
             )
         return _subtitle_artifact_result(result)
 
@@ -1944,7 +1944,7 @@ class LauncherApi:
         try:
             _ = ocr_model_type(model_id)
         except ValueError as error:
-            return _error_result("ocrModel", "ocr_model_missing", str(error))
+            return _error_result("ocrModel", "ocr_model_missing", error)
         ffmpeg = _postprocess_ffmpeg(self.paths.env_path)
         if ffmpeg is None:
             return _launcher_error("toolbox_failed", field="ocrVideoPath", detail="找不到 FFmpeg，无法抽取视频画面。")
@@ -1970,12 +1970,12 @@ class LauncherApi:
                 on_status=self._emit_postprocess_status,
             )
         except OcrRuntimeCancelled as error:
-            return _error_result("ocrModel", "ocr_runtime_cancelled", str(error))
+            return _error_result("ocrModel", "ocr_runtime_cancelled", error)
         except (OSError, UnicodeError, ValueError, OcrRuntimeError) as error:
             return _launcher_error(
                 file_error_code(error) or "toolbox_failed",
                 field="ocrVideoPath",
-                detail=str(error),
+                detail=error,
             )
         return {"ok": True, **result}
 
@@ -2021,7 +2021,7 @@ class LauncherApi:
             max_chars = normalize_max_chars(payload.get("maxChars")) if use_maximum else 0
             mode = limit_mode(payload.get("limitMode"), max_chars) if use_maximum else ""
         except ValueError as error:
-            return _error_result("postprocessResegmentMaxChars", "invalid_max_chars", str(error))
+            return _error_result("postprocessResegmentMaxChars", "invalid_max_chars", error)
         combo_options = None
         if operation == "combo":
             from maw.combo_presets import validate_parameters
@@ -2032,7 +2032,7 @@ class LauncherApi:
             try:
                 values = validate_parameters({**raw, "maxChars": max_chars, "customPrompt": payload.get("customPrompt", ""), "generateComparison": payload.get("generateComparison", False)})
             except ValueError as error:
-                return _error_result("postprocessInput", "invalid_combo_options", str(error))
+                return _error_result("postprocessInput", "invalid_combo_options", error)
             combo_options = Options(values["proofread"], values["resegment"], values["bold"])
         custom_prompt = str(payload.get("customPrompt") or "").strip()
         if operation == "custom" and not custom_prompt:
@@ -2043,7 +2043,7 @@ class LauncherApi:
         try:
             reasoning_mode = _postprocess_reasoning_mode(payload, file_values)
         except ValueError as error:
-            return _error_result("postprocessReasoningMode", "invalid_reasoning_mode", str(error))
+            return _error_result("postprocessReasoningMode", "invalid_reasoning_mode", error)
         settings = LlmSettings(
             provider_id=preset.id,
             api_key=str(payload.get("apiKey") or "").strip() or file_values["apiKey"],
@@ -2222,7 +2222,7 @@ class LauncherApi:
             return _launcher_error(
                 file_error_code(error) or "toolbox_failed",
                 field="postprocessFfconcat",
-                detail=str(error),
+                detail=error,
             )
         return {
             "ok": True,
@@ -2241,7 +2241,7 @@ class LauncherApi:
                 ffprobe_path=tools.ffprobe,
             )
         except (MediaToolError, OSError, ValueError) as error:
-            return _error_result("toolboxUtilityMediaPath", "media_tool_failed", str(error))
+            return _error_result("toolboxUtilityMediaPath", "media_tool_failed", error)
         return {
             "ok": True,
             "mediaPath": str(Path(str(payload.get("mediaPath") or "")).expanduser().resolve()),
@@ -2265,7 +2265,7 @@ class LauncherApi:
             else:
                 tracks = inspect_audio_tracks(media_path, ffprobe_path=tools.ffprobe)
         except (MediaToolError, OSError, RuntimeError, ValueError) as error:
-            return _error_result("mediaPath", "audio_tracks_unavailable", str(error))
+            return _error_result("mediaPath", "audio_tracks_unavailable", error)
         return {
             "ok": True,
             "mediaPath": str(media_path),
@@ -2306,9 +2306,9 @@ class LauncherApi:
                 on_progress=lambda details: self._emit_media_tool_progress("toolbox_status_burning", details),
             )
         except MediaToolCancelled as error:
-            return _error_result("toolboxBurnSubtitlePath", "media_tool_cancelled", str(error))
+            return _error_result("toolboxBurnSubtitlePath", "media_tool_cancelled", error)
         except (MediaToolError, OSError, ValueError) as error:
-            return _error_result("toolboxBurnSubtitlePath", "media_tool_failed", str(error))
+            return _error_result("toolboxBurnSubtitlePath", "media_tool_failed", error)
         finally:
             self._finish_media_tool(cancel_event)
         return {
@@ -2387,9 +2387,9 @@ class LauncherApi:
                 on_progress=lambda details: self._emit_media_tool_progress("toolbox_status_extracting", details),
             )
         except MediaToolCancelled as error:
-            return _error_result("toolboxAudioTrack", "media_tool_cancelled", str(error))
+            return _error_result("toolboxAudioTrack", "media_tool_cancelled", error)
         except (MediaToolError, OSError, ValueError) as error:
-            return _error_result("toolboxUtilityMediaPath", "media_tool_failed", str(error))
+            return _error_result("toolboxUtilityMediaPath", "media_tool_failed", error)
         finally:
             self._finish_media_tool(cancel_event)
         return {
@@ -2494,7 +2494,7 @@ class LauncherApi:
             root = self._active_asr_preset_root(create_default=True)
             return {"ok": True, "root": str(root), "items": list_presets(root)}
         except (OSError, UnicodeError, ValueError) as error:
-            return _launcher_error("preset_failed", detail=str(error))
+            return _launcher_error("preset_failed", detail=error)
 
     def asr_preset_migration_preview(self, payload: Mapping[str, object]) -> dict[str, object]:
         try:
@@ -2511,7 +2511,7 @@ class LauncherApi:
             plan = inspect_migration(source, target)
             return {"ok": True, "root": str(target), **plan}
         except (OSError, UnicodeError, ValueError) as error:
-            return _launcher_error("preset_failed", detail=str(error))
+            return _launcher_error("preset_failed", detail=error)
 
     def set_asr_preset_root(self, payload: Mapping[str, object]) -> dict[str, object]:
         path_text = str(payload.get("path") or "").strip()
@@ -2559,7 +2559,7 @@ class LauncherApi:
                 "sourceRemaining": source_remaining,
             }
         except (OSError, UnicodeError, ValueError) as error:
-            return _launcher_error("preset_failed", detail=str(error))
+            return _launcher_error("preset_failed", detail=error)
 
     def open_asr_preset_folder(self, _payload: Mapping[str, object] | None = None) -> dict[str, object]:
         try:
@@ -2570,14 +2570,14 @@ class LauncherApi:
                 raise ValueError(f"Preset folder does not exist: {root}")
             return _open_existing_path(root.resolve(strict=True))
         except (OSError, ValueError) as error:
-            return _launcher_error("preset_failed", error=str(error))
+            return _launcher_error("preset_failed", error=error)
 
     def open_asr_preset_file(self, payload: Mapping[str, object]) -> dict[str, object]:
         try:
             root = self._active_asr_preset_root()
             return _open_existing_path(preset_path(root, payload.get("name")))
         except (OSError, UnicodeError, ValueError) as error:
-            return _launcher_error("preset_failed", error=str(error))
+            return _launcher_error("preset_failed", error=error)
 
     def recognition_presets(self, payload: Mapping[str, object]) -> dict[str, object]:
         try:
@@ -2639,7 +2639,7 @@ class LauncherApi:
                     return {"ok": True, "name": safe_name}
             raise ValueError("Invalid preset action")
         except (OSError, UnicodeError, ValueError) as error:
-            return _launcher_error("preset_failed", detail=str(error))
+            return _launcher_error("preset_failed", detail=error)
 
     def choose_file(self, payload: Mapping[str, object]) -> dict[str, object]:
         kind = str(payload.get("kind") or "media")
@@ -2657,7 +2657,7 @@ class LauncherApi:
         try:
             text = path.read_text(encoding="utf-8")
         except (OSError, UnicodeError) as error:
-            return _error_result("qwenAudioHotwordsFile", "hotwords_file_missing", str(error))
+            return _error_result("qwenAudioHotwordsFile", "hotwords_file_missing", error)
         return {"ok": True, "path": str(path), "text": text}
 
     def read_script_preview(self, payload: Mapping[str, object]) -> dict[str, object]:
@@ -2678,7 +2678,7 @@ class LauncherApi:
                 clean_markdown_symbols=payload.get("cleanMarkdownSymbols", True) is not False,
             )
         except (OSError, UnicodeError, ValueError) as error:
-            return _error_result(field, "script_invalid", str(error))
+            return _error_result(field, "script_invalid", error)
         preview_limit = 240
         preview = text.replace("\r\n", "\n").replace("\r", "\n")[:preview_limit]
         return {"ok": True, "path": str(path) if path else "", "preview": preview, "truncated": len(text) > preview_limit}
@@ -2716,7 +2716,7 @@ class LauncherApi:
             open_comparison_window(self.paths.root, page=page, title=titles[tool][lang == "en"], payload=preload)
             return {"ok": True}
         except (OSError, RuntimeError, ValueError) as error:
-            return _launcher_error("compare_failed", detail=str(error))
+            return _launcher_error("compare_failed", detail=error)
 
     def preview_script_match(self, payload: Mapping[str, object]) -> dict[str, object]:
         return self._preview_script_match(payload, open_review=False)
@@ -2735,11 +2735,11 @@ class LauncherApi:
             try:
                 project = read_project(project_path) if project_path is not None else read_srt(srt_path, strict=True)
             except (PostprocessFileError, ProjectValidationFailed) as error:
-                return _launcher_error("subtitle_invalid", preview="", detail=str(error), legacy_code=True)
+                return _launcher_error("subtitle_invalid", preview="", detail=error, legacy_code=True)
             try:
                 script_path, script_text = read_match_script(script_path, inline)
             except (OSError, ValueError) as error:
-                return _launcher_error("script_invalid", preview="", detail=str(error), legacy_code=True)
+                return _launcher_error("script_invalid", preview="", detail=error, legacy_code=True)
             match_mode = str(payload.get("matchMode") or "script")
             extra_split = tuple(str(value) for value in payload.get("extraSplitPunctuation", DEFAULT_EXTRA_SPLIT_PUNCTUATION) if str(value))
             preserve = tuple(str(value) for value in payload.get("preservePunctuation", DEFAULT_PRESERVE_PUNCTUATION) if str(value))
@@ -2794,17 +2794,17 @@ class LauncherApi:
             return _launcher_error(
                 "match_too_low",
                 preview="",
-                detail=str(error),
+                detail=error,
                 matchRate=round(error.coverage * 100),
                 minimumMatchRate=round(error.minimum_coverage * 100),
                 legacy_code=True,
             )
         except SubtitleMatchError as error:
-            return _launcher_error("subtitle_invalid", preview="", detail=str(error), legacy_code=True)
+            return _launcher_error("subtitle_invalid", preview="", detail=error, legacy_code=True)
         except ValueError as error:
-            return _launcher_error("match_invalid", preview="", detail=str(error), legacy_code=True)
+            return _launcher_error("match_invalid", preview="", detail=error, legacy_code=True)
         except (OSError, UnicodeError, RuntimeError) as error:
-            return _launcher_error("preview_failed", preview="", detail=str(error), legacy_code=True)
+            return _launcher_error("preview_failed", preview="", detail=error, legacy_code=True)
 
     def choose_folder(self, _payload: Mapping[str, object] | None = None) -> dict[str, object]:
         chosen = _folder_dialog()
@@ -2938,7 +2938,7 @@ class LauncherApi:
         try:
             return self._mark_sample_projects(self.launcher_recent_projects.update(dict(payload)))
         except (OSError, ValueError) as error:
-            return _error_result("recentProjectStatus", "recent_projects_failed", str(error))
+            return _error_result("recentProjectStatus", "recent_projects_failed", error)
 
     def open_containing_folder(self, payload: Mapping[str, object]) -> dict[str, object]:
         path = Path(str(payload.get("path") or "").strip()).expanduser()
@@ -3065,7 +3065,7 @@ class LauncherApi:
             self._sample_session_dir = temporary
             return {**result, "projectPath": str(project_path)}
         except (OSError, subprocess.SubprocessError) as error:
-            return _error_result("", "sample_project_unavailable", str(error))
+            return _error_result("", "sample_project_unavailable", error)
         finally:
             if temporary is not None and self._sample_session_dir is not temporary:
                 temporary.cleanup()
@@ -3307,7 +3307,7 @@ class LauncherApi:
         try:
             project = read_project(project_path)
         except (OSError, UnicodeError, ValueError) as error:
-            return _error_result("toolboxAlignmentProjectPath", "alignment_project_invalid", str(error))
+            return _error_result("toolboxAlignmentProjectPath", "alignment_project_invalid", error)
 
         script_path = _optional_path(payload.get("scriptPath"))
         inline = _inline_manuscript(payload)
@@ -3315,7 +3315,7 @@ class LauncherApi:
         try:
             script_path, _inline_bytes = _validate_recording_manuscript(script_path, inline)
         except (OSError, UnicodeError, ValueError) as error:
-            return _error_result(script_field, "alignment_script_missing", str(error))
+            return _error_result(script_field, "alignment_script_missing", error)
 
         media_path = _optional_path(payload.get("mediaPath"))
         if payload.get("mediaPathAuto") is True and requires_source_confirmation(project):
@@ -3354,7 +3354,7 @@ class LauncherApi:
         try:
             port = _free_local_port()
         except OSError as error:
-            return _error_result("", "alignment_server_start_failed", str(error))
+            return _error_result("", "alignment_server_start_failed", error)
         url = f"http://127.0.0.1:{port}/"
         launch_url = f"{url}?lang={_launch_ui_preference(payload)}"
         environment = _alignment_server_child_environment()
@@ -3364,7 +3364,7 @@ class LauncherApi:
             try:
                 temporary, script_path = _stage_inline_manuscript(inline)
             except (OSError, UnicodeError, ValueError) as error:
-                return _error_result(script_field, "alignment_script_missing", str(error))
+                return _error_result(script_field, "alignment_script_missing", error)
             environment[INLINE_MANUSCRIPT_PATH_ENV] = str(script_path)
         assert script_path is not None
         command = build_alignment_serve_command(
@@ -3477,7 +3477,7 @@ class LauncherApi:
         except (FileNotFoundError, NotADirectoryError):
             return {**no_media, **_error_result("jsonPath", "json_not_found", str(json_path))}
         except (OSError, ValueError) as error:
-            return {**no_media, **_error_result("jsonPath", "server_project_unreadable", str(error))}
+            return {**no_media, **_error_result("jsonPath", "server_project_unreadable", error)}
         if not isinstance(data, dict):
             return {**no_media, **_error_result("jsonPath", "server_project_unreadable", "Project file must contain a JSON object.")}
         explicit_media = str(payload.get("mediaPath") or "").strip()
@@ -3491,7 +3491,7 @@ class LauncherApi:
                 if imported.validation.project is None:
                     raise ProjectValidationFailed(imported.validation.errors)
             except (TypeError, ValueError) as error:
-                return {**no_media, **_error_result("jsonPath", "server_project_unreadable", str(error))}
+                return {**no_media, **_error_result("jsonPath", "server_project_unreadable", error)}
         resolved = resolution.resolved_path
         requested = resolution.requested_path
         return {
@@ -3869,7 +3869,7 @@ class LauncherApi:
                 self._recording_manuscript = temporary
                 temporary = previous
         except (OSError, ValueError, PreflightError) as error:
-            return _launcher_error("recording_failed", error=str(error))
+            return _launcher_error("recording_failed", error=error)
         finally:
             if temporary is not None:
                 temporary.cleanup()
@@ -4159,7 +4159,7 @@ class LauncherApi:
                 selected_audio_track=audio_track,
             )
         except (OSError, TypeError, ValueError) as error:
-            return _error_result("mediaPath", "waveform_generation_failed", str(error))
+            return _error_result("mediaPath", "waveform_generation_failed", error)
 
         warnings: list[str] = []
         if media_path != original_media:
@@ -4183,7 +4183,7 @@ class LauncherApi:
         try:
             plan = model_prepare_plan(model, payload, root, self._local_runtime_status)
         except (ValueError, OSError) as error:
-            return _error_result("model", "local_prepare_failed", str(error))
+            return _error_result("model", "local_prepare_failed", error)
         return plan | self.get_prepare_plan_busy()
 
     def get_prepare_plan_busy(self, _payload: Mapping[str, object] | None = None) -> dict[str, object]:
@@ -4352,7 +4352,7 @@ class LauncherApi:
         except (TaskBusy, TaskUnavailable, ValueError, sqlite3.Error) as error:
             return self._background_error(error)
         except OSError as error:
-            return _error_result(field, f"{kind}_prepare_failed", str(error))
+            return _error_result(field, f"{kind}_prepare_failed", error)
         return {"ok": True, "preparing": True, "modelId": model.id,
                 **({"taskId": task.id} if task is not None else {})}
 
@@ -4378,7 +4378,7 @@ class LauncherApi:
             model_id = normalize_alignment_model_id(requested)
             model = alignment_model_by_id(model_id)
         except ValueError as error:
-            return _error_result("alignmentModel", "alignment_model_missing", str(error))
+            return _error_result("alignmentModel", "alignment_model_missing", error)
         model_cache_root = self._prepare_cache_root(payload)
         if model_cache_root is None:
             return _error_result("localModelCachePath", "plan_changed")
@@ -4785,7 +4785,7 @@ class LauncherApi:
         try:
             directory.mkdir(parents=True, exist_ok=True)
         except OSError as error:
-            return _launcher_error("intermediate_open_failed", error=str(error))
+            return _launcher_error("intermediate_open_failed", error=error)
         return _open_existing_path(directory)
 
     def open_html(self, _payload: Mapping[str, object] | None = None) -> dict[str, object]:
@@ -4973,7 +4973,7 @@ class LauncherApi:
                     request, on_frames=frames, on_event=on_child_event, cancel_event=cancel_event, on_process_start=on_started,
                 )
         except TranscriptionCancelledError as error:
-            self._emit({"type": "error", "code": "transcription_cancelled", "detail": redact_asr_text(error, request.api_key)})
+            self._emit({"type": "error", "code": "transcription_cancelled", "detail": redact_asr_text(error, request.api_key), **failure_fields(error)})
             if self.worker is threading.current_thread():
                 self.worker = None
             self.pump.flush()
@@ -4998,14 +4998,14 @@ class LauncherApi:
                     "detail": redact_asr_text(error, request.api_key),
                 })
             else:
-                self._emit({"type": "error", "code": file_error_code(error) or asr_error_code(error, provider=request.provider) or "transcription_failed", "detail": redact_asr_text(error, request.api_key)})
+                self._emit({"type": "error", "code": file_error_code(error) or asr_error_code(error, provider=request.provider) or "transcription_failed", "detail": redact_asr_text(error, request.api_key), **failure_fields(error)})
             if self.worker is threading.current_thread():
                 self.worker = None
             self.pump.flush()
             return
         # The pywebview worker boundary must report every backend failure to JS.
         except Exception as error:  # noqa: BLE001
-            self._emit({"type": "error", "code": file_error_code(error) or asr_error_code(error, provider=request.provider) or "transcription_failed", "detail": redact_asr_text(error, request.api_key)})
+            self._emit({"type": "error", "code": file_error_code(error) or asr_error_code(error, provider=request.provider) or "transcription_failed", "detail": redact_asr_text(error, request.api_key), **failure_fields(error)})
             if self.worker is threading.current_thread():
                 self.worker = None
             self.pump.flush()
@@ -5499,7 +5499,7 @@ class LauncherApi:
             if cancel_event.is_set():
                 self._emit({"type": "localRuntimeCancelled"})
             else:
-                self._emit({"type": "error", "code": "local_runtime_install_failed", "field": "model", "detail": str(error), "downloadHint": _download_error_hint(error)})
+                self._emit({"type": "error", "code": "local_runtime_install_failed", "field": "model", "detail": str(error), "downloadHint": _download_error_hint(error), **failure_fields(error)})
         finally:
             self.pump.flush()
 
@@ -5546,7 +5546,7 @@ class LauncherApi:
             if cancel_event.is_set():
                 self._emit({"type": "ocrRuntimeCancelled"})
             else:
-                self._emit({"type": "error", "code": "ocr_runtime_install_failed", "field": "ocrModel", "detail": str(error), "downloadHint": _download_error_hint(error)})
+                self._emit({"type": "error", "code": "ocr_runtime_install_failed", "field": "ocrModel", "detail": str(error), "downloadHint": _download_error_hint(error), **failure_fields(error)})
         finally:
             self.pump.flush()
 
@@ -5600,7 +5600,7 @@ class LauncherApi:
             if cancel_event.is_set():
                 self._emit({"type": "localPrepareCancelled", "modelId": model.id})
             else:
-                self._emit({"type": "error", "code": "local_prepare_failed", "field": "model", "detail": str(error), "downloadHint": _download_error_hint(error)})
+                self._emit({"type": "error", "code": "local_prepare_failed", "field": "model", "detail": str(error), "downloadHint": _download_error_hint(error), **failure_fields(error)})
         finally:
             self.pump.flush()
 
@@ -6784,17 +6784,21 @@ def _free_local_port() -> int:
         return int(sock.getsockname()[1])
 
 
-def _launcher_error(code: str, *, error: str = "", detail: str = "", legacy_code: bool = False,
+def _launcher_error(code: str, *, error: str | Exception = "", detail: str | Exception = "", legacy_code: bool = False,
                     **fields: object) -> dict[str, object]:
     """Keep errorCode for existing preview clients."""
     if legacy_code:
         fields["errorCode"] = code
-    return ui_error(code, error or detail or code, message_id=f"err.{code}",
-                    detail=detail, **fields)
+    cause = detail if isinstance(detail, Exception) else error
+    message_id = f"err.{code}"
+    if isinstance(cause, Exception):
+        message_id = failure_id(cause, message_id)
+    return ui_error(code, str(error or detail or code), message_id=message_id,
+                    detail=str(detail), **fields)
 
 
-def _error_result(field: str, code: str, detail: str = "", *, context: object = None) -> dict[str, object]:
-    return _launcher_error(code, error=ERROR_MESSAGES.get(code, detail or code),
+def _error_result(field: str, code: str, detail: str | Exception = "", *, context: object = None) -> dict[str, object]:
+    return _launcher_error(code, error=ERROR_MESSAGES.get(code, str(detail or code)),
                            field=field, detail=detail, errorContext=error_context(context))
 
 
@@ -6830,7 +6834,7 @@ def _script_match_input_error_code(
 
 
 def _match_coverage_error_result(field: str, error: MatchCoverageError) -> dict[str, object]:
-    result = _error_result(field, "match_too_low", str(error))
+    result = _error_result(field, "match_too_low", error)
     result.update(
         matchRate=round(error.coverage * 100),
         minimumMatchRate=round(error.minimum_coverage * 100),
@@ -6855,7 +6859,7 @@ def _llm_error_result(
         if preserve_provider_response_code and category == "provider_response"
         else fallback_code
     )
-    result = _launcher_error(code, field=field, detail=str(error))
+    result = _launcher_error(code, field=field, detail=error)
     status_code = getattr(error, "status_code", None)
     if isinstance(status_code, int):
         result["httpStatus"] = status_code
@@ -6903,6 +6907,7 @@ def _postprocess_pipeline_error_event(
         "originalProjectPath": str(original_project_path),
         "originalSrtPath": str(original_srt_path),
     }
+    event.update(failure_fields(error))
     status_code = getattr(error, "status_code", None)
     if isinstance(status_code, int):
         event["httpStatus"] = status_code

@@ -43,8 +43,9 @@ async function bridge(method, payload = {}) {
     }
     const message = `${method}: ${error && error.message ? error.message : error}`;
     appendLog(`[bridge] ${message}`);
-    setStatus(message);
-    return { ok: false, error: message };
+    const summary = t("system.unexpected");
+    setStatus(summary);
+    return { ok: false, code: "bridge_failed", messageId: "system.unexpected", args: [], error: summary, detail: message };
   }
 }
 

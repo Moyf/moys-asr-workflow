@@ -51,7 +51,7 @@ $("start").addEventListener("click", async () => {
     if (result.outputRenamed) setOutputNotice(t("output_collision"));
   }
 });
-$("stop").addEventListener("click", async () => { if (!state.running) return; $("stop").disabled = true; setStatus(t("batch_stopping")); const result = await bridge("cancel_transcription", taskPayload("transcription")); if (!result.ok) { $("stop").disabled = !state.running; setStatus(result.detail || result.error || errText(result.code)); } });
+$("stop").addEventListener("click", async () => { if (!state.running) return; $("stop").disabled = true; setStatus(t("batch_stopping")); const result = await bridge("cancel_transcription", taskPayload("transcription")); if (!result.ok) { $("stop").disabled = !state.running; setStatus(errText(result.code, result.detail || result.error, result)); } });
 $("retryPostprocess").addEventListener("click", async () => {
   if (state.running) return;
   if (launcherResumeTask) return resumeLauncherTask(launcherResumeTask);

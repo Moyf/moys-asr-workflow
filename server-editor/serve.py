@@ -57,7 +57,7 @@ EDITOR_ASSET_NAMES = frozenset({"moi_dancing.gif", "moy_pride.png", "moy-idea.we
 mimetypes.add_type("audio/ogg", ".opus")
 
 import edit  # noqa: E402
-from maw.ui_errors import editor_error, ui_error  # noqa: E402
+from maw.ui_errors import editor_error, exception_payload, failure_id, ui_error  # noqa: E402
 from maw.console import configure_utf8_stdio  # noqa: E402
 from maw import quapeaks  # noqa: E402
 from maw.audio_loudness import LoudnessAnalyzer, validate_gain_db, volume_filter  # noqa: E402
@@ -660,7 +660,7 @@ GAP_REMOVED_MEDIA_MIMES = {
 
 def gap_removed_export_error_payload(error: Exception) -> dict:
     """Keep diagnostics available without presenting raw tool output as a toast."""
-    return {"ok": False, "error": str(error), "errorDetails": getattr(error, "details", None)}
+    return exception_payload(error, errorDetails=getattr(error, "details", None))
 
 
 def gap_removed_job_snapshot(job: MediaJob) -> dict:
@@ -4113,7 +4113,7 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
                 try:
                     handle_native_burn(self, path)
                 except ProjectBindingChangedError as error:
-                    self.send_json(HTTPStatus.CONFLICT, {"ok": False, "error": str(error)})
+                    self.send_json(HTTPStatus.CONFLICT, exception_payload(error))
             else:
                 self.burn_video_job_request(path, cancel=True)
         elif path == "/api/exports/fcp7-png/jobs" or path.startswith("/api/exports/fcp7-png/jobs/"):
@@ -4188,17 +4188,17 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
                 raise PreviewAudioMissing("音轨预览已失效，请重新选择。")
             send(HTTPStatus.OK, payload)
         except PermissionError as error:
-            send(HTTPStatus.FORBIDDEN, {"ok": False, "error": str(error)})
+            send(HTTPStatus.FORBIDDEN, exception_payload(error))
         except (ProjectBindingChangedError, PreviewAudioStale) as error:
-            send(HTTPStatus.CONFLICT, {"ok": False, "error": str(error)})
+            send(HTTPStatus.CONFLICT, exception_payload(error))
         except PreviewAudioMissing as error:
-            send(HTTPStatus.NOT_FOUND, {"ok": False, "error": str(error)})
+            send(HTTPStatus.NOT_FOUND, exception_payload(error))
         except PreviewAudioCapacity as error:
-            send(HTTPStatus.SERVICE_UNAVAILABLE, {"ok": False, "error": str(error)})
+            send(HTTPStatus.SERVICE_UNAVAILABLE, exception_payload(error))
         except (ValueError, UnicodeError):
             send(HTTPStatus.BAD_REQUEST, editor_error("preview_invalid", "音轨预览请求无效。"))
         except PreviewAudioError as error:
-            send(HTTPStatus.SERVICE_UNAVAILABLE, {"ok": False, "error": str(error)})
+            send(HTTPStatus.SERVICE_UNAVAILABLE, exception_payload(error))
 
     def reject_agent_credentials(self, *, include_body: bool) -> bool:
         for value in self.headers.get_all("Authorization", []):
@@ -4404,12 +4404,12 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
                     client=query.get("client_id", [""])[0], view=int(query.get("view", ["0"])[0]))
                 send(HTTPStatus.OK, payload)
         except PermissionError as error:
-            send(HTTPStatus.FORBIDDEN, {"error": str(error)})
+            send(HTTPStatus.FORBIDDEN, exception_payload(error))
         except (ValueError, UnicodeError, TypeError) as error:
             status = HTTPStatus.CONFLICT if "stale" in str(error) or "source changed" in str(error) else HTTPStatus.BAD_REQUEST
-            send(status, {"error": str(error)})
+            send(status, exception_payload(error))
         except (OSError, RuntimeError) as error:
-            send(HTTPStatus.SERVICE_UNAVAILABLE, {"state": "error", "error": str(error)})
+            send(HTTPStatus.SERVICE_UNAVAILABLE, exception_payload(error, state="error"))
 
     def send_localized_error(self, status: HTTPStatus, detail: str) -> None:
         """Send a localized error body without putting non-Latin-1 text in the status line."""
@@ -4469,7 +4469,7 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
             check_sample()
             self.send_json(HTTPStatus.OK, {"ok": True, "mediaPath": str(target)})
         except (ValueError, PermissionError, OSError, ProjectBindingChangedError) as error:
-            self.send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": str(error)})
+            self.send_json(HTTPStatus.BAD_REQUEST, exception_payload(error))
 
     def save_project(self) -> None:
         def reject(status, code, message):
@@ -4478,7 +4478,9 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
                 "disk_full": "ui.not.enough.disk.space.the.project.was.not.saved",
                 "write_failed": "ui.write.failed.the.project.was.not.saved",
             }.get(code, "")
-            self.send_json(status, ui_error(code, message, committed=False, message_id=message_id))
+            if isinstance(message, Exception):
+                message_id = failure_id(message, message_id)
+            self.send_json(status, ui_error(code, str(message), committed=False, message_id=message_id))
 
         backup_only = False
         try:
@@ -4497,7 +4499,7 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
                 try:
                     self._check_request_token(request)
                 except PermissionError as error:
-                    return reject(HTTPStatus.FORBIDDEN, "invalid_token", str(error))
+                    return reject(HTTPStatus.FORBIDDEN, "invalid_token", error)
             if create_new and not filename:
                 raise SaveProjectError("另存为需要新的文件名")
             binding_result = {}
@@ -4510,11 +4512,11 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
                 binding_result=binding_result,
             )
         except (ProjectRevisionConflict, ProjectBindingChangedError) as error:
-            return reject(HTTPStatus.CONFLICT, "revision_conflict", str(error))
+            return reject(HTTPStatus.CONFLICT, "revision_conflict", error)
         except (ProjectMutationInProgressError, ProjectWriteBusy) as error:
-            return reject(HTTPStatus.CONFLICT, "save_busy", str(error))
+            return reject(HTTPStatus.CONFLICT, "save_busy", error)
         except (UnicodeDecodeError, json.JSONDecodeError, SaveProjectError, ValueError) as error:
-            return reject(HTTPStatus.BAD_REQUEST, "invalid_project", str(error))
+            return reject(HTTPStatus.BAD_REQUEST, "invalid_project", error)
         except OSError as error:
             if backup_only:
                 return reject(HTTPStatus.INTERNAL_SERVER_ERROR, "backup_failed", "备份失败，未写入工程。")
@@ -4554,7 +4556,7 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
                 raise ValueError("请选择不超过 512 MB 的 MP3")
         except (PermissionError, ValueError) as error:
             status = HTTPStatus.FORBIDDEN if isinstance(error, PermissionError) else HTTPStatus.BAD_REQUEST
-            self.send_json(status, {"error": str(error)}, close_connection=True)
+            self.send_json(status, exception_payload(error), close_connection=True)
             return
         lock = self.editor_server.mp3_import_lock
         if not lock.acquire(blocking=False):
@@ -4601,7 +4603,7 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
                 except OSError:
                     self.close_connection = True
         except ProjectBindingChangedError as error:
-            self.send_json(HTTPStatus.CONFLICT, {"error": str(error)}, close_connection=True)
+            self.send_json(HTTPStatus.CONFLICT, exception_payload(error), close_connection=True)
         except (ValueError, OSError, MediaConversionError) as error:
             message = str(error) if isinstance(error, ValueError) else "无法转换 MP3，请检查磁盘空间和 FFmpeg"
             self.send_json(HTTPStatus.BAD_REQUEST, {"error": message}, close_connection=True)
@@ -4614,10 +4616,10 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
             request = self.read_json_request(max_bytes=8192)
             self._check_request_token(request)
         except PermissionError as error:
-            self.send_json(HTTPStatus.FORBIDDEN, {"ok": False, "error": str(error)})
+            self.send_json(HTTPStatus.FORBIDDEN, exception_payload(error))
             return
         except (UnicodeDecodeError, json.JSONDecodeError, ValueError) as error:
-            self.send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": str(error)})
+            self.send_json(HTTPStatus.BAD_REQUEST, exception_payload(error))
             return
         self.send_json(HTTPStatus.OK, refresh_font_inventory())
 
@@ -4649,9 +4651,9 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
         except PermissionError:
             self.send_json(HTTPStatus.FORBIDDEN, editor_error("media_denied", "请求令牌无效或媒体不可读"))
         except ProjectBindingChangedError as error:
-            self.send_json(HTTPStatus.CONFLICT, {"ok": False, "error": str(error)})
+            self.send_json(HTTPStatus.CONFLICT, exception_payload(error))
         except (ValueError, UnicodeDecodeError) as error:
-            self.send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": str(error)})
+            self.send_json(HTTPStatus.BAD_REQUEST, exception_payload(error))
         except OSError:
             self.send_json(HTTPStatus.SERVICE_UNAVAILABLE, editor_error("preview_unreadable", "无法读取当前预览媒体"))
 
@@ -4660,10 +4662,10 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
             request = self.read_json_request()
             self._check_request_token(request)
         except PermissionError as error:
-            self.send_json(HTTPStatus.FORBIDDEN, {"ok": False, "error": str(error)})
+            self.send_json(HTTPStatus.FORBIDDEN, exception_payload(error))
             return
         except (UnicodeDecodeError, json.JSONDecodeError, ValueError) as error:
-            self.send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": str(error)})
+            self.send_json(HTTPStatus.BAD_REQUEST, exception_payload(error))
             return
         self.send_json(HTTPStatus.OK, {"ok": True, **self.editor_server.project_binding_payload()})
 
@@ -4673,13 +4675,13 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
             self._check_request_token(request)
             self.editor_server.advance_project_switch(request)
         except PermissionError as error:
-            self.send_json(HTTPStatus.FORBIDDEN, {"ok": False, "error": str(error)})
+            self.send_json(HTTPStatus.FORBIDDEN, exception_payload(error))
             return
         except ProjectBindingChangedError as error:
-            self.send_json(HTTPStatus.CONFLICT, {"ok": False, "error": str(error)})
+            self.send_json(HTTPStatus.CONFLICT, exception_payload(error))
             return
         except (UnicodeDecodeError, json.JSONDecodeError, ValueError) as error:
-            self.send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": str(error)})
+            self.send_json(HTTPStatus.BAD_REQUEST, exception_payload(error))
             return
         self.send_json(HTTPStatus.OK, {"ok": True})
 
@@ -4705,10 +4707,10 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
                     env=restore_host_library_path(os.environ.copy()),
                 )
         except PermissionError as error:
-            self.send_json(HTTPStatus.FORBIDDEN, {"ok": False, "error": str(error)})
+            self.send_json(HTTPStatus.FORBIDDEN, exception_payload(error))
             return
         except (OSError, ValueError) as error:
-            self.send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": str(error)})
+            self.send_json(HTTPStatus.BAD_REQUEST, exception_payload(error))
             return
         self.send_json(HTTPStatus.OK, {"ok": True})
 
@@ -4739,13 +4741,13 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
             else:
                 root, stickers = validate_sticker_root(path) if path else (None, [])
         except PermissionError as error:
-            self.send_json(HTTPStatus.FORBIDDEN, {"ok": False, "error": str(error)})
+            self.send_json(HTTPStatus.FORBIDDEN, exception_payload(error))
             return
         except StickerRevisionChangedError as error:
-            self.send_json(HTTPStatus.CONFLICT, {"ok": False, "error": str(error)})
+            self.send_json(HTTPStatus.CONFLICT, exception_payload(error))
             return
         except (UnicodeDecodeError, json.JSONDecodeError, OSError, ValueError) as error:
-            self.send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": str(error)})
+            self.send_json(HTTPStatus.BAD_REQUEST, exception_payload(error))
             return
         self.send_json(HTTPStatus.OK, {
             "ok": True,
@@ -4778,16 +4780,16 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
             finally:
                 self.editor_server.sticker_lock.release()
         except PermissionError as error:
-            self.send_json(HTTPStatus.FORBIDDEN, {"ok": False, "error": str(error)})
+            self.send_json(HTTPStatus.FORBIDDEN, exception_payload(error))
             return
         except (StickerExportInProgressError, StickerRevisionChangedError) as error:
-            self.send_json(HTTPStatus.CONFLICT, {"ok": False, "error": str(error)})
+            self.send_json(HTTPStatus.CONFLICT, exception_payload(error))
             return
         except (UnicodeDecodeError, json.JSONDecodeError, ValueError) as error:
-            self.send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": str(error)})
+            self.send_json(HTTPStatus.BAD_REQUEST, exception_payload(error))
             return
         except OSError as error:
-            self.send_json(HTTPStatus.INTERNAL_SERVER_ERROR, editor_error("sticker_export", "表情包导出失败：{0}", str(error)))
+            self.send_json(HTTPStatus.INTERNAL_SERVER_ERROR, editor_error("sticker_export", "表情包导出失败：{0}", error))
             return
         self.send_json(HTTPStatus.OK, {
             "ok": True,
@@ -4820,16 +4822,16 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
             finally:
                 self.editor_server.sticker_lock.release()
         except PermissionError as error:
-            self.send_json(HTTPStatus.FORBIDDEN, {"ok": False, "error": str(error)})
+            self.send_json(HTTPStatus.FORBIDDEN, exception_payload(error))
             return
         except (StickerExportInProgressError, StickerRevisionChangedError) as error:
-            self.send_json(HTTPStatus.CONFLICT, {"ok": False, "error": str(error)})
+            self.send_json(HTTPStatus.CONFLICT, exception_payload(error))
             return
         except (UnicodeDecodeError, json.JSONDecodeError, ValueError) as error:
-            self.send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": str(error)})
+            self.send_json(HTTPStatus.BAD_REQUEST, exception_payload(error))
             return
         except OSError as error:
-            self.send_json(HTTPStatus.INTERNAL_SERVER_ERROR, editor_error("sticker_export", "表情包导出失败：{0}", str(error)))
+            self.send_json(HTTPStatus.INTERNAL_SERVER_ERROR, editor_error("sticker_export", "表情包导出失败：{0}", error))
             return
         self.send_response(HTTPStatus.OK)
         self.send_header("Content-Type", "application/zip")
@@ -4859,19 +4861,19 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
             finally:
                 self.editor_server.timeline_otioz_lock.release()
         except PermissionError as error:
-            self.send_json(HTTPStatus.FORBIDDEN, {"ok": False, "error": str(error)})
+            self.send_json(HTTPStatus.FORBIDDEN, exception_payload(error))
             return
         except (TimelineOtiozExportInProgressError, StickerRevisionChangedError) as error:
-            self.send_json(HTTPStatus.CONFLICT, {"ok": False, "error": str(error)})
+            self.send_json(HTTPStatus.CONFLICT, exception_payload(error))
             return
         except (UnicodeDecodeError, json.JSONDecodeError, ValueError) as error:
-            self.send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": str(error)})
+            self.send_json(HTTPStatus.BAD_REQUEST, exception_payload(error))
             return
         except OSError as error:
             self.send_json(HTTPStatus.INTERNAL_SERVER_ERROR, editor_error(
                 "otioz_export",
                 "时间线 OTIOZ 导出失败：{0}",
-                str(error),
+                error,
             ))
             return
         download_name = f"{otio_name[:-5]}.otioz"
@@ -4945,17 +4947,17 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
                     output_extension=source_snapshot.output_extension, admission_token=admission_token)
             self.send_json(HTTPStatus.ACCEPTED, gap_removed_job_snapshot(job))
         except PermissionError as error:
-            self.send_json(HTTPStatus.FORBIDDEN, {"ok": False, "error": str(error)})
+            self.send_json(HTTPStatus.FORBIDDEN, exception_payload(error))
         except (ProjectBindingChangedError, MediaJobBusy) as error:
-            self.send_json(HTTPStatus.CONFLICT, {"ok": False, "error": str(error)})
+            self.send_json(HTTPStatus.CONFLICT, exception_payload(error))
         except MediaJobCancelled as error:
-            self.send_json(HTTPStatus.CONFLICT, {"ok": False, "error": str(error), "cleanupComplete": True})
+            self.send_json(HTTPStatus.CONFLICT, exception_payload(error, cleanupComplete=True))
         except (UnicodeDecodeError, json.JSONDecodeError, ValueError) as error:
             self.send_json(HTTPStatus.BAD_REQUEST, gap_removed_export_error_payload(error))
         except (OSError, MediaJobUnavailable) as error:
             if job is not None:
                 self.editor_server.media_jobs.cancel(job.id)
-            self.send_json(HTTPStatus.SERVICE_UNAVAILABLE, {"ok": False, "error": str(error)})
+            self.send_json(HTTPStatus.SERVICE_UNAVAILABLE, exception_payload(error))
 
     def cancel_gap_removed_video_admission(self) -> None:
         self._cancel_media_job_admission()
@@ -4977,11 +4979,11 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
             snapshot = self.editor_server.media_jobs.cancel_admission(request.get("admissionToken"), authorize=authorize)
             self.send_json(HTTPStatus.OK, snapshot)
         except PermissionError as error:
-            self.send_json(HTTPStatus.FORBIDDEN, {"ok": False, "error": str(error)})
+            self.send_json(HTTPStatus.FORBIDDEN, exception_payload(error))
         except MediaJobBusy as error:
-            self.send_json(HTTPStatus.CONFLICT, {"ok": False, "error": str(error)})
+            self.send_json(HTTPStatus.CONFLICT, exception_payload(error))
         except (UnicodeDecodeError, json.JSONDecodeError, ValueError) as error:
-            self.send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": str(error)})
+            self.send_json(HTTPStatus.BAD_REQUEST, exception_payload(error))
 
     def read_workbench_source(self) -> None:
         try:
@@ -5152,14 +5154,14 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
             self.send_json(HTTPStatus.ACCEPTED, job.snapshot())
         except PermissionError as error:
             if error.errno is None:
-                self.send_json(HTTPStatus.FORBIDDEN, {"ok": False, "code": "burn-authorization", "error": str(error)},
+                self.send_json(HTTPStatus.FORBIDDEN, exception_payload(error, code="burn-authorization"),
                                close_connection=True)
             else:
                 self.send_json(HTTPStatus.SERVICE_UNAVAILABLE, editor_error("permission", "无法创建烧录任务，请检查源媒体目录的写入权限"))
         except (ProjectBindingChangedError, MediaJobBusy, StickerRevisionChangedError) as error:
-            self.send_json(HTTPStatus.CONFLICT, {"ok": False, "error": str(error)})
+            self.send_json(HTTPStatus.CONFLICT, exception_payload(error))
         except MediaJobCancelled as error:
-            self.send_json(HTTPStatus.CONFLICT, {"ok": False, "error": str(error), "cleanupComplete": True})
+            self.send_json(HTTPStatus.CONFLICT, exception_payload(error, cleanupComplete=True))
         except (UnicodeDecodeError, json.JSONDecodeError, ValueError) as error:
             self.send_json(HTTPStatus.BAD_REQUEST, gap_removed_export_error_payload(error))
         except (OSError, MediaJobUnavailable) as error:
@@ -5223,7 +5225,7 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
         except PermissionError:
             self.send_json(HTTPStatus.FORBIDDEN, editor_error("layer_write", "无法写入字幕图层"), close_connection=True)
         except (MediaJobCancelled, MediaJobUnavailable, ProjectBindingChangedError, ValueError) as error:
-            self.send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": str(error)}, close_connection=True)
+            self.send_json(HTTPStatus.BAD_REQUEST, exception_payload(error), close_connection=True)
         except OSError:
             self.send_json(HTTPStatus.SERVICE_UNAVAILABLE,
                            editor_error("layer_upload", "HTML 字幕图层传输或写入失败，请重试"), close_connection=True)
@@ -5278,17 +5280,17 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
                 manager.begin_download(job.id,
                     abort_download=lambda: self.connection.shutdown(socket.SHUT_RDWR))
         except PermissionError as error:
-            self.send_json(HTTPStatus.FORBIDDEN, {"ok": False, "error": str(error)})
+            self.send_json(HTTPStatus.FORBIDDEN, exception_payload(error))
             return
         except ProjectBindingChangedError as error:
-            self.send_json(HTTPStatus.CONFLICT, {"ok": False, "error": str(error)})
+            self.send_json(HTTPStatus.CONFLICT, exception_payload(error))
             return
         except MediaJobUnavailable as error:
             self.send_json(HTTPStatus.NOT_FOUND if len(parts) == 1 else HTTPStatus.CONFLICT,
-                           {"ok": False, "error": str(error)})
+                           exception_payload(error))
             return
         except (UnicodeDecodeError, json.JSONDecodeError, ValueError) as error:
-            self.send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": str(error)})
+            self.send_json(HTTPStatus.BAD_REQUEST, exception_payload(error))
             return
         success = False
         try:
@@ -5314,13 +5316,13 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
             if not self.editor_server.gap_removed_video_lock.acquire(blocking=False):
                 raise GapRemovedVideoExportInProgressError("另一个媒体导出任务正在进行，请完成或停止后再试")
         except PermissionError as error:
-            self.send_json(HTTPStatus.FORBIDDEN, {"ok": False, "error": str(error)})
+            self.send_json(HTTPStatus.FORBIDDEN, exception_payload(error))
             return
         except (UnicodeDecodeError, json.JSONDecodeError, GapRemovedVideoExportError, ValueError) as error:
-            self.send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": str(error)})
+            self.send_json(HTTPStatus.BAD_REQUEST, exception_payload(error))
             return
         except (GapRemovedVideoExportInProgressError, ProjectBindingChangedError) as error:
-            self.send_json(HTTPStatus.CONFLICT, {"ok": False, "error": str(error)})
+            self.send_json(HTTPStatus.CONFLICT, exception_payload(error))
             return
 
         try:
@@ -5376,16 +5378,16 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
             finally:
                 self.editor_server.lottie_lock.release()
         except PermissionError as error:
-            self.send_json(HTTPStatus.FORBIDDEN, {"ok": False, "error": str(error)})
+            self.send_json(HTTPStatus.FORBIDDEN, exception_payload(error))
             return
         except LottieExportInProgressError as error:
-            self.send_json(HTTPStatus.CONFLICT, {"ok": False, "error": str(error)})
+            self.send_json(HTTPStatus.CONFLICT, exception_payload(error))
             return
         except (UnicodeDecodeError, json.JSONDecodeError, ValueError) as error:
-            self.send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": str(error)})
+            self.send_json(HTTPStatus.BAD_REQUEST, exception_payload(error))
             return
         except OSError as error:
-            self.send_json(HTTPStatus.INTERNAL_SERVER_ERROR, editor_error("dynamic_export", "动态字幕导出失败：{0}", str(error)))
+            self.send_json(HTTPStatus.INTERNAL_SERVER_ERROR, editor_error("dynamic_export", "动态字幕导出失败：{0}", error))
             return
         ascii_name = ''.join(
             char if 32 <= ord(char) < 127 and char not in {'"', '\\', ';'} else '_'
@@ -5413,19 +5415,19 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
             finally:
                 self.editor_server.ograf_lock.release()
         except PermissionError as error:
-            self.send_json(HTTPStatus.FORBIDDEN, {"ok": False, "error": str(error)})
+            self.send_json(HTTPStatus.FORBIDDEN, exception_payload(error))
             return
         except OgrafExportInProgressError as error:
-            self.send_json(HTTPStatus.CONFLICT, {"ok": False, "error": str(error)})
+            self.send_json(HTTPStatus.CONFLICT, exception_payload(error))
             return
         except (UnicodeDecodeError, json.JSONDecodeError, ValueError) as error:
-            self.send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": str(error)})
+            self.send_json(HTTPStatus.BAD_REQUEST, exception_payload(error))
             return
         except OSError as error:
             self.send_json(HTTPStatus.INTERNAL_SERVER_ERROR, editor_error(
                 "ograf_export",
                 "OGraf 动态字幕导出失败：{0}",
-                str(error),
+                error,
             ))
             return
         ascii_name = ''.join(
@@ -5503,16 +5505,16 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
             binding_result = {}
             project = self.editor_server.open_recent_project(project_path, binding=request, binding_result=binding_result, switch_intent=request)
         except ProjectBindingChangedError as error:
-            self.send_json(HTTPStatus.CONFLICT, {"ok": False, "error": str(error)})
+            self.send_json(HTTPStatus.CONFLICT, exception_payload(error))
             return
         except FileNotFoundError as error:
-            self.send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": str(error), "missing": True})
+            self.send_json(HTTPStatus.BAD_REQUEST, exception_payload(error, missing=True))
             return
         except (UnicodeDecodeError, json.JSONDecodeError, ValueError, RecentProjectError) as error:
-            self.send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": str(error)})
+            self.send_json(HTTPStatus.BAD_REQUEST, exception_payload(error))
             return
         except OSError as error:
-            self.send_json(HTTPStatus.INTERNAL_SERVER_ERROR, editor_error("project_load", "加载工程失败：{0}", str(error)))
+            self.send_json(HTTPStatus.INTERNAL_SERVER_ERROR, editor_error("project_load", "加载工程失败：{0}", error))
             return
         self.send_json(HTTPStatus.OK, {
             "ok": True,
@@ -5626,9 +5628,9 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
                 message_id="ui.the.link.request.is.unauthorized.or.the.project.cannot.be",
             ))
         except ProjectBindingChangedError as error:
-            self.send_json(HTTPStatus.CONFLICT, {"ok": False, "error": str(error)})
+            self.send_json(HTTPStatus.CONFLICT, exception_payload(error))
         except ProtocolUriError as error:
-            self.send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": str(error)})
+            self.send_json(HTTPStatus.BAD_REQUEST, exception_payload(error))
         except (ValueError, OSError, RuntimeError):
             self.send_json(HTTPStatus.BAD_REQUEST, editor_error(
                 "link_invalid",
@@ -5652,7 +5654,7 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
             binding_result = {}
             project = self.editor_server.attach_project(file_name, project_data, binding=request, binding_result=binding_result, switch_intent=request)
         except ProjectBindingChangedError as error:
-            self.send_json(HTTPStatus.CONFLICT, {"ok": False, "error": str(error)})
+            self.send_json(HTTPStatus.CONFLICT, exception_payload(error))
             return
         except AttachProjectError as error:
             proof = {}
@@ -5664,13 +5666,13 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
                     proof = {"notApplied": True, **self.editor_server._project_binding_payload_locked()}
             except (PermissionError, ProjectBindingChangedError):
                 pass
-            self.send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": str(error), **proof})
+            self.send_json(HTTPStatus.BAD_REQUEST, exception_payload(error, **proof))
             return
         except (UnicodeDecodeError, json.JSONDecodeError, FileNotFoundError, ValueError) as error:
-            self.send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": str(error)})
+            self.send_json(HTTPStatus.BAD_REQUEST, exception_payload(error))
             return
         except OSError as error:
-            self.send_json(HTTPStatus.INTERNAL_SERVER_ERROR, editor_error("project_takeover", "接管工程失败：{0}", str(error)))
+            self.send_json(HTTPStatus.INTERNAL_SERVER_ERROR, editor_error("project_takeover", "接管工程失败：{0}", error))
             return
         self.send_json(HTTPStatus.OK, {
             "ok": True,
@@ -5700,10 +5702,10 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
             request = self.read_json_request()
             applied = self._apply_settings_request(request)
         except PermissionError as error:
-            self.send_json(HTTPStatus.FORBIDDEN, {"ok": False, "error": str(error)})
+            self.send_json(HTTPStatus.FORBIDDEN, exception_payload(error))
             return
         except (UnicodeDecodeError, json.JSONDecodeError, ValueError, OSError) as error:
-            self.send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": str(error)})
+            self.send_json(HTTPStatus.BAD_REQUEST, exception_payload(error))
             return
         if not applied:
             self.send_json(HTTPStatus.BAD_REQUEST, editor_error("settings_missing", "缺少可更新的设置"))
@@ -5727,10 +5729,10 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
             self._check_request_token(request)
             payload = write_settings(DEFAULT_ENV_PATH, request)
         except PermissionError as error:
-            self.send_json(HTTPStatus.FORBIDDEN, {"ok": False, "error": str(error)})
+            self.send_json(HTTPStatus.FORBIDDEN, exception_payload(error))
             return
         except (UnicodeDecodeError, json.JSONDecodeError, ValueError, OSError) as error:
-            self.send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": str(error)})
+            self.send_json(HTTPStatus.BAD_REQUEST, exception_payload(error))
             return
         self.send_json(HTTPStatus.OK, payload)
 
@@ -5805,16 +5807,16 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
             self._inject_timecode_media(payload, kind.strip())
             snapshot = self.editor_server.ai_tasks.submit(kind.strip(), payload)
         except PermissionError as error:
-            self.send_json(HTTPStatus.FORBIDDEN, {"ok": False, "error": str(error)})
+            self.send_json(HTTPStatus.FORBIDDEN, exception_payload(error))
             return
         except ProjectBindingChangedError as error:
-            self.send_json(HTTPStatus.CONFLICT, {"ok": False, "error": str(error)})
+            self.send_json(HTTPStatus.CONFLICT, exception_payload(error))
             return
         except AiTaskError as error:
             self.send_json(HTTPStatus.BAD_REQUEST, error.response)
             return
         except (UnicodeDecodeError, json.JSONDecodeError, ValueError, OSError) as error:
-            self.send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": str(error)})
+            self.send_json(HTTPStatus.BAD_REQUEST, exception_payload(error))
             return
         # 成功也走 ok 包络：前端 begin() 以 body.ok + body.task 识别提交结果，
         # 与轮询接口的 {ok, tasks} 保持同一契约。
@@ -5829,10 +5831,10 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
                 raise ValueError("缺少任务 ID")
             cancelled = self.editor_server.ai_tasks.cancel(task_id)
         except PermissionError as error:
-            self.send_json(HTTPStatus.FORBIDDEN, {"ok": False, "error": str(error)})
+            self.send_json(HTTPStatus.FORBIDDEN, exception_payload(error))
             return
         except (UnicodeDecodeError, json.JSONDecodeError, ValueError, OSError) as error:
-            self.send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": str(error)})
+            self.send_json(HTTPStatus.BAD_REQUEST, exception_payload(error))
             return
         self.send_json(HTTPStatus.OK, {"ok": cancelled})
 
@@ -5850,13 +5852,13 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
             efforts: dict[str, list[str]] = {}
             models = list_models(DEFAULT_ENV_PATH, provider_id or None, reasoning_efforts=efforts)
         except PermissionError as error:
-            self.send_json(HTTPStatus.FORBIDDEN, {"ok": False, "error": str(error)})
+            self.send_json(HTTPStatus.FORBIDDEN, exception_payload(error))
             return
         except LlmClientError as error:
-            self.send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": str(error)})
+            self.send_json(HTTPStatus.BAD_REQUEST, exception_payload(error))
             return
         except (UnicodeDecodeError, json.JSONDecodeError, ValueError, OSError) as error:
-            self.send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": str(error)})
+            self.send_json(HTTPStatus.BAD_REQUEST, exception_payload(error))
             return
         self.send_json(HTTPStatus.OK, {"ok": True, "models": models, "reasoningEfforts": efforts})
 
@@ -5869,13 +5871,13 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
             self._check_request_token(request)
             library = save_ass_style_state(request, request.get("_revision"), backup=request.get("_backup") is True)
         except AssStyleConflict as error:
-            self.send_json(HTTPStatus.CONFLICT, {"ok": False, "error": str(error)})
+            self.send_json(HTTPStatus.CONFLICT, exception_payload(error))
             return
         except PermissionError as error:
-            self.send_json(HTTPStatus.FORBIDDEN, {"ok": False, "error": str(error)})
+            self.send_json(HTTPStatus.FORBIDDEN, exception_payload(error))
             return
         except (UnicodeDecodeError, json.JSONDecodeError, ValueError, OSError) as error:
-            self.send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": str(error)})
+            self.send_json(HTTPStatus.BAD_REQUEST, exception_payload(error))
             return
         self.send_json(HTTPStatus.OK, library)
 
@@ -5888,10 +5890,10 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
             self.send_json(HTTPStatus.CONFLICT, {"current": error.current})
             return
         except PermissionError as error:
-            self.send_json(HTTPStatus.FORBIDDEN, {"ok": False, "error": str(error)})
+            self.send_json(HTTPStatus.FORBIDDEN, exception_payload(error))
             return
         except (UnicodeDecodeError, json.JSONDecodeError, ValueError, OSError) as error:
-            self.send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": str(error)})
+            self.send_json(HTTPStatus.BAD_REQUEST, exception_payload(error))
             return
         self.send_json(HTTPStatus.OK, library)
 
@@ -5933,11 +5935,10 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
                 )
             png_bytes, warnings = render_ass_frame_png(media_path, ass_text, time_ms, ffmpeg)
         except PermissionError as error:
-            self.send_json(HTTPStatus.FORBIDDEN, {"ok": False, "error": str(error)}, close_connection=True)
+            self.send_json(HTTPStatus.FORBIDDEN, exception_payload(error), close_connection=True)
             return
         except (UnicodeDecodeError, json.JSONDecodeError, AssFrameError, ValueError, OSError) as error:
-            self.send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": str(error),
-                                                   "code": getattr(error, "code", "")})
+            self.send_json(HTTPStatus.BAD_REQUEST, exception_payload(error, code=getattr(error, "code", "")))
             return
         self.send_json(HTTPStatus.OK, {
             "ok": True,
@@ -6081,13 +6082,13 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
             try:
                 self.send_json(HTTPStatus.OK, read_ass_style_backup())
             except (OSError, ValueError, UnicodeError) as error:
-                self.send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": str(error)})
+                self.send_json(HTTPStatus.BAD_REQUEST, exception_payload(error))
             return
         if path == "/api/ass-styles":
             try:
                 self.send_json(HTTPStatus.OK, read_ass_style_state())
             except (OSError, ValueError, UnicodeError) as error:
-                self.send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": str(error)})
+                self.send_json(HTTPStatus.BAD_REQUEST, exception_payload(error))
             return
         if path == "/api/ai/asr-models":
             from maw.editor_speech import recognition_models
@@ -6116,7 +6117,7 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
             try:
                 self.send_json(HTTPStatus.OK, load_text_presets())
             except (UnicodeDecodeError, json.JSONDecodeError, ValueError, OSError) as error:
-                self.send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": str(error)})
+                self.send_json(HTTPStatus.BAD_REQUEST, exception_payload(error))
             return
         if path == "/api/ass-font-coverage":
             self.send_json(HTTPStatus.OK, font_coverage_payload() or {
@@ -6211,7 +6212,7 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
                         check_sticker_revision({"stickerRevision": values[0]}, self.editor_server.sticker_revision)
                     sticker_path = self.sticker_path(path[len("/stickers/"):])
             except StickerRevisionChangedError as error:
-                self.send_json(HTTPStatus.CONFLICT, {"ok": False, "error": str(error)}, include_body=include_body)
+                self.send_json(HTTPStatus.CONFLICT, exception_payload(error), include_body=include_body)
                 return
             if sticker_path:
                 self.send_file(sticker_path, include_body)
@@ -6229,6 +6230,12 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
         # Unclassified exceptions keep their original diagnostic. Leave empty denials alone.
         if status >= 400 and isinstance(payload, dict) and isinstance(payload.get("error"), str):
             payload = {"ok": False, "code": f"http_{int(status)}", **payload}
+            if not payload.get("messageId") and not getattr(self, "path", "").startswith(AGENT_BRIDGE_PREFIX):
+                fallback = {
+                    400: "invalid", 403: "denied", 404: "missing", 408: "timeout", 409: "changed",
+                    413: "large", 503: "service", 504: "timeout", 507: "space",
+                }.get(status, "unexpected")
+                payload.update(messageId=f"system.{fallback}", args=[])
         body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
         if close_connection:
             self.close_connection = True

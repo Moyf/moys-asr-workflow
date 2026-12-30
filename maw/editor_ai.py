@@ -28,7 +28,7 @@ from pathlib import Path
 from typing import Any
 
 from maw import jev
-from maw.ui_errors import editor_error, ui_error
+from maw.ui_errors import editor_error, failure_id, ui_error
 from maw.assistant_memory import hotword_scope, relevant_hotwords, selected_references
 from maw.editor_assistant import context_block, run_chat, run_combo, run_memory_review
 from maw.editor_speech import run_speech_range
@@ -796,9 +796,9 @@ def run_timecode_alignment(
                     continue
                 items_by_id[cue_id] = [{key: item[key] for key in ("text", "start", "end")} for item in items]
     except LocalRuntimeCancelled as error:
-        raise AiTaskError("ai_align_cancelled", "时间码对齐已取消：{0}", str(error)) from error
+        raise AiTaskError("ai_align_cancelled", "时间码对齐已取消：{0}", error) from error
     except (LocalRuntimeError, ValueError, OSError) as error:
-        raise AiTaskError("ai_align_failed", "时间码对齐失败：{0}", str(error)) from error
+        raise AiTaskError("ai_align_failed", "时间码对齐失败：{0}", error) from error
     if not items_by_id:
         summary = "；".join(warnings[:3]) or "没有字幕成功对齐"
         raise AiTaskError("ai_align_failed", "时间码对齐失败：{0}", str(summary))
@@ -849,7 +849,7 @@ TASK_RUNNERS: dict[str, TaskRunner] = {
 class AiTaskError(RuntimeError):
     """Use the same failure payload for submission and asynchronous execution."""
 
-    def __init__(self, code: str, template: str, *values: str | int, message_id: str = ""):
+    def __init__(self, code: str, template: str, *values: str | int | Exception, message_id: str = ""):
         self.response = editor_error(code, template, *values, message_id=message_id)
         super().__init__(self.response["error"])
 
@@ -1031,7 +1031,9 @@ class AiTaskManager:
                 if task.status != TASK_STATUS_CANCELLED:
                     task.status = TASK_STATUS_ERROR
                     task.error = str(error)
-                    task.failure = error.response if isinstance(error, AiTaskError) else ui_error("ai_provider", task.error)
+                    task.failure = error.response if isinstance(error, AiTaskError) else ui_error(
+                        "ai_provider", task.error, message_id=failure_id(error, "system.provider"),
+                    )
                     task.updated_at = time.time()
             return
         except Exception as error:  # noqa: BLE001 - 后台任务把一切失败转成 error 态
@@ -1039,7 +1041,9 @@ class AiTaskManager:
                 if task.status != TASK_STATUS_CANCELLED:
                     task.status = TASK_STATUS_ERROR
                     task.error = f"{type(error).__name__}: {error}"
-                    task.failure = ui_error("ai_task_failed", task.error)
+                    task.failure = ui_error(
+                        "ai_task_failed", task.error, message_id=failure_id(error, "system.unexpected"),
+                    )
                     task.updated_at = time.time()
             return
         if event.is_set():

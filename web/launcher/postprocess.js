@@ -1920,7 +1920,7 @@ export function initLauncherPostprocess(launcherRuntime) {
       return;
     }
     const result = await bridge(action, { path: target.path });
-    if (!result.ok) setResult(result.error || t("failed"), "error");
+    if (!result.ok) setResult(postprocessErrorText(result), "error");
   }
 
   function addChainResult(chain, result) {
@@ -1958,7 +1958,7 @@ export function initLauncherPostprocess(launcherRuntime) {
         event.preventDefault();
         event.stopPropagation();
         const result = await bridge("open_file", { path });
-        if (!result.ok) setResult(result.error || t("failed"), "error");
+        if (!result.ok) setResult(postprocessErrorText(result), "error");
       });
       files.append(button);
     });
@@ -1990,7 +1990,7 @@ export function initLauncherPostprocess(launcherRuntime) {
     button.disabled = true;
     try {
       const result = await bridge("open_compare_tool", { tool, paths, lang: document.documentElement.lang });
-      if (!result.ok) throw new Error(result.detail || t("failed"));
+      if (!result.ok) throw new Error(postprocessErrorText(result));
     } catch (error) {
       setResult(error.message || t("failed"), "error");
     } finally {
@@ -2111,7 +2111,7 @@ export function initLauncherPostprocess(launcherRuntime) {
           const result = comparisonPath
             ? await bridge("open_file", { path: comparisonPath })
             : await bridge("open_compare_tool", { tool: "transcript", paths, lang: document.documentElement.lang });
-          if (!result.ok) throw new Error(result.detail || result.error || t("failed"));
+          if (!result.ok) throw new Error(postprocessErrorText(result));
         } catch (error) {
           add(container, "div", error.message || t("failed"), "review").setAttribute("role", "alert");
         } finally {
@@ -3046,7 +3046,7 @@ export function initLauncherPostprocess(launcherRuntime) {
         ...ocrRegionPayload(),
       });
       if (result.ok) applySubtitleResult(result, { kind: "ocr" }, paths);
-      else setResult(result.error || result.detail || t("failed"), "error");
+      else setResult(postprocessErrorText(result), "error");
     } finally {
       setBusy(false);
     }
@@ -3378,7 +3378,7 @@ export function initLauncherPostprocess(launcherRuntime) {
     try {
       const result = await bridge("run_fixed_process", { ...paths, replacements, conversion });
       if (result.ok) applySubtitleResult(result, { kind: "fixed" }, paths);
-      else setResult(result.error || result.detail || t("failed"), "error");
+      else setResult(postprocessErrorText(result), "error");
     } finally {
       setBusy(false);
     }
@@ -3405,7 +3405,7 @@ export function initLauncherPostprocess(launcherRuntime) {
         $("toolboxUtilityMediaPath").value = result.mediaPath;
         syncPaths();
         setResult(`${t("toolbox_media_done")}\n${result.mediaPath}`, "success");
-      } else setResult(result.error || result.detail || t("failed"), "error");
+      } else setResult(postprocessErrorText(result), "error");
     } finally {
       setBusy(false);
     }

@@ -69,7 +69,7 @@ function initializeStartupPageSetting() {
       setStatus(t("saved"));
     } else {
       renderStartupPageSetting(state.config.startupPage);
-      setError("startupPage", errText(result.code || "config_save_failed", result.detail || ""));
+      setError("startupPage", errText(result.code || "config_save_failed", result.detail || "", result));
     }
   }));
 }

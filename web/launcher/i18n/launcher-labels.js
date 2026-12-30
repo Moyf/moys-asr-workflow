@@ -300,6 +300,12 @@ function errText(code, detail, context = {}) {
     const guidance = llmHttpErrorText(context?.httpStatus, context);
     if (guidance) return [guidance, builtInGuidance].filter(Boolean).join(" ");
   }
+  if (typeof context?.messageId === "string" && context.messageId.startsWith("system.")
+      && Object.hasOwn(STRINGS.en, context.messageId)) {
+    const status = Number.isInteger(context.httpStatus) ? "HTTP " + context.httpStatus : "";
+    const summary = [status, t(context.messageId)].filter(Boolean).join(" · ");
+    return [summary, modelGuidance, builtInGuidance].filter(Boolean).join(" ");
+  }
   if (state.lang !== "zh" && state.lang !== "en") {
     if (code === "match_too_low") {
       const percent = (value, fallback) => Number.isFinite(Number(value)) ? Math.round(Number(value)) + "%" : fallback;

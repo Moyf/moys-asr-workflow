@@ -259,7 +259,7 @@ function initializeLauncherProjects() {
     if (state.config?.standaloneEditorSupported === false) return;
     service.close();
     const result = await bridge("open_blank_html");
-    if (!result.ok) $("recentProjectStatus").textContent = errText(result.code, result.detail || result.error);
+    if (!result.ok) $("recentProjectStatus").textContent = errText(result.code, result.detail || result.error, result);
   });
   $("jsonPath").addEventListener("input", () => { manualPath = true; renderServer(); });
   $("jsonPath").addEventListener("change", renderServer);

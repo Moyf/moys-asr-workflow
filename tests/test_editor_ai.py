@@ -233,7 +233,7 @@ class EditorAiTaskManagerTests(_EditorAiTaskTestBase):
 
     def test_llm_error_becomes_error_state_with_message(self) -> None:
         def runner(env_path, payload, report, cancel):  # noqa: ANN001, ANN202
-            raise LlmClientError("LLM provider returned HTTP 401.")
+            raise LlmClientError("LLM provider returned HTTP 401.", status_code=401)
 
         manager = editor_ai.AiTaskManager(self.env_path, runners={"test-connection": runner})
         snapshot = manager.submit("test-connection", {})
@@ -241,6 +241,7 @@ class EditorAiTaskManagerTests(_EditorAiTaskTestBase):
         final = manager.snapshot(snapshot["id"])
         self.assertEqual(final["status"], "error")
         self.assertIn("401", final["error"])
+        self.assertEqual(final["messageId"], "system.auth")
         self.assertEqual(final["result"], None)
 
     def test_cancel_marks_cancelled_task_and_runner_sees_event(self) -> None:

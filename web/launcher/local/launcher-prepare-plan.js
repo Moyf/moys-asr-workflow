@@ -77,7 +77,7 @@ function drawPreparePlan(result) {
   const button = $("localPlanRun");
   button.disabled = Boolean(planJob?.cancelled || (!planJob && (!displayedPlanRoot || !result.ok || result.blocked || result.busy)));
   button.textContent = t(planJob ? (planJob.cancelled ? "plan_stop" : "plan_cancel") : (result.ready ? "plan_verify" : "plan_run"));
-  $("localPlanStatus").textContent = result.blocked || (!result.ok ? (result.detail || result.error || t("plan_unavailable")) :
+  $("localPlanStatus").textContent = result.blocked || (!result.ok ? (result.messageId ? errText(result.code, result.detail || result.error, result) : result.detail || result.error || t("plan_unavailable")) :
     (result.ready ? t("plan_ready") : result.busy && !planJob ? t("plan_busy") : (result.recovery?.mode ? t("plan_recovery_" + result.recovery.mode) : "")));
 }
 function queuePreparePlanRefresh() {

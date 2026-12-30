@@ -15,7 +15,8 @@ const presetManager = { items: [], selectedName: "", previousFocus: null, previe
 function presetMessage(key, values = {}) {
   return Object.entries(values).reduce((message, [name, value]) => message.replaceAll(`{${name}}`, String(value)), t(key));
 }
-function localizedPresetError(detail) {
+function localizedPresetError(detail, result) {
+  if (result?.messageId?.startsWith("system.")) return errText(result.code, detail, result);
   const message = String(detail || "");
   if (state.lang !== "zh") return message;
   if (/unsupported preset format/iu.test(message)) return "预设格式不受支持。";
@@ -217,7 +218,7 @@ async function loadAsrPresetPreview(name) {
   const result = await bridge("recognition_presets", { action: "preview", name });
   if (request !== presetManager.previewRequest || presetManager.selectedName !== name) return;
   if (!result.ok) {
-    setPresetManagerStatus(`${t("preset_failed")}: ${localizedPresetError(result.detail)}`);
+    setPresetManagerStatus(`${t("preset_failed")}: ${localizedPresetError(result.detail, result)}`);
     return;
   }
   presetManager.previewOptions = result.options;
@@ -277,13 +278,13 @@ function renderAsrPresetList() {
       unavailable.className = "asr-preset-item unavailable";
       unavailable.setAttribute("role", "option");
       unavailable.setAttribute("aria-disabled", "true");
-      unavailable.title = localizedPresetError(item.detail) || t("preset_invalid");
+      unavailable.title = localizedPresetError(item.detail, item) || t("preset_invalid");
       const title = document.createElement("span");
       title.className = "asr-preset-item-name";
       title.textContent = item.name;
       const reason = document.createElement("span");
       reason.className = "asr-preset-item-description";
-      reason.textContent = `${t("preset_invalid")}：${localizedPresetError(item.detail) || ""}`;
+      reason.textContent = `${t("preset_invalid")}：${localizedPresetError(item.detail, item) || ""}`;
       unavailable.append(title, reason);
       list.append(unavailable);
       return;
@@ -321,7 +322,7 @@ async function refreshAsrPresetLibrary({ keepSelection = true } = {}) {
   const previousName = keepSelection ? presetManager.selectedName : "";
   const result = await bridge("asr_preset_library");
   if (!result.ok) {
-    setPresetManagerStatus(`${t("preset_failed")}: ${localizedPresetError(result.detail || result.error)}`);
+    setPresetManagerStatus(`${t("preset_failed")}: ${localizedPresetError(result.detail || result.error, result)}`);
     return false;
   }
   presetManager.items = Array.isArray(result.items) ? result.items : [];
@@ -343,7 +344,7 @@ function renderAsrPresetRootCurrent() {
 async function bootstrapAsrPresetLibrary() {
   if (state.config.asrPresetRootConfigured) return;
   const preview = await bridge("asr_preset_migration_preview", { path: "" });
-  if (!preview.ok) { setPresetManagerStatus(`${t("preset_migration_failed")}: ${localizedPresetError(preview.detail)}`); return; }
+  if (!preview.ok) { setPresetManagerStatus(`${t("preset_migration_failed")}: ${localizedPresetError(preview.detail, preview)}`); return; }
   let migrate = false;
   if (preview.conflicts?.length) {
     const proceed = await confirmAction(presetMessage("preset_root_switch_no_migrate", { names: preview.conflicts.join(", ") }));
@@ -355,7 +356,7 @@ async function bootstrapAsrPresetLibrary() {
     migrate = await confirmAction(message);
   }
   const result = await bridge("set_asr_preset_root", { path: "", migrate });
-  if (!result.ok) { setPresetManagerStatus(`${t("preset_root_failed")}: ${localizedPresetError(result.detail)}`); return; }
+  if (!result.ok) { setPresetManagerStatus(`${t("preset_root_failed")}: ${localizedPresetError(result.detail, result)}`); return; }
   state.config.asrPresetRoot = result.root;
   state.config.asrPresetRootConfigured = true;
   renderAsrPresetRootCurrent();
@@ -414,7 +415,7 @@ $("asrSaveForm").addEventListener("submit", async event => {
       action: "create", name: name.value.trim(), description: $("asrNewDescription").value, options, binding,
     });
     if (!result.ok) {
-      name.setCustomValidity(localizedPresetError(result.detail) || t("preset_failed"));
+      name.setCustomValidity(localizedPresetError(result.detail, result) || t("preset_failed"));
       name.reportValidity();
       return;
     }
@@ -436,7 +437,7 @@ async function loadAsrPresetByName(name, manager = false) {
   const request = ++presetLoadId;
   const result = await bridge("recognition_presets", { action: "load", name });
   if (request !== presetLoadId || (manager && selectedAsrPreset()?.name !== name)) return;
-  if (!result.ok) { message(t("preset_failed") + " · " + localizedPresetError(result.detail)); return; }
+  if (!result.ok) { message(t("preset_failed") + " · " + localizedPresetError(result.detail, result)); return; }
   try {
     activatePresetModel(result.binding);
     applyAsrPreset(result.options);
@@ -465,7 +466,7 @@ async function changePresetBinding(binding) {
   const item = selectedAsrPreset();
   if (!item) return;
   const result = await bridge("recognition_presets", { action: "bind", name: item.name, binding });
-  if (!result.ok) { setPresetManagerStatus(localizedPresetError(result.detail)); return; }
+  if (!result.ok) { setPresetManagerStatus(localizedPresetError(result.detail, result)); return; }
   if (currentAsrPreset.name === item.name) currentAsrPreset.binding = binding;
   item.binding = binding;
   renderCurrentAsrPreset();
@@ -493,7 +494,7 @@ function setupAsrPresetMenu() {
     list.replaceChildren();
     const result = await bridge("asr_preset_library");
     if (revision !== generation) return;
-    if (!result.ok) showAsrPresetStatus(localizedPresetError(result.detail) || t("preset_failed"));
+    if (!result.ok) showAsrPresetStatus(localizedPresetError(result.detail, result) || t("preset_failed"));
     const names = (result.items || []).filter(item => item.valid).map(item => item.name);
     for (const name of [...names, ""]) {
       const entry = document.createElement("button");
@@ -535,7 +536,7 @@ async function saveSelectedPresetInfoOnBlur() {
   try {
     const result = await bridge("recognition_presets", { action: "save_info", name: item.name, newName, description });
     if (!result.ok) {
-      setPresetManagerStatus(`${t("preset_failed")}: ${localizedPresetError(result.detail)}`);
+      setPresetManagerStatus(`${t("preset_failed")}: ${localizedPresetError(result.detail, result)}`);
       await refreshAsrPresetLibrary();
       return;
     }
@@ -553,7 +554,7 @@ async function updateSelectedAsrPreset() {
   const options = collectAsrPreset();
   const binding = item.binding ? currentModelBinding() : null;
   const result = await bridge("recognition_presets", { action: "update", name: item.name, options, binding });
-  if (!result.ok) { setPresetManagerStatus(`${t("preset_failed")}: ${localizedPresetError(result.detail)}`); return; }
+  if (!result.ok) { setPresetManagerStatus(`${t("preset_failed")}: ${localizedPresetError(result.detail, result)}`); return; }
   await refreshAsrPresetLibrary();
   setSharedPromptContext(options.promptContext);
   setCurrentAsrPreset(item.name, options, binding);
@@ -567,7 +568,7 @@ async function updateCurrentAsrPresetFromForm() {
   const result = await bridge("recognition_presets", { action: "update", name, options, binding });
   if (!result.ok) {
     if (/preset not found/iu.test(String(result.detail || ""))) clearCurrentAsrPreset();
-    showAsrPresetStatus(`${t("preset_failed")}: ${localizedPresetError(result.detail)}`);
+    showAsrPresetStatus(`${t("preset_failed")}: ${localizedPresetError(result.detail, result)}`);
     return;
   }
   setSharedPromptContext(options.promptContext);
@@ -578,7 +579,7 @@ async function copySelectedAsrPreset() {
   const item = selectedAsrPreset();
   if (!item) { setPresetManagerStatus(t("preset_select_required")); return; }
   const result = await bridge("recognition_presets", { action: "copy", name: item.name, suffix: t("preset_copy_suffix") });
-  if (!result.ok) { setPresetManagerStatus(`${t("preset_failed")}: ${localizedPresetError(result.detail)}`); return; }
+  if (!result.ok) { setPresetManagerStatus(`${t("preset_failed")}: ${localizedPresetError(result.detail, result)}`); return; }
   await refreshAsrPresetLibrary({ keepSelection: false });
   selectAsrPreset(result.name);
   $("asrPresetName").focus();
@@ -590,7 +591,7 @@ async function deleteSelectedAsrPreset() {
   if (!item) { setPresetManagerStatus(t("preset_select_required")); return; }
   if (!await confirmAction(presetMessage("preset_confirm_delete", { name: item.name }))) return;
   const result = await bridge("recognition_presets", { action: "delete", name: item.name });
-  if (!result.ok) { setPresetManagerStatus(`${t("preset_failed")}: ${localizedPresetError(result.detail)}`); return; }
+  if (!result.ok) { setPresetManagerStatus(`${t("preset_failed")}: ${localizedPresetError(result.detail, result)}`); return; }
   if (currentAsrPreset.name === item.name) clearCurrentAsrPreset();
   await refreshAsrPresetLibrary({ keepSelection: false });
   $("asrPresetName").focus();
@@ -601,7 +602,7 @@ async function changeAsrPresetRoot(path) {
   $("asrPresetRootStatus").textContent = "";
   const preview = await bridge("asr_preset_migration_preview", { path });
   if (!preview.ok) {
-    const message = `${t("preset_root_choose")} ${localizedPresetError(preview.detail)}`;
+    const message = `${t("preset_root_choose")} ${localizedPresetError(preview.detail, preview)}`;
     $("asrPresetRootError").textContent = message;
     return;
   }
@@ -617,7 +618,7 @@ async function changeAsrPresetRoot(path) {
   }
   const result = await bridge("set_asr_preset_root", { path, migrate });
   if (!result.ok) {
-    $("asrPresetRootError").textContent = `${t("preset_root_failed")}: ${localizedPresetError(result.detail)}`;
+    $("asrPresetRootError").textContent = `${t("preset_root_failed")}: ${localizedPresetError(result.detail, result)}`;
     return;
   }
   state.config.asrPresetRoot = result.root;
@@ -643,7 +644,7 @@ $("asrPresetClose").addEventListener("click", closeAsrPresetManager);
 $("asrPresetBackdrop").addEventListener("click", closeAsrPresetManager);
 $("asrPresetRootInModal").addEventListener("click", async () => {
   const result = await bridge("open_asr_preset_folder");
-  if (!result.ok) setPresetManagerStatus(`${t("preset_folder_open_failed")}: ${localizedPresetError(result.error || result.detail)}`);
+  if (!result.ok) setPresetManagerStatus(`${t("preset_folder_open_failed")}: ${localizedPresetError(result.error || result.detail, result)}`);
 });
 $("asrPresetSettingsLink").addEventListener("click", () => {
   closeAsrPresetManager();
@@ -698,5 +699,5 @@ $("asrPresetRoot").addEventListener("change", () => { void changeAsrPresetRoot($
 $("resetAsrPresetRoot").addEventListener("click", () => { void changeAsrPresetRoot(""); });
 $("asrPresetRootCurrent").addEventListener("click", async () => {
   const result = await bridge("open_asr_preset_folder");
-  if (!result.ok) $("asrPresetRootStatus").textContent = `${t("preset_folder_open_failed")}: ${localizedPresetError(result.error || result.detail)}`;
+  if (!result.ok) $("asrPresetRootStatus").textContent = `${t("preset_folder_open_failed")}: ${localizedPresetError(result.error || result.detail, result)}`;
 });

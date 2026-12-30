@@ -20,6 +20,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Callable, Iterator
 
+from maw.ui_errors import failure_id
 from maw.gui_platform import (popen_process_tree, process_group_kwargs,
                               release_process_tree, terminate_process_tree)
 from maw.local_log import LocalLogSink
@@ -81,6 +82,7 @@ class MediaJob:
         self.stage = "preparing"
         self.progress = None
         self.error = None
+        self.error_id = ""
         self.error_details = None
         self.cancelled = threading.Event()
         self.process = None
@@ -163,6 +165,7 @@ class MediaJob:
             return {"ok": True, "jobId": self.id, "state": self.state,
                     "stage": self.stage, "progress": self.progress,
                     "bindingGeneration": self.binding[0], "sourceMediaId": self.binding[1],
+                    **({"messageId": self.error_id, "args": []} if self.error_id else {}),
                     "error": self.error, "errorDetails": self.error_details,
                     "cleanupError": self.cleanup_error, "cleanupErrorDetails": self.cleanup_error_details,
                     "cleanupComplete": self.disposed,
@@ -375,6 +378,7 @@ class MediaJobManager:
                     with self.lock:
                         job.state = "cancelled" if job.cancelled.is_set() else "failed"
                         job.error = None if job.cancelled.is_set() else str(error)[-4000:]
+                        job.error_id = failure_id(error, "system.media") if job.error else ""
                         job.error_details = None if job.cancelled.is_set() else getattr(error, "details", None)
                         if job.burn_diagnostic is not None and job.error:
                             kind = getattr(error, "kind", None) or burn_error_kind(error) or burn_error_kind(error.__cause__)
