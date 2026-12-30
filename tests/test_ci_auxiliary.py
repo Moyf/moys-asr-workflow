@@ -25,14 +25,15 @@ class AuxiliaryPlanTests(CompactContainerAssertions, TestCase):
         self.assertEqual(aux_film['e2e_specs'], ['tests/e2e/filmstrip-real.spec.mjs'])
         self.assertTrue(aux_film['preparation']['real_media'])
 
-    def test_fcp7_image_tests_request_real_media(self):
+    def test_media_consumers_request_real_tools(self):
         root = Path(__file__).resolve().parents[1]
         head = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=root, text=True).strip()
-        path = 'tests/test_fcp7_png.py'
-        plan = ci_impact.plan([path], base=head, head=head, trusted=True)
-        auxiliary = ci_auxiliary.auxiliary_plan(plan)
-        self.assertIn(path, auxiliary['python_tests'])
-        self.assertTrue(auxiliary['preparation']['real_media'])
+        for path in ('tests/test_fcp7_png.py', 'tests/test_asr_speaker_palette.py'):
+            with self.subTest(path=path):
+                plan = ci_impact.plan([path], base=head, head=head, trusted=True)
+                auxiliary = ci_auxiliary.auxiliary_plan(plan)
+                self.assertIn(path, auxiliary['python_tests'])
+                self.assertTrue(auxiliary['preparation']['real_media'])
 
     def test_browser_shards_follow_selected_file_count(self):
         specs = [f'tests/e2e/case-{index}.spec.mjs' for index in range(400)]

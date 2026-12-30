@@ -113,6 +113,7 @@ class AsrSpeakerPaletteTests(unittest.TestCase):
                 self.assertTrue(all("speaker" not in item for cue in get_main_track(project)["segments"] for item in cue["items"]))
 
     def test_real_soniox_cli_output_routes_mocked_provider_result_to_identity_palette(self):
+        """Probe the WAV with ffprobe and exercise the real CLI with a simulated Soniox response."""
         from maw.asr.soniox import main
 
         with tempfile.TemporaryDirectory() as directory:
@@ -128,6 +129,7 @@ class AsrSpeakerPaletteTests(unittest.TestCase):
                  redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
                 main()
             self.assertEqual(provider.call_count, 1)
+            self.assertIs(provider.call_args.kwargs["enable_speaker"], True)
             project = json.loads((root / "result.mosp").read_text(encoding="utf-8"))
             self.assertEqual(project["palette_size"], 9)
             self.assertEqual(project["annotation_mode"], "speaker")

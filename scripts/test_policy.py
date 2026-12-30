@@ -28,6 +28,7 @@ WINDOWS_RUNTIME_SKIP_REASONS = {
 WINDOWS_PROTOCOL_SKIP_REASONS = {
     **dict.fromkeys((
         "test_protocol_uri.EditorProtocolInboxTests.test_cold_start_keeps_project_in_inbox_until_consumed",
+        "test_protocol_uri.EditorProtocolInboxTests.test_shell_file_opens_directly_then_reuses_only_the_desktop_inbox",
         "test_protocol_uri.EditorProtocolInboxTests.test_cold_start_does_not_publish_a_lease_before_browser_opens",
         "test_protocol_uri.EditorProtocolInboxTests.test_warm_start_reuses_inbox_and_preserves_pending_request",
         "test_protocol_uri.EditorProtocolInboxTests.test_editor_exit_waits_until_dispatch_releases_the_lock",
@@ -58,6 +59,7 @@ MEDIA_METHODS = {
     "test_mono_stays_identical_and_third_channel_is_included", "test_mopeaks_generation_does_not_need_native_quapeaks",
     "test_embed_waveform_adds_valid_payload_without_writing_cache",
     "test_real_audio_pipeline_writes_loadable_artifacts_without_asr",
+    "test_real_soniox_cli_output_routes_mocked_provider_result_to_identity_palette",
     "test_low_volume_and_nfd_input_align_without_silence_gate",
     "test_real_preflight_never_loads_model_or_writes_artifacts",
     "test_ass_frame_render_uses_real_libass_when_available",

@@ -90,14 +90,20 @@ class AutomatedScopeTests(unittest.TestCase):
             self.assertFalse(test_policy.allowed_platform_skip(identity, "Windows console handling"))
 
     def test_protocol_skip_only_applies_to_known_native_windows_cases(self):
-        identity = "tests.test_protocol_uri.EditorProtocolInboxTests.test_normal_editor_registration_waits_past_the_dispatch_deadline"
         reason = "Windows file locks"
+        for name in ("test_normal_editor_registration_waits_past_the_dispatch_deadline",
+                     "test_shell_file_opens_directly_then_reuses_only_the_desktop_inbox"):
+            identity = "tests.test_protocol_uri.EditorProtocolInboxTests." + name
+            with self.subTest(name=name), mock.patch.object(os, "name", "posix"):
+                self.assertTrue(test_policy.allowed_platform_skip(identity, reason))
+                self.assertFalse(test_policy.allowed_platform_skip(identity, "Missing dependency"))
+                self.assertFalse(test_policy.allowed_platform_skip(identity + "_other", reason))
+            with mock.patch.object(os, "name", "nt"):
+                self.assertFalse(test_policy.allowed_platform_skip(identity, reason))
         with mock.patch.object(os, "name", "posix"):
-            self.assertTrue(test_policy.allowed_platform_skip(identity, reason))
-            self.assertFalse(test_policy.allowed_platform_skip(identity, "Missing dependency"))
-            self.assertFalse(test_policy.allowed_platform_skip(identity + "_other", reason))
             self.assertFalse(test_policy.allowed_platform_skip(
                 "tests.test_protocol_uri.ProtocolUriTests.test_unc_and_integer_millisecond_links", reason))
+
     def test_recovery_dacl_skip_is_exact_and_host_specific(self):
         identity = (
             "tests.test_editor_recovery_drafts.RecoveryDraftTests."
