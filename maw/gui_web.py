@@ -611,6 +611,7 @@ class LauncherApi:
         )
         self.media_tool_process: subprocess.Popen[str] | None = None
         self.media_tool_cancel_event: Event | None = None
+        self.media_tool_operation_id = ""
         self.result: TranscriptionResult | None = None
         self.postprocess_retry_context: dict[str, object] | None = None
         self.postprocess_workspace_directory: Path | None = None
@@ -1787,10 +1788,10 @@ class LauncherApi:
         tools = _postprocess_ffmpeg_tools(self.paths.env_path)
         if tools.ffmpeg is None:
             return _error_result("toolboxBurnSubtitlePath", "ffmpeg_missing", "FFmpeg was not found.")
-        cancel_event = self._begin_media_tool()
+        operation_id = str(payload.get("operationId") or "")
+        cancel_event = self._begin_media_tool(operation_id)
         if cancel_event is None:
             return _error_result("toolboxBurnSubtitlePath", "media_tool_busy", "Another media operation is already running.")
-        operation_id = str(payload.get("operationId") or "")
         try:
             style_library = load_ass_style_library()
             assignments = style_library.get("assignments")
@@ -1812,8 +1813,8 @@ class LauncherApi:
                 ffmpeg_path=tools.ffmpeg,
                 ffprobe_path=tools.ffprobe,
                 cancel_event=cancel_event,
-                on_process=self._set_media_tool_process,
-                on_progress=lambda details: self._emit_media_tool_log(details, operation_id=operation_id),
+                on_process=lambda process: self._set_media_tool_process(process, cancel_event=cancel_event),
+                on_progress=lambda details: self._emit_media_tool_log(details, operation_id=operation_id, cancel_event=cancel_event),
                 on_stage=lambda stage, encoder: self._emit_media_tool_stage(cancel_event, operation_id, stage, encoder),
             )
         except MediaToolCancelled as error:
@@ -1881,10 +1882,10 @@ class LauncherApi:
             audio_index = int(str(payload.get("audioIndex") if payload.get("audioIndex") is not None else "0"))
         except (TypeError, ValueError):
             return _error_result("toolboxAudioTrack", "audio_track_invalid", "The selected audio track is invalid.")
-        cancel_event = self._begin_media_tool()
+        operation_id = str(payload.get("operationId") or "")
+        cancel_event = self._begin_media_tool(operation_id)
         if cancel_event is None:
             return _error_result("toolboxAudioTrack", "media_tool_busy", "Another media operation is already running.")
-        operation_id = str(payload.get("operationId") or "")
         try:
             result = process_extract_audio(
                 ExtractAudioRequest(
@@ -1894,8 +1895,8 @@ class LauncherApi:
                 ffmpeg_path=tools.ffmpeg,
                 ffprobe_path=tools.ffprobe,
                 cancel_event=cancel_event,
-                on_process=self._set_media_tool_process,
-                on_progress=lambda details: self._emit_media_tool_log(details, operation_id=operation_id),
+                on_process=lambda process: self._set_media_tool_process(process, cancel_event=cancel_event),
+                on_progress=lambda details: self._emit_media_tool_log(details, operation_id=operation_id, cancel_event=cancel_event),
                 on_stage=lambda stage, encoder: self._emit_media_tool_stage(cancel_event, operation_id, stage, encoder),
             )
         except MediaToolCancelled as error:
@@ -1911,12 +1912,16 @@ class LauncherApi:
             "audioTrack": _audio_track_payload(result.audio_track),
         }
 
-    def cancel_media_tool(self, _payload: Mapping[str, object] | None = None) -> dict[str, object]:
+    def cancel_media_tool(self, payload: Mapping[str, object] | None = None) -> dict[str, object]:
+        # A legacy caller without an ID may stop only a legacy, untagged task.
+        return self._cancel_active_media_tool(str((payload or {}).get("operationId") or ""))
+
+    def _cancel_active_media_tool(self, operation_id: str | None) -> dict[str, object]:
         with self._media_tool_lock:
             cancel_event = self.media_tool_cancel_event
+            if cancel_event is None or (operation_id is not None and operation_id != self.media_tool_operation_id):
+                return {"ok": True, "cancelling": False}
             process = self.media_tool_process
-        active = cancel_event is not None
-        if cancel_event is not None:
             cancel_event.set()
         if process is not None and process.poll() is None:
             # Do not make the pywebview API call wait for taskkill/process.wait.
@@ -1928,25 +1933,29 @@ class LauncherApi:
                 name="maw-media-tool-cancel",
                 daemon=True,
             ).start()
-        return {"ok": True, "cancelling": active}
+        return {"ok": True, "cancelling": True}
 
-    def _begin_media_tool(self) -> Event | None:
+    def _begin_media_tool(self, operation_id: str = "") -> Event | None:
         with self._media_tool_lock:
             if self.media_tool_cancel_event is not None:
                 return None
             cancel_event = Event()
             self.media_tool_cancel_event = cancel_event
+            self.media_tool_operation_id = operation_id
             self.media_tool_process = None
             self._last_media_tool_log_at = 0.0
             return cancel_event
 
-    def _set_media_tool_process(self, process: subprocess.Popen[str]) -> None:
+    def _set_media_tool_process(self, process: subprocess.Popen[str], *, cancel_event: Event | None = None) -> None:
         cancel_requested = False
         with self._media_tool_lock:
-            cancel_event = self.media_tool_cancel_event
-            if cancel_event is not None:
-                self.media_tool_process = process
+            active = self.media_tool_cancel_event
+            if cancel_event is not None and active is not cancel_event:
+                # Never attach a late callback to the succeeding operation.
                 cancel_requested = cancel_event.is_set()
+            elif active is not None:
+                self.media_tool_process = process
+                cancel_requested = active.is_set()
         if cancel_requested:
             # Cancellation can arrive between Popen() and this callback. In
             # that window cancel_media_tool has no process to terminate.
@@ -1966,19 +1975,26 @@ class LauncherApi:
         with self._media_tool_lock:
             if self.media_tool_cancel_event is cancel_event:
                 self.media_tool_cancel_event = None
+                self.media_tool_operation_id = ""
                 self.media_tool_process = None
 
     def _emit_media_tool_stage(self, cancel_event: Event, operation_id: str, stage: str, encoder: str) -> None:
-        if cancel_event.is_set():
-            return
+        with self._media_tool_lock:
+            if self.media_tool_cancel_event is not cancel_event or cancel_event.is_set():
+                return
         self.pump.start()
         self._emit({"type": "media_tool_stage", "operationId": operation_id, "stage": stage, "encoder": encoder})
 
-    def _emit_media_tool_log(self, details: Mapping[str, object], *, operation_id: str = "") -> None:
-        now = time.monotonic()
-        if now - self._last_media_tool_log_at < 0.8 and str(details.get("progress") or "") != "end":
-            return
-        self._last_media_tool_log_at = now
+    def _emit_media_tool_log(self, details: Mapping[str, object], *, operation_id: str = "", cancel_event: Event | None = None) -> None:
+        with self._media_tool_lock:
+            # Standalone tool callbacks are scoped; untagged postprocess-pipeline
+            # messages still use this formatter without a standalone event.
+            if cancel_event is not None and (self.media_tool_cancel_event is not cancel_event or cancel_event.is_set()):
+                return
+            now = time.monotonic()
+            if now - self._last_media_tool_log_at < 0.8 and str(details.get("progress") or "") != "end":
+                return
+            self._last_media_tool_log_at = now
         message = _format_media_tool_progress(details)
         if message:
             self._emit({"type": "media_tool_log", "message": message, **({"operationId": operation_id} if operation_id else {})})
@@ -3721,7 +3737,7 @@ class LauncherApi:
         self.cancel_recording_review()
         self.cancel_transcription()
         self.cancel_batch_transcription()
-        self.cancel_media_tool()
+        self._cancel_active_media_tool(None)
         if self.local_prepare_cancel_event:
             self.local_prepare_cancel_event.set()
         if self.alignment_prepare_cancel_event:

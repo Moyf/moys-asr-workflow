@@ -2062,6 +2062,7 @@ Object.assign(STRINGS.en, { toolbox_open_match_review: "Open full comparison", t
 
 Object.assign(STRINGS.zh, {
   toolbox_stage_waiting: "正在等待媒体处理服务响应……",
+  toolbox_media_cancel_unconfirmed: "未确认停止当前媒体处理。请等待结果，或再次尝试停止。",
   toolbox_stage_encoder_probe: "正在检查可用视频编码器……",
   toolbox_stage_media_probe: "正在探测媒体信息……",
   toolbox_stage_subtitle_prep: "正在准备字幕及字体……",
@@ -2071,6 +2072,7 @@ Object.assign(STRINGS.zh, {
 });
 Object.assign(STRINGS.en, {
   toolbox_stage_waiting: "Waiting for the media processing service…",
+  toolbox_media_cancel_unconfirmed: "Stopping was not confirmed. Wait for the result or try stopping again.",
   toolbox_stage_encoder_probe: "Checking available video encoders…",
   toolbox_stage_media_probe: "Inspecting media…",
   toolbox_stage_subtitle_prep: "Preparing subtitles and fonts…",

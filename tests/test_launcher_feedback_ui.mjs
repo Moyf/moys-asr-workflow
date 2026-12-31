@@ -480,7 +480,7 @@ test("shared comparison option restores from every AI step and survives saving",
   assert.equal(ui.element("postprocessGenerateComparison").checked, false);
 });
 
-function greenScreenBurnHarness({ includeAudio = false, mediaPath = "" } = {}) {
+function greenScreenBurnHarness({ includeAudio = false, mediaPath = "", deferred = false } = {}) {
   const elements = new Map(Object.entries({
     toolboxGreenScreen: { checked: true },
     toolboxGreenScreenIncludeAudio: { checked: includeAudio },
@@ -488,16 +488,25 @@ function greenScreenBurnHarness({ includeAudio = false, mediaPath = "" } = {}) {
     toolboxBurnSubtitlePath: { value: "D:/Demo/captions.ass" },
     toolboxGreenScreenSize: { value: "1080p" },
     toolboxBurnVideoEncoder: { value: "cpu" },
+    toolboxAudioTrack: { value: "0" },
+    toolboxMediaLog: { classList: { add() {}, remove() {} } },
+    toolboxMediaLogText: { textContent: "", scrollHeight: 0 },
   }));
-  const runs = [], errors = new Map();
+  const runs = [], errors = new Map(), results = [], pending = [];
+  let operationSequence = 0;
   const context = vm.createContext({
+    window: { crypto: { randomUUID: () => `media-operation-${++operationSequence}` } },
     $: id => elements.get(id), busy: false, mediaToolRunning: false, mediaToolCancelling: false,
-    utilityMediaManual: false,
-    t: key => key, setResult() {}, setFieldError: (id, message) => errors.set(id, message),
+    mediaToolOperationId: "", displayedMediaToolOperationId: "", mediaToolLogLines: [],
+    audioTracks: [{ audioIndex: 0 }], utilityMediaManual: false,
+    t: key => key, setResult: (text, kind) => results.push({ text, kind }), setFieldError: (id, message) => errors.set(id, message),
+    postprocessErrorText: result => result?.error || "failed", mediaToolErrorMessage: result => result.code,
     validateBurnEncoding: () => true, burnEncodingPayload: () => ({}),
-    beginMediaToolLog() {}, setBusy() {}, syncPaths() {}, refreshAudioTracks() {}, renderMediaToolAction() {},
+    setBusy(value, message) { context.busy = value; if (message) context.setResult(message); },
+    syncPaths() {}, refreshAudioTracks() {}, renderMediaToolAction() {},
     bridge: async (method, payload) => {
       runs.push({ method, payload });
+      if (deferred) return new Promise(resolve => pending.push(resolve));
       return { ok: true, mediaPath: "D:/Demo/green-screen.mp4" };
     },
   });
@@ -506,8 +515,13 @@ function greenScreenBurnHarness({ includeAudio = false, mediaPath = "" } = {}) {
     assert.ok(match, `missing ${name}`);
     return match[0];
   });
-  vm.runInContext([...constants, launcherFunction("extension"), launcherFunction("runBurnSubtitle")].join("\n"), context);
-  return { runs, errors, run: () => context.runBurnSubtitle() };
+  const functions = ["extension", "newPostprocessOperationId", "runBurnSubtitle", "runExtractAudio", "stopMediaTool",
+    "resetMediaToolLog", "beginMediaToolLog", "renderMediaToolLog", "renderMediaToolStage"];
+  vm.runInContext([...constants, ...functions.map(launcherFunction)].join("\n"), context);
+  return { runs, errors, results, context, run: () => context.runBurnSubtitle(), extract: () => context.runExtractAudio(),
+    stop: () => context.stopMediaTool(), reply: (index, result) => pending[index](result),
+    log: () => elements.get("toolboxMediaLogText").textContent, path: () => elements.get("toolboxUtilityMediaPath").value,
+    displayedOperationId: () => context.displayedMediaToolOperationId };
 }
 
 test("silent green-screen generation does not require or disable for missing media", async () => {
@@ -523,6 +537,73 @@ test("silent green-screen generation does not require or disable for missing med
     assert.equal(ui.runs[0].payload.greenScreen, true);
     assert.equal(ui.runs[0].payload.greenScreenIncludeAudio, false);
     assert.equal(ui.errors.get("toolboxUtilityMediaPath"), "");
+  }
+});
+
+test("media tool stop and delayed replies cannot cancel or overwrite the next operation", async () => {
+  const ui = greenScreenBurnHarness({ mediaPath: "D:/Demo/voice.mp3", deferred: true });
+  const first = ui.run();
+  const a = ui.runs[0].payload.operationId;
+  const stopA = ui.stop();
+  assert.equal(ui.runs[1].payload.operationId, a);
+  ui.context.renderMediaToolLog({ operationId: a, message: "after stop request" });
+  assert.doesNotMatch(ui.log(), /after stop request/);
+  // The terminal result arrives before the delayed stop acknowledgement.
+  ui.reply(0, { ok: false, code: "media_tool_cancelled" });
+  await first;
+  ui.context.renderMediaToolLog({ operationId: a, message: "late cancelled A" });
+  assert.doesNotMatch(ui.log(), /late cancelled A/);
+  const second = ui.extract();
+  const b = ui.runs[2].payload.operationId;
+  assert.notEqual(a, b);
+  const stopB = ui.stop();
+  assert.equal(ui.runs[3].payload.operationId, b);
+  const status = ui.results.at(-1);
+  ui.reply(1, { ok: false, error: "old A error" });
+  await stopA;
+  assert.equal(ui.context.mediaToolOperationId, b);
+  assert.equal(ui.context.mediaToolCancelling, true);
+  assert.equal(ui.results.at(-1), status);
+  // Backend did not register/has already finished the requested operation.
+  ui.reply(3, { ok: true, cancelling: false });
+  await stopB;
+  assert.equal(ui.context.mediaToolCancelling, false);
+  assert.equal(ui.results.at(-1).text, "toolbox_media_cancel_unconfirmed");
+  ui.context.renderMediaToolStage({ operationId: a, stage: "encoding", encoder: "cpu" });
+  assert.equal(ui.results.at(-1).text, "toolbox_media_cancel_unconfirmed");
+  ui.context.renderMediaToolStage({ operationId: b, stage: "extracting" });
+  assert.equal(ui.results.at(-1).text, "toolbox_status_extracting");
+  ui.reply(2, { ok: true, mediaPath: "D:/Demo/result-B.m4a" });
+  await second;
+  assert.equal(ui.path(), "D:/Demo/result-B.m4a");
+  ui.context.renderMediaToolLog({ operationId: a, message: "late A" });
+  ui.context.renderMediaToolLog({ operationId: b, message: "final B" });
+  ui.context.renderMediaToolLog({ message: "pipeline log" });
+  assert.doesNotMatch(ui.log(), /late A/);
+  assert.match(ui.log(), /final B/);
+  assert.match(ui.log(), /pipeline log/);
+});
+
+test("both media tool terminal callbacks ignore a superseded operation", async () => {
+  for (const oldMethod of ["run", "extract"]) {
+    const ui = greenScreenBurnHarness({ mediaPath: "D:/Demo/voice.mp3", deferred: true });
+    const first = ui[oldMethod]();
+    const a = ui.runs[0].payload.operationId;
+    // Simulate a UI reset before the older bridge promise settles.
+    ui.context.busy = false;
+    const second = ui[oldMethod === "run" ? "extract" : "run"]();
+    const b = ui.runs[1].payload.operationId;
+    assert.notEqual(a, b);
+    ui.reply(0, { ok: true, mediaPath: "D:/Demo/old-A.m4a" });
+    await first;
+    assert.equal(ui.context.mediaToolOperationId, b);
+    assert.equal(ui.context.mediaToolRunning, true);
+    assert.equal(ui.context.busy, true);
+    assert.equal(ui.path(), "D:/Demo/voice.mp3");
+    ui.reply(1, { ok: true, mediaPath: "D:/Demo/current-B.m4a" });
+    await second;
+    assert.equal(ui.path(), "D:/Demo/current-B.m4a");
+    assert.equal(ui.context.mediaToolRunning, false);
   }
 });
 
