@@ -1579,6 +1579,7 @@ def main():
             "media": str(input_path),
             "language": normalize_language_code(result.get("language")),
             "language_source": result.get("language_source", "unknown"),
+            "asr_limits": {"max_len": args.max_len, "max_words": args.max_words},
             "split_mode": result.get("split_mode") or split_mode_for_text(
                 str(result.get("text") or ""),
                 result.get("language"),

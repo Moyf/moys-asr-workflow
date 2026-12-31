@@ -38,6 +38,8 @@ vm.runInNewContext(source + '\nmockApi().get_config().then(value => console.log(
             with mock.patch.dict(os.environ, {"MAW_APP_DATA_ROOT": str(root / "app")}, clear=True):
                 real = LauncherApi(paths=paths, window_getter=lambda: None).get_config()
         self.assertEqual(set(real), set(browser))
+        self.assertIs(browser["webview2Drop"], False)
+        self.assertIs(real["webview2Drop"], False)
         for key, default in (("autoCheckUpdates", True), ("includeBetaUpdates", False)):
             with self.subTest(key=key):
                 self.assertIs(real[key], default)

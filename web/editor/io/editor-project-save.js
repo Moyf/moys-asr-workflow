@@ -14,7 +14,7 @@ export function initMaweProjectSave() {
   function projectSaveFingerprint() {
     return JSON.stringify([MaweBoot.DATA.media, MaweBoot.DATA.segments, MaweBoot.DATA.multi_subtitle, MaweBoot.DATA.overlay_track, MaweBoot.DATA.gap_remove,
       MaweBoot.DATA.markers, MaweBoot.DATA.timed_text_edit_view === 'single' ? 'single' : 'rows',
-      MaweBoot.DATA.preview, MaweBoot.DATA.processing_overrides, MaweBoot.DATA.media_metadata, MaweBoot.DATA.audio_processing, MaweHistory.gapRemoveDirty, MaweAppearance.previewGeometryDirty, MaweServerSave.projectImportDirty]);
+      MaweBoot.DATA.browser_media_reference, MaweBoot.DATA.preview, MaweBoot.DATA.processing_overrides, MaweBoot.DATA.media_metadata, MaweBoot.DATA.audio_processing, MaweHistory.gapRemoveDirty, MaweAppearance.previewGeometryDirty, MaweServerSave.projectImportDirty]);
   }
 
 function inlineEditHasUncommittedText() {
@@ -156,19 +156,21 @@ if (MaweServerSave.projectSaveInFlight || MaweServerSave.projectCheckpointInFlig
 if (!prepareWaveformDragForSave(silent, backupOnly)) return false;
 flushInlineEditsForSave();
 const projectJson = MaweJsonRepair.buildJson();
-const fingerprint = projectSaveFingerprint();
+let fingerprint = projectSaveFingerprint();
 const contentFingerprint = MaweState.segmentsFingerprint();
 MaweServerSave.projectSaveInFlight = true;
 try {
 const saveUrl = MaweBoot.SERVER_CONFIG.saveUrl;
-      const sourceId = MaweBoot.SERVER_CONFIG.sourceMediaId;
+      const sentBinding = { bindingGeneration: MaweBoot.SERVER_CONFIG.bindingGeneration, sourceMediaId: MaweBoot.SERVER_CONFIG.sourceMediaId };
+      // A server-converted M4A plays from a blob too, but has a native path.
+      const mediaUrl = global.MaweProjectMediaInputs?.currentMediaBlobUrl;
+      const browserLocalMedia = Boolean(mediaUrl && mediaUrl !== MaweBoot.SERVER_CONFIG.importedMediaUrl);
       const response = await MaweHost.server.fetch(saveUrl, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           project: JSON.parse(projectJson), filename: null,
-          bindingGeneration: MaweBoot.SERVER_CONFIG.bindingGeneration,
-          sourceMediaId: MaweBoot.SERVER_CONFIG.sourceMediaId,
+          ...sentBinding, ...(browserLocalMedia ? { browserLocalMedia: true } : {}),
           backupOnly,
           backupLimit: MaweSettings.EDITOR_SETTINGS.projectBackupEnabled && (backupOnly || !silent)
             ? MaweSettings.EDITOR_SETTINGS.projectBackupLimit : null,
@@ -180,8 +182,16 @@ const saveUrl = MaweBoot.SERVER_CONFIG.saveUrl;
       }
       // Even an invalid open increments projectLoadGeneration. Keep the new
       // credentials if the original binding survived, without clearing edits.
-      if (epoch === MaweProjectLoad.projectBindingEpoch && sourceId === MaweBoot.SERVER_CONFIG.sourceMediaId) {
-        MaweServerSave.acceptSavedBinding(result);
+      if (epoch === MaweProjectLoad.projectBindingEpoch
+          && sentBinding.bindingGeneration === MaweBoot.SERVER_CONFIG.bindingGeneration
+          && sentBinding.sourceMediaId === MaweBoot.SERVER_CONFIG.sourceMediaId) {
+        const sameMedia = mediaUrl === global.MaweProjectMediaInputs?.currentMediaBlobUrl;
+        MaweServerSave.acceptSavedBinding(result, { detached: !backupOnly && browserLocalMedia && sameMedia });
+        if (!backupOnly && browserLocalMedia && sameMedia && result.browserMediaReference) {
+          const unchanged = fingerprint === projectSaveFingerprint();
+          MaweBoot.DATA.browser_media_reference = result.browserMediaReference;
+          if (unchanged) fingerprint = projectSaveFingerprint();
+        }
       }
       if (!current() || MaweServerSave.projectFileHandle) return false;
       if (!backupOnly) markProjectSaved(result.filename, result.backup, { silent, fingerprint, contentFingerprint });
@@ -257,8 +267,7 @@ markProjectSaved(handle.name, null, { silent, fingerprint, contentFingerprint })
 
   async function prepareSampleMedia(current) {
     const config = MaweBoot.SERVER_CONFIG;
-    if (!config?.sampleSession || (MaweProjectMediaInputs.currentMediaBlobUrl
-        && MaweProjectMediaInputs.currentMediaBlobUrl !== config.importedMediaUrl)) return;
+    if (!config?.sampleSession || MaweProjectMediaInputs.currentMediaBlobUrl) return;
     const controller = new AbortController();
     let timer;
     const timeout = new Promise((_, reject) => {
@@ -373,6 +382,7 @@ markProjectSaved(handle.name, null, { silent, fingerprint, contentFingerprint })
       });
       if (!current()) return false;
       MaweServerSave.projectFileHandle = handle;
+      MaweServerSave.projectCheckpointed = true;
       markProjectSaved(handle.name, null, { fingerprint, contentFingerprint });
       MaweServerSave.configureServerSaveControls();
       MaweServerSave.scheduleAutoSave();

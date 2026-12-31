@@ -282,8 +282,11 @@ export function initMaweHint() {
       for (const child of Array.from(lane.children)) {
         if (child.dataset.dismissed && !child.inert) child.remove();
       }
-      const oldest = liveHints(lane);
-      while (oldest.length >= HINT_MAX_VISIBLE) dismissHintCard(oldest.shift(), { animate: false });
+      const cards = liveHints(lane);
+      if (cards.length >= HINT_MAX_VISIBLE) {
+        const oldest = cards.find(item => !item.matches('.hint-with-undo:is(:hover, :focus-within)'));
+        dismissHintCard(oldest, { animate: false });
+      }
     }
     (lane || stack).appendChild(card);
     if (durationMs > 0) {
@@ -337,7 +340,22 @@ export function initMaweHint() {
 
   let lastScaleLimitAt = 0;
 
+  const contextHintsShown = new Set();
+  function flashContextHintOnce(id, message) {
+    if (contextHintsShown.has(id)) return;
+    contextHintsShown.add(id);
+    try {
+      const key = `maw.editor.context-hint.${id}.v1`;
+      if (MaweHost.storage.getItem(key) === '1') return;
+      MaweHost.storage.setItem(key, '1');
+    } catch (_) {
+      // Keep the once-per-page guard if this browser does not permit storage.
+    }
+    flashHint(global.MAWE_I18N?.translateText?.(message) || message, 'info', { dismissible: true });
+  }
+
   global.MaweHint = Object.freeze({
+    flashContextHintOnce,
     HINT_MAX_VISIBLE,
     HINT_DURATION_MS,
     HINT_FADE_OUT_MS,

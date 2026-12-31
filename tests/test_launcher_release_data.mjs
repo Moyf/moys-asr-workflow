@@ -110,9 +110,55 @@ test('same-number final release supersedes installed or available beta', async (
   assert.equal(release.prerelease, false);
 });
 
-test('empty beta notes or attachments fall back to a complete GitHub response', async () => {
+test('partial channel failure preserves confirmed updates, but cannot claim up to date', async () => {
+  const index = pages + 'index.json';
+  const wanted = { ...options, includeBeta: true };
+  const betaVersion = '1.14.0-beta.1';
+  const apiDown = setup({ [index]: { data: stableIndex() }, [api + '1']: { status: 403 } });
+  assert.equal((await apiDown.check(wanted)).unavailableChannel, 'beta');
+  await assert.rejects(apiDown.check({ ...wanted, currentVersion: version }), /HTTP 403/);
+
+  const betaOnly = setup({ [index]: { status: 503 }, [api + '1']: { data: [preview(betaVersion)] } });
+  const result = await betaOnly.check(wanted);
+  assert.equal(result.version, betaVersion);
+  assert.equal(result.unavailableChannel, 'stable');
+  assert.equal(result.downloadUrl, assetUrl(betaVersion, 'MAW-lite-Windows-x64'));
+  assert.deepEqual(betaOnly.calls, [index, api + '1']);
+
+  const usableBetaIndex = { latest_stable: [version], beta_channel: { latest: {
+    version: betaVersion, published_at: published, body: 'Beta notes',
+    downloads: [{ platform: 'windows', arch: 'x64', variant: 'lite', size_bytes: 123,
+      url: assetUrl(betaVersion, 'MAW-lite-Windows-x64') }],
+  } } };
+  const staticBetaOnly = setup({ [index]: { data: usableBetaIndex }, [api + '1']: { status: 503 } });
+  assert.equal((await staticBetaOnly.check(wanted)).unavailableChannel, 'stable');
+  const truncated = setup({ [index]: { data: stableIndex() }, [api + '1']: { data: [preview(betaVersion)], next: true },
+    [api + '2']: { status: 500 } });
+  const safe = await truncated.check(wanted);
+  assert.equal(safe.version, version);
+  assert.equal(safe.unavailableChannel, 'beta');
+});
+
+test('1.14.0 stays current on published feeds and an unpublished 1.14.1 draft is not offered', async () => {
+  const installed = { ...options, currentVersion: '1.14.0' };
+  const index = pages + 'index.json';
+  const drafts = [preview('1.14.1', { draft: true, prerelease: false }),
+    preview('1.14.1-beta.1', { draft: true }), preview('1.14.0-beta.12')];
+  const feed = setup({ [index]: { data: stableIndex('1.14.0') }, [api + '1']: { data: drafts } });
+  assert.equal(await feed.check(installed), null);
+  assert.deepEqual(feed.calls, [index]);
+  assert.equal(await feed.check({ ...installed, includeBeta: true }), null);
+  const fallback = setup({ [index]: { status: 503 }, [api + '1']: { data: [...drafts, preview('1.14.0', { prerelease: false })] } });
+  assert.equal(await fallback.check({ ...installed, includeBeta: true }), null);
+  const incomplete = setup({ [index]: { data: stableIndex('1.14.0') }, [api + '1']: { status: 503 } });
+  await assert.rejects(incomplete.check({ ...installed, includeBeta: true }), /HTTP 503/);
+  const betaOnly = setup({ [index]: { status: 503 }, [api + '1']: { data: drafts } });
+  await assert.rejects(betaOnly.check({ ...installed, includeBeta: true }), /No stable GitHub release/);
+});
+
+test('malformed beta metadata falls back to a complete GitHub response', async () => {
   const betaVersion = '1.14.0-beta.3';
-  for (const data of [{ body: '  ' }, { downloads: [] }]) {
+  for (const data of [{ body: '  ' }, { downloads: [] }, { version: [betaVersion] }]) {
     const index = stableIndex();
     index.beta_channel = { latest: { version: betaVersion, published_at: published, body: '## Static',
       downloads: [{ platform: 'windows', arch: 'x64', variant: 'lite', size_bytes: 123,
@@ -194,7 +240,7 @@ test('failed GitHub request can retry in a later check', async () => {
 test('incomplete checks and mismatched notes are failures, not “up to date”; native transport can cancel', async () => {
   const feed = setup({ [pages + 'index.json']: { data: stableIndex() }, [api + '1']: { status: 403 },
     [pages + version + '/notes.json']: { data: { schema_version: 1, version: '0.0.1', body_markdown: 'wrong' } } });
-  await assert.rejects(feed.check({ ...options, includeBeta: true }), /HTTP 403/);
+  await assert.rejects(feed.check({ ...options, includeBeta: true, currentVersion: version }), /HTTP 403/);
   await assert.rejects(feed.loadNotes(await feed.check(options)), /Invalid release notes/);
   const native = { getJson: async () => ({ data: stableIndex(), next: false }) };
   assert.equal((await feed.check({ ...options, ...native })).version, version);

@@ -46,7 +46,8 @@ window.addEventListener('mawlauncherready', () => {
       $('launcherUpdateNew').textContent = 'v' + release.version;
       const date = new Date(release.publishedAt);
       $('launcherUpdateMeta').textContent = [t(release.prerelease ? 'release_beta' : 'release_stable'),
-        release.publishedAt && Number.isFinite(+date) ? date.toLocaleDateString(document.documentElement.lang) : ''].filter(Boolean).join(' · ');
+        release.publishedAt && Number.isFinite(+date) ? date.toLocaleDateString(document.documentElement.lang) : '',
+        release.unavailableChannel && t('release_unavailable_' + release.unavailableChannel)].filter(Boolean).join(' · ');
       if (notesStatus) notes.textContent = t(notesStatus);
     }
   }

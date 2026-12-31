@@ -1,6 +1,7 @@
 import { test, expect } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import { join } from 'node:path';
 import { cleanupTempDir, disableOnboarding, findFreePort, generateWav, makeTempDir, startServer } from './helpers.mjs';
 
@@ -135,4 +136,37 @@ test('cancelling or dropping damaged media keeps the current source and its feed
   await expect(successes).toHaveText([startupMessage]);
   await expect(page.locator('#media-name')).toHaveText('startup.mp4');
   expect(await page.evaluate(() => window.mediaSuccessHistory)).toEqual([startupMessage]);
+});
+
+
+test('same-name browser video replacement detaches server media and persists relink across save and reload', async ({ page }) => {
+  const project = join(dir, 'startup.mosp');
+  const original = join(dir, 'startup.mp4');
+  mkdirSync(join(dir, 'other'));
+  const external = join(dir, 'other', 'startup.mp4');
+  execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'color=red:s=160x90:r=25:d=1',
+    '-c:v', 'libx264', '-pix_fmt', 'yuv420p', external], { timeout: 30_000 });
+  await page.goto(server.url);
+  const binding = await page.evaluate(() => ({ generation: MaweBoot.SERVER_CONFIG.bindingGeneration, id: MaweBoot.SERVER_CONFIG.sourceMediaId }));
+  await page.locator('#load-media-file').setInputFiles(external);
+  await expect.poll(() => page.evaluate(() => MaweBoot.SERVER_CONFIG.bindingGeneration)).toBeGreaterThan(binding.generation);
+  const persisted = JSON.parse(readFileSync(project, 'utf8'));
+  expect(persisted.media).toBe('startup.mp4');
+  expect(persisted.browser_media_reference.needs_relink).toBe(true);
+  expect(persisted.browser_media_reference.sample_sha256).toBe(createHash('sha256').update(readFileSync(external)).digest('hex'));
+  expect(await page.evaluate(() => MaweBoot.SERVER_CONFIG.autoLoadedMediaPath)).toBeNull();
+  expect(await page.evaluate(() => JSON.parse(MaweJsonRepair.buildJson({ forFileExport: true })).browser_media_reference)).toEqual(persisted.browser_media_reference);
+  const staleSave = await page.request.post(server.url + '/api/project', { data: {
+    project: persisted, bindingGeneration: binding.generation, sourceMediaId: binding.id,
+  } });
+  expect(staleSave.status()).toBe(409);
+  await expect.poll(() => page.evaluate(() => MaweProjectSave.saveCurrentProject({ silent: true }))).toBe(true);
+  await page.reload();
+  await expect.poll(() => page.evaluate(() => MaweBoot.SERVER_CONFIG.autoLoadedMediaPath)).toBeNull();
+  expect(await page.locator('#player source').count()).toBe(0);
+  expect(await page.evaluate(() => JSON.parse(MaweJsonRepair.buildJson({ forFileExport: true })).browser_media_reference)).toEqual(persisted.browser_media_reference);
+  expect(readFileSync(original).equals(readFileSync(external))).toBe(false);
+  await server.stop();
+  const restart = startServer(project, null, await findFreePort()).then(started => started.stop());
+  await expect(restart).rejects.toThrow(/Server project startup failed: .*请手动定位/);
 });

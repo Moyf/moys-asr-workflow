@@ -104,6 +104,23 @@ MaweDom.timedTextEditRows?.addEventListener('input', (event) => {
   MaweDom.timedTextEditDraft.singleText = MaweDom.timedTextEditDraft.texts.join('\n');
   MaweDom.timedTextEditDraft.singleLineError = '';
   MaweTimedTextEdit.renderTimedTextEditView();
+  const texts = MaweDom.timedTextEditDraft.texts;
+  if (replacementLines.length > 1 && index + 1 < texts.length) {
+    // Rebuild before the next input can insert the same suffix again. A cleared
+    // trailing row can make the old and new row counts equal after a split.
+    const focused = document.activeElement === textarea;
+    const caret = textarea.value.slice(0, textarea.selectionStart).split('\n');
+    const target = index + caret.length - 1;
+    const row = Math.min(target, texts.length - 1);
+    const offset = row === target ? caret[caret.length - 1].length : texts[row].length;
+    MaweTimedTextEdit.flushTimedTextEditReport({ splitRow: row });
+    const next = MaweDom.timedTextEditRows.children[row]?.querySelector('textarea');
+    if (focused && next) {
+      next.setSelectionRange(offset, offset);
+      next.focus();
+    }
+    return;
+  }
   MaweTimedTextEdit.scheduleTimedTextEditReport();
 });
 MaweDom.timedTextEditSingleTextarea?.addEventListener('input', () => {
