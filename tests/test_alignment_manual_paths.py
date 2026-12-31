@@ -122,6 +122,33 @@ class ManualAlignmentPathsTests(unittest.TestCase):
         (self.qwen/'tokenizer.json').write_text('not JSON')
         self.assertEqual(inspect_alignment_model(QWEN, self.qwen, runtime_available=True).status, 'path_invalid')
 
+    def test_manual_config_rejects_an_explicit_unrelated_model_family(self):
+        config = self.qwen/'config.json'
+        for metadata in ({'model_type': 'whisper', 'architectures': ['WhisperForConditionalGeneration']},
+                         {'architectures': ['WhisperForConditionalGeneration']}):
+            with self.subTest(metadata=metadata):
+                config.write_text(json.dumps(metadata))
+                status = inspect_alignment_model(QWEN, self.qwen, runtime_available=True)
+                self.assertEqual(status.status, 'path_invalid')
+                self.assertIn('模型类型', status.detail)
+                with self.assertRaises(FileNotFoundError):
+                    resolve_alignment_model_path(QWEN, self.qwen)
+        for metadata in ({}, {'model_type': 'qwen3_asr', 'architectures': ['Qwen3ASRForConditionalGeneration']}):
+            with self.subTest(metadata=metadata):
+                config.write_text(json.dumps(metadata))
+                self.assertTrue(inspect_alignment_model(QWEN, self.qwen, runtime_available=True).installed)
+
+    def test_manual_size_ignores_unrelated_unresolvable_cache_entry(self):
+        loop = self.qwen/'loop'
+        try:
+            loop.symlink_to(loop)
+        except (OSError, NotImplementedError) as error:
+            self.skipTest(f'symlinks unavailable: {type(error).__name__}')
+        status = inspect_alignment_model(QWEN, self.qwen, runtime_available=True)
+        self.assertTrue(status.installed, status)
+        self.assertTrue(status.installed_size)
+        self.assertEqual(resolve_alignment_model_path(QWEN, self.qwen), self.qwen)
+
     def test_manual_unresolvable_saved_path_can_be_cleared(self):
         loop = self.root/'loop'
         try:

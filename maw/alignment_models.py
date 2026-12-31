@@ -643,8 +643,21 @@ def manual_alignment_directory_error(model: AlignmentModelConfig, path: Path) ->
         if model.engine == "firered":
             return ""
         for name in required:
-            if not isinstance(json.loads((path / name).read_text(encoding="utf-8")), dict):
+            config = json.loads((path / name).read_text(encoding="utf-8"))
+            if not isinstance(config, dict):
                 return "对齐模型配置格式无效：" + name
+            if name == "config.json":
+                # As with explicit ASR models, reject an identified different
+                # family; leave absent family metadata to the actual loader.
+                model_type = str(config.get("model_type") or "")
+                architectures = config.get("architectures")
+                if isinstance(architectures, (list, tuple)):
+                    architectures = " ".join(str(item) for item in architectures)
+                else:
+                    architectures = str(architectures or "")
+                fingerprint = f"{model_type} {architectures}".casefold()
+                if fingerprint.strip() and "qwen" not in fingerprint:
+                    return "对齐模型 config.json 的模型类型与 Qwen 对齐器不匹配。"
         if present("tokenizer.json"):
             tokenizer_file = "tokenizer.json"
         elif present("vocab.json") and present("merges.txt"):
@@ -743,7 +756,9 @@ def _cache_snapshot(paths: Iterable[Path]) -> tuple[int, int]:
                 size += path.stat().st_size
             elif path.is_dir():
                 pending.extend(path.iterdir())
-        except OSError:
+        except (OSError, RuntimeError):
+            # An unrelated broken or cyclic link must not make size reporting
+            # fail for an otherwise valid model directory.
             continue
     return files, size
 
