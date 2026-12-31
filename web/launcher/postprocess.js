@@ -3021,13 +3021,14 @@
     setFieldError("toolboxBurnSubtitlePath", "");
     beginMediaToolLog();
     mediaToolRunning = true;
-    mediaToolOperationId = newPostprocessOperationId();
-    displayedMediaToolOperationId = mediaToolOperationId;
+    const operationId = newPostprocessOperationId();
+    mediaToolOperationId = operationId;
+    displayedMediaToolOperationId = operationId;
     mediaToolCancelling = false;
     setBusy(true, "toolbox_stage_waiting");
     try {
       const result = await bridge("run_burn_subtitles", {
-        operationId: mediaToolOperationId,
+        operationId,
         mediaPath: greenScreen && !includeAudio ? "" : mediaPath,
         subtitlePath,
         greenScreen,
@@ -3036,6 +3037,7 @@
         videoEncoder: $("toolboxBurnVideoEncoder")?.value || "auto",
         ...burnEncodingPayload(),
       });
+      if (mediaToolOperationId !== operationId) return;
       if (result.ok) {
         utilityMediaManual = true;
         $("toolboxUtilityMediaPath").value = result.mediaPath;
@@ -3055,11 +3057,13 @@
         setResult(message, result.code === "media_tool_cancelled" ? "" : "error");
       }
     } finally {
-      mediaToolRunning = false;
-      mediaToolOperationId = "";
-      mediaToolCancelling = false;
-      setBusy(false);
-      renderMediaToolAction();
+      if (mediaToolOperationId === operationId) {
+        mediaToolRunning = false;
+        mediaToolOperationId = "";
+        mediaToolCancelling = false;
+        setBusy(false);
+        renderMediaToolAction();
+      }
     }
   }
 
@@ -3087,12 +3091,14 @@
     setFieldError("toolboxAudioTrack", "");
     beginMediaToolLog();
     mediaToolRunning = true;
-    mediaToolOperationId = newPostprocessOperationId();
-    displayedMediaToolOperationId = mediaToolOperationId;
+    const operationId = newPostprocessOperationId();
+    mediaToolOperationId = operationId;
+    displayedMediaToolOperationId = operationId;
     mediaToolCancelling = false;
     setBusy(true, "toolbox_stage_waiting");
     try {
-      const result = await bridge("run_extract_audio", { mediaPath, audioIndex, operationId: mediaToolOperationId });
+      const result = await bridge("run_extract_audio", { mediaPath, audioIndex, operationId });
+      if (mediaToolOperationId !== operationId) return;
       if (result.ok) {
         utilityMediaManual = true;
         $("toolboxUtilityMediaPath").value = result.mediaPath;
@@ -3106,24 +3112,36 @@
         setResult(message, result.code === "media_tool_cancelled" ? "" : "error");
       }
     } finally {
-      mediaToolRunning = false;
-      mediaToolOperationId = "";
-      mediaToolCancelling = false;
-      setBusy(false);
-      renderMediaToolAction();
+      if (mediaToolOperationId === operationId) {
+        mediaToolRunning = false;
+        mediaToolOperationId = "";
+        mediaToolCancelling = false;
+        setBusy(false);
+        renderMediaToolAction();
+      }
     }
   }
 
   async function stopMediaTool() {
-    if (!mediaToolRunning || mediaToolCancelling) return;
+    const operationId = mediaToolOperationId;
+    if (!operationId || !mediaToolRunning || mediaToolCancelling) return;
     mediaToolCancelling = true;
     renderMediaToolAction();
     setResult(t("toolbox_status_cancelling"));
-    const result = await bridge("cancel_media_tool");
-    if (!result.ok) {
+    try {
+      const result = await bridge("cancel_media_tool", { operationId });
+      if (mediaToolOperationId !== operationId) return;
+      if (!result?.ok || result.cancelling === false) {
+        mediaToolCancelling = false;
+        renderMediaToolAction();
+        if (result?.ok) setResult(t("toolbox_media_cancel_unconfirmed"));
+        else setResult(postprocessErrorText(result), "error");
+      }
+    } catch (error) {
+      if (mediaToolOperationId !== operationId) return;
       mediaToolCancelling = false;
       renderMediaToolAction();
-      setResult(postprocessErrorText(result), "error");
+      setResult(String(error?.message || error || t("failed")), "error");
     }
   }
 

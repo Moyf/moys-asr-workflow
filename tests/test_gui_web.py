@@ -3077,6 +3077,8 @@ class GuiWebBridgeTests(CompactContainerAssertions, unittest.TestCase):
                 with mock.patch("maw.gui_web.process_burn_subtitles") as burn:
                     burn.return_value = SimpleNamespace(source_media_path=media.resolve(), subtitle_path=subtitle.resolve(), media_path=output.resolve(), video_encoder="auto")
                     def simulated_burn(*args, **kwargs):
+                        self.assertEqual(self.api.media_tool_operation_id, "burn-1")
+                        self.assertFalse(self.api.cancel_media_tool({"operationId": "old-burn"})["cancelling"])
                         kwargs["on_stage"]("encoding", "cpu")
                         kwargs["cancel_event"].set()
                         kwargs["on_stage"]("output_commit", "")
@@ -3160,6 +3162,52 @@ class GuiWebBridgeTests(CompactContainerAssertions, unittest.TestCase):
             _format_media_tool_progress({"frame": "42", "fps": "24.0", "out_time": "00:00:01.75", "speed": "1.2x"}),
             "frame=42 fps=24.0 time=00:00:01.75 speed=1.2x",
         )
+
+    def test_media_tool_cancel_and_callbacks_are_scoped_to_registered_operation(self) -> None:
+        self.assertEqual(self.api.cancel_media_tool({'operationId': 'A'}), {'ok': True, 'cancelling': False})
+        first = self.api._begin_media_tool('A')
+        self.assertIsNotNone(first)
+        assert first is not None
+        self.assertIsNone(self.api._begin_media_tool('B'))
+        self.api._finish_media_tool(first)
+        second = self.api._begin_media_tool('B')
+        self.assertIsNotNone(second)
+        assert second is not None
+        self.addCleanup(self.api._finish_media_tool, second)
+        self.assertEqual(self.api.cancel_media_tool({'operationId': 'A'}), {'ok': True, 'cancelling': False})
+        self.assertEqual(self.api.cancel_media_tool(), {'ok': True, 'cancelling': False})
+        self.assertFalse(second.is_set())
+        self.api._set_media_tool_process(mock.Mock(), cancel_event=first)
+        self.assertIsNone(self.api.media_tool_process)
+        progress = {'frame': '42', 'progress': 'end'}
+        with mock.patch.object(self.api, '_emit') as emit:
+            self.api._emit_media_tool_log(progress, operation_id='A', cancel_event=first)
+            self.api._emit_media_tool_stage(first, 'A', 'encoding', 'cpu')
+            emit.assert_not_called()
+            self.api._emit_media_tool_log(progress, operation_id='B', cancel_event=second)
+            self.assertEqual(emit.call_args.args[0]['operationId'], 'B')
+            self.assertEqual(self.api.cancel_media_tool({'operationId': 'B'}), {'ok': True, 'cancelling': True})
+            self.assertTrue(second.is_set())
+            self.api._emit_media_tool_log(progress, operation_id='B', cancel_event=second)
+            self.api._emit_media_tool_stage(second, 'B', 'output_commit', '')
+            self.assertEqual(emit.call_count, 1)
+        self.api._finish_media_tool(second)
+        self.assertEqual(self.api.cancel_media_tool({'operationId': 'B'}), {'ok': True, 'cancelling': False})
+
+    def test_media_tool_legacy_cancel_and_shutdown_scope(self) -> None:
+        legacy = self.api._begin_media_tool()
+        self.assertIsNotNone(legacy)
+        assert legacy is not None
+        self.assertFalse(self.api.cancel_media_tool({'operationId': 'unknown'})['cancelling'])
+        self.assertTrue(self.api.cancel_media_tool()['cancelling'])
+        self.assertTrue(legacy.is_set())
+        self.api._finish_media_tool(legacy)
+        current = self.api._begin_media_tool('shutdown')
+        self.assertIsNotNone(current)
+        assert current is not None
+        self.api.shutdown()
+        self.assertTrue(current.is_set())
+        self.api._finish_media_tool(current)
 
     def test_media_tool_cancellation_terminates_a_process_registered_after_cancel(self) -> None:
         cancel_event = self.api._begin_media_tool()
@@ -3295,7 +3343,13 @@ class GuiWebBridgeTests(CompactContainerAssertions, unittest.TestCase):
         with mock.patch("maw.gui_web._postprocess_ffmpeg_tools", return_value=FfmpegTools(ffmpeg=ffmpeg, ffprobe=ffprobe)):
             with mock.patch("maw.gui_web.process_extract_audio") as extract:
                 extract.return_value = SimpleNamespace(source_media_path=media.resolve(), media_path=output.resolve(), audio_track=track)
-                result = self.api.run_extract_audio({"mediaPath": str(media), "audioIndex": 1})
+                def simulated_extract(*args, **kwargs):
+                    self.assertEqual(self.api.media_tool_operation_id, "extract-1")
+                    self.assertFalse(self.api.cancel_media_tool({"operationId": "burn-1"})["cancelling"])
+                    self.assertFalse(kwargs["cancel_event"].is_set())
+                    return extract.return_value
+                extract.side_effect = simulated_extract
+                result = self.api.run_extract_audio({"mediaPath": str(media), "audioIndex": 1, "operationId": "extract-1"})
 
         self.assertTrue(result["ok"])
         self.assertEqual(extract.call_args.args[0].audio_index, 1)

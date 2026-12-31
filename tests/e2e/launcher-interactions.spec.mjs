@@ -1440,6 +1440,10 @@ test('toolbox burn displays actual stages without stale or premature success', a
         window.__mediaStageId = payload.operationId;
         return new Promise(resolve => { window.__finishMedia = resolve; });
       }
+      if (method === 'cancel_media_tool') {
+        (window.__mediaCancelRequests ||= []).push(payload);
+        return new Promise(resolve => (window.__finishMediaCancels ||= []).push(resolve));
+      }
       return original(method, payload);
     };
   });
@@ -1493,12 +1497,37 @@ test('toolbox burn displays actual stages without stale or premature success', a
   });
   await expect(log).toContainText('current progress');
   await expect(log).not.toContainText('stale final log');
+  await page.locator('#stopToolboxMedia').click();
+  await page.waitForFunction(() => window.__mediaCancelRequests?.length === 1);
+  expect(await page.evaluate(() => window.__mediaCancelRequests[0].operationId)).toBe(
+    await page.evaluate(() => window.__mediaStageId),
+  );
+  // The terminal result can arrive before the stop request's own receipt.
   await page.evaluate(() => window.__finishMedia({ ok: false, code: 'media_tool_cancelled' }));
   await expect(page.locator('#runBurnSubtitle')).toBeEnabled();
   await page.evaluate(() => window.MAWLauncher.onBackendEvent({
     type: 'media_tool_log', operationId: window.__mediaStageId, message: 'cancelled final log',
   }));
   await expect(log).not.toContainText('cancelled final log');
+  await page.evaluate(() => { window.__cancelledStageId = window.__mediaStageId; });
+  await page.locator('#runBurnSubtitle').click();
+  await page.waitForFunction(() => window.__mediaStageId !== window.__cancelledStageId);
+  await page.locator('#stopToolboxMedia').click();
+  await page.waitForFunction(() => window.__mediaCancelRequests?.length === 2);
+  expect(await page.evaluate(() => window.__mediaCancelRequests[1].operationId)).toBe(
+    await page.evaluate(() => window.__mediaStageId),
+  );
+  await page.evaluate(async () => {
+    window.__finishMediaCancels[0]({ ok: false, error: 'old cancellation' });
+    await Promise.resolve();
+  });
+  await expect(page.locator('#stopToolboxMedia')).toBeDisabled();
+  await expect(result).toContainText('正在停止媒体处理');
+  await page.evaluate(() => window.__finishMediaCancels[1]({ ok: true, cancelling: false }));
+  await expect(page.locator('#stopToolboxMedia')).toBeEnabled();
+  await expect(result).toContainText('未确认停止');
+  await page.evaluate(() => window.__finishMedia({ ok: true, mediaPath: 'D:/Demo/new-result.mp4' }));
+  await expect(result).toContainText('new-result.mp4');
 });
 
 test('green-screen burn accepts subtitles without a video source and optional source audio', async ({ page }, testInfo) => {
