@@ -38,6 +38,12 @@ def _check_local(path: Path) -> None:
         raise ValueError("术语缓存路径不能经过链接。")
 
 
+def _video_stat_identity(video: Path) -> tuple[int, int, int, int, int]:
+    _check_local(video)
+    details = video.stat()
+    return details.st_dev, details.st_ino, details.st_size, details.st_mtime_ns, details.st_ctime_ns
+
+
 @dataclass(frozen=True)
 class TermEvidence:
     source_id: str
@@ -46,8 +52,14 @@ class TermEvidence:
     # A cold-restored reader must not outlive the currently published index.
     manifest: Path | None = None
     manifest_digest: bytes | None = None
+    video: Path | None = None
+    video_identity: tuple[int, int, int, int, int] | None = None
 
-    def _check_manifest(self) -> None:
+    def _check_current(self) -> None:
+        # A verified digest on restore plus a cheap identity check per click
+        # avoids hashing the whole movie again while rejecting replaced files.
+        if self.video is not None and _video_stat_identity(self.video) != self.video_identity:
+            raise ValueError("视频已变更，画面缓存不可用。")
         if self.manifest is not None:
             _check_local(self.manifest)
             if hashlib.sha256(self.manifest.read_bytes()).digest() != self.manifest_digest:
@@ -56,7 +68,7 @@ class TermEvidence:
     def image(self, source_id: str, generation: str, name: str) -> str:
         if source_id != self.source_id or generation != self.directory.name or name not in self.frames:
             raise ValueError("画面不属于当前提取结果。")
-        self._check_manifest()
+        self._check_current()
         path = self.directory / name
         _check_local(path)
         with path.open("rb") as stream:
@@ -64,7 +76,7 @@ class TermEvidence:
         if (len(data) > 8 * 1024 * 1024 or not data.startswith(b"\xff\xd8")
                 or hashlib.sha256(data).digest() != self.frames[name]):
             raise ValueError("证据帧已变更或无效。")
-        self._check_manifest()
+        self._check_current()
         return "data:image/jpeg;base64," + base64.b64encode(data).decode("ascii")
 
 
@@ -118,6 +130,7 @@ def restore_term_evidence(video: Path, *, cache_root: Path, source_id: str, gene
     manifest = directory / OCR_JSON
     for path in (directory, directory / "frames", manifest):
         _check_local(path)
+    video_identity = _video_stat_identity(video)
     source = _source_identity(video)
     manifest_digest = hashlib.sha256(manifest.read_bytes()).digest()
     digest = _video_digest(video, None)
@@ -126,8 +139,9 @@ def restore_term_evidence(video: Path, *, cache_root: Path, source_id: str, gene
     if result.frames_dir.name != generation:
         raise ValueError("扫描代际已变更，画面缓存不可用。")
     frames = _verify_evidence(result, manifest, True, None)
-    evidence = TermEvidence(source_id, result.frames_dir, frames, manifest, manifest_digest)
-    evidence._check_manifest()
+    evidence = TermEvidence(source_id, result.frames_dir, frames, manifest=manifest,
+                            manifest_digest=manifest_digest, video=video, video_identity=video_identity)
+    evidence._check_current()
     if _source_identity(video) != source:
         raise ValueError("读取画面期间视频已变更。")
     return evidence

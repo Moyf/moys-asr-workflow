@@ -304,7 +304,7 @@ class SeriesWindow:
         raise ReviewError("请先完成前一步。")
 
     def _read_frame(self, frame):
-        from maw.terms.service import restore_term_evidence
+        from maw.terms.service import _source_id, restore_term_evidence
 
         unavailable = {"ok": False, "code": "ocr_term_frame_unavailable"}
         keys = ("sourceId", "generation", "frame")
@@ -318,6 +318,8 @@ class SeriesWindow:
                        for pic in term.get("pic", ()) if isinstance(pic, dict)):
                 return unavailable
             self._check_inputs()
+            if reference[0] != _source_id(self._media.resolve(strict=True)):
+                return unavailable
             if self._frame is None:
                 # Resume restores terms, not the launcher's mutable last scan.
                 # Read the saved source/generation lazily as the user opens evidence.

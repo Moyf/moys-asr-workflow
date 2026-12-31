@@ -558,6 +558,45 @@ class VideoTermsTests(unittest.TestCase):
         self.assertEqual(resume().call("frame", {"frame": reference}), unavailable)
         self.assertEqual((self.scanner.call_count, self.probe.call_count), (2, 2))
 
+    def test_restored_series_reader_rejects_video_replaced_after_first_frame(self):
+        source, reference, original = self._series_record()
+        unavailable = {"ok": False, "code": "ocr_term_frame_unavailable"}
+
+        def restored():
+            self.setup_launcher()
+            window = self._series_window(source)
+            self.assertTrue(window.call("resume", {})["ok"])
+            self.assertEqual(window.call("frame", {"frame": reference})["image"], original)
+            return window
+
+        window = restored()
+        metadata = self.video.stat()
+        content = self.video.read_bytes()
+        # POSIX ctime captures an in-place rewrite even with size/mtime preserved.
+        # Windows may expose creation time instead; file replacement below is
+        # the portable identity-change case.
+        if os.name != "nt":
+            self.video.write_bytes(b"edit")
+            os.utime(self.video, ns=(metadata.st_atime_ns, metadata.st_mtime_ns))
+            modified = self.video.stat()
+            self.assertEqual((modified.st_size, modified.st_mtime_ns), (metadata.st_size, metadata.st_mtime_ns))
+            self.assertNotEqual(modified.st_ctime_ns, metadata.st_ctime_ns)
+            self.assertEqual(window.call("frame", {"frame": reference}), unavailable)
+            self.video.write_bytes(content)
+            os.utime(self.video, ns=(metadata.st_atime_ns, metadata.st_mtime_ns))
+            window = restored()
+            metadata = self.video.stat()
+
+        other = self.video.with_name("replacement.mp4")
+        other.write_bytes(b"edit")
+        os.utime(other, ns=(metadata.st_atime_ns, metadata.st_mtime_ns))
+        os.replace(other, self.video)
+        replaced = self.video.stat()
+        self.assertEqual((replaced.st_size, replaced.st_mtime_ns), (metadata.st_size, metadata.st_mtime_ns))
+        self.assertNotEqual((replaced.st_dev, replaced.st_ino), (metadata.st_dev, metadata.st_ino))
+        self.assertEqual(window.call("frame", {"frame": reference}), unavailable)
+        self.assertEqual((self.scanner.call_count, self.probe.call_count), (1, 1))
+
     def test_cold_series_never_uses_foreign_host_evidence_even_if_saved_reference_is_changed(self):
         source, reference, _ = self._series_record()
         other = self.root / "other" / self.video.name
@@ -576,7 +615,12 @@ class VideoTermsTests(unittest.TestCase):
         next(t for t in terms if t["pic"])["pic"] = [altered]
         self.assertTrue(window.call("draft", {"terms": terms, "topics": []})["ok"])
         self.assertTrue(window.call("resume", {})["ok"])
-        self.assertEqual(window.call("frame", {"frame": altered}), {"ok": False, "code": "ocr_term_frame_unavailable"})
+        unavailable = {"ok": False, "code": "ocr_term_frame_unavailable"}
+        self.assertEqual(window.call("frame", {"frame": altered}), unavailable)
+        # Also reject an unrelated reader captured from the host's last scan,
+        # rather than trusting an edited reference that happens to match it.
+        window._frame = self.api._term_evidence
+        self.assertEqual(window.call("frame", {"frame": altered}), unavailable)
         self.assertEqual((self.scanner.call_count, self.probe.call_count), (2, 2))
 
     def test_untrusted_window_cannot_read_or_scan(self):
