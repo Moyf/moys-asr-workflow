@@ -7,7 +7,8 @@ import unittest
 from unittest.mock import patch
 
 from maw.alignment_models import (QWEN_FORCED_ALIGNER_MODEL_ID as QWEN,
-    FIRERED_ASR2_CTC_MODEL_ID as CTC, inspect_alignment_model, configured_alignment_model_paths)
+    FIRERED_ASR2_CTC_MODEL_ID as CTC, inspect_alignment_model, configured_alignment_model_paths,
+    resolve_alignment_model_path)
 from maw.gui_web import LauncherApi, LauncherPaths, _request_from_payload
 from maw.local_runtime import LocalRuntimeStatus
 from maw.local_models import inspect_local_model, prepare_local_model
@@ -61,6 +62,82 @@ class ManualAlignmentPathsTests(unittest.TestCase):
         (self.qwen/'merges.txt').write_text('fixture')
         (self.qwen/'model.safetensors.index.json').write_text(json.dumps({'weight_map': {'a':'missing.safetensors'}}))
         self.assertIn('missing.safetensors', inspect_alignment_model(QWEN, self.qwen, runtime_available=True).detail)
+
+    def test_manual_weights_must_be_loader_filenames_in_selected_directory(self):
+        (self.qwen/'model.safetensors').rename(self.qwen/'unrelated.pt')
+        nested = self.qwen/'other-model'
+        nested.mkdir()
+        (nested/'model.safetensors').write_bytes(b'fixture')
+        (self.qwen/'adapter_model.safetensors').write_bytes(b'fixture')
+        status = inspect_alignment_model(QWEN, self.qwen, runtime_available=True)
+        self.assertEqual(status.status, 'path_invalid')
+        with self.assertRaises(FileNotFoundError):
+            resolve_alignment_model_path(QWEN, self.qwen)
+        # Standard PyTorch checkpoint remains supported alongside safetensors.
+        (self.qwen/'pytorch_model.bin').write_bytes(b'fixture')
+        self.assertTrue(inspect_alignment_model(QWEN, self.qwen, runtime_available=True).installed)
+        self.assertEqual(resolve_alignment_model_path(QWEN, self.qwen), self.qwen)
+
+    def test_manual_sharded_weights_validate_index_and_all_shards(self):
+        (self.qwen/'model.safetensors').unlink()
+        index = self.qwen/'model.safetensors.index.json'
+        shard1 = self.qwen/'model-00001-of-00002.safetensors'
+        shard2 = self.qwen/'model-00002-of-00002.safetensors'
+        index.write_text(json.dumps({'weight_map': {'one': shard1.name, 'two': shard2.name}}))
+        shard1.write_bytes(b'fixture')
+        self.assertIn(shard2.name, inspect_alignment_model(QWEN, self.qwen, runtime_available=True).detail)
+        shard2.write_bytes(b'')
+        self.assertEqual(inspect_alignment_model(QWEN, self.qwen, runtime_available=True).status, 'path_invalid')
+        shard2.write_bytes(b'fixture')
+        self.assertTrue(inspect_alignment_model(QWEN, self.qwen, runtime_available=True).installed)
+        self.assertEqual(resolve_alignment_model_path(QWEN, self.qwen), self.qwen)
+        for bad_name in ('nested/m.safetensors', '../m.safetensors', 'C:\\m.safetensors', 'm.txt'):
+            with self.subTest(bad_name=bad_name):
+                index.write_text(json.dumps({'weight_map': {'one': bad_name}}))
+                self.assertEqual(inspect_alignment_model(QWEN, self.qwen, runtime_available=True).status, 'path_invalid')
+        index.write_text('[]')
+        self.assertEqual(inspect_alignment_model(QWEN, self.qwen, runtime_available=True).status, 'path_invalid')
+
+    def test_manual_shard_can_be_hf_cache_file_symlink(self):
+        (self.qwen/'model.safetensors').unlink()
+        blobs = self.root/'blobs'
+        blobs.mkdir()
+        blob = blobs/'fixture'
+        blob.write_bytes(b'fixture')
+        shard = self.qwen/'model-00001-of-00001.safetensors'
+        try:
+            shard.symlink_to(blob)
+        except (OSError, NotImplementedError) as error:
+            self.skipTest(f'symlinks unavailable: {type(error).__name__}')
+        (self.qwen/'model.safetensors.index.json').write_text(json.dumps({'weight_map': {'one': shard.name}}))
+        self.assertTrue(inspect_alignment_model(QWEN, self.qwen, runtime_available=True).installed)
+
+    def test_manual_malformed_config_or_tokenizer_is_rejected(self):
+        for filename in ('config.json', 'preprocessor_config.json', 'tokenizer_config.json', 'vocab.json'):
+            with self.subTest(filename=filename):
+                file = self.qwen/filename
+                file.write_text('[]')
+                self.assertEqual(inspect_alignment_model(QWEN, self.qwen, runtime_available=True).status, 'path_invalid')
+                file.write_text('{}')
+        (self.qwen/'tokenizer.json').write_text('not JSON')
+        self.assertEqual(inspect_alignment_model(QWEN, self.qwen, runtime_available=True).status, 'path_invalid')
+
+    def test_manual_unresolvable_saved_path_can_be_cleared(self):
+        loop = self.root/'loop'
+        try:
+            loop.symlink_to(loop, target_is_directory=True)
+        except (OSError, NotImplementedError) as error:
+            self.skipTest(f'symlinks unavailable: {type(error).__name__}')
+        self.save({QWEN: str(loop)})
+        with patch.object(self.api, '_local_runtime_status', return_value=self.runtime):
+            row = next(r for r in self.api.get_alignment_models()['models'] if r['id'] == QWEN)
+            self.assertEqual(row['customPath'], str(loop))
+            self.assertEqual(row['status'], 'path_invalid')
+            self.assertFalse(self.api.prepare_alignment_model({'modelId': QWEN})['ok'])
+        with self.assertRaises(FileNotFoundError):
+            resolve_alignment_model_path(QWEN, loop)
+        self.save({})
+        self.assertEqual(configured_alignment_model_paths(self.env), {})
 
     def test_qwen_plan_and_transcription_share_manual_aligner(self):
         self.save({QWEN: str(self.qwen)})
