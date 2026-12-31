@@ -13,7 +13,7 @@ from maw.assistant_memory import _contains, _fold, _library_lines, hotword_scope
 from maw.combo_validation import validate_requirements
 from maw.file_mutex import file_mutex
 from maw.postprocess_io import read_project, read_srt, source_digest, verify_source, write_artifacts
-from maw.postprocess_llm import complete_subtitle_groups
+from maw.postprocess_llm import LlmClientError, complete_subtitle_groups
 from maw.project_tracks import get_main_track
 from maw.review_terms import _directory, _publish_text, _read_bytes
 
@@ -201,14 +201,31 @@ def _validated_batches(label, rows, prompt, settings, cancel, progress, worker, 
         if not isinstance(result, Exception):
             state[i] = result
 
-    ai_batches.run_batches(
-        missing, run, settings.batches, cancel=cancel.is_set, finished=finished,
-        started=lambda i: progress(f"{label} · {i + 1}/{len(groups)} 批"),
-        recover=lambda error: not cancel.is_set(),
-    )
+    def auth_error(error):
+        return isinstance(error, LlmClientError) and error.status_code in (401, 403)
+
+    def recover(error):
+        return (not cancel.is_set() and not auth_error(error)
+                and not (isinstance(error, LlmClientError) and error.category == "cancelled"))
+
+    auth_status = None
+    try:
+        ai_batches.run_batches(
+            missing, run, settings.batches, cancel=cancel.is_set, finished=finished,
+            started=lambda i: progress(f"{label} · {i + 1}/{len(groups)} 批"),
+            recover=recover,
+        )
+    except LlmClientError as error:
+        if cancel.is_set() or error.category == "cancelled" or not auth_error(error):
+            raise
+        # The scheduler has stopped admitting batches and drained in-flight
+        # siblings. Their validated outputs already entered the checkpoint.
+        auth_status = error.status_code
     done = [state[i] for i in range(len(groups)) if i in state]
     if len(done) < len(groups):
         message = f"{label}仅完成 {len(done)}/{len(groups)} 批，已保留通过校验的结果。"
+        if auth_status is not None:
+            message += f"服务授权失败（HTTP {auth_status}），已停止后续请求；请核对密钥或模型权限后重试。"
         if warnings is None:
             raise ReviewError(message)
         warnings.append(message)

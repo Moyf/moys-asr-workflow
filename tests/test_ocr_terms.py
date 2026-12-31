@@ -468,6 +468,117 @@ class VideoTermsTests(unittest.TestCase):
         self.assertTrue(self.extract(rescan=True)["ok"])
         self.assertFalse(get(request)["ok"])
 
+    def _series_window(self, source):
+        from maw.series_window import SeriesWindow
+
+        self.enterContext(patch.object(self.api, "get_hotwords", return_value={"ok": True, "text": "", "revision": "fixture"}))
+        self.enterContext(patch("maw.gui_web._postprocess_provider_payloads", return_value=[]))
+        with patch("maw.series_window.default_app_data_root", return_value=self.root):
+            window = SeriesWindow(self.api, {"mediaPath": str(self.video)}, "file:///series")
+        window._window = SimpleNamespace(original_url="file:///series", real_url="file:///series",
+                                         get_current_url=lambda: "file:///series")
+        self.assertTrue(window.call("info", {})["ok"])
+        window._load_source(source)
+        return window
+
+    def _series_record(self):
+        source = self.root / "series.srt"
+        source.write_text("1\n00:00:00,000 --> 00:00:01,000\n前往星核城\n", encoding="utf-8")
+        window = self._series_window(source)
+        window._options = {"title": "series", "topics": [], "global": False, "words": "",
+                           "prompt": "", "revision": "fixture"}
+        window._library_text = ""
+        window._ocr = self.extract(minScore=0)
+        self.assertTrue(window._ocr["ok"], window._ocr)
+        window._frame = self.api._term_evidence
+        terms = window._discover(None)["terms"]
+        term = next(term for term in terms if term["pic"])
+        term["g"] = "yes"
+        reference = dict(term["pic"][0])
+        window._save(complete=True)
+        original = window.call("frame", {"frame": reference})
+        self.assertTrue(original["ok"], original)
+        return source, reference, original["image"]
+
+    def test_series_cold_resume_restores_exact_evidence_without_new_scan(self):
+        source, reference, original = self._series_record()
+        for final in (False, True):
+            self.setup_launcher()
+            self.assertIsNone(self.api._term_evidence)
+            window = self._series_window(source)
+            resumed = window.call("resume", {"final": final})
+            self.assertTrue(resumed["ok"], resumed)
+            self.assertEqual(next(t for t in resumed["terms"] if t["pic"])["g"], "yes")
+            with (patch.object(self.api, "_run_ocr_terms", side_effect=AssertionError),
+                  patch.object(self.api, "get_ocr_term_frame", side_effect=AssertionError),
+                  patch("maw.terms.ai_filter._default_transport", side_effect=AssertionError),
+                  patch("maw.gui_web._postprocess_ffmpeg_tools", side_effect=AssertionError)):
+                self.assertEqual(window.call("frame", {"frame": reference}), {"ok": True, "image": original})
+                for changed in ({"frame": "frame-000000000001.jpg"}, {"sourceId": "different"}, {"generation": "run-old"}):
+                    self.assertEqual(window.call("frame", {"frame": {**reference, **changed}}),
+                                     {"ok": False, "code": "ocr_term_frame_unavailable"})
+        self.assertEqual((self.scanner.call_count, self.probe.call_count), (1, 1))
+
+    def test_cold_series_evidence_refuses_changed_media_frames_and_generation(self):
+        source, reference, original = self._series_record()
+        unavailable = {"ok": False, "code": "ocr_term_frame_unavailable"}
+
+        def resume():
+            self.setup_launcher()
+            window = self._series_window(source)
+            self.assertTrue(window.call("resume", {})["ok"])
+            return window
+
+        frame = next(self.manifest().parent.rglob("*.jpg"))
+        original_frame = frame.read_bytes()
+        frame.write_bytes(b"\xff\xd8changed")
+        self.assertEqual(resume().call("frame", {"frame": reference}), unavailable)
+        frame.write_bytes(original_frame)
+        missing = frame.with_suffix(".missing")
+        frame.rename(missing)
+        self.assertEqual(resume().call("frame", {"frame": reference}), unavailable)
+        missing.rename(frame)
+
+        # The series key uses size/mtime, so a same-metadata replacement must
+        # still be rejected by the cache's bound source content digest.
+        metadata = self.video.stat()
+        content = self.video.read_bytes()
+        self.video.write_bytes(b"edit")
+        os.utime(self.video, ns=(metadata.st_atime_ns, metadata.st_mtime_ns))
+        self.assertEqual(resume().call("frame", {"frame": reference}), unavailable)
+        self.video.write_bytes(content)
+        os.utime(self.video, ns=(metadata.st_atime_ns, metadata.st_mtime_ns))
+        window = resume()
+        self.assertEqual(window.call("frame", {"frame": reference})["image"], original)
+        self.assertEqual((self.scanner.call_count, self.probe.call_count), (1, 1))
+        # An explicit rescan changes the current index; even an already
+        # restored reader must not present the former generation as current.
+        self.assertTrue(self.extract(rescan=True)["ok"])
+        self.assertEqual(window.call("frame", {"frame": reference}), unavailable)
+        self.assertEqual(resume().call("frame", {"frame": reference}), unavailable)
+        self.assertEqual((self.scanner.call_count, self.probe.call_count), (2, 2))
+
+    def test_cold_series_never_uses_foreign_host_evidence_even_if_saved_reference_is_changed(self):
+        source, reference, _ = self._series_record()
+        other = self.root / "other" / self.video.name
+        other.parent.mkdir()
+        other.write_bytes(self.video.read_bytes())
+        self.setup_launcher()
+        foreign = self.extract(mediaPath=str(other))
+        self.assertTrue(foreign["ok"], foreign)
+        window = self._series_window(source)
+        resumed = window.call("resume", {})
+        self.assertTrue(resumed["ok"], resumed)
+        altered = {**reference, "sourceId": foreign["sourceId"], "generation": foreign["generation"]}
+        # Even a reference already in the local editable record may not
+        # access a different video's valid cache or the last host scan.
+        terms = resumed["terms"]
+        next(t for t in terms if t["pic"])["pic"] = [altered]
+        self.assertTrue(window.call("draft", {"terms": terms, "topics": []})["ok"])
+        self.assertTrue(window.call("resume", {})["ok"])
+        self.assertEqual(window.call("frame", {"frame": altered}), {"ok": False, "code": "ocr_term_frame_unavailable"})
+        self.assertEqual((self.scanner.call_count, self.probe.call_count), (2, 2))
+
     def test_untrusted_window_cannot_read_or_scan(self):
         self.api._trusted_launcher_source = lambda: False
         self.assertEqual(self.extract()["code"], "untrusted")

@@ -58,6 +58,7 @@ test("series review keeps lifetime changes explicit and only exports selected co
                 steps: {},
                 busy: false,
                 partial: proof === 1 || !retry,
+                warnings: !proof && !retry ? ["字幕术语分析仅完成 1/5 批，已保留通过校验的结果。服务授权失败（HTTP 401），已停止后续请求；请核对密钥或模型权限后重试。"] : [],
                 terms,
                 source: "episode.mosp",
                 changes: proof
@@ -135,11 +136,14 @@ test("series review keeps lifetime changes explicit and only exports selected co
   expect(await page.evaluate(() => window.calls.some((c) => c.action === "start"))).toBe(false);
   await action("start");
   await action("launch");
+  await expect(page.locator("#notice")).toContainText("HTTP 401");
+  await expect(page.locator("#notice")).toContainText("已停止后续请求");
   await page.screenshot({ path: info.outputPath("retry.png"), fullPage: true });
   const buttonGap = () => page.locator("#modal .foot").evaluate(el =>
     el.lastElementChild.getBoundingClientRect().left - el.firstElementChild.getBoundingClientRect().right);
   expect(await buttonGap()).toBeGreaterThanOrEqual(8);
   await action("retryAnalysis");
+  await expect(page.locator("#notice")).toBeHidden();
   expect(await page.evaluate(() => window.calls.filter(c => c.action === "start").length)).toBe(1);
   await expect(page.locator(".candidate")).toHaveCount(2);
   expect(await page.evaluate(() => window.calls.find((c) => c.action === "start").data.options)).toMatchObject({

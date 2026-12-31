@@ -4,6 +4,7 @@ import tempfile
 import threading
 import unittest
 from concurrent.futures import Future, ThreadPoolExecutor
+from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
@@ -419,6 +420,126 @@ class SeriesTests(unittest.TestCase):
                 self.assertFalse(warnings)
                 self.assertEqual(len(run()), 61 if proof else 2)
                 self.assertEqual(calls, ["0", "60", "60", "60"])
+
+    def _five_series_batches(self, proof, settings, callback, checkpoint, warnings, cancel=None):
+        rows = get_main_track(self.project)["segments"]
+        rows[:] = [dict(rows[0], id=i + 1) for i in range(241)]
+        cancel = cancel or threading.Event()
+        with (patch("maw.terms.ai_filter._default_transport", return_value=lambda *a: json.dumps(callback(*a))),
+              patch.object(review, "complete_subtitle_groups", side_effect=lambda _, p, b, **kw: callback(p, b))):
+            opts = dict(checkpoints=checkpoint, warnings=warnings)
+            if proof:
+                return review.proofread(self.project, [], "", settings, cancel, Mock(), **opts)
+            return review.discover(self.project, [], {}, "", settings, "", cancel, Mock(), **opts)
+
+    @staticmethod
+    def _valid_batch(proof, batch):
+        if proof:
+            return {"groups": [{"source_ids": [r["id"]], "text": "修改"} for r in batch]}
+        return {"terms": [{"source": batch[0]["id"], "name": "真希" + batch[0]["id"], "errors": ["珍惜"]}]}
+
+    def test_auth_failure_stops_serial_admission_and_retries_only_missing_batches(self):
+        for proof in (True, False):
+            for status, failed_id in ((401, "0"), (403, "60")):
+                with self.subTest(proof=proof, status=status):
+                    checkpoint, warnings, calls = {}, [], []
+                    denied = True
+
+                    def client(prompt, batch):
+                        first = batch[0]["id"]
+                        calls.append(first)
+                        if denied and first == failed_id:
+                            raise LlmClientError("fixture", category="provider_response", status_code=status)
+                        return self._valid_batch(proof, batch)
+
+                    result = self._five_series_batches(proof, self.settings, client, checkpoint, warnings)
+                    expected = ["0"] if failed_id == "0" else ["0", "60"]
+                    self.assertEqual(calls, expected)
+                    self.assertEqual(len(result), 0 if failed_id == "0" else (60 if proof else 1))
+                    self.assertIn(f"HTTP {status}", warnings[0])
+                    self.assertIn("停止后续请求", warnings[0])
+                    self.assertIn("核对密钥或模型权限", warnings[0])
+                    denied = False
+                    warnings.clear()
+                    calls.clear()
+                    result = self._five_series_batches(proof, self.settings, client, checkpoint, warnings)
+                    self.assertEqual(calls, (["0"] if failed_id == "0" else []) + ["60", "120", "180", "240"])
+                    self.assertEqual(len(result), 241 if proof else 5)
+                    self.assertEqual(warnings, [])
+
+    def test_auth_failure_drains_inflight_success_before_retry_without_new_admission(self):
+        from maw.ai_batches import BatchPolicy
+
+        original_scheduler = review.ai_batches.run_batches
+        settings = replace(self.settings, batches=BatchPolicy(limit=2))
+        for proof in (True, False):
+            with self.subTest(proof=proof):
+                checkpoint, warnings, calls = {}, [], []
+                gate, fatal_observed = threading.Barrier(2, timeout=5), threading.Event()
+
+                def client(prompt, batch):
+                    first = batch[0]["id"]
+                    calls.append(first)
+                    gate.wait()
+                    if first == "0":
+                        raise LlmClientError("fixture", category="provider_response", status_code=401)
+                    self.assertTrue(fatal_observed.wait(5), "scheduler did not observe the fatal error")
+                    return self._valid_batch(proof, batch)
+
+                def observed(*args, **kwargs):
+                    predicate = kwargs["recover"]
+
+                    def recover(error):
+                        result = predicate(error)
+                        if isinstance(error, LlmClientError) and error.status_code == 401 and not result:
+                            fatal_observed.set()
+                        return result
+
+                    return original_scheduler(*args, **{**kwargs, "recover": recover})
+
+                with patch.object(review.ai_batches, "run_batches", side_effect=observed):
+                    result = self._five_series_batches(proof, settings, client, checkpoint, warnings)
+                self.assertCountEqual(calls, ["0", "60"])
+                self.assertEqual(len(result), 60 if proof else 1)
+                self.assertIn("HTTP 401", warnings[0])
+                self.assertIn(1, checkpoint)
+                self.assertNotIn(0, checkpoint)
+                calls.clear()
+                warnings.clear()
+
+                def retry(prompt, batch):
+                    calls.append(batch[0]["id"])
+                    return self._valid_batch(proof, batch)
+
+                result = self._five_series_batches(proof, self.settings, retry, checkpoint, warnings)
+                self.assertEqual(calls, ["0", "120", "180", "240"])
+                self.assertEqual(len(result), 241 if proof else 5)
+                self.assertEqual(warnings, [])
+
+    def test_rate_limit_and_transient_batch_errors_remain_recoverable_but_cancel_propagates(self):
+        for proof in (True, False):
+            for error in (LlmClientError("rate", status_code=429), LlmClientError("server", status_code=500),
+                          TimeoutError(), LlmClientError("cancel", category="cancelled")):
+                with self.subTest(proof=proof, error=error):
+                    checkpoint, warnings, calls = {}, [], []
+
+                    def client(prompt, batch):
+                        calls.append(batch[0]["id"])
+                        if batch[0]["id"] == "0":
+                            raise error
+                        return self._valid_batch(proof, batch)
+
+                    if isinstance(error, LlmClientError) and error.category == "cancelled":
+                        with self.assertRaises(LlmClientError):
+                            self._five_series_batches(proof, self.settings, client, checkpoint, warnings)
+                        self.assertEqual(calls, ["0"])
+                        self.assertEqual(warnings, [])
+                    else:
+                        result = self._five_series_batches(proof, self.settings, client, checkpoint, warnings)
+                        self.assertEqual(calls, ["0", "60", "120", "180", "240"])
+                        self.assertEqual(len(result), 181 if proof else 4)
+                        self.assertIn("4/5", warnings[0])
+                        self.assertNotIn("服务授权失败", warnings[0])
 
     def test_cancel_before_target_resolves_delivery(self):
         api = LauncherApi()

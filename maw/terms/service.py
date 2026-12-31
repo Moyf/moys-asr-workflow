@@ -43,10 +43,20 @@ class TermEvidence:
     source_id: str
     directory: Path
     frames: dict[str, bytes]
+    # A cold-restored reader must not outlive the currently published index.
+    manifest: Path | None = None
+    manifest_digest: bytes | None = None
+
+    def _check_manifest(self) -> None:
+        if self.manifest is not None:
+            _check_local(self.manifest)
+            if hashlib.sha256(self.manifest.read_bytes()).digest() != self.manifest_digest:
+                raise ValueError("扫描代际已变更，画面缓存不可用。")
 
     def image(self, source_id: str, generation: str, name: str) -> str:
         if source_id != self.source_id or generation != self.directory.name or name not in self.frames:
             raise ValueError("画面不属于当前提取结果。")
+        self._check_manifest()
         path = self.directory / name
         _check_local(path)
         with path.open("rb") as stream:
@@ -54,6 +64,7 @@ class TermEvidence:
         if (len(data) > 8 * 1024 * 1024 or not data.startswith(b"\xff\xd8")
                 or hashlib.sha256(data).digest() != self.frames[name]):
             raise ValueError("证据帧已变更或无效。")
+        self._check_manifest()
         return "data:image/jpeg;base64," + base64.b64encode(data).decode("ascii")
 
 
@@ -96,6 +107,30 @@ def has_cached_scan(video: Path, cache_root: Path) -> bool:
                 and (cache_root / _source_id(video) / OCR_JSON).is_file())
     except (OSError, RuntimeError, ValueError):
         return False
+
+
+def restore_term_evidence(video: Path, *, cache_root: Path, source_id: str, generation: str) -> TermEvidence:
+    """Recover only the exact published evidence, without scanning, scoring or creating files."""
+    video = video.expanduser().resolve(strict=True)
+    if video.suffix.lower() not in VIDEO_EXTENSIONS or not video.is_file() or _source_id(video) != source_id:
+        raise ValueError("画面不属于当前视频。")
+    directory = cache_root.parent.resolve() / cache_root.name / source_id
+    manifest = directory / OCR_JSON
+    for path in (directory, directory / "frames", manifest):
+        _check_local(path)
+    source = _source_identity(video)
+    manifest_digest = hashlib.sha256(manifest.read_bytes()).digest()
+    digest = _video_digest(video, None)
+    result = load_scan(ScanOptions(None, None, None, None), video=video, source=source,
+                       ocr_json_path=manifest, frames_root=directory, source_id=source_id, digest=digest)
+    if result.frames_dir.name != generation:
+        raise ValueError("扫描代际已变更，画面缓存不可用。")
+    frames = _verify_evidence(result, manifest, True, None)
+    evidence = TermEvidence(source_id, result.frames_dir, frames, manifest, manifest_digest)
+    evidence._check_manifest()
+    if _source_identity(video) != source:
+        raise ValueError("读取画面期间视频已变更。")
+    return evidence
 
 
 def extract_video_terms(

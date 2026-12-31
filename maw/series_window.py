@@ -225,6 +225,8 @@ class SeriesWindow:
             self._load_source(path)
             self._status.pop("retryAnalysis", None)
             self._scope = self._draft = None
+            self._frame = None
+            self._terms = []
             self._suggestions = []
             self._diff = []
             return {"source": self._source.name if self._source else "", "saved": self._saved(),
@@ -245,14 +247,11 @@ class SeriesWindow:
             self._options = saved["options"]
             self._options["ai"] = data.get("ai", "")
             self._terms = saved["terms"]
+            self._frame = None
             self._scope = None
             return {"options": self._options, "terms": self._terms, "library": library, "changed": changed}
         if action == "frame":
-            f = data["frame"]
-            if self._frame:
-                image = self._frame.image(f["sourceId"], f["generation"], f["frame"])
-                return {"image": image}
-            return self._host.get_ocr_term_frame(f)
+            return self._read_frame(data.get("frame"))
         if action == "draft":
             self._status.pop("retryAnalysis", None)
             self._options["topics"] = topic_names(data["topics"])
@@ -303,6 +302,30 @@ class SeriesWindow:
                                        data["ids"], self._scope, media_path=self._media if self._media_id else None)
             return {"project": str(out.project_path), "srt": str(out.srt_path)}
         raise ReviewError("请先完成前一步。")
+
+    def _read_frame(self, frame):
+        from maw.terms.service import restore_term_evidence
+
+        unavailable = {"ok": False, "code": "ocr_term_frame_unavailable"}
+        keys = ("sourceId", "generation", "frame")
+        if not self._media_id or not self._media or not isinstance(frame, dict):
+            return unavailable
+        reference = tuple(frame.get(key) for key in keys)
+        if not all(isinstance(value, str) and value for value in reference):
+            return unavailable
+        try:
+            if not any(tuple(pic.get(key) for key in keys) == reference for term in self._terms
+                       for pic in term.get("pic", ()) if isinstance(pic, dict)):
+                return unavailable
+            self._check_inputs()
+            if self._frame is None:
+                # Resume restores terms, not the launcher's mutable last scan.
+                # Read the saved source/generation lazily as the user opens evidence.
+                self._frame = restore_term_evidence(self._media, cache_root=self._host._term_cache_root(),
+                                                    source_id=reference[0], generation=reference[1])
+            return {"image": self._frame.image(*reference)}
+        except (OSError, ValueError, RuntimeError, TypeError, OverflowError, RecursionError):
+            return unavailable
 
     def _prepare(self, options):
         if options["asr"] not in ("single", "multi", "both", "none"):
