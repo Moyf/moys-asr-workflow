@@ -19,6 +19,7 @@ from maw.gui_platform import creationflags
 
 
 _START_TIMEOUT = 20
+_CLOSE_RESPONSE_TIMEOUT = 30
 _READY = b"ready\n"
 
 
@@ -82,6 +83,79 @@ def _editor_url(line: str) -> str:
     return f"http://127.0.0.1:{match[1]}/?lang={match[2]}&maw-window=1#maw-burn-host={match[3]}"
 
 
+class _WindowCloseRequests:
+    """Allow a fresh close request after bridge silence, never force teardown."""
+
+    def __init__(self, window, confirmed: threading.Event):
+        self._window = window
+        self._confirmed = confirmed
+        self._lock = threading.Lock()
+        self._generation = 0
+        self._active = False
+
+    def invalidate(self) -> None:
+        # Same-page navigation can replace the entire document while a JS
+        # promise is unresolved. A callback from that page cannot close this one.
+        with self._lock:
+            self._generation += 1
+            self._active = False
+
+    def request(self) -> None:
+        with self._lock:
+            if self._active or self._confirmed.is_set():
+                return
+            self._generation += 1
+            attempt = self._generation
+            self._active = True
+        try:
+            threading.Thread(target=self._check, args=(attempt,), name="maw-editor-close", daemon=True).start()
+        except Exception:
+            self._finish(attempt, False)
+
+    def _expire(self, attempt: int) -> None:
+        with self._lock:
+            if attempt == self._generation:
+                # Only admit another attempt. A genuine late decision can
+                # still complete if neither a retry nor navigation supersedes it.
+                self._active = False
+
+    def _finish(self, attempt: int, ok) -> None:
+        with self._lock:
+            if attempt != self._generation or self._confirmed.is_set():
+                return
+            self._generation += 1
+            self._active = False
+            if ok is not True:
+                return
+            self._confirmed.set()
+        # Destroy only after the current page approved this request. Never
+        # hold the state lock across a call that fires FormClosing again.
+        try:
+            self._window.destroy()
+        except Exception:
+            self._confirmed.clear()
+
+    def _check(self, attempt: int) -> None:
+        with self._lock:
+            if attempt != self._generation:
+                return
+        timer = threading.Timer(_CLOSE_RESPONSE_TIMEOUT, self._expire, args=(attempt,))
+        timer.daemon = True
+
+        def decided(ok):
+            timer.cancel()
+            self._finish(attempt, ok)
+
+        try:
+            timer.start()
+            self._window.evaluate_js(
+                "Promise.resolve().then(() => window.MAWE_EDITOR_BRIDGE?.requestWindowClose?.())",
+                callback=decided,
+            )
+        except Exception:
+            decided(False)
+
+
 def _run_window(webview, url: str) -> int:
     # These settings are process-wide in pywebview; never change the Launcher's.
     webview.settings["ALLOW_DOWNLOADS"] = True
@@ -95,8 +169,8 @@ def _run_window(webview, url: str) -> int:
         return 1
     admitted = threading.Event()
     loading = threading.Lock()
-    checking = threading.Lock()
     confirmed = threading.Event()
+    close_requests = _WindowCloseRequests(window, confirmed)
     guarded = threading.Event()
     page = url.partition("#")[0]
     # The editor consumes lang and the one-use grant with history.replaceState.
@@ -107,33 +181,18 @@ def _run_window(webview, url: str) -> int:
         # The one-use launch fragment is removed by the editor on first load.
         if str(args.Uri) not in pages:
             args.Cancel = True
+        elif admitted.is_set():
+            close_requests.invalidate()
 
     def configure():
         window.native.webview.NavigationStarting += guard_navigation
         guarded.set()
 
-    def check_close():
-        # FormClosing runs on the UI thread; never block it waiting for WebView2.
-        # A veto, failed save or rejected JS promise must leave the window alive.
-        def decided(ok):
-            try:
-                if ok is True:
-                    confirmed.set()
-                    window.destroy()
-            finally:
-                checking.release()
-
-        try:
-            window.evaluate_js("Promise.resolve().then(() => window.MAWE_EDITOR_BRIDGE.requestWindowClose())",
-                               callback=decided)
-        except Exception:
-            checking.release()
-
     def closing():
         if not admitted.is_set() or confirmed.is_set():
             return True
-        if checking.acquire(blocking=False):
-            threading.Thread(target=check_close, name="maw-editor-close", daemon=True).start()
+        # FormClosing runs on the UI thread. Do not wait on the JS bridge.
+        close_requests.request()
         return False
 
     def load():

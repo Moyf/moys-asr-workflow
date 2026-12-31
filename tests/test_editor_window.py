@@ -22,6 +22,70 @@ URL = "http://127.0.0.1:8250/?lang=en"
 REQUEST = {"url": URL, "editor": True, "editorWindow": True}
 
 
+class WindowCloseRequestTests(unittest.TestCase):
+    def setUp(self):
+        self.window = mock.Mock()
+        self.confirmed = threading.Event()
+        self.close = editor_window._WindowCloseRequests(self.window, self.confirmed)
+        self.callbacks = []
+        self.timeouts = []
+
+        def evaluate(_source, *, callback):
+            self.callbacks.append(callback)
+
+        def thread(target, args, **_):
+            return mock.Mock(start=lambda: target(*args))
+
+        def timer(_seconds, target, args):
+            self.timeouts.append(lambda: target(*args))
+            return mock.Mock()
+
+        self.window.evaluate_js.side_effect = evaluate
+        self.enterContext(mock.patch.object(editor_window.threading, "Thread", side_effect=thread))
+        self.enterContext(mock.patch.object(editor_window.threading, "Timer", side_effect=timer))
+
+    def test_lost_callback_allows_retry_and_stale_true_cannot_destroy_window(self):
+        self.close.request()
+        self.close.request()
+        self.assertEqual(len(self.callbacks), 1)
+        self.timeouts[0]()
+        self.close.request()
+        self.assertEqual(len(self.callbacks), 2)
+        self.callbacks[0](True)
+        self.window.destroy.assert_not_called()
+        self.assertFalse(self.confirmed.is_set())
+        self.callbacks[1](False)
+        self.close.request()
+        self.callbacks[2](True)
+        self.window.destroy.assert_called_once()
+        self.assertTrue(self.confirmed.is_set())
+
+    def test_long_save_or_confirmation_still_can_finish_without_a_retry(self):
+        self.close.request()
+        self.timeouts[0]()
+        self.window.destroy.assert_not_called()
+        self.callbacks[0](True)
+        self.window.destroy.assert_called_once()
+
+    def test_navigation_invalidates_late_true_even_without_timeout(self):
+        self.close.request()
+        self.close.invalidate()
+        self.callbacks[0](True)
+        self.window.destroy.assert_not_called()
+        self.close.request()
+        self.callbacks[1](True)
+        self.window.destroy.assert_called_once()
+
+    def test_evaluate_exception_allows_next_request(self):
+        self.window.evaluate_js.side_effect = RuntimeError("bridge lost")
+        self.close.request()
+        self.assertFalse(self.confirmed.is_set())
+        self.window.evaluate_js.side_effect = lambda _source, *, callback: self.callbacks.append(callback)
+        self.close.request()
+        self.callbacks[0](True)
+        self.window.destroy.assert_called_once()
+
+
 class EditorWindowTests(unittest.TestCase):
     def setUp(self):
         temp = tempfile.TemporaryDirectory()

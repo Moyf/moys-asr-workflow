@@ -130,6 +130,10 @@ test('native close suspends real debounce, periodic saves and backups until the 
     await editAndPause('不写入');
     await prompt.locator('.danger').click();
     expect(await page.evaluate(() => window.closeResult)).toBe(true);
+    // If WebView2 loses the callback after the approved discard, a retry
+    // replays it without re-enabling a deferred autosave or prompting again.
+    expect(await page.evaluate(() => MAWE_EDITOR_BRIDGE.requestWindowClose())).toBe(true);
+    expect(await page.evaluate(() => document.body.inert && MaweServerSave.windowClosePending)).toBe(true);
     await page.waitForTimeout(480);
     expect(writes).toBe(before);
     expect(readFileSync(project, 'utf8')).not.toContain('不写入');
@@ -159,6 +163,26 @@ test('native close vetoes busy and failed saves; cancel keeps edits, save writes
     });
     expect(await page.evaluate(() => MAWE_EDITOR_BRIDGE.requestWindowClose())).toBe(false);
     await page.evaluate(() => { MaweServerSave.projectSaveInFlight = false; });
+    // Hold the real native-project pick request, before projectLoadPending
+    // begins. Closing must veto throughout the picker/selection operation.
+    let releasePicker;
+    const pickerGate = new Promise(resolve => { releasePicker = resolve; });
+    await page.route('**/api/project/native-pick', async route => {
+      await pickerGate;
+      await route.fulfill({ json: { ok: true, cancelled: true } });
+    });
+    await page.evaluate(() => {
+      window.openPickResult = MaweServerSave.openNativeProject(Promise.resolve('test-native-session'));
+    });
+    try {
+      await page.waitForFunction(() => MaweServerSave.nativeProjectOpening && !MaweState.projectLoadPending);
+      expect(await page.evaluate(() => MAWE_EDITOR_BRIDGE.requestWindowClose())).toBe(false);
+      expect(await page.evaluate(() => MaweServerSave.windowClosePending)).toBe(false);
+    } finally {
+      releasePicker();
+    }
+    expect(await page.evaluate(() => window.openPickResult)).toBe(false);
+    await page.unroute('**/api/project/native-pick');
     const prompt = page.locator('#editor-window-close');
     async function close(choice) {
       await page.evaluate(() => { window.closeResult = MAWE_EDITOR_BRIDGE.requestWindowClose(); });
@@ -176,6 +200,21 @@ test('native close vetoes busy and failed saves; cancel keeps edits, save writes
     await page.unroute('**/api/project');
     expect(await close('primary')).toBe(true);
     expect(readFileSync(project, 'utf8')).toContain('窗口测试');
+    expect(await page.evaluate(() => MAWE_EDITOR_BRIDGE.requestWindowClose())).toBe(true);
+    // A new programmatic edit supersedes a completed decision. Do not replay
+    // the approval for a different dirty generation, even after a lost callback.
+    await page.evaluate(() => {
+      MaweMarkerEditing.addMarkerAt(600, { name: '新的修改' });
+      window.closeResult = MAWE_EDITOR_BRIDGE.requestWindowClose();
+    });
+    await expect(prompt).toBeVisible();
+    await prompt.locator('.cancel').click();
+    expect(await page.evaluate(() => window.closeResult)).toBe(false);
+    expect(await page.evaluate(() => MaweServerSave.hasUnsavedProjectChanges())).toBe(true);
+    expect(await page.evaluate(() => document.body.inert || MaweServerSave.windowClosePending)).toBe(false);
+    expect(readFileSync(project, 'utf8')).not.toContain('新的修改');
+    // Save explicitly before reload; do not rely on a discarded approval.
+    expect(await page.evaluate(() => MaweProjectSave.saveCurrentProject())).toBe(true);
     await page.reload();
     await page.waitForFunction(() => window.MaweBoot?.DATA?.segments?.length && !window.MaweState.projectLoadPending);
     expect(await page.evaluate(() => MAWE_EDITOR_BRIDGE.requestWindowClose())).toBe(true);

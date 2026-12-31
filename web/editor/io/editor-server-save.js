@@ -492,7 +492,7 @@ export function initMaweServerSave() {
   let nativeProjectOpening = false;
   let nativeProjectReload = false;
   async function openNativeProject(connection) {
-    if (nativeProjectOpening || MaweState.projectLoadPending) return false;
+    if (nativeProjectOpening || MaweState.projectLoadPending || windowClosePending) return false;
     nativeProjectOpening = true;
     const beforePick = MaweState.projectLoadGeneration;
     const requestToken = MaweBoot.SERVER_CONFIG.requestToken;
@@ -774,6 +774,7 @@ export function initMaweServerSave() {
       serverBinding = { bindingGeneration: result.bindingGeneration, sourceMediaId: result.sourceMediaId };
       Object.assign(MaweBoot.SERVER_CONFIG, serverBinding);
     },
+    get nativeProjectOpening() { return nativeProjectOpening; },
     get nativeProjectReload() { return nativeProjectReload; },
     openNativeProject,
     scheduleAutoSaveFlush,

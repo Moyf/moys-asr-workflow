@@ -109,16 +109,30 @@ MaweDom.hideDisabledToggle?.addEventListener('change', () => {
 
 // Native FormClosing does not reliably trigger beforeunload. This function
 // grants no native capability: only the window's own close request consumes it.
+let windowCloseApproval = null;
 async function requestWindowClose() {
   const en = window.MAWE_I18N?.language === 'en';
   const saving = () => MaweServerSave.projectSaveInFlight || MaweServerSave.projectCheckpointInFlight
     || MaweProjectSave.saveAsInFlight || MaweState.projectLoadPending
+    || MaweServerSave.nativeProjectOpening || MaweServerSave.nativeProjectReload
     || MaweCoreState.waveformEditor?.drag || window.MaweAssCuePosition?.dragging;
   const busy = () => {
     MaweHint.flashHint(en ? 'Finish the current operation before closing.' : '请等当前操作结束后再关闭窗口。', 'warning');
     return false;
   };
-  if (saving() || MaweServerSave.windowClosePending) return busy();
+  if (saving()) return busy();
+  if (MaweServerSave.windowClosePending) {
+    if (!windowCloseApproval) return busy();
+    // The native bridge may have lost the callback after the user made a
+    // decision. The page stays inert and autosaves stay paused. Only replay a
+    // completed decision if the exact project/dirty generation is unchanged.
+    if (document.body.inert
+        && windowCloseApproval.projectGeneration === MaweState.projectLoadGeneration
+        && windowCloseApproval.dirtyEpoch === MaweState.getProjectDirtyEpoch()) return true;
+    document.body.inert = windowCloseApproval.wasInert;
+    windowCloseApproval = null;
+    // Keep the autosave suspension while obtaining a fresh decision.
+  }
   // showModal() blurs the edited cue. Suspend its pending debounce, interval
   // and scheduled backups *before* any blur or await, not just after the click.
   MaweServerSave.windowClosePending = true;
@@ -126,6 +140,15 @@ async function requestWindowClose() {
   try {
     MaweCoreState.waveformEditor?.commitCueQuickEdit?.();
     confirmed = await confirmWindowClose(en, saving, busy);
+    if (confirmed) {
+      windowCloseApproval = {
+        projectGeneration: MaweState.projectLoadGeneration,
+        dirtyEpoch: MaweState.getProjectDirtyEpoch(),
+        wasInert: document.body.inert,
+      };
+      // Do not accept another keystroke between the decision and native teardown.
+      document.body.inert = true;
+    }
     return confirmed;
   } finally {
     if (!confirmed) MaweServerSave.windowClosePending = false;
@@ -172,8 +195,6 @@ async function confirmWindowClose(en, saving, busy) {
     } else if (dialog.returnValue !== 'discard') return false;
   }
   if (saving()) return busy();
-  // Do not accept another keystroke between the decision and native teardown.
-  document.body.inert = true;
   return true;
 }
 
