@@ -739,7 +739,7 @@ function renderLocalRuntimeMissingHint(target) {
 
 function alignmentModelLabel(model) {
   const id = String(model?.id || model?.modelId || "");
-  if (state.lang === "en") {
+  if (state.lang !== "zh") {
     if (id === "qwen3-forced-aligner-0.6b") return "Qwen3-ForcedAligner 0.6B";
     if (id === "firered-asr2-ctc") return "FireRedASR2";
   }
@@ -839,6 +839,8 @@ function renderRecognitionAlignmentModel(models) {
 
 let explicitAlignmentModelId = "";
 function selectAlignmentModelForManagement(id) {
+  // Keep the active download and its cancel button reachable from either toolbox shortcut.
+  if (state.alignmentPreparing) return false;
   explicitAlignmentModelId = id;
   if (state.alignmentModelManagementId === id) return false;
   state.alignmentModelManagementId = id;

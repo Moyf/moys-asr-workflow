@@ -1,4 +1,11 @@
 import { test, expect } from '@playwright/test';
+
+test.beforeEach(async ({page}) => {
+  await page.addInitScript(() => {
+    sessionStorage.setItem('maw.new-features.editor.session.v1', 'done');
+    sessionStorage.setItem('maw.new-features.launcher.session.v1', 'done');
+  });
+});
 import { execFileSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';

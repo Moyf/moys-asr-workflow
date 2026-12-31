@@ -222,7 +222,7 @@ function llmProviderLabel(providerId) {
   const item = state.config?.postprocessProviders?.find((candidate) => candidate.id === id);
   if (isCustomSlotId(id) && item?.displayName) return item.displayName;
   if (isCustomSlotId(id)) return t(customSlotLabelKey(id)) || item?.label || t("llm_custom_provider");
-  const labels = state.lang === "en"
+  const labels = state.lang !== "zh"
     ? { deepseek: "DeepSeek", zhipu: "Zhipu Coding Plan", qwen: "Alibaba Qwen" }
     : { deepseek: "DeepSeek", zhipu: "智谱 Coding Plan", qwen: "阿里云 Qwen" };
   return labels[id] || item?.label || t("llm_provider_unknown");

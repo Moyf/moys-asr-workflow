@@ -782,9 +782,9 @@ export function initMaweTimedTextEdit() {
 
 
 
-  function flushTimedTextEditReport() {
+  function flushTimedTextEditReport(options = {}) {
     cancelTimedTextEditReport();
-    updateTimedTextEditReport();
+    updateTimedTextEditReport(options);
   }
 
 
@@ -810,7 +810,7 @@ export function initMaweTimedTextEdit() {
 
 
 
-  function updateTimedTextEditReport() {
+  function updateTimedTextEditReport({ splitRow = -1 } = {}) {
     if (!MaweDom.timedTextEditDraft) return;
     const draftTexts = timedTextEditEffectiveTexts();
     // 传入上一轮报告供逐行复用：draft.report 每轮整体替换，此刻仍是上一轮结果。
@@ -822,7 +822,15 @@ export function initMaweTimedTextEdit() {
     );
     MaweDom.timedTextEditDraft.report = report;
     const { stats } = report;
-    if (MaweDom.timedTextEditRows.childElementCount !== MaweDom.timedTextEditDraft.texts.length) {
+    const draftRowReports = timedTextEditDraftRowReports(report, draftTexts);
+    // As with search navigation, reveal the destination before placing the caret.
+    if (splitRow >= 0 && MaweDom.timedTextEditDraft.filter) {
+      const target = draftRowReports[splitRow];
+      if (!target || timedTextEditRowFilterKey(target) !== MaweDom.timedTextEditDraft.filter) {
+        MaweDom.timedTextEditDraft.filter = null;
+      }
+    }
+    if (splitRow >= 0 || MaweDom.timedTextEditRows.childElementCount !== MaweDom.timedTextEditDraft.texts.length) {
       renderTimedTextEditRows();
     }
     MaweDom.timedTextEditReportSummary.replaceChildren();
@@ -887,7 +895,6 @@ export function initMaweTimedTextEdit() {
       MaweDom.timedTextEditReportHint.textContent = '当前修改可以完整复用原字词时间码；字幕段整体时间范围不会改变。';
     }
 
-    const draftRowReports = timedTextEditDraftRowReports(report, draftTexts);
     // renderTimedTextEditRows 按 index 顺序 append，行数与草稿不一致时整体重建
     // （上方守卫），children 顺序即 data-index 顺序；逐行 querySelector 是
     // O(N²)，数千行时每键卡顿的第二来源。
@@ -1278,6 +1285,8 @@ export function initMaweTimedTextEdit() {
     MaweDom.timedTextEditModal.classList.add('show');
     const scrollRowIndex = timedTextEditInitialScrollRowIndex();
     setTimeout(() => {
+      // 拆行或点入其它控件后，首次聚焦不能再把光标移回首行。
+      if (MaweDom.timedTextEditModal.contains(document.activeElement)) return;
       // 整体视图没有行元素可滚（Greptile P2：此前无条件查 rows 容器，single
       // 视图下为空导致选中字幕留在屏外）：把 caret 预置到选中行首再聚焦，
       // 浏览器随焦点滚动到该行；逐条视图维持 scrollIntoView 原路径。

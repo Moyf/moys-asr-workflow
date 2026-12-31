@@ -89,6 +89,7 @@ function applyCanonicalProject(data, filename, { loadGeneration = null } = {}) {
   );
   MaweBoot.DATA.schema = window.AsrEditorUtils.PROJECT_SCHEMA;
   MaweBoot.DATA.media = typeof data.media === 'string' ? data.media : '';
+  MaweBoot.DATA.browser_media_reference = data.browser_media_reference;
   window.MaweAudioProcessing?.loadProject(data.audio_processing);
   // A successfully opened project no longer owns the prior sample session.
   // Leave it intact on a cancelled or rejected open.

@@ -7,6 +7,7 @@ import time
 import tempfile
 import threading
 import unittest
+from http.client import IncompleteRead
 from pathlib import Path
 from unittest import mock
 from urllib.error import HTTPError, URLError
@@ -218,6 +219,20 @@ with mock.patch('maw.supporters._bundled_manifest_path', return_value=root / 'ab
         self.assertEqual(other.snapshot()["supporters"], [])
         self.refresh(manifest(updated_at="2026-10-18"))
         self.assertEqual(self.service.snapshot()["supporters"], [])
+        self.assertEqual(SupporterDirectory(self.root).snapshot()["supporters"], [])
+
+    def test_interrupted_download_reloads_names_removed_by_another_process(self):
+        self.refresh()
+        stale = SupporterDirectory(self.root)
+        self.assertEqual(len(stale.snapshot()["supporters"]), 3)
+        self.refresh(manifest(supporters=[]))
+        with mock.patch("maw.supporters._download", side_effect=IncompleteRead(b"partial")):
+            stale.refresh()
+            stale._worker.join(3)
+        snapshot = stale.snapshot()
+        self.assertFalse(snapshot["refreshing"])
+        self.assertEqual(snapshot["error"], "refresh_failed")
+        self.assertEqual(snapshot["supporters"], [])
         self.assertEqual(SupporterDirectory(self.root).snapshot()["supporters"], [])
 
     def test_same_day_removal_cannot_be_undone_by_old_response_restart_or_304(self):
