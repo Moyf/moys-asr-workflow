@@ -156,6 +156,38 @@ class OcrCheckRequest:
     offset_ms: int = 0
 
 
+_VIDEO_CHANGED = "Reference video changed or became unavailable during the scan. Reopen OCR Review and scan again."
+
+
+def _video_identity(info: os.stat_result) -> tuple[int, int, int, int, int]:
+    return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns
+
+
+def _require_video_identity(video: Path, expected: tuple[int, int, int, int, int]) -> None:
+    try:
+        current = _video_identity(video.stat())
+    except OSError as error:
+        raise ValueError(_VIDEO_CHANGED) from error
+    if current != expected:
+        raise ValueError(_VIDEO_CHANGED)
+
+
+def _video_digest(video: Path, expected: tuple[int, int, int, int, int]) -> str:
+    """Read the content once, ensuring the open file and pathname stay bound."""
+    _require_video_identity(video, expected)
+    try:
+        with video.open("rb") as handle:
+            if _video_identity(os.fstat(handle.fileno())) != expected:
+                raise ValueError(_VIDEO_CHANGED)
+            digest = hashlib.file_digest(handle, "sha256").hexdigest()
+            if _video_identity(os.fstat(handle.fileno())) != expected:
+                raise ValueError(_VIDEO_CHANGED)
+    except OSError as error:
+        raise ValueError(_VIDEO_CHANGED) from error
+    _require_video_identity(video, expected)
+    return digest
+
+
 def run_ocr_check(
     request: OcrCheckRequest, *, ffmpeg_path: Path, model_type: str,
     on_status=None, on_segment: Callable[[dict], None], recognizer=None,
@@ -168,6 +200,13 @@ def run_ocr_check(
                                 source.project or {}, source.path if source.project else None)
     if on_status:
         on_status("toolbox_status_ocr_initializing", {})
+    # Each ffmpeg extraction reopens this pathname. Bind all evidence to the
+    # same resolved reference video, not just to its filename or the subtitles.
+    try:
+        video_identity = _video_identity(video.stat())
+    except OSError as error:
+        raise ValueError(_VIDEO_CHANGED) from error
+    video_digest = _video_digest(video, video_identity)
     recognize = recognizer or _RapidOcrRecognizer(model_type).recognize
     for index, cue in enumerate(source.cues):
         if on_status:
@@ -180,6 +219,7 @@ def run_ocr_check(
                 for point in range(1, request.points + 1)
             })
             for time in times:
+                _require_video_identity(video, video_identity)
                 path = request.frames_dir / f"{index}-{len(frames)}.jpg"
                 frame = {"time": time, "status": "frame_failed", "text": "", "evidence": False}
                 try:
@@ -201,8 +241,16 @@ def run_ocr_check(
                                            if candidate.split() == text.split() else "diff")
                     except Exception:  # A failed recognition still has frame evidence.
                         frame["status"] = "ocr_failed"
+                # A replacement is a scan failure, not an ordinary unreadable
+                # frame or OCR error. Check outside both recovery handlers.
+                _require_video_identity(video, video_identity)
                 frames.append(frame)
         on_segment({"index": index, "start": start, "end": end, "text": text, "frames": frames})
+    # A same-size modification with restored timestamps can evade a metadata
+    # check. Hash again before the worker emits a publishable summary, rather
+    # than reading a potentially large video in full for every frame.
+    if _video_digest(video, video_identity) != video_digest:
+        raise ValueError(_VIDEO_CHANGED)
     return {"digest": source.digest, "video": video.name, "total": len(source.cues)}
 
 

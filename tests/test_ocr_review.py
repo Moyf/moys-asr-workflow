@@ -1,9 +1,11 @@
 from __future__ import annotations
 
+import hashlib
 import json
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from maw.ocr_review import OcrCheckRequest, OcrReviewApi, ReviewSource, run_ocr_check
 
@@ -173,3 +175,71 @@ class OcrReviewTests(unittest.TestCase):
         self.assertEqual(row["text"], row["frames"][0]["text"])
         self.assertTrue(api.evidence(0, 0).startswith("data:image/jpeg;base64,"))
         self.assertEqual(api.evidence(0, 2), "")
+
+    def test_video_replaced_during_extraction_aborts_scan(self):
+        path = self.root / "demo.srt"
+        path.write_text("1\n00:00:00,100 --> 00:00:00,200\nOld\n\n"
+                        "2\n00:00:00,300 --> 00:00:00,400\nNext\n", encoding="utf-8")
+        video = self.root / "demo.mp4"
+        video.write_bytes(b"A")
+        frames = []
+        rows = []
+
+        def extract(_ffmpeg, reference, timestamp, target):
+            frames.append(timestamp)
+            target.write_bytes(reference.read_bytes())
+            reference.write_bytes(b"B B")
+            return True
+
+        with self.assertRaisesRegex(ValueError, "Reference video changed"):
+            run_ocr_check(OcrCheckRequest(path, self.root, video), ffmpeg_path=Path("ffmpeg"),
+                          model_type="tiny", on_segment=rows.append, recognizer=lambda _: [],
+                          extract=extract, load=lambda _: Frame())
+        self.assertEqual(len(frames), 1)
+        self.assertEqual(rows, [])
+
+    def test_video_content_check_rejects_change_even_with_stable_metadata(self):
+        path = self.root / "demo.srt"
+        path.write_text("1\n00:00:00,100 --> 00:00:00,200\nOld\n", encoding="utf-8")
+        video = self.root / "demo.mp4"
+        video.write_bytes(b"A")
+        rows = []
+
+        def recognize(_image):
+            video.write_bytes(b"B")
+            return [("New", 1)]
+
+        # Simulate a filesystem whose metadata did not detect a same-size edit.
+        # The second digest must still reject the scan before a summary exists.
+        with mock.patch("maw.ocr_review._video_identity", return_value=(0, 0, 1, 0, 0)):
+            with self.assertRaisesRegex(ValueError, "Reference video changed"):
+                run_ocr_check(OcrCheckRequest(path, self.root, video, points=1), ffmpeg_path=Path("ffmpeg"),
+                              model_type="tiny", on_segment=rows.append, recognizer=recognize,
+                              extract=lambda *_: True, load=lambda _: Frame())
+
+    def test_explicit_reference_video_is_independent_and_hashed_twice(self):
+        path = self.root / "demo.mosp"
+        source_video = self.root / "source.mp4"
+        reference_video = self.root / "reference.mp4"
+        source_video.write_bytes(b"original")
+        reference_video.write_bytes(b"reference")
+        path.write_text(json.dumps({"media": str(source_video),
+                                    "segments": [{"start": 100, "end": 200, "text": "Old"}]}), encoding="utf-8")
+        rows = []
+        frames = []
+
+        def extract(_ffmpeg, reference, timestamp, target):
+            self.assertEqual(reference, reference_video)
+            frames.append(timestamp)
+            target.write_bytes(b"evidence")
+            return True
+
+        request = OcrCheckRequest(path, self.root, reference_video, points=5)
+        with mock.patch("maw.ocr_review.hashlib.file_digest", wraps=hashlib.file_digest) as digest:
+            summary = run_ocr_check(request, ffmpeg_path=Path("ffmpeg"), model_type="tiny", on_segment=rows.append,
+                                    recognizer=lambda _: [("New", 1)], extract=extract, load=lambda _: Frame())
+            self.assertEqual(digest.call_count, 2)
+        self.assertEqual(len(frames), 5)
+        api = OcrReviewApi(ReviewSource(path), {**summary, "rows": rows}, request, "en")
+        self.assertEqual(api.review_data()["video"], reference_video.name)
+        self.assertEqual(api.review_data()["rows"][0]["frames"][0]["status"], "diff")
