@@ -4110,10 +4110,16 @@ for (const entry of ['cleanup', 'llm']) {
     await expect(page.locator('#toolboxModelOutput')).toHaveText('queued result');
     await sendAiLifecycleEvents(page, 0, [
       { type: 'postprocess_stream', kind: 'content', text: 'newer', batch: 2 },
+      { type: 'postprocess_stream', kind: 'reset', batch: 1 },
       { type: 'postprocess_stream', kind: 'content', text: 'late', batch: 1 },
       { type: 'postprocess_stream', kind: 'content', text: ' batch', batch: 2 },
     ]);
     await expect(page.locator('#toolboxModelOutput')).toHaveText('newer batch');
+    await sendAiLifecycleEvents(page, 0, [
+      { type: 'postprocess_stream', kind: 'reset', batch: 2, attempt: 2 },
+      { type: 'postprocess_stream', kind: 'content', text: 'retry', batch: 2, attempt: 2 },
+    ]);
+    await expect(page.locator('#toolboxModelOutput')).toHaveText('retry');
     await expect(page.locator('#toolboxThinkingOutput')).toBeEmpty();
 
     await run.click();

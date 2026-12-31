@@ -1497,6 +1497,7 @@ export function initLauncherPostprocess(launcherRuntime) {
     if (!displayedPostprocessOperationId || event.operationId !== displayedPostprocessOperationId) return;
     // Follow newer batches even when the provider sends no reset between requests.
     const batch = Number(event.batch || 0);
+    if (batch < streamBatch) return;
     if (event.kind === "reset" || batch > streamBatch) {
       beginStreamOutput();
       streamBatch = batch;

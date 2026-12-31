@@ -12,6 +12,7 @@ from maw import series_review as review
 from maw.app_paths import default_app_data_root
 from maw.assistant_memory import _library_lines, hotword_scope, scoped_library, topic_names
 from maw.combo_validation import validate_requirements
+from maw.media import VIDEO_EXTENSIONS, resolve_project_media
 from maw.postprocess_io import SourceChangedError, read_project, verify_source
 from maw.review_terms import _directory, _publish_text
 from maw.series_review import ReviewError
@@ -45,7 +46,12 @@ def open_review(host, form):
             if api._busy:
                 window.minimize()
                 return False
-            api._form = {}
+            if api._allow_close:
+                api._form = {}
+                return
+            # Do not block the native UI thread on a pending bridge call.
+            threading.Thread(target=api._request_close, daemon=True).start()
+            return False
 
         window.events.closing += closing
         return {"ok": True}
@@ -73,11 +79,25 @@ class SeriesWindow:
         self._diff = []
         self._suggestions = []
         self._scope = None
-        self._task_id = ""
+        self._allow_close = False
+        self._children = []
+        self._pending_commit = None
+        self._checkpoints = {}
         self._operation = ""
         self._options = {}
         self._terms = []
         self._warning = []
+
+    def _request_close(self):
+        if self._trusted():
+            self._window.run_js("window.flushSeriesAndClose?.()")
+
+    def _register(self, event):
+        with self._lock:
+            if self._stop.is_set():
+                event.set()
+            else:
+                self._children.append(event)
 
     def _trusted(self):
         from maw.gui_web import _launcher_url_matches
@@ -96,13 +116,17 @@ class SeriesWindow:
                     return {"ok": True, "busy": self._busy, **self._status, "steps": dict(self._status.get("steps", {}))}
                 if action == "stop":
                     self._stop.set()
+                    for event in self._children:
+                        event.set()
                     if self._operation:
                         self._host.cancel_media_tool({"operationId": self._operation})
-                    if self._task_id:
-                        self._host.cancel_transcription({"taskId": self._task_id})
                     return {"ok": True}
                 if self._busy:
                     raise ReviewError("任务正在处理。")
+                if action == "close":
+                    self._allow_close = True
+                    threading.Thread(target=self._window.destroy, daemon=True).start()
+                    return {"ok": True}
                 return {"ok": True, **self._handle(action, data)}
         except (ReviewError, SourceChangedError) as error:
             return {"ok": False, "detail": str(error)}
@@ -126,7 +150,8 @@ class SeriesWindow:
             self._media_id = review.identity(media)
         form = self._form
         plan = form.get("seriesMulti") or {}
-        return {"media": media.name if self._media_id else "", "source": self._source.name if self._source else "",
+        return {"video": bool(media and media.suffix.lower() in VIDEO_EXTENSIONS),
+                "media": media.name if self._media_id else "", "source": self._source.name if self._source else "",
                 "topics": topics, "library": library, "profiles": catalog.get("profiles", []),
                 "history": catalog.get("history", []), "linked": form.get("hotwordScope", {}),
                 "providers": self._providers, "cache": options.get("hasCache", False),
@@ -142,8 +167,15 @@ class SeriesWindow:
         project, digest = review.read_input(path)
         if source_id != review.identity(path):
             raise ReviewError("读取时字幕发生变化，请重新导入。")
+        self._check_binding(path, project)
         self._source, self._source_id = path, source_id
         self._project, self._digest = project, digest
+
+    def _check_binding(self, path, project):
+        if self._media_id and path.suffix.lower() == ".mosp" and project.get("media"):
+            resolution = resolve_project_media(path, project)
+            if not resolution.loadable or resolution.resolved_path.resolve() != self._media:
+                raise ReviewError("工程关联的媒体与启动器选择不一致或无法确认，请重新选择对应的媒体或字幕。")
 
     def _check_inputs(self, *, full=True):
         if self._media_id and review.identity(self._media) != self._media_id:
@@ -153,6 +185,7 @@ class SeriesWindow:
                 raise ReviewError("原字幕已变化，请重新导入。")
             if full:
                 verify_source(self._source, self._digest)
+                self._check_binding(self._source, self._project)
 
     def _saved(self):
         key = self._key()
@@ -173,9 +206,9 @@ class SeriesWindow:
         data = {"options": self._options, "terms": self._terms, "complete": complete,
                 "source": self._source.name if self._source else "", "digest": self._digest}
         path = self._root / (key + ".json")
-        self._draft = review.document(path, lambda state: state.update(data))
         if complete:
             review.document(self._root / (key + ".final.json"), lambda state: state.update(data))
+        self._draft = review.document(path, lambda state: state.update(data))
 
     def _handle(self, action, data):
         if action == "info":
@@ -190,6 +223,7 @@ class SeriesWindow:
             if path.suffix.lower() not in {".mosp", ".srt"}:
                 raise ReviewError("请选择 MOSP 或 SRT。")
             self._load_source(path)
+            self._status.pop("retryAnalysis", None)
             self._scope = self._draft = None
             self._suggestions = []
             self._diff = []
@@ -206,6 +240,7 @@ class SeriesWindow:
             changed = review.reconcile_library(library["text"], saved["terms"], opts["topics"], opts["global"])
             opts["revision"] = library["revision"]
             self._suggestions = []
+            self._status.pop("retryAnalysis", None)
             self._draft = saved
             self._options = saved["options"]
             self._options["ai"] = data.get("ai", "")
@@ -219,6 +254,7 @@ class SeriesWindow:
                 return {"image": image}
             return self._host.get_ocr_term_frame(f)
         if action == "draft":
+            self._status.pop("retryAnalysis", None)
             self._options["topics"] = topic_names(data["topics"])
             self._terms = data["terms"]
             self._scope = None
@@ -230,6 +266,13 @@ class SeriesWindow:
             options = data["options"]
             self._prepare(options)
             self._launch(self._analyze)
+            return {}
+        if action == "retryAnalysis" and self._status.get("retryAnalysis") and not self._scope:
+            self._check_inputs()
+            settings = self._settings()
+            if settings.reasoning_mode != self._status["reasoning"]:
+                raise ReviewError("推理设置已变化，请恢复原设置或重新核对任务。")
+            self._launch(lambda: self._discover(settings))
             return {}
         if action == "save":
             return self._commit(data)
@@ -269,6 +312,9 @@ class SeriesWindow:
         if options["asr"] != "none" or options["ocr"]:
             if not self._media_id or review.identity(self._media) != self._media_id:
                 raise ReviewError("请在启动器选择视频后重新打开。")
+        if options["ocr"] and self._media.suffix.lower() not in VIDEO_EXTENSIONS:
+            raise ReviewError("音频没有画面，请取消画面提取。")
+        review.validate_episode(options["words"])
         if not self._key():
             raise ReviewError("请在启动器选择视频，或在这里导入字幕。")
         if options["asr"] == "none" and self._source:
@@ -319,6 +365,8 @@ class SeriesWindow:
         return settings
 
     def _launch(self, work):
+        self._warning = []
+        self._children.clear()
         self._stop.clear()
         self._status = {"steps": {}}
         self._busy = True
@@ -326,14 +374,15 @@ class SeriesWindow:
         def run():
             try:
                 result = work()
-                if self._stop.is_set():
-                    raise ReviewError("已停止，已生成的转写原稿和 OCR 缓存保留。")
-                self._status.update(result)
+                if not self._stop.is_set():
+                    self._status.update(result)
             except ReviewError as error:
                 self._status["failure"] = str(error)
             except Exception:
                 self._status["failure"] = "处理失败。请核对模型、素材、缓存与文件权限，已生成的原稿保留。"
             finally:
+                if self._stop.is_set():
+                    self._status["failure"] = "已停止，已生成的转写原稿和 OCR 缓存保留。"
                 self._status["warnings"] = self._warning
                 self._busy = False
 
@@ -350,7 +399,9 @@ class SeriesWindow:
         if self._options["asr"] in ("multi", "both"):
             form["multiAsr"] = {**plan, "confirmed": True, "referee": "off"}
         delivery = Future()
-        started = self._host._start_transcription(form, delivery=delivery)
+        if self._stop.is_set():
+            raise ReviewError("已停止。")
+        started = self._host._start_transcription(form, delivery=delivery, register=self._register)
         if not started["ok"]:
             if started.get("code") == "multi_asr_invalid":
                 detail = started.get("detail", "")
@@ -358,13 +409,7 @@ class SeriesWindow:
                     raise ReviewError(detail + "请减少关联专题、本期补充或多路参考词，也可直接导入已有字幕。")
                 raise ReviewError("请在启动器核对多路模型、热词和服务配置，再重新打开。也可导入已有字幕。")
             raise ReviewError("未开始转写，请检查启动器配置和后台任务。错误码 " + str(started.get("code", "")))
-        self._task_id = started.get("taskId")
-        try:
-            if self._stop.is_set() and self._task_id:
-                self._host.cancel_transcription({"taskId": self._task_id})
-            paths = delivery.result()
-        finally:
-            self._task_id = ""
+        paths = delivery.result()
         if not paths or not paths.get("jsonPath"):
             raise ReviewError("转写未完成，请查看启动器任务。")
         path = Path(paths["jsonPath"])
@@ -386,7 +431,9 @@ class SeriesWindow:
             request.update(aiProvider=provider["id"], expectedBaseUrl=provider["baseUrl"],
                            expectedModel=provider["model"])
         try:
-            result = self._host.run_ocr_terms(request)
+            if self._stop.is_set():
+                raise ReviewError("已停止。")
+            result = self._host._run_ocr_terms(request, register=self._register)
         finally:
             self._operation = ""
         if not result.get("ok"):
@@ -428,16 +475,17 @@ class SeriesWindow:
             return {}
         if not self._project and not self._ocr and tasks:
             raise ReviewError("没有可用结果，请检查失败步骤。")
+        return self._discover(settings)
+
+    def _discover(self, settings):
         self._progress("交叉核对候选")
-        try:
-            terms = review.discover(self._project, self._diff, self._ocr, self._library_text,
-                                    settings, self._context(), self._stop, self._progress, opts["words"])
-        except Exception:
-            if not settings or self._stop.is_set():
-                raise
-            self._warning.append("字幕 AI 分析未完成，已保留本地匹配和画面结果。可重新导入原稿再分析。")
-            terms = review.discover(self._project, self._diff, self._ocr, self._library_text,
-                                    None, "", self._stop, self._progress, opts["words"])
+        warnings = []
+        if settings and self._project:
+            self._status.update(retryAnalysis=True, reasoning=settings.reasoning_mode)
+        terms = review.discover(self._project, self._diff, self._ocr, self._library_text,
+                                settings, self._context(), self._stop, self._progress, self._options["words"],
+                                checkpoints=self._checkpoints.setdefault("discover", {}), warnings=warnings)
+        self._warning.extend(warnings)
         for i, term in enumerate(terms, 1):
             term["id"] = i
             for frame in term["pic"]:
@@ -446,8 +494,9 @@ class SeriesWindow:
             return {}
         self._terms = terms
         self._save()
-        self._progress("完成")
-        return {"terms": terms, "source": self._source.name if self._source else ""}
+        self._status["retryAnalysis"] = bool(warnings)
+        self._progress("部分完成" if warnings else "完成")
+        return {"terms": terms, "partial": bool(warnings), "source": self._source.name if self._source else ""}
 
     def _commit(self, data):
         self._check_inputs()
@@ -455,7 +504,9 @@ class SeriesWindow:
         if any(t["g"] == "ask" for t in terms):
             raise ReviewError("还有待确认的词条。")
         library = self._library()
-        if library["revision"] != data["revision"]:
+        retry = self._pending_commit == (self._key(), self._digest, data["revision"], library["revision"],
+                                         terms, data["topics"])
+        if not retry and library["revision"] != data["revision"]:
             raise ReviewError("长期词库已更改，请重新打开后核对。")
         opts = self._options
         opts["topics"] = topic_names(data["topics"])
@@ -463,16 +514,17 @@ class SeriesWindow:
                                                       opts["global"])
         if data.get("preview"):
             return {"additions": additions, "words": scope["words"]}
+        self._scope = None
         self._terms = terms
         self._save()
         if additions:
             library = self._host.save_hotwords({"text": text, "revision": library["revision"]})
             if not library["ok"]:
                 raise ReviewError(library.get("detail", "词库未更新，请检查长度和版本。"))
-        self._scope = scope
+            self._pending_commit = (self._key(), self._digest, data["revision"], library["revision"],
+                                    terms, data["topics"])
         self._suggestions = []
         opts["revision"] = library["revision"]
-        self._save(complete=True)
 
         def update(catalog):
             title = opts["title"]
@@ -484,10 +536,19 @@ class SeriesWindow:
             history[:] = [row for row in history if row["key"] != self._key()]
             history.insert(0, {"key": self._key(), "title": title, "file": (self._media or self._source).name,
                                "count": len(list(review.clean_terms(terms)))})
-        review.document(self._catalog, update)
+        try:
+            self._save(complete=True)
+            review.document(self._catalog, update)
+        except Exception as error:
+            prefix = "长期词库已更新。" if additions or retry else ""
+            raise ReviewError(prefix + "本期归档未完成，请再次确认保存以补全记录。") from error
+        self._pending_commit = None
+        self._scope = scope
         return {"library": library}
 
     def _proof(self):
         self._suggestions = review.proofread(self._project, self._terms, self._context(), self._settings(),
-                                              self._stop, self._progress)
-        return {"changes": self._suggestions}
+                                             self._stop, self._progress,
+                                             checkpoints=self._checkpoints.setdefault("proof", {}),
+                                             warnings=self._warning)
+        return {"changes": self._suggestions, "partial": bool(self._warning)}

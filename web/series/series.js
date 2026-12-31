@@ -71,6 +71,8 @@
     phase = "setup",
     suggestions = [],
     saving = Promise.resolve(),
+    dirty = false,
+    closing = false,
     changed = false;
   const option = (value, label, selected) =>
     '<option value="' + esc(value) + '" ' + (selected ? "selected" : "") + ">" + esc(label) + "</option>";
@@ -133,20 +135,50 @@
   }
   function schedule() {
     changed = false;
-    const state = terms;
-    saving = saving
-      .then(() => api("draft", { terms: state, topics: options.topics }))
+    dirty = true;
+    const snapshot = structuredClone({ terms, topics: options.topics });
+    const write = saving
+      .then(() => api("draft", snapshot))
       .then(() => {
+        if (saving !== write) return;
+        dirty = false;
         if ($("draftStatus")) $("draftStatus").textContent = "已保存到本机";
       })
       .catch((e) => {
+        if (saving !== write) return;
         if ($("draftStatus")) $("draftStatus").textContent = "保存失败";
         error(e);
       });
+    saving = write;
   }
+  async function flushDraft() {
+    if (changed) schedule();
+    do {
+      const pendingWrite = saving;
+      await pendingWrite;
+      if (saving === pendingWrite) break;
+    } while (true);
+    if (dirty) {
+      changed = true;
+      throw new Error("草稿保存失败，修改仍在窗口中。请检查文件权限后重试。");
+    }
+  }
+  window.flushSeriesAndClose = async () => {
+    if (closing) return;
+    closing = true;
+    document.body.inert = modal.inert = true;
+    try {
+      await flushDraft();
+      await api("close");
+    } catch (e) {
+      closing = document.body.inert = modal.inert = false;
+      error(e);
+    }
+  };
   function setup(initial = {}) {
     const linked = info.linked || {};
     const has = !!info.media,
+      video = has && (info.video ?? !/\.(wav|mp3|m4a|aac|ogg|flac|opus)$/i.test(info.media)),
       multi = !!info.models.length;
     const active = initial.topics || linked.topics || [];
     const model = initial.ai ?? info.providers.find((p) => p.selected)?.id ?? info.providers[0]?.id;
@@ -218,8 +250,8 @@
         (multi
           ? '<p class="muted">多路包含基准原稿，同时勾选只运行一次基准模型。仅本地比对，术语分析可参考分歧。</p>'
           : "") +
-        check("ocr", "从视频画面提取热词", has && !!initial.ocr, !has) +
-        (info.cache ? check("cache", "仅读取已有画面缓存", initial.cache ?? true) : "") +
+        check("ocr", has && !video ? "音频没有画面，无法提取画面热词" : "从视频画面提取热词", video && !!initial.ocr, !video) +
+        (video && info.cache ? check("cache", "仅读取已有画面缓存", initial.cache ?? true) : "") +
         '<label class="field">AI 模型<select id="ai">' +
         option("", "不使用 AI", !model) +
         info.providers.map((p) => option(p.id, p.label + " · " + p.model, model === p.id)).join("") +
@@ -325,7 +357,20 @@
     stage("review", "02 确认热词 · " + (options.title || info.source || info.media), "");
     select(pending()[0]?.id ?? null);
   }
+  function offerAnalysisRetry(stopped) {
+    open(
+      stopped ? "字幕术语分析已中断" : "部分字幕术语尚未分析",
+      "<p>可仅重新发送未完成的字幕批次。重试可能产生费用，不会重复转写或扫描画面。</p>" +
+        '<div class="row foot">' +
+        btn("close", stopped ? "返回准备页" : "继续核对") +
+        btn("retryAnalysis", "重试未完成批次", "primary") +
+        "</div>",
+      "partial",
+    );
+  }
   async function processing(kind) {
+    const selected = new Set(Array.from(document.querySelectorAll("[name=change]:checked"),
+      (box) => suggestions[Number(box.value)].id));
     await api(kind, { options });
     modal.close();
     notice();
@@ -351,16 +396,18 @@
         else {
           info = await api("info");
           setup(options);
+          if (r.retryAnalysis) offerAnalysisRetry(true);
         }
         return;
       }
       if (kind === "proof") {
         suggestions = r.changes;
-        showChanges();
+        showChanges(r.partial, selected);
         return;
       }
       info.source = r.source;
       startReview(r.terms);
+      if (r.partial) offerAnalysisRetry(false);
       return;
     }
   }
@@ -401,13 +448,14 @@
           : ""),
     );
   }
-  function showChanges() {
+  function showChanges(partial, selected) {
     stage(
       "changes",
       "03 核对字幕",
       '<div class="spread"><h2>' +
         suggestions.length +
         " 处建议</h2>" +
+        (partial ? btn("proof", "重试未完成批次（可能计费）") : "") +
         btn("back", "返回词表") +
         "</div>" +
         '<p class="muted">只应用勾选的修改，原工程不变。数字、否定词和专名请对照原声判断。</p><div>' +
@@ -416,7 +464,7 @@
             (s, i) =>
               '<label class="row entry"><input type="checkbox" name="change" value="' +
               i +
-              '"><time>' +
+              (selected.has(s.id) ? '" checked>' : '">') + "<time>" +
               clock(s.start) +
               "</time><div><p>" +
               esc(s.text) +
@@ -432,6 +480,7 @@
     $("stage").onchange = () => {
       $("result").textContent = "已选 " + document.querySelectorAll("[name=change]:checked").length + " 处";
     };
+    $("stage").onchange();
   }
   const current = () => terms.find((t) => t.id === id);
   const included = () => terms.filter(accepted);
@@ -787,6 +836,7 @@
     },
     start: confirmStart,
     launch: () => processing("start"),
+    retryAnalysis: () => processing("retryAnalysis"),
     stop: () => api("stop"),
     manage,
     async saveLibrary() {
@@ -798,7 +848,7 @@
       notice("词库已更新。使用小墨时请重新核对发送许可。");
     },
     async home() {
-      await saving;
+      await flushDraft();
       info = await api("info");
       notice();
       setup(options);
@@ -856,7 +906,7 @@
       preview();
     },
     async planSave() {
-      await saving;
+      await flushDraft();
       const r = await api("save", {
         preview: true,
         terms,
@@ -1359,7 +1409,7 @@
     }
   });
   document.addEventListener("keydown", (e) => {
-    if (e.isComposing || e.altKey) return;
+    if (closing || e.isComposing || e.altKey) return;
     if (modal.open) {
       if (e.key === "Enter" && e.target.tagName === "INPUT") {
         e.preventDefault();

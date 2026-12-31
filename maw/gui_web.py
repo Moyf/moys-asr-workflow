@@ -2350,17 +2350,20 @@ class LauncherApi:
             return {"ok": False}
 
     def run_ocr_terms(self, payload: Mapping[str, object]) -> dict[str, object]:
+        return self._run_ocr_terms(payload)
+
+    def _run_ocr_terms(self, payload, *, register=None):
         """桥接线程独立运行。仅主动提取进入后台任务历史。"""
         if not self._is_trusted_launcher_source():
             return {"ok": False, "code": "untrusted"}
         if self._term_ledger is None or (payload.get("cacheOnly") is True and not payload.get("aiProvider")):
-            return self._extract_terms(payload, None)
+            return self._extract_terms(payload, None, register)
         try:
             task = self._term_ledger.claim("ocr-terms")
             token = SUBPROCESS_LEASE.set(task.lease)
             try:
                 task.update("prepare", details={"mediaPath": Path(str(payload.get("mediaPath") or "")).name})
-                result = self._extract_terms(payload, task)
+                result = self._extract_terms(payload, task, register)
                 if result["ok"]:
                     scan = result["scan"]
                     partial_scan = scan["framesFailed"] or scan["truncated"] or result.get("aiStatus") in {"failed", "partial"}
@@ -2375,7 +2378,7 @@ class LauncherApi:
         except (TaskBusy, TaskUnavailable, OSError, ValueError, sqlite3.Error) as error:
             return self._background_error(error)
 
-    def _extract_terms(self, payload: Mapping[str, object], task: TaskRun | None) -> dict[str, object]:
+    def _extract_terms(self, payload: Mapping[str, object], task: TaskRun | None, register=None) -> dict[str, object]:
         from maw.terms.ai_filter import FilterCheckpoint
         from maw.terms.live import TermLive
         from maw.terms.service import RescanRequired, extract_video_terms
@@ -2388,6 +2391,10 @@ class LauncherApi:
         if cancel is None:
             return _error_result(field, "media_tool_busy")
         try:
+            if register:
+                register(cancel)
+            if cancel.is_set():
+                return _error_result(field, "media_tool_cancelled")
             self._term_live = TermLive(identity["operationId"]) if "operationId" in identity else None
             cache_only = payload.get("cacheOnly") is True
             tools = runtime = None
@@ -3995,10 +4002,12 @@ class LauncherApi:
             self.pump.flush()
 
     def _start_background(self, task, slot: str, cancel_slot: str, target, args: tuple, *, stage: str,
-                          name: str | None = None, delivery=None) -> dict[str, str]:
+                          name: str | None = None, delivery=None, register=None) -> dict[str, str]:
         cancel = task.cancel if task is not None else Event()
         setattr(self, cancel_slot, cancel)
         try:
+            if register:
+                register(cancel)
             self.pump.start()
             run, arguments = target, (*args, cancel)
             if task is not None:
@@ -4007,7 +4016,8 @@ class LauncherApi:
                 def deliver(*worker_args):
                     result = None
                     try:
-                        result = run(*worker_args)
+                        if task is not None or not cancel.is_set():
+                            result = run(*worker_args)
                     finally:
                         # Also complete when admission was cancelled before target ran.
                         delivery.set_result(result)
@@ -4137,7 +4147,7 @@ class LauncherApi:
     def start_transcription(self, payload: Mapping[str, object]) -> dict[str, object]:
         return self._start_transcription(payload)
 
-    def _start_transcription(self, payload, *, delivery=None):
+    def _start_transcription(self, payload, *, delivery=None, register=None):
         if conflict := self._asr_start_conflict():
             return conflict
         if error := self._review_preflight(payload.get("autoPostprocess")):
@@ -4175,7 +4185,7 @@ class LauncherApi:
             worker = partial(self._worker_main, multi=multi) if multi else self._worker_main
             task_info = self._start_background(
                 task, "worker", "cancel_event", worker, (request,), stage="admitted",
-                **({"delivery": delivery} if delivery is not None else {}),
+                **({"delivery": delivery, "register": register} if delivery is not None else {}),
             )
             srt_name = (request.output_names or {}).get("srtPath", artifact_stem(request.srt_path) + ".srt")
             predicted = (result_directory(request.srt_path, task.id) / srt_name

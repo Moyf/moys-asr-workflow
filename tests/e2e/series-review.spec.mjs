@@ -18,7 +18,8 @@ test("series review keeps lifetime changes explicit and only exports selected co
       pic: [],
       asr: [{ start: 12500, choices: { 1: "这里珍惜出场了", 2: "这里真希出场了" } }],
     }));
-    let proof = false;
+    let proof = 0;
+    let retry = false;
     let source = "";
     window.calls = [];
     window.pywebview = {
@@ -48,11 +49,15 @@ test("series review keeps lifetime changes explicit and only exports selected co
             case "start":
               source = "episode.mosp";
               return { ok: true };
+            case "retryAnalysis":
+              retry = true;
+              return { ok: true };
             case "status":
               return {
                 ok: true,
                 steps: {},
                 busy: false,
+                partial: proof === 1 || !retry,
                 terms,
                 source: "episode.mosp",
                 changes: proof
@@ -63,7 +68,7 @@ test("series review keeps lifetime changes explicit and only exports selected co
                   : [],
               };
             case "proof":
-              proof = true;
+              proof++;
               return { ok: true };
             case "save":
               return { ok: true, additions: { 系列: ["真希"] }, words: "", library: { revision: "2" } };
@@ -130,6 +135,12 @@ test("series review keeps lifetime changes explicit and only exports selected co
   expect(await page.evaluate(() => window.calls.some((c) => c.action === "start"))).toBe(false);
   await action("start");
   await action("launch");
+  await page.screenshot({ path: info.outputPath("retry.png"), fullPage: true });
+  const buttonGap = () => page.locator("#modal .foot").evaluate(el =>
+    el.lastElementChild.getBoundingClientRect().left - el.firstElementChild.getBoundingClientRect().right);
+  expect(await buttonGap()).toBeGreaterThanOrEqual(8);
+  await action("retryAnalysis");
+  expect(await page.evaluate(() => window.calls.filter(c => c.action === "start").length)).toBe(1);
   await expect(page.locator(".candidate")).toHaveCount(2);
   expect(await page.evaluate(() => window.calls.find((c) => c.action === "start").data.options)).toMatchObject({
     asr: "both",
@@ -169,6 +180,12 @@ test("series review keeps lifetime changes explicit and only exports selected co
   await action("commit");
   await action("proof");
   await page.locator("[name=change]").first().check();
+  expect(await page.locator("#stage [data-act=proof]").evaluate(el =>
+    el.nextElementSibling.getBoundingClientRect().left - el.getBoundingClientRect().right)).toBeGreaterThanOrEqual(8);
+  await page.screenshot({ path: info.outputPath("partial.png"), fullPage: true });
+  await action("proof");
+  await expect(page.locator("[name=change]").first()).toBeChecked();
+  await expect(page.getByText(/重试未完成批次/)).toHaveCount(0);
   await action("export");
   await expect(page.locator("#stage")).toContainText("example.mosp");
   expect(await page.evaluate(() => window.calls.at(-1).data.ids)).toEqual(["1"]);
@@ -177,4 +194,49 @@ test("series review keeps lifetime changes explicit and only exports selected co
   await expect(page.locator("#multi")).not.toBeChecked();
   await expect(page.locator("#sourceSummary")).toContainText("复用原稿 episode.mosp");
   expect(errors).toEqual([]);
+});
+
+test("audio disables OCR and close waits for the latest acknowledged draft", async ({ page }, info) => {
+  await page.addInitScript(() => {
+    window.drafts = [];
+    window.closedByBridge = false;
+    window.pywebview = { api: { call: async (action, data) => {
+      if (action === "info") return {
+        ok: true, media: "episode.wav", video: false, model: "mock", models: [], providers: [],
+        topics: [], profiles: [], history: [], linked: {}, library: { text: "", revision: "1" },
+      };
+      if (action === "status") return {
+        ok: true, steps: {}, terms: ["甲", "乙"].map((n, i) => ({
+          id: i + 1, g: "ask", n, t: "人物", a: [], b: [], pic: [], asr: [], why: "", note: "",
+        })),
+      };
+      if (action === "draft") {
+        window.drafts.push(data);
+        if (window.drafts.length === 1) await new Promise(resolve => { window.releaseDraft = resolve; });
+        if (window.drafts.length === 2) return { ok: false, detail: "写入失败" };
+      }
+      if (action === "close") window.closedByBridge = true;
+      return { ok: true };
+    } } };
+  });
+  await page.goto(new URL("../../web/series/index.html", import.meta.url).href);
+  const action = k => page.locator(`[data-act="${k}"]:visible`).first().click();
+  await expect(page.locator("#ocr")).toBeDisabled();
+  await expect(page.getByText(/音频没有画面/)).toBeVisible();
+  await expect(page.locator("#single")).toBeEnabled();
+  await page.screenshot({ path: info.outputPath("audio.png"), fullPage: true });
+  await action("start");
+  await action("launch");
+  await action("accept");
+  await page.waitForFunction(() => !!window.releaseDraft);
+  await action("accept");
+  await page.evaluate(() => { window.closingDraft = window.flushSeriesAndClose(); });
+  expect(await page.evaluate(() => window.closedByBridge)).toBe(false);
+  await page.evaluate(() => { window.releaseDraft(); return window.closingDraft; });
+  expect(await page.evaluate(() => window.drafts.map(d => d.terms.map(t => t.g))))
+    .toEqual([["yes", "ask"], ["yes", "yes"]]);
+  await expect(page.getByText(/草稿保存失败/)).toBeVisible();
+  expect(await page.evaluate(() => window.closedByBridge)).toBe(false);
+  await page.evaluate(() => window.flushSeriesAndClose());
+  expect(await page.evaluate(() => window.closedByBridge && window.drafts.length === 3)).toBe(true);
 });

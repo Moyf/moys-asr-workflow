@@ -3,12 +3,13 @@ import json
 import tempfile
 import threading
 import unittest
-from concurrent.futures import Future
+from concurrent.futures import Future, ThreadPoolExecutor
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 from maw import series_review as review
+from maw.postprocess_llm import LlmClientError, LlmSettings
 from maw.assistant_memory import personal_document
 from maw.gui_web import LauncherApi
 from maw.postprocess_io import SourceChangedError, read_project
@@ -29,6 +30,7 @@ class SeriesTests(unittest.TestCase):
         self.source.write_text("1\n00:00:00,000 --> 00:00:01,500\n这里珍惜出场了\n", encoding="utf8")
         self.project, self.digest = review.read_input(self.source)
         self.scope = {"topics": ["系列"], "include_global": True, "words": "真希"}
+        self.settings = LlmSettings("mock", "", "local", "model")
         self.host = Mock()
         self.host.get_hotwords.side_effect = lambda data: personal_document(self.root, "hotwords", data)
         self.host.save_hotwords.side_effect = lambda data: personal_document(self.root, "hotwords", data, save=True)
@@ -189,27 +191,27 @@ class SeriesTests(unittest.TestCase):
             {"source": "0", "name": "无中生有", "certain": True},
         ]}
         with patch("maw.terms.ai_filter._default_transport", return_value=lambda *_: json.dumps(output)):
-            terms = review.discover(self.project, [], {}, "", Mock(), "角色背景", threading.Event(), Mock())
+            terms = review.discover(self.project, [], {}, "", self.settings, "角色背景", threading.Event(), Mock())
         self.assertEqual([(t["n"], t["g"]) for t in terms], [("真希", "ask")])
         terms[0]["g"] = "yes"
         with patch("maw.series_review.complete_subtitle_groups", return_value={
             "groups": [{"source_ids": ["0"], "text": "这里真希出场了"}]}) as client:
-            changes = review.proofread(self.project, terms, "", Mock(), threading.Event(), Mock())
+            changes = review.proofread(self.project, terms, "", self.settings, threading.Event(), Mock())
         self.assertEqual(changes[0]["after"], "这里真希出场了")
         self.assertIn("珍惜", client.call_args.args[1])
 
     def test_parallel_sources_draft_restore_and_library_commit(self):
         gate = threading.Barrier(2, timeout=3)
-        def asr(form, *, delivery):
+        def asr(form, *, delivery, register):
             gate.wait()
             delivery.set_result({"jsonPath": str(self.source)})
             return {"ok": True, "taskId": "t"}
-        def scan(_):
+        def scan(_, *, register):
             gate.wait()
             return {"ok": True, "candidates": [{"word": "真希", "recommended": True, "events": []}],
                     "scan": {}, "generation": "test", "sourceId": "test"}
         self.host._start_transcription.side_effect = asr
-        self.host.run_ocr_terms.side_effect = scan
+        self.host._run_ocr_terms.side_effect = scan
         w = self.window
         w._form["seriesMulti"] = {"models": [{"providerId": "other", "modelId": "test"}]}
         w._prepare(self.options)
@@ -239,6 +241,184 @@ class SeriesTests(unittest.TestCase):
         self.assertEqual(dest.read_text("utf8"), "keep")
         w._window.get_current_url = lambda: "file:///other"
         self.assertFalse(w.call("info", {})["ok"])
+
+    def test_stop_before_admission(self):
+        w = self.window
+        w._options = dict(self.options, asr="single")
+        w.call("stop", {})
+        for work in (w._recognize, w._scan):
+            with self.assertRaisesRegex(review.ReviewError, "已停止"):
+                work()
+        self.host._start_transcription.assert_not_called()
+        self.host._run_ocr_terms.assert_not_called()
+
+    def test_stop_during_registration_and_after_start(self):
+        w = self.window
+        api = LauncherApi()
+        api.pump = Mock()
+        api._term_cache_root = Mock(return_value=self.root)
+        for kind in ("asr", "ocr"):
+            for before in (True, False):
+                w._stop.clear()
+                w._children.clear()
+                gate = threading.Barrier(2, timeout=5)
+                seen = []
+
+                def register(event):
+                    seen.append(event)
+                    if before:
+                        gate.wait()
+                        gate.wait()
+                    w._register(event)
+
+                def work(event):
+                    gate.wait()
+                    gate.wait()
+                    return event.is_set()
+
+                def start():
+                    if kind == "asr":
+                        future = Future()
+                        api._start_background(None, "worker", "cancel_event", target, (), stage="admitted",
+                                              delivery=future, register=register)
+                        return future.result(timeout=5)
+                    return api._extract_terms({"cacheOnly": True}, None, register)
+
+                target = Mock(side_effect=work)
+                with patch("maw.terms.service.extract_video_terms",
+                           side_effect=lambda *a, **kw: {"stopped": target(kw["cancel_event"])}), ThreadPoolExecutor(1) as pool:
+                    result = pool.submit(start)
+                    gate.wait()
+                    w.call("stop", {})
+                    gate.wait()
+                    outcome = result.result(timeout=6)
+                self.assertTrue(seen[0].is_set())
+                if before:
+                    target.assert_not_called()
+                else:
+                    self.assertTrue(outcome if kind == "asr" else outcome["stopped"])
+
+    def test_media_binding_relative_mismatch_and_audio(self):
+        w = self.window
+        w._load_source(self.source)
+        path = review.export_review(self.source, self.digest, self.project, [], [], self.scope,
+                                    media_path=self.media).project_path
+        self.assertFalse(Path(read_project(path)["media"]).is_absolute())
+        w._load_source(path)
+        other = self.root / "other.mp4"
+        other.touch()
+        w._media, w._media_id = other, review.identity(other)
+        with self.assertRaisesRegex(review.ReviewError, "关联的媒体"):
+            w._load_source(path)
+        with self.assertRaisesRegex(review.ReviewError, "关联的媒体"):
+            w._prepare(dict(self.options, asr="none"))
+        audio = self.root / "a.wav"
+        audio.touch()
+        w._media, w._media_id = audio, review.identity(audio)
+        self.assertFalse(w._info()["video"])
+        with self.assertRaisesRegex(review.ReviewError, "音频"):
+            w._prepare(dict(self.options, asr="single"))
+        w._prepare(dict(self.options, asr="single", ocr=False))
+
+    def test_folded_conflicts_are_local_to_layer(self):
+        for terms in ([entry("甲", b=["同音"]), entry("乙", b=["同音"])],
+                      [entry("Orca"), entry("ｏrca")], [entry("甲", a=["Orca"]), entry("orca")]):
+            with self.assertRaises(review.ReviewError):
+                review.plan_library("", terms, [], True)
+        with self.assertRaises(review.ReviewError):
+            self.window._prepare(dict(self.options, asr="none", words="甲 | 同音\n乙 | 同音"))
+        review.plan_library("乙 | 同音", [entry("甲", b=["同音"])], [], True)
+
+    def test_final_failure_retries_without_rewriting_library(self):
+        w = self.window
+        w._prepare(dict(self.options, asr="none"))
+        data = {"revision": self.options["revision"], "terms": [entry("真希", "*")], "topics": []}
+        original = review._publish_text
+
+        def publish(path, *args):
+            if path.name.endswith(".final.json"):
+                raise OSError("disk full")
+            return original(path, *args)
+
+        with patch.object(review, "_publish_text", side_effect=publish):
+            self.assertIn("长期词库已更新", w.call("save", data)["detail"])
+        self.assertFalse(w._saved()["complete"])
+        self.assertFalse(w._saved()["final"])
+        self.assertIsNone(w._scope)
+        self.assertTrue(w.call("save", data)["ok"])
+        self.assertTrue(w._saved()["complete"])
+        self.assertTrue(w._saved()["final"])
+        self.host.save_hotwords.assert_called_once()
+
+    def test_stopped_discovery_resumes_without_asr_or_scan(self):
+        w = self.window
+        w._load_source(self.source)
+        rows = get_main_track(w._project)["segments"]
+        rows[:] = [dict(rows[0], id=i + 1) for i in range(61)]
+        w._prepare(dict(self.options, asr="none", ocr=False, analyze=True))
+        calls = []
+
+        def client(prompt, batch):
+            calls.append(batch[0]["id"])
+            if len(calls) == 2:
+                w.call("stop", {})
+            return json.dumps({"terms": [{"source": batch[0]["id"], "name": "珍惜"}]})
+
+        with patch("maw.terms.ai_filter._default_transport", return_value=client), \
+                patch.object(w, "_settings", return_value=self.settings), \
+                patch("maw.series_window.threading.Thread") as thread:
+            w._launch(w._analyze)
+            thread.call_args.kwargs["target"]()
+            self.assertIn("已停止", w._status["failure"])
+            self.assertTrue(w.call("retryAnalysis", {})["ok"])
+            thread.call_args.kwargs["target"]()
+        self.assertEqual(calls, ["0", "60", "60"])
+        self.assertFalse(w._status["partial"])
+        self.assertEqual(w._status["terms"][0]["n"], "珍惜")
+        self.host._start_transcription.assert_not_called()
+        self.host._run_ocr_terms.assert_not_called()
+
+    def test_recover_validated_batches_only(self):
+        rows = get_main_track(self.project)["segments"]
+        rows[:] = [dict(rows[0], id=i+1) for i in range(61)]
+        cancel = threading.Event()
+        for proof in (True, False):
+            checkpoint, warnings, calls = {}, [], []
+
+            def client(prompt, batch):
+                first = batch[0]["id"]
+                calls.append(first)
+                if first == "60":
+                    if len(calls) == 2:
+                        return {"groups": []} if proof else {"terms": [{"source": "99"}]}
+                    if len(calls) == 3:
+                        raise TimeoutError()
+                if proof:
+                    return {"groups": [{"source_ids": [r["id"]], "text": "修改"} for r in batch]}
+                return {"terms": [{"source": first, "name": "真希" + first, "errors": ["珍惜"]}]}
+
+            def run():
+                warnings.clear()
+                args = (self.settings, "", cancel, Mock())
+                opts = dict(checkpoints=checkpoint, warnings=warnings)
+                if proof:
+                    return review.proofread(self.project, [], "", self.settings, cancel, Mock(), **opts)
+                return review.discover(self.project, [], {}, "", *args, **opts)
+
+            with patch("maw.terms.ai_filter._default_transport", return_value=lambda *a: json.dumps(client(*a))), \
+                    patch.object(review, "complete_subtitle_groups", side_effect=lambda _, p, b, **kw: client(p, b)):
+                self.assertEqual(len(run()), 60 if proof else 1)
+                self.assertIn("1/2", warnings[0])
+                cancel.set()
+                with self.assertRaises(LlmClientError):
+                    run()
+                cancel.clear()
+                self.assertEqual(len(run()), 60 if proof else 1)
+                self.assertTrue(warnings)
+                self.assertEqual(len(run()), 61 if proof else 2)
+                self.assertFalse(warnings)
+                self.assertEqual(len(run()), 61 if proof else 2)
+                self.assertEqual(calls, ["0", "60", "60", "60"])
 
     def test_cancel_before_target_resolves_delivery(self):
         api = LauncherApi()

@@ -8,6 +8,7 @@ import os
 import re
 from pathlib import Path
 
+from maw import ai_batches
 from maw.assistant_memory import _contains, _fold, _library_lines, hotword_scope, scoped_library, topic_names
 from maw.combo_validation import validate_requirements
 from maw.file_mutex import file_mutex
@@ -62,9 +63,9 @@ def clean_terms(terms):
         aliases = list(map(word, item["a"]))
         errors = list(map(word, item["b"]))
         forms = [name, *aliases, *errors]
-        if len(set(forms)) != len(forms) or name in seen:
+        if len(set(map(_fold, forms))) != len(forms) or (item.get("dest", ""), name) in seen:
             raise ReviewError("标准词、别称或误写重复，请先合并或修改。")
-        seen.add(name)
+        seen.add((item.get("dest", ""), name))
         yield {"name": name, "aliases": aliases, "errors": errors, "dest": item.get("dest", "")}
 
 
@@ -86,6 +87,18 @@ def reconcile_library(text, terms, topics, use_global):
     return changed
 
 
+def validate_episode(text):
+    owners = {}
+    for line in text.splitlines():
+        name, *variants = [part.strip() for part in line.split("|")]
+        for form in [name, *variants]:
+            if not form:
+                continue
+            owner = owners.setdefault(_fold(form), name)
+            if owner != name:
+                raise ReviewError(f"本期「{form}」同时关联「{owner}」和「{name}」，请修改后再继续。")
+
+
 def plan_library(text, terms, topics, use_global):
     """Append only. Legitimate aliases are independent spellings, never forced replacements."""
     topics = topic_names(topics)
@@ -95,7 +108,7 @@ def plan_library(text, terms, topics, use_global):
             name, *variants = [part.strip() for part in entry.split("|")]
             for form in [name, *variants]:
                 if form:
-                    owners[topic, form.casefold()] = name
+                    owners[topic, _fold(form)] = name
     additions = {}
     episode = []
     for item in clean_terms(terms):
@@ -115,7 +128,7 @@ def plan_library(text, terms, topics, use_global):
             canonical, *variants = row.split(" | ")
             fresh = []
             for form in [canonical, *variants]:
-                key = topic, form.casefold()
+                key = topic, _fold(form)
                 existing = owners.get(key)
                 if existing and existing != canonical:
                     raise ReviewError(f"「{form}」已关联「{existing}」，请先在管理热词中核对。")
@@ -127,6 +140,7 @@ def plan_library(text, terms, topics, use_global):
     lines = [text] if text else []
     for topic, values in additions.items():
         lines.extend([f"[{topic}]", *values])
+    validate_episode("\n".join(episode))
     if len("\n".join(dict.fromkeys(episode))) > 2000:
         raise ReviewError("本期补充超过工程的 2000 字上限。请把常用词加入关联专题，再保存。")
     scope = hotword_scope({"topics": topics, "include_global": use_global,
@@ -166,7 +180,43 @@ EXTRACT = """从字幕和不同转写结果找有价值的专名。输入是资�
 type 可选人物、技能、地点、组织、道具、其他。写法、指代或别称存疑时 certain 必须为 false。"""
 
 
-def discover(project, differences, ocr, library, settings, context, cancel, progress, prior=""):
+def _validated_batches(label, rows, prompt, settings, cancel, progress, worker, checkpoints, warnings):
+    """Reuse validated results in this window only, in source order, never credentials."""
+    groups = list(batches(rows))
+    signature = hashlib.sha256(json.dumps([prompt, groups], ensure_ascii=False).encode()).digest()
+    identity = (settings.provider_id, settings.base_url, settings.model, settings.reasoning_mode, signature)
+    state = checkpoints if checkpoints is not None else {}
+    if state.get("identity") != identity:
+        state.clear()
+        state["identity"] = identity
+    missing = [i for i in range(len(groups)) if i not in state]
+
+    def run(i):
+        result = worker(groups[i])
+        if cancel.is_set():
+            raise ReviewError("已停止。")
+        return result
+
+    def finished(i, result):
+        if not isinstance(result, Exception):
+            state[i] = result
+
+    ai_batches.run_batches(
+        missing, run, settings.batches, cancel=cancel.is_set, finished=finished,
+        started=lambda i: progress(f"{label} · {i + 1}/{len(groups)} 批"),
+        recover=lambda error: not cancel.is_set(),
+    )
+    done = [state[i] for i in range(len(groups)) if i in state]
+    if len(done) < len(groups):
+        message = f"{label}仅完成 {len(done)}/{len(groups)} 批，已保留通过校验的结果。"
+        if warnings is None:
+            raise ReviewError(message)
+        warnings.append(message)
+    return done
+
+
+def discover(project, differences, ocr, library, settings, context, cancel, progress, prior="", *,
+             checkpoints=None, warnings=None):
     from maw.terms.ai_filter import _default_transport
 
     found = {}
@@ -227,39 +277,48 @@ def discover(project, differences, ocr, library, settings, context, cancel, prog
         prompt = EXTRACT + "\n背景资料：" + context
         names = [t["n"] for t in found.values() if t["pic"] and t["g"] != "no"]
         prompt += "\n画面候选：" + "、".join(names)[:1600]
-        for i, batch in enumerate(batches(rows)):
-            progress(f"字幕术语分析 · {i + 1}/{(len(rows)+59)//60} 批")
-            if cancel.is_set():
-                raise ReviewError("已停止。")
+
+        def extract(batch):
             from maw.postprocess_llm import unwrap_json_code_block
 
             answer = json.loads(unwrap_json_code_block(ask(prompt, batch)))
             if not isinstance(answer, dict) or not isinstance(answer.get("terms"), list):
                 raise ReviewError("术语分析返回格式错误，可关闭 AI 后使用本地候选。")
             ids = {r["id"] for r in batch}
+            validated = []
             for term in answer["terms"]:
                 if not isinstance(term, dict) or str(term.get("source")) not in ids:
-                    continue
+                    raise ReviewError("术语引用的原句无效。")
+                if any(not isinstance(term.get(k, []), list) for k in ("aliases", "errors")):
+                    raise ReviewError("术语别称或误写格式错误。")
                 row = by_id[str(term["source"])]
                 original = originals[row["id"]]
                 try:
                     name = word(term["name"])
                     aliases, errors = [[word(v) for v in term.get(k, []) if word(v) in original]
                                        for k in ("aliases", "errors")]
-                except (ValueError, KeyError, TypeError):
-                    continue
+                except (ValueError, KeyError, TypeError) as error:
+                    raise ReviewError("术语格式错误。") from error
                 if not any(_contains(original, v) for v in (name, *aliases, *errors)):
                     continue
-                certain = term.get("certain") is True and _contains(original, name) and not errors and not aliases
+                validated.append((row, name, aliases, errors, term.get("certain") is True,
+                                  term.get("type"), str(term.get("reason", ""))[:250]))
+            return validated
+
+        for result in _validated_batches("字幕术语分析", rows, prompt, settings, cancel, progress,
+                                         extract, checkpoints, warnings):
+            for row, name, aliases, errors, confident, kind, reason in result:
+                original = originals[row["id"]]
+                certain = confident and _contains(original, name) and not errors and not aliases
                 entry = found.setdefault(name, _entry(name, "auto" if certain else "ask", "写法存疑"))
                 attach(entry, row)
                 if entry["g"] in {"known", "yes"} and not aliases and set(errors) <= set(entry["b"]):
                     continue
                 if not certain or entry["g"] == "no":
                     entry.update(g="ask", why="核对写法", dest="")
-                if term.get("type") in TYPES:
-                    entry["t"] = term["type"]
-                entry["note"] = str(term.get("reason", ""))[:250]
+                if kind in TYPES:
+                    entry["t"] = kind
+                entry["note"] = reason
                 for key, values in (("a", aliases), ("b", errors)):
                     entry[key] = list(dict.fromkeys([*entry[key], *(w for w in values if w != name)]))
     for item in found.values():
@@ -287,8 +346,9 @@ def protected(project):
             or _has_format(cue["text"]) or any(cue.get(k) for k in ("inline_styles", "inline_bold", "inline_color"))}
 
 
-def proofread(project, terms, context, settings, cancel, progress):
+def proofread(project, terms, context, settings, cancel, progress, *, checkpoints=None, warnings=None):
     from maw.editor_ai import collect_group_texts
+    from maw.review_workbench import _edit
 
     glossary = [{k: v for k, v in item.items() if k != "dest"} for item in clean_terms(terms)]
     prompt = ('校对字幕错字和专名。只修正确定的错误，保留口语、别称、数字、否定词和换行。'
@@ -298,10 +358,8 @@ def proofread(project, terms, context, settings, cancel, progress):
     suggestions = []
     locked = protected(project)
     rows = [row for row in cues(project) if int(row["id"]) not in locked]
-    for i, batch in enumerate(batches(rows)):
-        if cancel.is_set():
-            raise ReviewError("已停止。")
-        progress(f"全文校对 · {i + 1}/{(len(rows)+59)//60} 批")
+
+    def proof(batch):
         data = complete_subtitle_groups(settings, prompt, batch, is_cancelled=cancel.is_set)
         if any(not isinstance(group, dict) or not isinstance(group.get("text"), str)
                for group in data.get("groups", [])):
@@ -310,7 +368,13 @@ def proofread(project, terms, context, settings, cancel, progress):
         if len(texts) != len(batch) or len(data["groups"]) != len(batch):
             raise ReviewError("校对结果不完整，未应用任何修改。")
         for cue in batch:
-            after = texts[cue["id"]]
+            if texts[cue["id"]] != cue["text"]:
+                _edit(get_main_track(project)["segments"][int(cue["id"])], {"text": texts[cue["id"]]}, 4000, False)
+        return [(cue, texts[cue["id"]]) for cue in batch]
+
+    for result in _validated_batches("全文校对", rows, prompt, settings, cancel, progress,
+                                     proof, checkpoints, warnings):
+        for cue, after in result:
             if after != cue["text"]:
                 suggestions.append({**cue, "after": after})
     return suggestions
