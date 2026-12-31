@@ -239,7 +239,11 @@ def inspect_alignment_model(
     model = alignment_model_by_id(model_id)
     if runtime_available is None:
         runtime_available = not _missing_runtime_packages(model.runtime_packages)
-    explicit = _normalise_path(model_path)
+    try:
+        explicit = _normalise_path(model_path)
+    except (OSError, RuntimeError, ValueError):
+        return _status(model, "path_invalid", runtime_available, False, Path(str(model_path).strip()),
+                       "所选对齐模型目录路径无效或无法解析。", runtime_source, runtime_python)
     if explicit is not None and not explicit.is_dir():
         return _status(model, "path_invalid", runtime_available, False, explicit, "所选对齐模型目录不存在，或不是文件夹。", runtime_source, runtime_python)
     if explicit is not None:
@@ -293,7 +297,10 @@ def resolve_alignment_model_path(
     model_cache_root: str | Path | None = None,
 ) -> Path | str:
     model = alignment_model_by_id(model_id)
-    explicit = _normalise_path(model_path)
+    try:
+        explicit = _normalise_path(model_path)
+    except (OSError, RuntimeError, ValueError) as error:
+        raise FileNotFoundError("所选对齐模型目录路径无效或无法解析。") from error
     if explicit is not None:
         problem = manual_alignment_directory_error(model, explicit)
         if problem:
@@ -638,21 +645,43 @@ def manual_alignment_directory_error(model: AlignmentModelConfig, path: Path) ->
         for name in required:
             if not isinstance(json.loads((path / name).read_text(encoding="utf-8")), dict):
                 return "对齐模型配置格式无效：" + name
-        if not (present("tokenizer.json") or (present("vocab.json") and present("merges.txt"))):
+        if present("tokenizer.json"):
+            tokenizer_file = "tokenizer.json"
+        elif present("vocab.json") and present("merges.txt"):
+            tokenizer_file = "vocab.json"
+        else:
             return "对齐模型目录缺少分词文件：tokenizer.json，或 vocab.json 与 merges.txt。"
-        if not _model_files_present(model, path):
-            return "对齐模型目录缺少非空模型权重（例如 model.safetensors）。"
-        for index in path.glob("*.index.json"):
-            weights = json.loads(index.read_text(encoding="utf-8")).get("weight_map", {})
+        if not isinstance(json.loads((path / tokenizer_file).read_text(encoding="utf-8")), dict):
+            return "对齐模型分词文件格式无效：" + tokenizer_file
+
+        # from_pretrained() loads standard filenames from the selected directory,
+        # not arbitrary checkpoints or another model in a nested directory.
+        has_weights = False
+        for filename in ("model.safetensors", "pytorch_model.bin"):
+            has_weights = has_weights or present(filename)
+            index = path / (filename + ".index.json")
+            if not index.exists() and not index.is_symlink():
+                continue
+            if not index.is_file():
+                return "对齐模型权重索引格式无效：" + index.name
+            manifest = json.loads(index.read_text(encoding="utf-8"))
+            weights = manifest.get("weight_map") if isinstance(manifest, dict) else None
             if not isinstance(weights, dict) or not weights:
                 return "对齐模型权重索引格式无效：" + index.name
             for name in weights.values():
-                if not isinstance(name, str) or Path(name).is_absolute() or ".." in Path(name).parts:
+                # Index paths must stay in this directory. HF cache snapshots
+                # legitimately use symlink files, so do not require that the
+                # resolved shard target also lies inside the snapshot.
+                if (not isinstance(name, str) or not name or any(c in name for c in "/\\:\x00\n\r")
+                        or name in {".", ".."} or Path(name).suffix != Path(filename).suffix):
                     return "对齐模型权重索引包含无效文件路径。"
                 if not present(name):
                     return "对齐模型目录缺少或分片为空：" + name
+            has_weights = True
+        if not has_weights:
+            return "对齐模型目录缺少非空模型权重（例如 model.safetensors）或有效权重索引。"
         return ""
-    except (OSError, ValueError, TypeError, AttributeError):
+    except (OSError, RuntimeError, ValueError, TypeError, AttributeError):
         return "对齐模型配置无法读取或 JSON 格式无效。"
 
 
