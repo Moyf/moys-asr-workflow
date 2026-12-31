@@ -968,17 +968,41 @@ test('Editor never replays a preference read that finishes after the startup dea
       if (route.request().method() === 'GET') await held;
       await route.continue();
     });
-    await page.clock.install();
+    // Keep a real document clock in this same-tab reload test. Playwright's
+    // installed clock would carry elapsed time across navigation, making a
+    // fresh startup window look expired even if the terminal marker were lost.
+    const sessionKey = 'maw.new-features.editor.session.v1';
+    const readSession = () => page.evaluate(key => JSON.parse(sessionStorage.getItem(key)), sessionKey);
     await page.goto(`${server.url}?lang=zh`);
     await expect(page.locator('.maw-feature-dialog')).toBeAttached();
-    await page.clock.runFor(3400);
+    const initial = await readSession();
+    expect(initial.state).toBe('pending');
+    await page.waitForFunction(key => {
+      const record = JSON.parse(sessionStorage.getItem(key));
+      return record?.state === 'done' && Date.now() >= record.deadline;
+    }, sessionKey);
     release();
     await expect(page.locator('#editor-new-features-toolbar')).toBeVisible();
-    await page.clock.runFor(500);
+    await page.waitForTimeout(500);
     await expect(dialog(page)).toBeHidden();
     expect((await (await page.request.get(new URL('/api/new-features', server.url).href)).json()).seen).toEqual([]);
     await page.reload();
     await expect(page.locator('.maw-feature-dialog')).toBeAttached();
+    await expect(page.locator('#editor-new-features-toolbar')).toBeVisible();
+    const reloaded = await readSession();
+    expect(reloaded).toMatchObject({ state: 'done', tab: initial.tab });
+    // Suppression must already hold in the new document's unexpired window.
+    expect(await page.evaluate(() => ({
+      active: window.MawFeatureStartup.active(),
+      beforeDeadline: performance.now() < 3000,
+    }))).toEqual({ active: false, beforeDeadline: true });
+    await page.waitForTimeout(3200);
+    await expect(dialog(page)).toBeHidden();
+    // Positive control: same preferences, same tab, only the marker removed.
+    await page.evaluate(key => sessionStorage.removeItem(key), sessionKey);
+    await page.reload();
+    await expect(dialog(page)).toBeVisible();
+    await page.keyboard.press('Escape');
     await expect(dialog(page)).toBeHidden();
     await openEditorCards(page);
     await expect(dialog(page)).toBeVisible();
