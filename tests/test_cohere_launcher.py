@@ -1,6 +1,7 @@
 """Launcher contract for the optional, two-interpreter Nano → Qwen pipeline."""
 from __future__ import annotations
 
+import os
 import tempfile
 import unittest
 from pathlib import Path
@@ -21,8 +22,8 @@ MODEL = next(model for model in provider_by_id("local").models if model.id == EN
 
 class CohereLauncherTests(unittest.TestCase):
     def test_old_nvidia_driver_routes_install_to_gguf_before_downloading_cuda(self):
-        self.addCleanup(cohere_platform.cuda_fallback_reason.cache_clear)
-        cohere_platform.cuda_fallback_reason.cache_clear()
+        self.addCleanup(cohere_platform._cuda_fallback_reason.cache_clear)
+        cohere_platform._cuda_fallback_reason.cache_clear()
         with (
             patch.object(cohere_platform.sys, "platform", "win32"),
             patch.object(cohere_platform.platform, "machine", return_value="AMD64"),
@@ -43,6 +44,59 @@ class CohereLauncherTests(unittest.TestCase):
             cuda.assert_not_called()
             gguf.assert_called_once()
             self.assertEqual(probe.call_count, 1)
+
+    def test_masked_host_and_child_choose_same_backend_without_cuda_install(self):
+        self.addCleanup(cohere_platform._cuda_fallback_reason.cache_clear)
+        cohere_platform._cuda_fallback_reason.cache_clear()
+        mask = {"CUDA_VISIBLE_DEVICES": "-1", "CUDA_DEVICE_ORDER": "PCI_BUS_ID"}
+        with (
+            patch.dict(os.environ, mask),
+            patch.object(cohere_platform.sys, "platform", "win32"),
+            patch.object(cohere_platform.platform, "machine", return_value="AMD64"),
+            patch.object(cohere_platform.subprocess, "check_output") as probe,
+            patch("maw.cohere_runtime.install_local_runtime") as cuda,
+            patch("maw.cohere_gguf_runtime.install_local_runtime") as gguf,
+        ):
+            status = inspect_local_model(MODEL, runtime_status=SimpleNamespace(ready=False, detail=""))
+            self.assertIn("GGUF / CPU", status.detail)
+            self.assertIn("CUDA_VISIBLE_DEVICES", status.detail)
+            self.assertEqual(status.required_model_refs, ())
+            self.assertIs(local_runtime.install_local_runtime(engine=ENGINE), gguf.return_value)
+            env = _child_environment({**mask, "MAW_COHERE_PYTHON": "old-cuda"}, "", provider="local", engine=ENGINE)
+            self.assertEqual({key: env[key] for key in mask}, mask)
+            self.assertNotIn("MAW_COHERE_PYTHON", env)
+            self.assertEqual(cohere_platform.backend(env), "gguf")
+            cuda.assert_not_called()
+            probe.assert_not_called()
+
+    def test_explicit_pci_order_selects_supported_gpu_for_launcher_and_child(self):
+        mask = {"CUDA_VISIBLE_DEVICES": "1,0", "CUDA_DEVICE_ORDER": "PCI_BUS_ID"}
+        rows = (
+            "GPU-12345678-1234-1234-1234-123456789abc, 00000000:02:00.0, 8.6, 580.88\n"
+            "GPU-87654321-4321-4321-4321-abcdef123456, 00000000:01:00.0, 6.1, 580.88"
+        )
+        self.addCleanup(cohere_platform._cuda_fallback_reason.cache_clear)
+        cohere_platform._cuda_fallback_reason.cache_clear()
+        with (
+            patch.dict(os.environ, mask),
+            patch.object(cohere_platform.sys, "platform", "win32"),
+            patch.object(cohere_platform.platform, "machine", return_value="AMD64"),
+            patch.object(cohere_platform.shutil, "which", return_value="nvidia-smi"),
+            patch.object(cohere_platform.subprocess, "check_output", return_value=rows),
+            patch("maw.cohere_runtime.install_local_runtime") as cuda,
+            patch("maw.cohere_gguf_runtime.install_local_runtime") as gguf,
+            patch("maw.local_runtime.runtime_python_path", return_value=Path("nano-python")),
+            patch("maw.gui_workflow.default_runtime_root", return_value=Path("shared-runtime")),
+        ):
+            status = inspect_local_model(MODEL, runtime_status=SimpleNamespace(ready=False, detail=""))
+            self.assertIn("NVIDIA CUDA + Qwen", status.detail)
+            self.assertTrue(status.required_model_refs)
+            self.assertIs(local_runtime.install_local_runtime(engine=ENGINE), cuda.return_value)
+            env = _child_environment(mask, "", provider="local", engine=ENGINE)
+            self.assertEqual({key: env[key] for key in mask}, mask)
+            self.assertEqual(env["MAW_COHERE_PYTHON"], "nano-python")
+            self.assertEqual(cohere_platform.backend(env), "cuda")
+            gguf.assert_not_called()
 
     def test_model_selection_is_offline_and_distinguishes_both_runtimes_and_weights(self):
         nano = SimpleNamespace(ready=True, python_path="nano-python", detail="")

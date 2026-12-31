@@ -798,7 +798,7 @@ def _child_environment(
             from maw.local_runtime import runtime_python_path
 
             env.pop("MAW_COHERE_PYTHON", None)
-            if cohere_platform.backend() != "cuda":
+            if cohere_platform.backend(env) != "cuda":
                 return env
             # The outer process aligns with Qwen. Never take an executable
             # from the UI or run the MAW entry point with a native adapter.

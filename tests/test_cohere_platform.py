@@ -52,13 +52,72 @@ class NanoPlatformTests(unittest.TestCase):
                     output if args[1] == "--query-gpu=compute_cap,driver_version" else output.split(",")[0]
                 )),
             ):
-                cohere_platform.cuda_fallback_reason.cache_clear()
-                self.addCleanup(cohere_platform.cuda_fallback_reason.cache_clear)
+                cohere_platform._cuda_fallback_reason.cache_clear()
+                self.addCleanup(cohere_platform._cuda_fallback_reason.cache_clear)
                 self.assertEqual(cohere_platform.backend(), expected)
 
+    def test_cuda_mask_resolves_the_first_visible_gpu_without_guessing_nvml_order(self):
+        # nvidia-smi does not promise CUDA ordinal order. Here NVML lists the
+        # newer GPU first, while the older GPU has the lower PCI bus address.
+        newer = "GPU-12345678-1234-1234-1234-123456789abc"
+        older = "GPU-87654321-4321-4321-4321-abcdef123456"
+        new_row = f"{newer}, 00000000:02:00.0, 8.6, 580.88"
+        old_row = f"{older}, 00000000:01:00.0, 6.1, 580.88"
+        rows = new_row + "\n" + old_row
+        cases = (
+            ("", "", rows, "gguf"),
+            ("-1", "PCI_BUS_ID", rows, "gguf"),
+            ("1", "", rows, "gguf"),  # fastest-first mapping uncertain
+            ("0", "FASTEST_FIRST", rows, "gguf"),
+            ("0", "PCI_BUS_ID", rows, "gguf"),
+            ("1,0", "PCI_BUS_ID", rows, "cuda"),
+            ("0,1", "PCI_BUS_ID", rows, "gguf"),
+            ("2", "PCI_BUS_ID", rows, "gguf"),
+            (newer, "", rows, "cuda"),
+            (older, "PCI_BUS_ID", rows, "gguf"),
+            ("GPU-12345678", "PCI_BUS_ID", rows, "gguf"),
+            ("MIG-GPU-unknown", "", rows, "gguf"),
+            ("0", "", new_row, "cuda"),
+            ("1", "", new_row, "gguf"),
+            ("0", "PCI_BUS_ID", new_row.replace("02:00.0", "N/A"), "gguf"),
+        )
+        self.addCleanup(cohere_platform._cuda_fallback_reason.cache_clear)
+        for mask, order, output, expected in cases:
+            cohere_platform._cuda_fallback_reason.cache_clear()
+            with (
+                self.subTest(mask=mask, order=order, output=output),
+                patch.object(cohere_platform.sys, "platform", "win32"),
+                patch.object(cohere_platform.platform, "machine", return_value="AMD64"),
+                patch.object(cohere_platform.shutil, "which", return_value="nvidia-smi") as which,
+                patch.object(cohere_platform.subprocess, "check_output", return_value=output) as probe,
+            ):
+                env = {"CUDA_VISIBLE_DEVICES": mask, "CUDA_DEVICE_ORDER": order}
+                self.assertEqual(cohere_platform.backend(env), expected)
+                if mask in ("", "-1"):
+                    probe.assert_not_called()
+                    which.assert_not_called()
+                elif probe.called:
+                    self.assertIn("uuid,pci.bus_id,compute_cap,driver_version", probe.call_args.args[0][1])
+
+    def test_cuda_probe_cache_is_bound_to_visibility_and_does_not_reuse_old_gpu(self):
+        self.addCleanup(cohere_platform._cuda_fallback_reason.cache_clear)
+        cohere_platform._cuda_fallback_reason.cache_clear()
+        with (
+            patch.object(cohere_platform.shutil, "which", return_value="nvidia-smi"),
+            patch.object(cohere_platform.subprocess, "check_output", side_effect=[
+                "8.6, 580.88",
+                "GPU-12345678-1234-1234-1234-123456789abc, 00000000:01:00.0, 8.6, 580.88",
+            ]) as probe,
+        ):
+            self.assertEqual(cohere_platform.cuda_fallback_reason({}), "")
+            self.assertEqual(cohere_platform.cuda_fallback_reason({}), "")
+            self.assertIn("已隐藏", cohere_platform.cuda_fallback_reason({"CUDA_VISIBLE_DEVICES": "-1"}))
+            self.assertEqual(cohere_platform.cuda_fallback_reason({"CUDA_VISIBLE_DEVICES": "0"}), "")
+            self.assertEqual(probe.call_count, 2)
+
     def test_probe_timeout_falls_back_without_exposing_command_output(self):
-        cohere_platform.cuda_fallback_reason.cache_clear()
-        self.addCleanup(cohere_platform.cuda_fallback_reason.cache_clear)
+        cohere_platform._cuda_fallback_reason.cache_clear()
+        self.addCleanup(cohere_platform._cuda_fallback_reason.cache_clear)
         with (
             patch.object(cohere_platform.shutil, "which", return_value="nvidia-smi"),
             patch.object(cohere_platform.subprocess, "check_output", side_effect=subprocess.TimeoutExpired("nvidia-smi", 3)),
