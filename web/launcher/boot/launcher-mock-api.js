@@ -40,10 +40,12 @@ function mockApi() {
     { id: "firered-asr2-ctc", modelId: "firered-asr2-ctc", engine: "firered", modelRef: "sherpa-onnx-fire-red-asr2-ctc-zh_en-int8-2026-02-25", label: "FireRedASR2-CTC", note: "已知稿对齐；中英及多方言；CPU 可运行；字词时间码", runtimePackages: ["sherpa_onnx", "soundfile"], estimatedSize: "0.9G", deviceSupport: "cpu", resourceLevel: "low", supportsWordTimestamps: true, installed: false, status: "missing", runtimeAvailable: false, detail: "" },
   ];
   return {
+    get_supporters: async () => ({ ok: true, supporters: [], updatedAt: "", checkedAt: "", source: "none", refreshing: false, error: "" }),
     get_config: async () => {
       const verifiedProvider = (id) => Boolean(saved.postprocessVerified?.[id]);
       const config = {
       platform: /^Mac/u.test(navigator.platform) ? "darwin" : "win32",
+      webview2Drop: false,
       apiKey: saved.apiKey,
       maskedApiKey: saved.apiKey ? "sk-…demo" : "",
       providerId: "qwen",
@@ -70,7 +72,7 @@ function mockApi() {
       maxWords: saved.maxWords || "",
       notifyOnComplete: saved.notifyOnComplete === true,
       editorWindow: saved.editorWindow === true,
-      appVersion: "1.14.0-beta.1",
+      appVersion: "1.14.0",
       // The demo is not a packaged install; don't guess its architecture or edition.
       releaseTarget: {
         platform: /^Mac/u.test(navigator.platform) ? "macos" :

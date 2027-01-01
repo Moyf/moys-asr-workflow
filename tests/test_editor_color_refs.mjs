@@ -5,6 +5,7 @@ import { initMaweMultiSubtitleCore } from '../web/editor/state/editor-multi-subt
 import { initMaweSegmentOps } from '../web/editor/cues/editor-segment-ops.js';
 import { initMaweTextCleanup } from '../web/editor/cues/editor-text-cleanup.js';
 import { initMaweBoundDrag } from '../web/editor/cues/editor-bound-drag.js';
+import { createScopedUndoNotice } from '../web/editor/state/editor-scoped-undo.js';
 import { createEditorCommands } from '../web/editor/state/editor-commands.js';
 import { mergeOverlaySegments } from '../web/editor/cues/overlay-track.js';
 
@@ -37,7 +38,12 @@ globalThis.MaweCuePanelState = {
 globalThis.MaweCoreState = { container: { querySelector: () => null }, waveformEditor: null };
 globalThis.MaweCueListAnchor = { captureVisibleCueListVisualAnchor: () => null };
 globalThis.MaweViewUpdates = { invalidate: noop };
-globalThis.MaweHint = { flashHint: noop };
+let separatorAction;
+globalThis.MaweHint = {
+  flashHint(_text, _type, options) {
+    if (options?.undoAction) separatorAction = options.undoAction;
+  },
+};
 globalThis.MaweSettings = {
   EDITOR_SETTINGS: {
     mainSplitModeOverride: null, mergeJoinTextWord: ' ', mergeJoinTextContinuous: '',
@@ -49,7 +55,7 @@ initMaweSegmentOps();
 initMaweTextCleanup();
 initMaweBoundDrag();
 
-let history = [];
+const history = AsrEditorUtils.createHistoryStack();
 function fixture(extension, main = []) {
   const track = { id: 'translation', role: 'extension', split_mode: 'word', segments: extension };
   globalThis.MaweBoot = { DATA: {
@@ -61,14 +67,26 @@ function fixture(extension, main = []) {
     overlay_track: { enabled: true, segments: [] },
   } };
   MaweMultiSubtitleCore.normalizedMultiSubtitleReference = MaweBoot.DATA.multi_subtitle;
-  history = [];
+  history.clear();
+  separatorAction = null;
+  const notice = createScopedUndoNotice({
+    top: history.peekUndo, revision: history.version,
+    scope: () => [MaweBoot.DATA], fingerprint: () => JSON.stringify(MaweBoot.DATA),
+    blocked: () => false,
+  });
+  globalThis.MaweHistory = { editorHistory: history, createMergeSeparatorUndo: notice.issue };
   globalThis.MaweCommands = createEditorCommands({
-    capture: () => structuredClone(MaweBoot.DATA),
-    hasChanges: (snapshot) => JSON.stringify(snapshot) !== JSON.stringify(MaweBoot.DATA),
-    publish: (snapshot) => history.push(snapshot),
-    restore: (snapshot) => {
-      MaweBoot.DATA = snapshot;
-      MaweMultiSubtitleCore.normalizedMultiSubtitleReference = snapshot.multi_subtitle;
+    capture: (label) => AsrEditorUtils.buildHistoryRecord(
+      'segments', label, structuredClone(MaweBoot.DATA), null, { clone: false },
+    ),
+    hasChanges: (record) => JSON.stringify(record.segs) !== JSON.stringify(MaweBoot.DATA),
+    publish: (record) => {
+      history.push(record);
+      return record;
+    },
+    restore: (record) => {
+      MaweBoot.DATA = record.segs;
+      MaweMultiSubtitleCore.normalizedMultiSubtitleReference = record.segs.multi_subtitle;
     },
     refresh: noop,
   });
@@ -125,6 +143,19 @@ const mergeEntrypoints = {
   },
 };
 
+test('merge separator correction publishes a second snapshot and cannot be replayed', () => {
+  const result = mergeEntrypoints.extension(colored(2), [0, 1]);
+  const merge = history.peekUndo();
+  assert.equal(merge.kind, 'segments');
+  assert.equal(result[0].text, 'Cue 0 Cue 1');
+  assert.equal(separatorAction.execute(), true);
+  assert.equal(result[0].text, 'Cue 0Cue 1');
+  assert.equal(history.undoLength(), 2);
+  assert.equal(history.peekUndo().segs.multi_subtitle.tracks[0].segments[0].text, 'Cue 0 Cue 1');
+  assert.equal(separatorAction.execute(), false);
+  assert.equal(merge.segs.multi_subtitle.tracks[0].segments.length, 2);
+});
+
 // Cover the top-level main track separately from main merges' linked extension.
 const colorMergeEntrypoints = {
   mainTrack(segments, indexes) {
@@ -167,9 +198,10 @@ for (const [name, merge] of Object.entries(colorMergeEntrypoints)) {
     assert.deepEqual(value[6].color_ref, { name: 'green', headIdx: 5 });
     assert.equal(result[7].color, undefined);
     assert.equal(result[7].color_ref, undefined);
-    assert.equal(history.length, 1);
-    const snapshot = name === 'mainTrack' ? history[0].segments
-      : name === 'overlay' ? history[0].overlay_track.segments : history[0].multi_subtitle.tracks[0].segments;
+    assert.equal(history.undoLength(), 1);
+    const { segs } = history.peekUndo();
+    const snapshot = name === 'mainTrack' ? segs.segments
+      : name === 'overlay' ? segs.overlay_track.segments : segs.multi_subtitle.tracks[0].segments;
     assert.deepEqual(snapshot, before);
     result[2].color.value = '#ffffff';
     result[3].color.value = '#ffffff';
@@ -271,8 +303,8 @@ test('merge extension: mixed groups promote surviving heads and preserve the und
   assert.equal(result[2].color, null);
   assert.equal(result[3].color.name, 'green');
   assert.equal(result[4].color_ref.headIdx, 3);
-  assert.equal(history.length, 1);
-  assert.deepEqual(history[0].multi_subtitle.tracks[0].segments, before);
+  assert.equal(history.undoLength(), 1);
+  assert.deepEqual(history.peekUndo().segs.multi_subtitle.tracks[0].segments, before);
 });
 
 test('merge extension: adjacent same-color groups keep the color after merging', () => {

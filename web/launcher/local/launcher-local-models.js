@@ -839,6 +839,8 @@ function renderRecognitionAlignmentModel(models) {
 
 let explicitAlignmentModelId = "";
 function selectAlignmentModelForManagement(id) {
+  // Keep the active download and its cancel button reachable from either toolbox shortcut.
+  if (state.alignmentPreparing) return false;
   explicitAlignmentModelId = id;
   if (state.alignmentModelManagementId === id) return false;
   state.alignmentModelManagementId = id;
@@ -984,7 +986,8 @@ async function refreshAlignmentModels() {
     }
   }
   if (typeof result.modelCacheRoot === "string") state.config.modelCacheRoot = result.modelCacheRoot;
-  if (result.runtime && typeof result.runtime === "object") state.config.localRuntime = result.runtime;
+  // Alignment uses the default runtime. Its per-model runtimeAvailable must not
+  // replace the active recognizer's independent runtime (for example, MOSS).
   renderLocalAlignmentModel();
   window.MAWLauncher?.onAlignmentModelsChanged?.();
   return result;

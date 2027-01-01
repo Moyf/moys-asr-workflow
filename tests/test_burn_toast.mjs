@@ -13,6 +13,7 @@ function fixture() {
     remove() { if (this.parentElement) this.parentElement.children = this.parentElement.children.filter(c => c !== this); this.parentElement = null; }
     setAttribute(name, value) { this.attributes[name] = value; }
     removeAttribute(name) { delete this.attributes[name]; }
+    matches() { return false; } // Burn notices do not include undo controls.
     contains(node) { return this === node || this.children.some(child => child.contains(node)); }
     addEventListener(name, fn) { (this.listeners[name] ||= []).push(fn); }
     dispatch(name, event = {}) { return Promise.all((this.listeners[name] || []).map(fn => fn({ currentTarget: this, ...event }))); }

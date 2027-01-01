@@ -4,6 +4,11 @@
 
 ## 用户指南
 
+<a name="user-windows-dependencies"></a>
+### Windows 运行依赖
+
+[打开正文](user/WINDOWS_DEPENDENCIES.md)
+
 <a name="user-alignment-features"></a>
 ### 文稿、时间码与口播工具：当前差异和演进建议
 
@@ -221,6 +226,11 @@
 ### 编辑器设置整理实施计划
 
 [打开正文](plans/EDITOR_SETTINGS_PLAN.md)
+
+<a name="plan-supporters"></a>
+### 关于页与在线赞助名单
+
+[数据维护、缓存与交付方案](plans/SUPPORTERS.md)
 
 <a name="plan-launcher-redesign"></a>
 ### Launcher 现代化改版设计方案

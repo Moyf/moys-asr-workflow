@@ -18,6 +18,7 @@ function fixture() {
   const calls = [];
   const context = vm.createContext({$, state: {
     lang: 'zh', serverRunning: true, serverProjectPath: 'captions.mosp',
+    config: {platform: 'linux', editorWindow: false},
   }, serverRestartProjectPath: null, serverStatusRequest: 0,
   window: {}, clearTimeout() {},
   refreshServerMedia: async () => ({hasMedia: false, mediaExists: false}),
@@ -44,12 +45,19 @@ test('Launcher passes remember-media preference and does not bypass a changed as
 });
 
 test('without a new media selection the existing bound editor can be reused', async () => {
-  const {context, $, calls} = fixture();
-  $('serverMediaPath').value = '';
-  await vm.runInContext('openServerEditor()', context);
-  assert.equal(calls.length, 1);
-  assert.equal(calls[0].method, 'open_url');
-  assert.equal(calls[0].editor, true);
+  for (const [platform, preference, native] of [
+    ['linux', false, false], ['win32', false, false], ['win32', true, true], ['darwin', true, false],
+  ]) {
+    const {context, $, calls} = fixture();
+    context.state.config = {platform, editorWindow: preference};
+    $('serverMediaPath').value = '';
+    await vm.runInContext('openServerEditor()', context);
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].method, 'open_url');
+    assert.equal(calls[0].editor, true);
+    assert.equal('editorWindow' in calls[0], native);
+    if (native) assert.equal(calls[0].editorWindow, true);
+  }
 });
 
 test('resetting the project clears stale manual media and restores remember default', () => {

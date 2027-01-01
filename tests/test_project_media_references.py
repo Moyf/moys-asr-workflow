@@ -75,6 +75,15 @@ class ProjectMediaReferenceTests(CompactContainerAssertions, unittest.TestCase):
         self.assertEqual(saved["media"], "../" + self.media.name)
         self.assertEqual(saved["media_metadata"]["video_fps"], 30)
 
+    def test_browser_reference_remains_filename_until_native_media_is_confirmed(self):
+        project = {"media": self.media.name, "browser_media_reference": {"name": self.media.name, "needs_relink": True}}
+        elsewhere = self.root / "elsewhere" / "saved.mosp"
+        copied = rebase_project_media(project, elsewhere, source_project_path=self.output)
+        self.assertEqual(copied, project)
+        explicit = rebase_project_media(project, elsewhere, media_path=self.media)
+        self.assertNotIn("browser_media_reference", explicit)
+        self.assertEqual(explicit["media"], project_media_reference(elsewhere, self.media))
+
     def test_relative_reference_is_rebased_from_source_not_cwd(self) -> None:
         target = self.root / "exports" / "deep" / "copy.mosp"
         project = {"media": "../" + self.media.name, "extra": 42}

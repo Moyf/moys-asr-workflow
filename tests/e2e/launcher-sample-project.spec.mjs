@@ -2,6 +2,7 @@ import { expect, test } from '@playwright/test';
 import { copyFileSync, readFileSync, renameSync, writeFileSync, existsSync, mkdirSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { join } from 'node:path';
+import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { cleanupTempDir, findFreePort, makeTempDir, startServer } from './helpers.mjs';
 
@@ -61,6 +62,69 @@ test('opens a temporary sample without replacing the chosen project', async ({ p
   await page.locator('#serverCard').screenshot({ path: testInfo.outputPath('sample-project-launcher.png') });
   await page.evaluate(() => document.getElementById('langEn').click());
   await expect(page.getByRole('button', { name: 'Open sample project' })).toBeVisible();
+});
+
+test('a sample with an imported VBR MP3 exports, saves and reopens the converted recording', async ({ page }) => {
+  const root = makeTempDir('sample-vbr');
+  const project = join(root, 'sample.mosp');
+  const media = join(root, 'sample.mp4');
+  const vbr = join(root, 'recording.mp3');
+  const env = { MAW_APP_DATA_ROOT: join(root, 'userdata') };
+  const requested = [];
+  let server, reopened;
+  try {
+    copyFileSync(new URL('../../assets/sample-project/sample.mosp', import.meta.url), project);
+    const original = readFileSync(project, 'utf8');
+    copyFileSync(new URL('../../assets/sample-project/sample.mp4', import.meta.url), media);
+    execFileSync('ffmpeg', ['-nostdin', '-v', 'error', '-f', 'lavfi', '-i', 'sine=frequency=600:duration=2',
+      '-c:a', 'libmp3lame', '-q:a', '2', vbr], { timeout: 15000 });
+    await page.addInitScript(() => {
+      window.showSaveFilePicker = async () => ({
+        name: 'retained.mosp',
+        createWritable: async () => ({
+          write: async blob => { window.writtenProject = JSON.parse(await blob.text()); },
+          close: async () => {},
+        }),
+      });
+    });
+    server = await startServer(project, media, await findFreePort(), { sampleSession: true, sampleExportMedia: media, env });
+    page.on('request', request => {
+      if (request.url().endsWith('/api/project/sample-media')) requested.push(request.method());
+    });
+    await page.goto(server.url);
+    await expect.poll(() => page.evaluate(() => window.MaweBoot?.SERVER_CONFIG?.sampleSession)).toBe(true);
+    await page.setInputFiles('#load-media-file', vbr);
+    await expect.poll(() => page.evaluate(() => MaweBoot.DATA.media)).toMatch(/\.m4a$/);
+    const audio = await page.evaluate(() => MaweBoot.SERVER_CONFIG.autoLoadedMediaPath);
+    for (const action of ['exportProjectToFile', 'saveProjectAsToFile', 'saveCurrentProject']) {
+      const written = await page.evaluate(async method => {
+        window.writtenProject = null;
+        if (!await MaweProjectSave[method]()) throw new Error(method);
+        return window.writtenProject;
+      }, action);
+      expect(written.media).toBe(audio);
+      writeFileSync(join(root, 'retained.mosp'), JSON.stringify(written));
+    }
+    expect(requested).toEqual([]);
+    expect(audio).toContain(join(env.MAW_APP_DATA_ROOT, 'sample-media'));
+    expect(readFileSync(audio).toString('ascii', 4, 8)).toBe('ftyp');
+    expect(readFileSync(project, 'utf8')).toBe(original);
+    await page.goto('about:blank');
+    await server.stop();
+    server = null;
+    renameSync(media, media + '.missing');
+    renameSync(vbr, vbr + '.missing');
+    reopened = await startServer(join(root, 'retained.mosp'), null, await findFreePort(), { env });
+    await page.goto(reopened.url);
+    await expect.poll(() => page.evaluate(() => MaweBoot.SERVER_CONFIG.autoLoadedMediaPath)).toBe(audio);
+    await expect.poll(() => page.evaluate(() => MaweCoreState.player.duration)).toBeCloseTo(2, 1);
+    await page.evaluate(() => MaweCoreState.player.play());
+    await expect.poll(() => page.evaluate(() => MaweCoreState.player.currentTime)).toBeGreaterThan(0);
+  } finally {
+    await reopened?.stop();
+    await server?.stop();
+    cleanupTempDir(root);
+  }
 });
 
 test('sample edits are temporary until explicitly saved as a normal project', async ({ page }) => {
@@ -277,6 +341,77 @@ test('sample export falls back only on picker failure, never on cancel or uncert
     expect(await page.evaluate(() => MaweProjectSave.exportProjectToFile())).toBe(false);
     expect(downloads).toBe(1);
     await expect(page.locator('#hint-stack')).toContainText('media failed');
+  } finally {
+    await server?.stop();
+    cleanupTempDir(root);
+  }
+});
+
+test('switching from a sample clears its media binding only after the ordinary project opens', async ({ page }) => {
+  const root = makeTempDir('sample-switch');
+  const project = join(root, 'sample.mosp');
+  const media = join(root, 'sample.mp4');
+  copyFileSync(new URL('../../assets/sample-project/sample.mosp', import.meta.url), project);
+  copyFileSync(new URL('../../assets/sample-project/sample.mp4', import.meta.url), media);
+  const original = readFileSync(project, 'utf8');
+  const ordinaryText = 'Ordinary media-free project';
+  const ordinary = {
+    name: 'ordinary.mosp',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify({ media: '', segments: [{ start: 1000, end: 2000, text: ordinaryText }] })),
+  };
+  let server;
+  try {
+    await page.addInitScript(() => { window.showSaveFilePicker = undefined; });
+    server = await startServer(project, media, await findFreePort(), {
+      sampleSession: true, sampleExportMedia: media, env: { MAW_APP_DATA_ROOT: join(root, 'userdata') },
+    });
+    const sampleRequests = [];
+    page.on('request', request => {
+      if (new URL(request.url()).pathname === '/api/project/sample-media') sampleRequests.push(request);
+    });
+    await page.goto(server.url);
+    const exportProject = () => page.locator('#download-json').click();
+    const saveAs = () => page.keyboard.press('ControlOrMeta+Shift+s');
+    const openInput = page.locator('#open-project-file');
+    const downloadAfter = async action => {
+      const [download] = await Promise.all([page.waitForEvent('download', { timeout: 5000 }), action()]);
+      return readFileSync(await download.path(), 'utf8');
+    };
+    const sampleProject = JSON.parse(await downloadAfter(exportProject));
+    expect(sampleProject.media).toContain('sample-media');
+    expect(readFileSync(sampleProject.media)).toEqual(readFileSync(media));
+    expect(sampleRequests).toHaveLength(1);
+
+    const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.locator('#open-project').click()]);
+    await chooser.element().dispatchEvent('cancel');
+    await openInput.setInputFiles({ ...ordinary, name: 'invalid.mosp', buffer: Buffer.from('{}') });
+    await expect(page.locator('#hint-stack')).toContainText('打开了错误的文件');
+    expect(await page.evaluate(() => ({
+      session: MaweBoot.SERVER_CONFIG.sampleSession,
+      media: MaweBoot.SERVER_CONFIG.sampleExportMedia,
+    }))).toEqual({ session: true, media: sampleProject.media });
+    expect(JSON.parse(await downloadAfter(saveAs)).media).toBe(sampleProject.media);
+    expect(sampleRequests).toHaveLength(2);
+
+    await openInput.setInputFiles(ordinary);
+    await expect(page.locator('#json-name')).toHaveText('ordinary.mosp');
+    await expect(page.locator('#editor-loading')).toBeHidden();
+    const outputs = [await downloadAfter(saveAs), await downloadAfter(exportProject)];
+    expect(sampleRequests).toHaveLength(2);
+    expect(await page.evaluate(() => ({
+      session: MaweBoot.SERVER_CONFIG.sampleSession,
+      media: MaweBoot.SERVER_CONFIG.sampleExportMedia,
+    }))).toEqual({ session: false, media: null });
+    for (const [index, output] of outputs.entries()) {
+      const saved = JSON.parse(output);
+      expect(saved.media || '').toBe('');
+      expect(saved.segments.map(cue => [cue.start, cue.end, cue.text])).toEqual([[1000, 2000, ordinaryText]]);
+      await openInput.setInputFiles({ ...ordinary, name: `reopened-${index}.mosp`, buffer: Buffer.from(output) });
+      await expect(page.locator('#json-name')).toHaveText(`reopened-${index}.mosp`);
+      await expect(page.locator('.cue').first()).toContainText(ordinaryText);
+    }
+    expect(readFileSync(project, 'utf8')).toBe(original);
   } finally {
     await server?.stop();
     cleanupTempDir(root);

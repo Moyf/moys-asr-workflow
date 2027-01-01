@@ -4,7 +4,7 @@ import { restoreCueListVisualAnchor, scrollCueToCenter } from './editor-cue-list
 import { setCurrentCuePanelIndex } from './editor-cue-panel.js';
 import { startEdit } from './editor-inline-edit.js';
 import { hideCueSplitPreview, scheduleCueSplitPreview } from './editor-nav-preview.js';
-import { selectOnly, selectRange, toggleSel } from './editor-selection.js';
+import { captureBoundSelectionHint, selectOnly, selectRange, toggleSel } from './editor-selection.js';
 import { toggleDisabled } from './editor-sticker-picker.js';
 import { seekFromWaveform } from './editor-text-cleanup.js';
 
@@ -78,9 +78,11 @@ export function initMaweCueEvents() {
       0,
       el.offsetTop - MaweCoreState.container.clientHeight / 2 + el.offsetHeight / 2,
     );
-    const isSecondDoubleClick = e.detail > 1
-      || (lastPrimaryPointerDownAt > 0 && now - lastPrimaryPointerDownAt < 500);
-    lastPrimaryPointerDownAt = now;
+    // 修饰键明确表示切换/扩展选区，不应被同一行的快速连击误判为进入编辑。
+    const modified = e.ctrlKey || e.metaKey || e.shiftKey || e.altKey;
+    const isSecondDoubleClick = !modified && MaweSelection.selectedIdxs.has(idx)
+      && (e.detail > 1 || (lastPrimaryPointerDownAt > 0 && now - lastPrimaryPointerDownAt < 500));
+    lastPrimaryPointerDownAt = modified ? 0 : now;
     if (isSecondDoubleClick) {
       // 第一次 pointerdown 已经完成选中；双击的第二次按下不要再次刷新波形布局。
       // 但仍要更新当前编辑焦点：主副字幕可以同时保持选中，且前一次主轨点击
@@ -90,8 +92,10 @@ export function initMaweCueEvents() {
       return;
     }
 
+    const boundHint = captureBoundSelectionHint('main', idx, e);
     const action = selectFromCuePointer(e);
     pointerDownState = {
+      boundHint,
       handled: true,
       suppressClick: action !== 'select',
       time: now,
@@ -123,7 +127,9 @@ export function initMaweCueEvents() {
     if (e.detail > 1 || state?.suppressClick) return;
 
     // 键盘触发 click，或特殊子控件的 click 冒泡到父 cue 时，保留 click 作为后备选择路径。
+    const boundHint = state?.handled ? state.boundHint : captureBoundSelectionHint('main', idx, e);
     if (!state?.handled) selectFromCuePointer(e);
+    if (e.isTrusted) boundHint?.();
 
     // 选择已经在 pointerdown 完成；这里仅处理列表滚动、波形定位和媒体 Seek。
     if (MaweSettings.EDITOR_SETTINGS.cueListAutoScrollOnClick && !state?.preserveListScroll) {
@@ -152,6 +158,7 @@ export function initMaweCueEvents() {
   });
   el.addEventListener('dblclick', (e) => {
     e.preventDefault();
+    if (e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
     const sel = window.getSelection();
     if (sel) sel.removeAllRanges();
     // 普通双击的第一次 pointerdown 已选中该 cue；只有从特殊子控件触发、且尚未选中时

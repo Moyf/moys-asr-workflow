@@ -1,7 +1,8 @@
 import { test, expect } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
 import { join } from 'node:path';
-import { readFileSync, writeFileSync, mkdirSync, readdirSync } from 'node:fs';
+import { readFileSync, writeFileSync, mkdirSync, readdirSync, renameSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import { cleanupTempDir, disableOnboarding, findFreePort, makeTempDir, startBlankServer, startServer, generateWav } from './helpers.mjs';
 
 test('VBR import writes one M4A and saves its reference, CBR and failed imports leave the source alone', async ({ page }) => {
@@ -17,15 +18,20 @@ test('VBR import writes one M4A and saves its reference, CBR and failed imports 
     const cbr = encode('constant.mp3', ['-b:a', '192k']);
     const vbr = encode('variable.mp3', ['-q:a', '2']);
     const original = readFileSync(vbr);
-    await disableOnboarding(page);
+    await disableOnboarding(page, { skipNewFeatures: true });
     await page.goto(server.url);
     // Real browser filesystem, with the OS folder chooser replaced by the isolated test origin.
     await page.evaluate(async () => {
       const dir = await navigator.storage.getDirectory();
       window.showDirectoryPicker = async () => dir;
-      MaweServerSave.projectFileHandle = await dir.getFileHandle('sample.mosp', { create: true });
-      MaweServerSave.projectCheckpointed = true;
+      window.savePickerCalls = 0;
+      window.showSaveFilePicker = async () => {
+        window.savePickerCalls++;
+        return dir.getFileHandle('sample.mosp', { create: true });
+      };
     });
+    await page.keyboard.press('ControlOrMeta+Shift+s');
+    await expect(page.locator('#json-name')).toHaveText('sample.mosp');
     const select = async file => {
       const picker = page.waitForEvent('filechooser');
       await page.locator('#load-media').evaluate(button => button.click());
@@ -39,6 +45,7 @@ test('VBR import writes one M4A and saves its reference, CBR and failed imports 
     page.on('request', r => { if (r.url().endsWith('/api/media/mp3-m4a')) encodes++; });
     await select(cbr);
     await expect.poll(saved).toBe('constant.mp3');
+    expect(await page.evaluate(() => window.savePickerCalls)).toBe(1);
     expect(encodes).toBe(0);
     const dialog = page.locator('#mp3-m4a-dialog');
     await select(vbr);
@@ -163,6 +170,68 @@ test('server rebind saves beside the actual project and refresh uses the new aud
     }
   } finally {
     await server.stop();
+    cleanupTempDir(dir);
+  }
+});
+
+
+test('reopened browser-reference project accepts a legitimate VBR conversion and clears only the canonical marker', async ({ page }) => {
+  const dir = makeTempDir('mp3-marked-rebind');
+  const project = join(dir, 'marked.mosp'), old = join(dir, 'marked.wav'), vbr = join(dir, 'new.mp3');
+  const exported = join(dir, 'retained.mosp');
+  let server, reopened;
+  try {
+    // A small, exactly matched browser-imported file can be resolved on startup.
+    // Its marker is intentionally preserved for a later save until media changes.
+    generateWav(old, 1);
+    const bytes = readFileSync(old);
+    const marker = { name: 'marked.wav', size: bytes.length, sample_sha256: createHash('sha256').update(bytes).digest('hex') };
+    const extension = { keep: 'user project extension' };
+    writeFileSync(project, JSON.stringify({ media: 'marked.wav', browser_media_reference: marker,
+      qa_extension: extension, segments: [{ start: 80, end: 500, text: 'sample' }] }));
+    execFileSync('ffmpeg', ['-v', 'error', '-nostdin', '-f', 'lavfi', '-i', 'sine=frequency=600:duration=2',
+      '-c:a', 'libmp3lame', '-q:a', '2', vbr], { timeout: 15000, windowsHide: true });
+    server = await startServer(project, null, await findFreePort());
+    await disableOnboarding(page);
+    await page.goto(server.url);
+    await page.waitForFunction(() => MaweCoreState.player.duration === 1);
+    expect(await page.evaluate(() => MaweBoot.DATA.browser_media_reference)).toEqual(marker);
+    const generation = await page.evaluate(() => MaweBoot.SERVER_CONFIG.bindingGeneration);
+    await page.setInputFiles('#load-media-file', vbr);
+    await expect.poll(() => JSON.parse(readFileSync(project, 'utf8')).media, { timeout: 15000 }).toMatch(/\.m4a$/);
+    const saved = JSON.parse(readFileSync(project, 'utf8'));
+    expect(saved.browser_media_reference).toBeUndefined();
+    expect(saved.qa_extension).toEqual(extension);
+    const converted = join(dir, saved.media);
+    const convertedBytes = readFileSync(converted);
+    await page.waitForFunction(g => MaweBoot.SERVER_CONFIG.bindingGeneration > g && !MaweServerSave.projectSaveInFlight, generation);
+    expect(await page.evaluate(() => MaweProjectSave.saveCurrentProject())).toBe(true);
+    expect(JSON.parse(readFileSync(project, 'utf8')).browser_media_reference).toBeUndefined();
+    const result = await page.evaluate(async () => {
+      const root = await navigator.storage.getDirectory();
+      const handle = await root.getFileHandle('retained.mosp', { create: true });
+      window.showSaveFilePicker = async () => handle;
+      if (!await MaweProjectSave.exportProjectToFile()) throw Error('Export failed');
+      return JSON.parse(await (await handle.getFile()).text());
+    });
+    expect(result.browser_media_reference).toBeUndefined();
+    expect(result.qa_extension).toEqual(extension);
+    expect(result.media).toBe(converted);
+    writeFileSync(exported, JSON.stringify(result));
+    expect((await (await page.request.get(server.url + 'media')).body()).equals(convertedBytes)).toBe(true);
+    await page.goto('about:blank');
+    await server.stop();
+    server = null;
+    renameSync(old, old + '.missing');
+    renameSync(vbr, vbr + '.missing');
+    reopened = await startServer(exported, null, await findFreePort());
+    await page.goto(reopened.url);
+    await expect.poll(() => page.evaluate(() => MaweBoot.SERVER_CONFIG.autoLoadedMediaPath)).toBe(converted);
+    await expect.poll(() => page.evaluate(() => MaweCoreState.player.duration)).toBeCloseTo(2, 1);
+    expect((await (await page.request.get(reopened.url + 'media')).body()).equals(convertedBytes)).toBe(true);
+  } finally {
+    await reopened?.stop();
+    await server?.stop();
     cleanupTempDir(dir);
   }
 });

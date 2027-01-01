@@ -475,23 +475,40 @@ def initialized_launcher_for_stop_tests():
 
 
 class NativeBurnLauncherStopTests(unittest.TestCase):
-    def test_shutdown_without_native_host_stops_only_owned_server_and_preserves_sample_media(self):
+    def test_shutdown_without_native_host_stops_only_owned_server_and_preserves_sample_exports(self):
+        from maw.sample_project import SampleSession
+
         api = initialized_launcher_for_stop_tests()
         process = mock.Mock()
         process.poll.return_value = None
         api.server_process = process
-        sample = api._sample_session_dir = mock.Mock()
+        with tempfile.TemporaryDirectory() as root:
+            sample_dir = Path(root) / "sample"
+            sample_dir.mkdir()
+            with mock.patch("maw.sample_project.tempfile.mkdtemp", return_value=str(sample_dir)):
+                sample = api._sample_session_dir = SampleSession()
+            project = sample.directory / "sample.mosp"
+            media = sample.directory / "sample.mp4"
+            project.write_bytes(b"tutorial")
+            media.write_bytes(b"tutorial media")
+            sample.ready()
+            project.write_bytes(b"user changes to tutorial")
+            export = sample.directory / "export.mp4"
+            export.write_bytes(b"user export")
 
-        with (
-            mock.patch.object(api, "stop_server") as stop_external,
-            mock.patch.object(api, "_stop_owned_server", return_value=True) as stop_owned,
-        ):
-            self.assertIsNone(api.shutdown())
+            with (
+                mock.patch.object(api, "stop_server") as stop_external,
+                mock.patch("maw.gui_web.terminate_process_tree") as terminate,
+                mock.patch("maw.gui_web.release_process_tree"),
+            ):
+                self.assertIsNone(api.shutdown())
 
-        stop_external.assert_not_called()
-        stop_owned.assert_called_once_with()
-        sample._finalizer.detach.assert_called_once_with()
-        self.assertIsNone(api._sample_session_dir)
+            stop_external.assert_not_called()
+            terminate.assert_called_once_with(process)
+            self.assertEqual(project.read_bytes(), b"user changes to tutorial")
+            self.assertEqual(export.read_bytes(), b"user export")
+            self.assertFalse(media.exists())
+            self.assertIsNone(api._sample_session_dir)
 
     def test_stop_timeout_keeps_owned_process_and_does_not_close_launcher(self):
         api = initialized_launcher_for_stop_tests()
