@@ -4,6 +4,12 @@ on:
   pull_request:
     types: [opened, synchronize, reopened]
   workflow_dispatch:
+    inputs:
+      test_lite_installer:
+        description: Test N to N+1 Lite setups on a disposable Windows VM (no upload)
+        type: boolean
+        required: false
+        default: false
 
 permissions:
   contents: read
@@ -352,3 +358,26 @@ jobs:
             MAW-lite-Windows-x64-pr-${{ github.event.pull_request.number || 'manual' }}-${{ github.event.pull_request.head.sha || github.sha }}.zip
           if-no-files-found: error
           retention-days: 14
+
+  test-lite-installer:
+    name: Windows Lite setup and upgrade (manual, no publication)
+    needs: build-windows
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.test_lite_installer }}
+    runs-on: windows-2022
+    timeout-minutes: 18
+    env:
+      PYTHONUTF8: '1'
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.11'
+          architecture: x64
+      - uses: actions/download-artifact@v7
+        with:
+          name: MAW-lite-Windows-x64-pr-manual-${{ github.sha }}
+          path: .artifacts/installer-input
+      - name: Rehearse two local setups on a fresh hosted runner
+        run: python scripts/run_check.py --timeout 900 -- python scripts/packaging/smoke_windows_lite.py .artifacts/installer-input/MAW-lite-Windows-x64-pr-manual-${{ github.sha }}.zip

@@ -77,6 +77,9 @@ def allowed_platform_skip(test_id: str, reason: str) -> bool:
     if os.name == "nt":
         return (identity == "test_gui_web.GuiWebBridgeTests.test_open_existing_path_uses_external_opener_for_file_and_folder"
                 and reason == "Non-Windows paths use the external opener")
+    if (identity == "test_windows_lite_install.InstalledLiteTests."
+            "test_windows_presence_survives_until_each_process_exits_and_setup_blocks_new_launches"):
+        return reason == "Win32 named objects"
     return (identity in {name.removeprefix("tests.") for name in WINDOWS_FFMPEG_TESTS} and reason == "Windows PATHEXT resolution"
             or identity == "test_gui_web.GuiWebBridgeTests.test_open_output_folder_uses_startfile_on_windows"
             and reason == "os.startfile 仅 Windows 可用；os.name 补丁会让 pathlib 选择 WindowsPath"
