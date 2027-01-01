@@ -122,6 +122,10 @@ function recoveryStepLabel(step) {
 }
 function handleBackendEvent(event) {
   onPreparePlanEvent(event);
+  if (event.type === "editorWindowActive" || event.type === "editorWindowExited") {
+    setStatus(errText(event.type === "editorWindowActive" ? "editor_window_active" : "editor_window_exited"));
+    return;
+  }
   if (event.type === "editorShutdownPending") {
     setStatus(errText("server_stop_pending"));
     return;

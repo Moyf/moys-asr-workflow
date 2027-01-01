@@ -475,6 +475,41 @@ def initialized_launcher_for_stop_tests():
 
 
 class NativeBurnLauncherStopTests(unittest.TestCase):
+    def test_shutdown_without_native_host_stops_only_owned_server_and_preserves_sample_exports(self):
+        from maw.sample_project import SampleSession
+
+        api = initialized_launcher_for_stop_tests()
+        process = mock.Mock()
+        process.poll.return_value = None
+        api.server_process = process
+        with tempfile.TemporaryDirectory() as root:
+            sample_dir = Path(root) / "sample"
+            sample_dir.mkdir()
+            with mock.patch("maw.sample_project.tempfile.mkdtemp", return_value=str(sample_dir)):
+                sample = api._sample_session_dir = SampleSession()
+            project = sample.directory / "sample.mosp"
+            media = sample.directory / "sample.mp4"
+            project.write_bytes(b"tutorial")
+            media.write_bytes(b"tutorial media")
+            sample.ready()
+            project.write_bytes(b"user changes to tutorial")
+            export = sample.directory / "export.mp4"
+            export.write_bytes(b"user export")
+
+            with (
+                mock.patch.object(api, "stop_server") as stop_external,
+                mock.patch("maw.gui_web.terminate_process_tree") as terminate,
+                mock.patch("maw.gui_web.release_process_tree"),
+            ):
+                self.assertIsNone(api.shutdown())
+
+            stop_external.assert_not_called()
+            terminate.assert_called_once_with(process)
+            self.assertEqual(project.read_bytes(), b"user changes to tutorial")
+            self.assertEqual(export.read_bytes(), b"user export")
+            self.assertFalse(media.exists())
+            self.assertIsNone(api._sample_session_dir)
+
     def test_stop_timeout_keeps_owned_process_and_does_not_close_launcher(self):
         api = initialized_launcher_for_stop_tests()
         api._native_burn_host = host = mock.Mock()
@@ -622,7 +657,11 @@ class NativeBurnHTTPTests(unittest.TestCase):
                     self.assertEqual(state["state"], "ready", state)
 
                 # Use the real Launcher method for the external browser handoff.
-                launcher = mock.Mock(server_process=process, _native_burn_host=host, _native_burn_port=port)
+                launcher = LauncherApi.__new__(LauncherApi)
+                launcher._stop_server_lock = threading.RLock()
+                launcher._editor_quitting = launcher._editor_starting = False
+                launcher._desktop_window = None
+                launcher.server_process, launcher._native_burn_host, launcher._native_burn_port = process, host, port
                 with mock.patch("maw.gui_web._open_external") as browser:
                     self.assertTrue(LauncherApi.open_url(launcher, {"url": origin + "/?lang=zh", "editor": True})["ok"])
                 url = browser.call_args.args[0]

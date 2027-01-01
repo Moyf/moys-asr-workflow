@@ -3,6 +3,7 @@ from __future__ import annotations
 import tempfile
 import unittest
 import socket
+import threading
 from pathlib import Path
 from unittest import mock
 
@@ -50,26 +51,45 @@ class LauncherSampleProjectTests(unittest.TestCase):
         self.assertEqual((SAMPLE / "sample.mosp").read_bytes(), original)
 
     def test_shutdown_does_not_block_gui_during_server_start(self) -> None:
-        lock = mock.MagicMock()
-        lock.acquire.return_value = False
-        lock.__enter__.side_effect = AssertionError("blocking the GUI thread")
-        with mock.patch.object(self.api, "_server_start_lock", lock), mock.patch.object(self.api, "_emit") as emit:
-            self.assertIs(self.api.shutdown(), False)
-        lock.acquire.assert_called_once_with(blocking=False)
-        lock.release.assert_not_called()
-        emit.assert_called_once_with({"type": "editorShutdownPending"})
-        self.assertFalse(self.api._editor_closing)
+        entered = threading.Event()
+        release = threading.Event()
+
+        def hold_start_lock() -> None:
+            with self.api._stop_server_lock:
+                entered.set()
+                release.wait(5)
+
+        worker = threading.Thread(target=hold_start_lock, daemon=True)
+        worker.start()
+        try:
+            self.assertTrue(entered.wait(2))
+            with mock.patch.object(self.api, "_emit") as emit:
+                self.assertIs(self.api.shutdown(), False)
+                emit.assert_called_once_with({"type": "editorShutdownPending"})
+            self.assertFalse(self.api._editor_quitting)
+            self.assertTrue(worker.is_alive(), "shutdown must not wait for the start lock")
+        finally:
+            release.set()
+            worker.join(2)
 
     def test_sample_trust_lookup_precedes_start_lock(self) -> None:
         observed = []
 
         def check_source() -> bool:
-            observed.append(self.api._server_start_lock.locked())
+            def probe() -> None:
+                acquired = self.api._stop_server_lock.acquire(blocking=False)
+                observed.append(acquired)
+                if acquired:
+                    self.api._stop_server_lock.release()
+
+            worker = threading.Thread(target=probe, daemon=True)
+            worker.start()
+            worker.join(2)
             return False
 
         self.api._trusted_launcher_source = check_source
         result = self.api.start_sample_project({})
-        self.assertEqual(observed, [False])
+        self.assertEqual(observed, [True])
         self.assertEqual(result["code"], "sample_project_unavailable")
 
     def test_start_exception_releases_temporary_copy(self) -> None:

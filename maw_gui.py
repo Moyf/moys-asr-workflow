@@ -27,6 +27,7 @@ _INTERNAL_FLAGS = frozenset(
         "--transcribe-openai",
         "--transcribe-moss",
         "--serve",
+        "--editor-window",
         "--serve-alignment",
     }
 )
@@ -62,6 +63,7 @@ def _gui_port_value(value: str) -> int:
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Moy's ASR Workflow GUI")
     parser.add_argument("--smoke-import", action="store_true", help=argparse.SUPPRESS)
+    parser.add_argument("--editor-window", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument(
         "--transcribe",
         action="store_true",
@@ -152,7 +154,15 @@ def main(argv: Sequence[str] | None = None) -> int:
         return _run_internal_transcribe_openai(rest)
     if args.transcribe_moss:
         return _run_internal_transcribe_moss(rest)
+    if args.editor_window:
+        from maw.editor_window import run_editor_window
+
+        return run_editor_window() if not rest else 1
     if args.serve:
+        # The frozen server shares this parser with the Launcher. Its --port
+        # must reach serve.py rather than silently binding the default port.
+        if args.debug_port is not None:
+            rest.extend(["--port", str(args.debug_port)])
         return _run_internal_serve(rest)
     if args.serve_alignment:
         return _run_internal_alignment_serve(rest)
