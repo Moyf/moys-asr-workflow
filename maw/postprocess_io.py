@@ -213,10 +213,10 @@ def write_artifacts(
         srt_content = _render_normalized_srt(export_project, mode="main")
     project_content = None
     if project_path is not None:
-        from maw.project_io import rebase_project_media, serialize_mosp
+        from maw.project_io import rebase_project_media, serialize_normalized_mosp
 
         portable = rebase_project_media(normalized, project_path, source_project_path=base)
-        project_content = serialize_mosp(portable)
+        project_content = serialize_normalized_mosp(portable)
     # Rendering/serialization may take time. Verify just before the first write.
     verify_source(base, expected_source_digest)
     if grouped_pair and project_path is not None and srt_path is not None:

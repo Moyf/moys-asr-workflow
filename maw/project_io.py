@@ -218,10 +218,25 @@ def serialize_mosp(
     ffprobe_path: Path | str | None = None,
     selected_audio_track: int | None = None,
 ) -> str:
-    """Validate/import a detached project and serialize only canonical v3."""
+    """Import and validate a project before serializing its persistent fields."""
+
+    return serialize_normalized_mosp(
+        normalize_project(dict(project)), media_path=media_path,
+        ffprobe_path=ffprobe_path, selected_audio_track=selected_audio_track,
+    )
+
+
+def serialize_normalized_mosp(
+    project: Mapping[str, Any],
+    *,
+    media_path: Path | str | None = None,
+    ffprobe_path: Path | str | None = None,
+    selected_audio_track: int | None = None,
+) -> str:
+    """Reuse input validation, then validate the enriched fields actually saved."""
 
     enriched = enrich_project_media_metadata(
-        normalize_project(dict(project)),
+        project,
         media_path,
         ffprobe_path=ffprobe_path,
     )

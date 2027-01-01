@@ -1159,32 +1159,27 @@ def project_cleanup_retained_segments(
     if not isinstance(gap_remove, Mapping):
         return list(segments)
     provenance = _normalize_gap_provenance(gap_remove.get("provenance"), gap_remove.get("gaps"))
-    ai = provenance["sources"]["ai_cleanup"]
-    scopes_by_segment: dict[str, list[dict[str, object]]] = {}
-    for gap in ai:
-        scope = gap.get("cleanup_scope")
-        if isinstance(scope, Mapping):
-            scopes_by_segment.setdefault(scope["segment_id"], []).append(gap)
-    if not scopes_by_segment:
+    from maw.postprocess_ai_cleanup_items import gap_coverage, scopes_by_segment
+
+    scopes = scopes_by_segment(provenance["sources"]["ai_cleanup"])
+    if not scopes:
         return list(segments)
-    effective = [gap for gap in _gap_ranges_from_provenance(provenance) if gap["removed"] is not False]
-    def covered(item: Mapping[str, object], ranges: Sequence[Mapping[str, object]]) -> bool:
-        return any(int(gap["start"]) <= int(item["start"]) and int(item["end"]) <= int(gap["end"]) for gap in ranges)
+    covered = gap_coverage([gap for gap in _gap_ranges_from_provenance(provenance) if gap["removed"] is not False])
     result: list[object] = []
     for segment in segments:
-        items = reliable_cleanup_items(segment) if isinstance(segment, Mapping) else []
-        hidden: set[int] = set()
-        segment_id = segment.get("id") if items else None
-        if not isinstance(segment_id, str) or segment_id not in scopes_by_segment:
+        segment_id = segment.get("id") if isinstance(segment, Mapping) else None
+        if not isinstance(segment_id, str) or segment_id not in scopes:
             result.append(segment)
             continue
-        for gap in scopes_by_segment[segment_id]:
+        items = reliable_cleanup_items(segment)
+        hidden: set[int] = set()
+        for gap in scopes[segment_id]:
             scope = gap["cleanup_scope"]
             first, last = int(scope["item_start"]), int(scope["item_end"])
             selected = items[first:last]
             if last > len(items) or not selected or selected[0]["start"] != gap["start"] or selected[-1]["end"] != gap["end"] or "".join(str(item["text"]) for item in selected) != scope["text"]:
                 continue
-            hidden.update(index for index in range(first, last) if covered(items[index], effective))
+            hidden.update(index for index in range(first, last) if covered(items[index]["start"], items[index]["end"]))
         kept = [item for index, item in enumerate(items) if index not in hidden]
         if not items or len(kept) == len(items) or segment.get("disabled") is True:
             result.append(segment)

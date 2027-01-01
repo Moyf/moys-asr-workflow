@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Mapping, Sequence
+from bisect import bisect_right
+from collections.abc import Callable, Mapping, Sequence
 from maw.postprocess_ai_cleanup_safety import english_hesitation_only, protected_information_loss_reason, safe_echo_phrase
 
 
@@ -134,37 +135,73 @@ def verified_scope_indices(entry: Mapping[str, object], segment: Mapping[str, ob
     return range(first, last)
 
 
+def gap_coverage(gaps: Sequence[Mapping[str, object]]) -> Callable[[int, int], bool]:
+    """Test containment in one gap, without joining adjacent or overlapping cuts."""
+    starts: list[int] = []
+    ends: list[int] = []
+    bounds = []
+    for gap in gaps:
+        start, end = gap.get("start"), gap.get("end")
+        if type(start) is int and type(end) is int and 0 <= start < end:
+            bounds.append((start, end))
+    for start, end in sorted(bounds):
+        starts.append(start)
+        ends.append(max(ends[-1], end) if ends else end)
+
+    def covers(start: int, end: int) -> bool:
+        # Among gaps starting no later than this word, one must reach its end.
+        index = bisect_right(starts, start) - 1
+        return index >= 0 and ends[index] >= end
+
+    return covers
+
+
+def scopes_by_segment(ranges: object) -> dict[str, list[Mapping[str, object]]]:
+    """Group candidates only. Callers still verify the source text and word bounds."""
+    grouped: dict[str, list[Mapping[str, object]]] = {}
+    if isinstance(ranges, list):
+        for entry in ranges:
+            scope = entry.get("cleanup_scope") if isinstance(entry, Mapping) else None
+            segment_id = scope.get("segment_id") if isinstance(scope, Mapping) else None
+            if isinstance(segment_id, str) and segment_id:
+                grouped.setdefault(segment_id, []).append(entry)
+    return grouped
+
+
+class CleanupCuts:
+    """Index one read of the project. Never share cuts across edits or restores."""
+
+    def __init__(self, project: Mapping[str, object]) -> None:
+        gap_remove = project.get("gap_remove")
+        provenance = gap_remove.get("provenance") if isinstance(gap_remove, Mapping) else None
+        sources = provenance.get("sources") if isinstance(provenance, Mapping) else None
+        self.by_segment = scopes_by_segment(sources.get("ai_cleanup") if isinstance(sources, Mapping) else None)
+        gaps = gap_remove.get("gaps") if self.by_segment else None
+        self.covers = gap_coverage([
+            gap for gap in gaps if isinstance(gap, Mapping) and gap.get("removed", True) is True
+        ] if isinstance(gaps, list) else [])
+
+    def deleted_items(self, segment: Mapping[str, object], items: Sequence[Mapping[str, object]]) -> list[int]:
+        segment_id = segment.get("id")
+        if not isinstance(segment_id, str):
+            return []
+        # ID only narrows the search. Verify the actual words, text and bounds as before.
+        verified = [entry for entry in self.by_segment.get(segment_id, ()) if verified_scope_indices(entry, segment)]
+        if not verified:
+            return []
+        deleted = []
+        for index, item in enumerate(items):
+            start, end = item.get("start"), item.get("end")
+            if type(start) is not int or type(end) is not int or end <= start:
+                continue
+            if any(r["start"] <= start and end <= r["end"] for r in verified) and self.covers(start, end):
+                deleted.append(index)
+        return deleted
+
+
 def active_deleted_items(project: Mapping[str, object], items: Sequence[Mapping[str, object]], *, segment: Mapping[str, object] | None = None) -> list[int]:
     """Return source item indices covered by active AI-owned cuts."""
-    gap_remove = project.get("gap_remove")
-    if not isinstance(gap_remove, Mapping):
-        return []
-    provenance = gap_remove.get("provenance")
-    sources = provenance.get("sources") if isinstance(provenance, Mapping) else None
-    ai_ranges = sources.get("ai_cleanup") if isinstance(sources, Mapping) else None
-    if not isinstance(ai_ranges, list) or not ai_ranges:
-        return []
-    verified = []
-    for entry in ai_ranges:
-        if not isinstance(entry, Mapping) or type(entry.get("start")) is not int or type(entry.get("end")) is not int:
-            continue
-        if segment is None or not verified_scope_indices(entry, segment):
-            continue
-        verified.append(entry)
-    if not verified:
-        return []
-    ai_ranges = verified
-    active = [gap for gap in gap_remove.get("gaps", []) if isinstance(gap, Mapping) and gap.get("removed", True)]
-    deleted = []
-    for index, item in enumerate(items):
-        start, end = item.get("start"), item.get("end")
-        if type(start) is not int or type(end) is not int or end <= start:
-            continue
-        if any(int(r["start"]) <= start and end <= int(r["end"]) for r in ai_ranges) and any(
-            int(g["start"]) <= start and end <= int(g["end"]) for g in active
-        ):
-            deleted.append(index)
-    return deleted
+    return [] if segment is None else CleanupCuts(project).deleted_items(segment, items)
 
 
 def cleaned_srt_segments(project: Mapping[str, object], segments: Sequence[object]) -> list[object]:
@@ -172,6 +209,7 @@ def cleaned_srt_segments(project: Mapping[str, object], segments: Sequence[objec
 
     Manual restoration is respected. Audio-gate gaps never change wording.
     """
+    cuts = CleanupCuts(project)
     result: list[object] = []
     for segment in segments:
         if not isinstance(segment, Mapping) or segment.get("disabled") or not isinstance(segment.get("items"), list):
@@ -181,7 +219,7 @@ def cleaned_srt_segments(project: Mapping[str, object], segments: Sequence[objec
         if not all(isinstance(item, Mapping) for item in items):
             result.append(segment)
             continue
-        deleted = active_deleted_items(project, items, segment=segment)
+        deleted = cuts.deleted_items(segment, items)
         text = remaining_text(str(segment.get("text") or ""), items, deleted)
         if text:
             result.append({**segment, "text": text})

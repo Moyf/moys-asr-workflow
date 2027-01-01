@@ -251,7 +251,7 @@ class LauncherAiTaskTest(CompactContainerAssertions, unittest.TestCase):
             self.assertEqual(self.source.read_bytes(), edited)
 
     def test_translation_source_checked_after_reread_and_after_render(self):
-        from maw.project_io import serialize_mosp
+        from maw.project_io import serialize_normalized_mosp
 
         self.save(project("Alpha"))
         before = self.source.read_bytes()
@@ -261,7 +261,7 @@ class LauncherAiTaskTest(CompactContainerAssertions, unittest.TestCase):
         )
         for location, original in [
             ("maw.postprocess_pipeline.read_project", read_project),
-            ("maw.project_io.serialize_mosp", serialize_mosp),
+            ("maw.project_io.serialize_normalized_mosp", serialize_normalized_mosp),
         ]:
             def change_during_call(*args, **kwargs):
                 result = original(*args, **kwargs)
