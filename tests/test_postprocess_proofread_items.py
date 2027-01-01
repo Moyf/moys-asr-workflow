@@ -114,6 +114,10 @@ class ProofreadMergedItemsTests(unittest.TestCase):
                 else:
                     text = "风雨过后山谷显得格外宁静。"
                 result, output = self.proofread(project, text)
+                if failure == "rewrite":
+                    self.assertTrue(any("长度异常" in warning for warning in result.warnings))
+                    self.assertTrue(all("review" in marker for marker in read_project(result.project_path)["markers"]["items"]))
+                    continue
                 self.assertEqual(len(output), 1)
                 self.assertNotIn("items", output[0])
                 self.assertEqual(output[0]["text"], text)
@@ -177,6 +181,10 @@ class ProofreadMergedItemsTests(unittest.TestCase):
                      "items": [{"start": 1500, "end": 2500, "text": "再见"}]},
                 ]}
                 result, output = self.proofread(project, text)
+                if text in ("您好拜拜", "你拜拜"):
+                    self.assertEqual([segment["text"] for segment in output], ["你好", "再见"])
+                    self.assertTrue(any("疑似 ID 漂移" in warning for warning in result.warnings))
+                    continue
                 if reliable:
                     self.assertEqual([(item["start"], item["end"]) for item in output[0]["items"]],
                                      [(0, 1000), (1500, 2500)])

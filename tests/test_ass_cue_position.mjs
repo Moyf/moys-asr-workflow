@@ -361,7 +361,7 @@ test('overlay scale field resets when selecting an unscaled cue or clearing scal
   let current = { kind: 'overlay', segment: { assOverride: { scale: 1.5 } } };
   const input = () => ({ value: '', setCustomValidity() {} });
   const scaleInput = input(), element = { setAttribute() {} };
-  const context = { target: () => current, enabled: () => true, scaleWheel: null, drag: null, scaleDrag: null,
+  const context = { target: () => current, enabled: () => true, scaleWheel: null, drag: null, scaleDrag: null, selectGesture: null,
     panel: element, positionControls: {}, scaleControls: {}, scaleInput, xInput: input(), yInput: input(), roundPosition: Math.round,
     anchorFor: () => ({ x: 0, y: 0 }), currentScale: segment => segment.assOverride?.scale || 1,
     translated: text => text, trackLabel: () => 'overlay', boxes: new Map(), handles: new Map(),

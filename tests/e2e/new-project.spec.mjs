@@ -60,6 +60,7 @@ test.afterAll(async () => {
 // 模拟浏览器保存对话框：句柄名默认取建议文件名，记录每次写回的内容。
 async function installPicker(page) {
   await page.addInitScript(() => {
+    localStorage.setItem('maw.new-features.editor.v1', JSON.stringify({ enabled: false, seen: [], recent: '' }));
     window.__pickerCalls = 0;
     window.__handleWrites = [];
     window.showSaveFilePicker = async (options) => {

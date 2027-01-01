@@ -4,3 +4,8 @@
 export async function completeStaticLauncherDiscovery(page) {
   await page.evaluate(() => window.dispatchEvent(new Event('pywebviewready')));
 }
+
+// The first-run gallery is modal. Only opt in for journeys unrelated to the gallery.
+export async function dismissLauncherIntro(page) {
+  await page.addLocatorHandler(page.locator('.maw-feature-dialog[open]'), () => page.keyboard.press('Escape'));
+}

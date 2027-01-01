@@ -26,7 +26,22 @@ $("saveSettings").addEventListener("click", async () => {
 });
 $("start").addEventListener("click", async () => { if (!validateLocal()) return; hideErrorNotice(); $("retryPostprocess")?.classList.add("hidden"); $("log").textContent = ""; state.lastLogMessage = ""; const latest = $("logLatest"); latest.textContent = ""; latest.classList.add("hidden"); setRunning(true); $("logTitle").scrollIntoView({ behavior: "smooth", block: "start" }); const result = await bridge("start_transcription", formPayload()); if (!result.ok) { setRunning(false); applyErrorResult(result, false); } else if (result.outputPath) { $("srtPath").value = result.outputPath; if (result.outputRenamed) setOutputNotice(t("output_collision")); } });
 $("stop").addEventListener("click", async () => { if (!state.running) return; $("stop").disabled = true; setStatus(t("batch_stopping")); const result = await bridge("cancel_transcription"); if (!result.ok) { $("stop").disabled = false; setStatus(result.detail || result.error || t("failed")); } });
-$("retryPostprocess").addEventListener("click", async () => { hideErrorNotice(); $("retryPostprocess").classList.add("hidden"); setRunning(true); const result = await bridge("retry_postprocess"); if (!result.ok) { setRunning(false); applyErrorResult(result, false); } });
+$("retryPostprocess").addEventListener("click", async () => {
+  const button = $("retryPostprocess");
+  const savedReport = state.errorReport;
+  button.classList.add("hidden");
+  setRunning(true);
+  const result = await bridge("retry_postprocess");
+  // A fast worker can already have delivered a new failure or completion.
+  if (!state.running) return;
+  if (result.ok) {
+    if (state.errorReport === savedReport) hideErrorNotice();
+    return;
+  }
+  setRunning(false);
+  if (result.canRetry !== false) button.classList.remove("hidden");
+  applyErrorResult(result, false, { recoveryProject: result.canRetry === false ? "" : savedReport?.recoveryProject });
+});
 $("openMawe").addEventListener("click", openServerEditor);
 $("openSampleProject")?.addEventListener("click", openSampleProject); $("stopServer").addEventListener("click", stopEditorServer); $("openFolder").addEventListener("click", () => bridge("open_output_folder")); $("openLogFolder").addEventListener("click", () => bridge("open_log_folder"));
 $("openMenu").addEventListener("click", () => $("htmlMenu").classList.toggle("hidden")); $("openHtml").addEventListener("click", () => { $("htmlMenu").classList.add("hidden"); bridge("open_html"); }); $("openBlankHtml").addEventListener("click", () => { $("htmlMenu").classList.add("hidden"); bridge("open_blank_html"); }); document.addEventListener("click", (event) => { if (!event.target.closest(".split-wrap")) $("htmlMenu").classList.add("hidden"); });
@@ -55,21 +70,7 @@ bindDropField("postprocessScriptPath", "script");
 document.addEventListener("dragover", (event) => { if (hasFileDrag(event)) event.preventDefault(); });
 document.addEventListener("dragend", clearDropState);
 document.addEventListener("dragleave", (event) => { if (!event.relatedTarget && event.target === document.documentElement) clearDropState(); });
-// 真实后端模式下 drop 由 Python 侧异步回传事件，不能在这里清理 dropTarget，否则 handleRoutedDrop 读不到目标。
-document.addEventListener("drop", (event) => {
-  event.preventDefault();
-  if (window.MAWLauncher.backend === "real") return;
-  const files = Array.from(event.dataTransfer?.files || []);
-  const file = files[0];
-  if (state.dropTarget) {
-    handleRoutedDrop(file?.path || file?.name || "", files.length, event.target.id);
-    return;
-  }
-  let handled = false;
-  if (window.MAWLauncher?.onBatchDrop) files.forEach((item) => { handled = window.MAWLauncher.onBatchDrop(item.path || item.name || "") || handled; });
-  if (handled) return;
-  handleRoutedDrop(file?.path || file?.name || "", files.length, event.target.id);
-});
+document.addEventListener("drop", handleFileDrop);
 setupScrollbarFlash();
 syncFixedFooterClearance();
 window.addEventListener("resize", syncFixedFooterClearance);

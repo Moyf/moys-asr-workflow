@@ -4,9 +4,11 @@
 
 from __future__ import annotations
 
+import errno
 import json
 import os
 import re
+import shutil
 import tempfile
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -16,6 +18,9 @@ from maw.file_errors import file_write_operation
 from maw.output_naming import OPERATION_NAMES, is_translation_operation, operation_suffix
 from maw.project import normalize_project
 from maw.project_preview import JsonDict, JsonValue
+
+
+ARTIFACT_PAIR_PARTIAL_PUBLISH = "自动对齐产物已部分发布"
 
 
 @dataclass(frozen=True, slots=True)
@@ -134,6 +139,7 @@ def write_artifacts(
     comparison_translation: Mapping[str, object] | None = None,
     bilingual_line_order: str = "",
     srt_project: JsonDict | None = None,
+    grouped_pair: bool = False,
 ) -> SubtitleArtifact:
     normalized = normalize_project(project)
     raw_media = normalized.get("media")
@@ -147,8 +153,12 @@ def write_artifacts(
     if base is None:
         raise PostprocessFileError(Path("."), "an input project or SRT is required")
     output_directory = output_directory.expanduser().resolve() if output_directory is not None else None
-    project_path = _available_output(base, operation, base.suffix if source_project_path else ".mosp", output_directory=output_directory) if write_project else None
-    srt_path = _available_output(base, operation, ".srt", output_directory=output_directory) if write_srt else None
+    project_suffix = base.suffix if source_project_path else ".mosp"
+    if grouped_pair and write_project and write_srt:
+        project_path, srt_path = _available_output_pair(base, operation, project_suffix, output_directory=output_directory)
+    else:
+        project_path = _available_output(base, operation, project_suffix, output_directory=output_directory) if write_project else None
+        srt_path = _available_output(base, operation, ".srt", output_directory=output_directory) if write_srt else None
     comparison_path = _available_output(base, f"{operation}-comparison", ".html", output_directory=output_directory) if comparison_source is not None else None
     comparison_html = None
     if comparison_source is not None:
@@ -158,8 +168,13 @@ def write_artifacts(
         from maw.project_io import rebase_project_media
 
         portable = rebase_project_media(normalized, project_path, source_project_path=base)
-        _atomic_write(project_path, json.dumps(portable, ensure_ascii=False, indent=2) + "\n")
-    if srt_path is not None:
+        project_text = json.dumps(portable, ensure_ascii=False, indent=2) + "\n"
+        if grouped_pair and srt_path is not None:
+            srt_text = render_srt(normalize_project(srt_project) if srt_project is not None else normalized)
+            _publish_artifact_pair(((project_path, project_text), (srt_path, srt_text)))
+        else:
+            _atomic_write(project_path, project_text)
+    if srt_path is not None and not (grouped_pair and project_path is not None):
         _atomic_write(srt_path, render_srt(normalize_project(srt_project) if srt_project is not None else normalized))
     if comparison_path is not None and comparison_html is not None:
         _atomic_write(comparison_path, comparison_html)
@@ -247,6 +262,64 @@ def _available_output(source: Path, operation: str, suffix: str, *, output_direc
         candidate = directory / f"{source.stem}.{safe_operation}-{counter}{suffix}"
         counter += 1
     return candidate.resolve()
+
+
+def _available_output_pair(
+    source: Path, operation: str, project_suffix: str, *, output_directory: Path | None,
+) -> tuple[Path, Path]:
+    directory = (output_directory or source.parent).resolve()
+    prefix = f"{source.stem}.{_operation_file_token(operation)}"
+    counter = 1
+    while True:
+        stem = prefix if counter == 1 else f"{prefix}-{counter}"
+        pair = (directory / f"{stem}{project_suffix}", directory / f"{stem}.srt")
+        if not any(path.exists() or path.is_symlink() for path in pair):
+            return pair
+        counter += 1
+
+
+@file_write_operation
+def _publish_artifact_pair(entries: tuple[tuple[Path, str], tuple[Path, str]]) -> None:
+    directory = entries[0][0].parent
+    directory.mkdir(parents=True, exist_ok=True)
+    # Staging uses normal per-file atomic writes, including the existing SRT
+    # encoding. A failed second write cannot leave a published first artifact.
+    with tempfile.TemporaryDirectory(prefix=".maw-alignment-", dir=directory, ignore_cleanup_errors=True) as scratch:
+        staged = []
+        for index, (target, text) in enumerate(entries):
+            stage = Path(scratch) / f"part-{index}{target.suffix}"
+            _atomic_write(stage, text)
+            staged.append((stage, target))
+
+        published: list[Path] = []
+        try:
+            for stage, target in staged:
+                try:
+                    # Atomic and no-clobber on NTFS/Unix. Never overwrite an
+                    # output created after the name-availability check.
+                    os.link(stage, target)
+                    published.append(target)
+                except OSError as error:
+                    unsupported = {errno.EPERM, errno.EACCES, errno.EXDEV, errno.ENOSYS, errno.EINVAL, errno.ENOTSUP}
+                    if error.errno not in unsupported:
+                        raise
+                    # FAT/exFAT and other filesystems may lack hard links.
+                    # Exclusive create never overwrites a preexisting file.
+                    with stage.open("rb") as source, target.open("xb") as output:
+                        published.append(target)
+                        shutil.copyfileobj(source, output, length=1024 * 1024)
+                        output.flush()
+        except OSError as error:
+            if published:
+                # Never unlink a public path to roll back: another process can
+                # replace it between any identity check and the unlink. Leave
+                # public files untouched, clean only private staging, and do
+                # not offer automatic retry when it could create duplicates.
+                raise OSError(
+                    f"{ARTIFACT_PAIR_PARTIAL_PUBLISH}：请先检查可能不完整的生成文件"
+                    f"（{', '.join(path.name for path in published)}），原转写仍可打开。"
+                ) from error
+            raise
 
 
 def _operation_file_token(operation: str, *, lang: str | None = None) -> str:

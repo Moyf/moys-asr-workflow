@@ -154,7 +154,7 @@ class AnnotationTest(unittest.TestCase):
                 path.write_text(json.dumps(source_project()), encoding="utf-8")
                 def complete(prompt, cues):
                     self.assertIn("annotations", prompt)
-                    return {"groups": [{"id": row["id"], "text": "A translation."} for row in cues],
+                    return {"groups": [{"id": row["id"], "text": row["text"] if operation == "proofread" else "A translation."} for row in cues],
                             "annotations": [{"source_ids": [cues[0]["id"]], "kind": "note", "message": "术语说明"}]}
                 artifact = run_llm_postprocess(LlmPostprocessRequest(path, None, OutputMode.BOTH, operation, "", generate_comparison=True), complete=complete)
                 project = json.loads(artifact.project_path.read_text(encoding="utf-8"))

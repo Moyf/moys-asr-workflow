@@ -173,6 +173,42 @@ class CohereLauncherTests(unittest.TestCase):
                 shared.assert_called_once_with("")
 
 
+    def test_nano_ignores_stale_generic_aligner_in_direct_and_batch_requests(self):
+        # The main branch now checks generic aligners only after filtering
+        # batch-only post-processing. Nano must keep its hardware-specific
+        # alignment instead of adopting that generic selection.
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            media = root / "sample.wav"
+            media.touch()
+            payload = {
+                "providerId": "local", "modelId": ENGINE, "language": "zh",
+                "mediaPath": str(media), "srtPath": str(root / "output.srt"),
+                "device": "cuda", "alignmentModel": "firered-asr2-ctc",
+                "alignmentModelPath": str(root / "stale-aligner"),
+                "forcedAligner": "stale-forced-aligner",
+            }
+            for selected in ("cuda", "gguf", "mlx"):
+                for srt_only in (False, True):
+                    ready = SimpleNamespace(
+                        status="installed", runtime_python="qwen-python" if selected == "cuda" else "",
+                        path="nano-weights",
+                    )
+                    with (
+                        self.subTest(selected=selected, srt_only=srt_only),
+                        patch("maw.cohere_platform.backend", return_value=selected),
+                        patch("maw.gui_web.inspect_local_model", return_value=ready),
+                        patch("maw.gui_web.inspect_alignment_model") as generic_aligner,
+                        patch("maw.gui_web.find_alignment_model_path", return_value=Path("qwen-weights")) as qwen,
+                    ):
+                        request = _request_from_payload({**payload, "batchSrtOnly": srt_only}, root / ".env")
+                        self.assertEqual(request.device, "auto")
+                        self.assertEqual(request.alignment_model, "")
+                        self.assertEqual(request.alignment_model_path, "")
+                        self.assertEqual(request.forced_aligner, "qwen-weights" if selected == "cuda" else "")
+                        generic_aligner.assert_not_called()
+                        self.assertEqual(qwen.call_count, int(selected == "cuda"))
+
     def test_preparation_uses_only_the_hardware_variant_and_never_qwen_for_native(self):
         for selected in ("gguf", "mlx"):
             with (

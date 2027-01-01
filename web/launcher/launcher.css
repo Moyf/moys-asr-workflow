@@ -339,6 +339,31 @@ body:not(.launcher-ready) .shell {
   text-align: right;
 }
 
+#mediaReadStatus:not([hidden]) {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--text-secondary);
+  font-size: 13px;
+}
+
+#mediaReadStatus:not([hidden]) + #modeHint { display: none; }
+
+#mediaReadStatus::before {
+  content: "";
+  flex: none;
+  width: 12px;
+  height: 12px;
+  border: 2px solid var(--accent);
+  border-right-color: transparent;
+  border-radius: 50%;
+}
+
+@keyframes media-reading-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: no-preference) {
+  #mediaReadStatus::before { animation: media-reading-spin .8s linear infinite; }
+}
+
 .batch-media {
   display: grid;
   gap: 10px;
@@ -3066,6 +3091,37 @@ textarea::placeholder {
   justify-content: flex-end;
   gap: 8px;
 }
+
+.about-card { width: min(620px, calc(100vw - 36px)); box-sizing: border-box; }
+.about-body { min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+.about-brand { display: flex; align-items: center; gap: 16px; margin-top: 8px; }
+.about-brand img { flex: 0 0 auto; border-radius: 14px; }
+.about-brand h3 { margin: 0 0 8px; font-size: 19px; letter-spacing: -.4px; }
+.about-description { margin: 16px 0 0; color: var(--text-muted); line-height: 1.7; }
+.about-credits { margin-top: 24px; }
+.about-credits h3 { margin: 0; font-size: 15px; }
+.about-credits p { margin: 12px 0 0; color: var(--text-muted); font-size: 13px; line-height: 1.7; overflow-wrap: anywhere; }
+.supporters-section { margin-top: 24px; padding-top: 20px; border-top: 1px solid var(--border-subtle); }
+.supporters-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.supporters-heading h3 { margin: 0; font-size: 15px; }
+.supporters-intro { margin: 12px 0 0; color: var(--text-muted); font-size: 13px; line-height: 1.7; }
+.supporters-count { margin-top: 12px; }
+.supporters-full-section { margin-top: 16px; }
+.supporters-full-controls { display: flex; align-items: center; gap: 12px; }
+.supporters-full-controls button { flex: 0 0 auto; }
+.supporters-full-controls input { box-sizing: border-box; width: 180px; min-width: 0; margin-inline-start: auto; padding: 6px 10px; color: var(--text-primary); background: var(--bg-input); border: 1px solid var(--border-subtle); border-radius: var(--radius-md); font: inherit; font-size: 13px; }
+.supporters-full-panel { margin-top: 12px; }
+.supporters-full-panel .hint { margin: 12px 0 0; }
+.supporters-full-panel textarea { display: block; box-sizing: border-box; width: 100%; min-height: 120px; max-height: 280px; margin-top: 12px; padding: 12px; resize: vertical; color: var(--text-primary); background: var(--bg-input); border: 1px solid var(--border-subtle); border-radius: var(--radius-md); font: inherit; font-size: 13px; line-height: 1.9; }
+.supporters-list { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin: 16px 0 0; padding: 0; list-style: none; max-height: 250px; overflow-y: auto; }
+.supporter-item { display: flex; align-items: center; min-width: 0; padding: 10px clamp(6px, 2vw, 12px); border: 1px solid var(--border-subtle); border-radius: var(--radius-md); background: var(--bg-input); }
+.supporter-name { min-width: 0; overflow-wrap: anywhere; color: var(--text-primary); font-size: 13px; line-height: 1.5; text-align: left; }
+.supporters-empty { margin: 16px 0 0; padding: 20px 16px; border: 1px dashed var(--border-strong); border-radius: var(--radius-md); color: var(--text-muted); font-size: 13px; line-height: 1.7; }
+.supporters-status { margin: 12px 0 0; color: var(--text-muted); font-size: 12px; line-height: 1.6; }
+.supporters-contact { margin: 12px 0 0; color: var(--text-muted); font-size: 12px; line-height: 1.7; }
+.supporters-contact .text-link { padding: 0 2px; font: inherit; text-decoration: underline; }
+.about-footer { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--border-subtle); }
+.about-footer p { flex: 1 1 240px; margin: 0; color: var(--text-muted); font-size: 12px; line-height: 1.7; }
 
 .support-card {
   width: min(360px, calc(100vw - 32px));

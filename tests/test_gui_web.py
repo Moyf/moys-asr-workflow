@@ -57,12 +57,33 @@ class FakeWindow:
 
 @final
 class GuiWebBridgeTests(CompactContainerAssertions, unittest.TestCase):
+    def test_supporter_bridge_reads_snapshot_without_implicitly_refreshing(self) -> None:
+        with mock.patch("maw.gui_web.SupporterDirectory") as directory:
+            directory.return_value.snapshot.return_value = {"ok": True, "supporters": []}
+            self.assertEqual(self.api.get_supporters(), {"ok": True, "supporters": []})
+            self.api.get_supporters()
+        directory.assert_called_once_with()
+        directory.return_value.refresh.assert_not_called()
+
+    def test_supporter_bridge_distinguishes_startup_and_manual_refresh(self) -> None:
+        with mock.patch("maw.gui_web.SupporterDirectory") as directory:
+            self.api.get_supporters({"refresh": True, "automatic": True})
+            self.api.get_supporters({"refresh": True})
+        self.assertEqual(directory.return_value.refresh.call_args_list, [mock.call(automatic=True), mock.call(automatic=False)])
+
     def test_open_postprocess_folder_falls_back_after_intermediate_cleanup(self) -> None:
         self.api.postprocess_workspace_directory = self.root / "deleted-run"
         self.api.result = SimpleNamespace(srt_path=self.root / "final.srt")
         with mock.patch("maw.gui_web._open_existing_path", return_value={"ok": True}) as opened:
             self.assertEqual(self.api.open_postprocess_folder(), {"ok": True})
         opened.assert_called_once_with(self.root)
+
+    def test_partial_resegment_does_not_log_full_success(self) -> None:
+        with mock.patch.object(self.api, "_emit") as emit:
+            self.api._handle_postprocess_pipeline_event({"stage": "done", "fallbackBatches": 2})
+        messages = [call.args[0].get("message", "") for call in emit.call_args_list]
+        self.assertTrue(any("部分完成" in m and "2 批" in m for m in messages))
+        self.assertFalse(any("全部完成" in m for m in messages))
 
     def test_pipeline_done_logs_final_comparison_paths(self) -> None:
         with mock.patch.object(self.api, "_emit") as emit:
@@ -2092,7 +2113,7 @@ class GuiWebBridgeTests(CompactContainerAssertions, unittest.TestCase):
         self.assertIn('function selectToolboxSection(section)', script)
         self.assertIn('function moveToolFocus(event)', script)
         self.assertIn('if (!open && wasOpen) $("toolboxFab").focus();', script)
-        self.assertIn('let utilityMediaManual = false;', script)
+        self.assertIn('mediaPathAuto:', script)
         self.assertIn('$("toolboxUtilityMediaPath").value = $("mediaPath").value.trim();', script)
         self.assertIn('bridge("choose_file", { kind: "media" })', script)
         self.assertIn('bridge("run_timestamp_alignment"', script)
@@ -2518,7 +2539,7 @@ class GuiWebBridgeTests(CompactContainerAssertions, unittest.TestCase):
     def test_resegment_bridge_uses_boundary_transport_and_forwards_max_chars(self) -> None:
         project = self.root / "resegment.mosp"
         project.write_text(json.dumps({"segments": [{"start": 0, "end": 1000, "text": "介绍方法", "items": [{"start": 0, "end": 400, "text": "介绍"}, {"start": 400, "end": 1000, "text": "方法"}]}]}, ensure_ascii=False), encoding="utf-8")
-        with mock.patch("maw.postprocess_resegment.complete_boundaries", return_value={"draft": "[c0001a0002]"}) as complete:
+        with mock.patch("maw.postprocess_resegment.complete_boundaries", return_value={"draft": '{"add":[],"remove":[]}'}) as complete:
             result = self.api.run_llm_postprocess({"projectPath": str(project), "outputMode": "both", "operation": "resegment", "providerId": "deepseek", "apiKey": "test-key", "baseUrl": "https://example.test/v1", "model": "test", "maxChars": "2"})
         self.assertTrue(result["ok"], result)
         self.assertEqual([s["text"] for s in json.loads(Path(result["projectPath"]).read_text(encoding="utf-8"))["segments"]], ["介绍", "方法"])
@@ -5251,6 +5272,21 @@ class GuiWebBridgeTests(CompactContainerAssertions, unittest.TestCase):
         self.assertEqual(request.min_words, "2")
         self.assertEqual(request.gap_split, "800")
 
+    def test_request_captures_live_transcription_limits_for_automatic_resegment(self) -> None:
+        media = self.root / "capture.mp3"
+        media.write_bytes(b"media")
+        plan = {"enabled": True, "steps": [{"id": "resegment", "enabled": True,
+                                           "asrMaxLen": 77, "asrMaxWords": 66}]}
+        with mock.patch("maw.postprocess_pipeline._llm_provider_error", return_value=None), \
+             mock.patch("maw.gui_web.snapshot_postprocess_llm_settings", return_value={}):
+            request = _request_from_payload({
+                "mediaPath": str(media), "srtPath": str(self.root / "out.srt"),
+                "apiKey": "sk-test", "maxLen": "22", "maxWords": "10", "autoPostprocess": plan,
+            }, self.env_path)
+        actual = next(s for s in request.postprocess_plan["steps"] if s["id"] == "resegment")
+        self.assertEqual((actual["limitMode"], actual["asrMaxLen"], actual["asrMaxWords"]), ("inherit", 22, 10))
+        self.assertEqual(plan["steps"][0]["asrMaxLen"], 77)
+
     def test_request_from_payload_rejects_invalid_segmentation_options(self) -> None:
         media = self.root / "clip.mp3"
         media.write_bytes(b"media")
@@ -5689,6 +5725,279 @@ class GuiWebBridgeTests(CompactContainerAssertions, unittest.TestCase):
         self.api.pump.flush()
         self.assertIn('"canRetry": false', self.window.scripts[-1])
 
+    def test_resume_alignment_uses_saved_asr_then_continues_the_original_plan(self) -> None:
+        original = TranscriptionResult(self.root / "raw.srt", self.root / "raw.mosp", None)
+        aligned = TranscriptionResult(self.root / "aligned.srt", self.root / "aligned.mosp", None)
+        media = self.root / "clip.wav"
+        for path in (original.srt_path, original.json_path, aligned.srt_path, aligned.json_path, media):
+            path.write_bytes(b"unchanged")
+        request = TranscriptionRequest(media, original.srt_path, engine="moss", alignment_model="aligner",
+                                       postprocess_plan={"enabled": True})
+        output = SimpleNamespace(srt_path=aligned.srt_path, project_path=aligned.json_path, run_directory=self.root,
+                                 translated_srt_path=None, media_path=None)
+        with (
+            mock.patch.object(self.api, "_transcribe_with_background_thumbnails", return_value=original) as asr,
+            mock.patch.object(self.api, "_align_transcription_result", side_effect=[LocalRuntimeError("offline"), aligned]) as align,
+            mock.patch("maw.gui_web.run_postprocess_pipeline", return_value=output) as postprocess,
+            mock.patch.object(self.api.pump, "start"), mock.patch.object(self.api.pump, "flush"),
+            mock.patch.object(self.api, "_emit") as emit,
+        ):
+            self.api._worker_main(request, threading.Event())
+            self.assertIs(self.api.result, original)
+            failure = next(call.args[0] for call in emit.call_args_list if call.args[0]["type"] == "error")
+            self.assertEqual((failure["failedStep"], failure["canRetry"]), ("alignment", True))
+            self.assertEqual(failure["originalProjectPath"], str(original.json_path))
+            postprocess.assert_not_called()
+            original.json_path.rename(self.root / "moved.mosp")
+            missing = self.api.retry_postprocess()
+            self.assertEqual((missing["ok"], missing["code"], missing["canRetry"]), (False, "json_not_found", False))
+            (self.root / "moved.mosp").rename(original.json_path)
+            original.srt_path.rename(self.root / "moved.srt")
+            self.assertFalse(self.api.retry_postprocess()["ok"])
+            (self.root / "moved.srt").rename(original.srt_path)
+            with mock.patch.object(self.api, "local_runtime_worker") as busy, mock.patch("maw.gui_web.threading.Thread") as blocked:
+                busy.is_alive.return_value = True
+                self.assertFalse(self.api.retry_postprocess()["ok"])
+                blocked.assert_not_called()
+                self.assertIs(self.api.result, original)
+                self.assertIsNotNone(self.api.alignment_retry_request)
+            with mock.patch("maw.gui_web.threading.Thread") as thread:
+                self.assertTrue(self.api.retry_postprocess()["ok"])
+                target = thread.call_args.kwargs
+                target["target"](*target["args"])
+            asr.assert_called_once()
+            self.assertEqual(align.call_count, 2)
+            self.assertIs(align.call_args.args[1], original)
+            self.assertEqual(postprocess.call_args.kwargs["project_path"], aligned.json_path)
+            self.assertEqual(postprocess.call_args.kwargs["srt_path"], aligned.srt_path)
+            self.assertEqual(original.srt_path.read_bytes(), b"unchanged")
+            self.assertEqual(original.json_path.read_bytes(), b"unchanged")
+            self.assertTrue(any(call.args[0]["type"] == "done" for call in emit.call_args_list))
+            self.assertIsNone(self.api.alignment_retry_request)
+
+    def test_stopping_after_alignment_returns_success_does_not_publish_or_continue(self) -> None:
+        original = TranscriptionResult(self.root / "raw.srt", self.root / "raw.mosp", None)
+        aligned = TranscriptionResult(self.root / "aligned.srt", self.root / "aligned.mosp", None)
+        for plan in (None, {"enabled": True}):
+            with self.subTest(plan=plan):
+                request = TranscriptionRequest(self.root / "clip.wav", original.srt_path, engine="moss",
+                                               alignment_model="aligner", postprocess_plan=plan)
+                cancel = threading.Event()
+
+                def stop_during_alignment(*_args):
+                    cancel.set()
+                    return aligned
+
+                with (
+                    mock.patch.object(self.api, "_align_transcription_result", side_effect=stop_during_alignment),
+                    mock.patch("maw.gui_web.run_postprocess_pipeline") as postprocess,
+                    mock.patch.object(self.api, "_emit") as emit,
+                ):
+                    self.api._finish_saved_transcription(request, original, cancel)
+                postprocess.assert_not_called()
+                self.assertIs(self.api.result, original)
+                events = [call.args[0] for call in emit.call_args_list]
+                self.assertEqual([event["type"] for event in events], ["transcriptionStage", "error"])
+                self.assertEqual(events[-1]["code"], "transcription_cancelled")
+                self.assertEqual(events[-1]["originalProjectPath"], str(original.json_path))
+                self.assertEqual(events[-1]["originalSrtPath"], str(original.srt_path))
+
+    def test_retried_moss_alignment_writes_only_the_successful_pair(self) -> None:
+        from contextlib import redirect_stdout
+        from io import StringIO
+
+        from maw import local_runtime_worker
+        from maw.output_naming import operation_suffix
+        from maw.timestamp_alignment import TimedToken
+
+        def run_worker(command, *, on_line, **_kwargs):
+            # Exercise the real command/argument/report boundary, without loading a model.
+            with redirect_stdout(StringIO()) as stdout, mock.patch.object(local_runtime_worker, "configure_utf8_stdio"):
+                self.assertEqual(local_runtime_worker.main(command[2:]), 0)
+            for line in stdout.getvalue().splitlines():
+                on_line(line)
+
+        for managed in (False, True):
+            with self.subTest(managed=managed):
+                folder = self.root / ("managed" if managed else "in-process")
+                folder.mkdir()
+                media = folder / "clip.wav"
+                media.write_bytes(b"audio")
+                original = TranscriptionResult(folder / "raw.srt", folder / "raw.mosp", None)
+                original.srt_path.write_text("1\n00:00:00,000 --> 00:00:01,000\n你好\n", encoding="utf-8")
+                original.json_path.write_text('{"segments":[{"start":0,"end":1000,"text":"你好"}]}', encoding="utf-8")
+                if managed:
+                    for suffix in (".srt", ".mosp"):
+                        (folder / f"raw{operation_suffix('timestamps')}{suffix}").write_bytes(b"prior result")
+                existing = {p: p.read_bytes() for p in folder.iterdir()}
+                request = TranscriptionRequest(media, original.srt_path, engine="moss",
+                                               alignment_model="qwen3-forced-aligner-0.6b")
+                status = SimpleNamespace(ready=managed, python_path=sys.executable)
+                with (
+                    mock.patch.object(self.api, "_local_runtime_status", return_value=status),
+                    mock.patch("maw.local_runtime.managed_runtime_status", return_value=status),
+                    mock.patch("maw.local_runtime._run_process", side_effect=run_worker) as worker,
+                    mock.patch("maw.timestamp_alignment.create_alignment_backend") as backend,
+                    mock.patch("maw.timestamp_alignment._extract_audio_span"),
+                    mock.patch.object(self.api.pump, "start"), mock.patch.object(self.api.pump, "flush"),
+                    mock.patch.object(self.api, "_emit") as emit,
+                    mock.patch("maw.gui_web.threading.Thread") as thread,
+                ):
+                    thread.return_value.is_alive.return_value = False
+                    backend.return_value.align.side_effect = [
+                        [], [TimedToken("你", 0, 500)], [TimedToken("你", 0, 500), TimedToken("好", 500, 1000)],
+                    ]
+                    self.api._finish_saved_transcription(request, original, threading.Event())
+                    for _ in range(2):
+                        failure = emit.call_args.args[0]
+                        self.assertEqual(failure["code"], "alignment_failed")
+                        self.assertTrue(failure["canRetry"])
+                        self.assertIs(self.api.result, original)
+                        self.assertEqual(set(folder.iterdir()), set(existing))
+                        self.assertTrue(self.api.retry_postprocess()["ok"])
+                        target = thread.call_args.kwargs
+                        target["target"](*target["args"])
+
+                self.assertEqual(worker.call_count, 3 if managed else 0)
+                self.assertEqual(emit.call_args.args[0]["type"], "done")
+                result = self.api.result
+                # Windows TEMP can use an 8.3 alias while the reported paths are resolved.
+                created = set(folder.iterdir()) - set(existing)
+                self.assertEqual(len(created), 2)
+                self.assertEqual({p.name for p in created}, {result.srt_path.name, result.json_path.name})
+                self.assertEqual((result.srt_path.suffix, result.json_path.suffix), (".srt", ".mosp"))
+                self.assertFalse(result.srt_path.samefile(result.json_path))
+                for output in (result.srt_path, result.json_path):
+                    self.assertTrue((folder / output.name).samefile(output))
+                self.assertEqual([i["text"] for i in read_project(result.json_path)["segments"][0]["items"]], ["你", "好"])
+                for path, content in existing.items():
+                    self.assertEqual(path.read_bytes(), content)
+
+    def test_retry_alignment_after_srt_write_failure_does_not_leave_orphan_or_overwrite_existing(self) -> None:
+        from contextlib import redirect_stdout
+        from io import StringIO
+        from maw import local_runtime_worker, postprocess_io
+        from maw.file_errors import FileWriteError
+        from maw.output_naming import operation_suffix
+        from maw.timestamp_alignment import TimedToken
+
+        def run_worker(command, *, on_line, **_kwargs):
+            with redirect_stdout(StringIO()) as stdout, mock.patch.object(local_runtime_worker, "configure_utf8_stdio"):
+                try:
+                    self.assertEqual(local_runtime_worker.main(command[2:]), 0)
+                except OSError as error:  # Mirror the real child failure boundary.
+                    raise LocalRuntimeError(str(error)) from error
+            for line in stdout.getvalue().splitlines():
+                on_line(line)
+
+        for managed in (False, True):
+            with self.subTest(managed=managed):
+                folder = self.root / ("managed-disk" if managed else "local-disk")
+                folder.mkdir()
+                media = folder / "clip.wav"
+                media.write_bytes(b"audio")
+                original = TranscriptionResult(folder / "raw.srt", folder / "raw.mosp", None)
+                original.srt_path.write_text("1\n00:00:00,000 --> 00:00:01,000\n你好\n", encoding="utf-8")
+                original.json_path.write_text('{"segments":[{"start":0,"end":1000,"text":"你好"}]}', encoding="utf-8")
+                # Only MOSP already exists: both new outputs must use -2,
+                # never leave the pre-existing unpaired file overwritten.
+                (folder / f"raw{operation_suffix('timestamps')}.mosp").write_bytes(b"prior result")
+                existing = {path: path.read_bytes() for path in folder.iterdir()}
+                request = TranscriptionRequest(media, original.srt_path, engine="moss", alignment_model="qwen3-forced-aligner-0.6b")
+                status = SimpleNamespace(ready=managed, python_path=sys.executable)
+                real_write = postprocess_io._atomic_write
+                failed = False
+
+                def fail_second_once(path, text):
+                    nonlocal failed
+                    if path.suffix == ".srt" and not failed:
+                        failed = True
+                        raise FileWriteError(OSError("injected SRT disk failure"))
+                    return real_write(path, text)
+
+                with (
+                    mock.patch.object(self.api, "_local_runtime_status", return_value=status),
+                    mock.patch("maw.local_runtime.managed_runtime_status", return_value=status),
+                    mock.patch("maw.local_runtime._run_process", side_effect=run_worker) as worker,
+                    mock.patch("maw.timestamp_alignment.create_alignment_backend") as backend,
+                    mock.patch("maw.timestamp_alignment._extract_audio_span"),
+                    mock.patch.object(postprocess_io, "_atomic_write", side_effect=fail_second_once),
+                    mock.patch.object(self.api.pump, "start"), mock.patch.object(self.api.pump, "flush"),
+                    mock.patch.object(self.api, "_emit") as emit,
+                    mock.patch("maw.gui_web.threading.Thread") as thread,
+                ):
+                    thread.return_value.is_alive.return_value = False
+                    backend.return_value.align.return_value = [TimedToken("你", 0, 500), TimedToken("好", 500, 1000)]
+                    self.api._finish_saved_transcription(request, original, threading.Event())
+                    failure = emit.call_args.args[0]
+                    self.assertTrue(failure["canRetry"])
+                    self.assertEqual(failure["code"], "file_write_failed")
+                    self.assertEqual(failure["originalProjectPath"], str(original.json_path))
+                    self.assertIs(self.api.result, original)
+                    self.assertEqual({path: path.read_bytes() for path in folder.iterdir()}, existing)
+                    self.assertTrue(self.api.retry_postprocess()["ok"])
+                    target = thread.call_args.kwargs
+                    target["target"](*target["args"])
+                self.assertEqual(worker.call_count, 2 if managed else 0)
+                self.assertEqual(emit.call_args.args[0]["type"], "done")
+                result = self.api.result
+                self.assertEqual(result.srt_path.stem, result.json_path.stem)
+                self.assertTrue(result.srt_path.stem.endswith("-2"))
+                self.assertEqual({path.name for path in folder.iterdir() if path not in existing},
+                                 {result.srt_path.name, result.json_path.name})
+                for path, content in existing.items():
+                    self.assertEqual(path.read_bytes(), content)
+
+    def test_partial_alignment_publication_disables_retry_but_keeps_original_project(self) -> None:
+        from maw.file_errors import FileWriteError
+        from maw.postprocess_io import ARTIFACT_PAIR_PARTIAL_PUBLISH
+        original = TranscriptionResult(self.root / "raw.srt", self.root / "raw.mosp", None)
+        for path in (original.srt_path, original.json_path):
+            path.write_bytes(b"original")
+        request = TranscriptionRequest(self.root / "clip.wav", original.srt_path, engine="moss", alignment_model="aligner")
+        wrapped = FileWriteError(OSError(ARTIFACT_PAIR_PARTIAL_PUBLISH))
+        for error in (wrapped, LocalRuntimeError(str(wrapped))):
+            with (
+                self.subTest(error=type(error).__name__),
+                mock.patch.object(self.api, "_align_transcription_result", side_effect=error),
+                mock.patch.object(self.api.pump, "flush"), mock.patch.object(self.api, "_emit") as emit,
+            ):
+                self.api._finish_saved_transcription(request, original, threading.Event())
+                failure = emit.call_args.args[0]
+                self.assertFalse(failure["canRetry"])
+                self.assertEqual(failure["code"], "alignment_output_incomplete")
+                self.assertIn(ARTIFACT_PAIR_PARTIAL_PUBLISH, failure["detail"])
+                self.assertEqual(failure["originalProjectPath"], str(original.json_path))
+                self.assertIsNone(self.api.alignment_retry_request)
+                self.assertIs(self.api.result, original)
+
+    def test_worker_keeps_asr_when_alignment_artifacts_contain_only_failed_segments(self) -> None:
+        original = TranscriptionResult(self.root / "raw.srt", self.root / "raw.mosp", None)
+        aligned = TranscriptionResult(self.root / "aligned.srt", self.root / "aligned.mosp", None)
+        for path in (original.srt_path, original.json_path, aligned.srt_path, aligned.json_path):
+            path.write_bytes(b"original" if path in (original.srt_path, original.json_path) else b"aligned")
+        request = TranscriptionRequest(self.root / "clip.wav", original.srt_path, engine="moss",
+                                       alignment_model="aligner", postprocess_plan={"enabled": True})
+        report = {"artifact": {"projectPath": str(aligned.json_path), "srtPath": str(aligned.srt_path)},
+                  "report": {"alignedSegments": 0, "skippedSegments": 0, "failedSegments": 3}}
+        with (
+            mock.patch.object(self.api, "_local_runtime_status", return_value=SimpleNamespace(ready=True)),
+            mock.patch("maw.gui_web.run_timestamp_alignment_in_runtime", return_value=report),
+            mock.patch("maw.gui_web.run_postprocess_pipeline") as postprocess,
+            mock.patch.object(self.api, "_emit") as emit,
+        ):
+            self.api._finish_saved_transcription(request, original, threading.Event())
+        postprocess.assert_not_called()
+        self.assertIs(self.api.result, original)
+        events = [call.args[0] for call in emit.call_args_list]
+        self.assertFalse(any(event["type"] == "done" for event in events))
+        failure = events[-1]
+        self.assertEqual(failure["code"], "alignment_failed")
+        self.assertEqual(failure["failedStep"], "alignment")
+        self.assertTrue(failure["canRetry"])
+        self.assertEqual(failure["originalProjectPath"], str(original.json_path))
+        self.assertEqual(original.json_path.read_bytes(), b"original")
+
     def test_worker_exposes_retry_and_original_transcription_for_provider_failure(self) -> None:
         request = TranscriptionRequest(
             media_path=self.root / "clip.wav",
@@ -5859,7 +6168,8 @@ class _FakeEventHook:
 
 class _FakeLauncherWindow:
     def __init__(self) -> None:
-        self.events = SimpleNamespace(closing=_FakeEventHook(), shown=_FakeEventHook(), loaded=_FakeEventHook())
+        self.events = SimpleNamespace(before_show=_FakeEventHook(), closing=_FakeEventHook(),
+                                      shown=_FakeEventHook(), loaded=_FakeEventHook())
         self.loaded_urls: list[str] = []
         self.original_url = self.real_url = self.current_url = None
 
@@ -5872,6 +6182,131 @@ class _FakeLauncherWindow:
 
 @final
 class LauncherRuntimeTests(unittest.TestCase):
+    def test_webview2_drop_uses_only_native_files_from_the_launcher(self) -> None:
+        from maw.gui_web import _bind_webview2_drop
+
+        class CoreWebView2File:
+            def __init__(self, path):
+                self.Path = str(path)
+
+        window = _FakeLauncherWindow()
+        url = window.original_url = window.real_url = "file:///demo/MAW%20Launcher/index.html"
+        view = SimpleNamespace(
+            Source=url.replace("%20", " "), WebMessageReceived=_FakeEventHook(), CoreWebView2=mock.Mock(),
+        )
+        window.native = SimpleNamespace(webview=view)
+        self.assertTrue(_bind_webview2_drop(window, url))
+        receive, = view.WebMessageReceived.callbacks
+        post = view.CoreWebView2.PostWebMessageAsJson
+        paths = [str(Path.cwd() / sub / "样例%20.wav") for sub in ("one", "two")]
+        files = [CoreWebView2File(path) for path in paths]
+        payload = {"nodeId": "maw-launcher-drop", "event": {"type": "maw-launcher-drop"}}
+        message = ["pywebviewEventHandler", json.dumps(payload), "request-1"]
+        args = SimpleNamespace(
+            Source=url, get_WebMessageAsJson=lambda: json.dumps(message), get_AdditionalObjects=lambda: files,
+        )
+        other = "https://example.invalid/"
+        for sender, current in ((url, other), (other, url)):
+            args.Source, view.Source = sender, current
+            receive(view, args)
+        args.Source, view.Source = url, url.replace("%20", " ")
+        window.original_url = other
+        receive(view, args)
+        window.original_url = url
+        receive(view, SimpleNamespace(get_WebMessageAsJson=lambda: '"unrelated"'))
+        message[2] = ""
+        receive(view, args)
+        message[2] = "request-1"
+        message[1] = json.dumps({"nodeId": "document", "event": {"type": "drop"}})
+        receive(view, args)
+        message[1] = json.dumps(payload)
+        post.assert_not_called()
+        receive(view, args)
+        self.assertEqual(json.loads(post.call_args.args[0]), {
+            "type": "maw-launcher-drop", "requestId": "request-1", "paths": paths,
+        })
+        for invalid in (SimpleNamespace(Path=paths[0]), CoreWebView2File("only-a-name.wav")):
+            files[0] = invalid
+            post.reset_mock()
+            receive(view, args)
+            post.assert_called_once()
+            self.assertEqual(json.loads(post.call_args.args[0])["paths"], [])
+
+    def test_windows_rejects_missing_webview_before_creating_window(self) -> None:
+        from maw.webview_startup import WebView2Unavailable
+
+        fake_webview = mock.Mock()
+        with (
+            mock.patch.dict(sys.modules, {"webview": fake_webview}),
+            mock.patch("maw.gui_web.sys.platform", "win32"),
+            mock.patch("maw.webview_startup.require_webview2", side_effect=WebView2Unavailable("missing")),
+        ):
+            with self.assertRaises(WebView2Unavailable):
+                run_app()
+        fake_webview.create_window.assert_not_called()
+        fake_webview.start.assert_not_called()
+
+    def test_windows_launcher_forces_edge_and_cleans_diagnostic_handler(self) -> None:
+        import logging
+        from maw.webview_startup import InitializationLogHandler
+
+        paths = LauncherPaths(root=Path("launcher-root"), env_path=Path("launcher-root/.env"),
+                              launcher_html=Path("launcher-root/launcher.html"))
+        logger = logging.getLogger("pywebview")
+        original_handlers = list(logger.handlers)
+        for mode in ("success", "callback_failure", "startup_failure"):
+            with self.subTest(mode=mode):
+                fake_webview = mock.Mock()
+                fake_webview.settings = {"OPEN_DEVTOOLS_IN_DEBUG": False}
+                fake_webview.create_window.return_value = None
+                message_box = mock.Mock()
+                ctypes = SimpleNamespace(windll=SimpleNamespace(user32=SimpleNamespace(MessageBoxW=message_box)))
+                sink = mock.Mock(directory=Path("logs"))
+
+                def start(*_args, **kwargs):
+                    self.assertEqual(kwargs["gui"], "edgechromium")
+                    self.assertEqual(kwargs["debug"], True)
+                    handlers = [handler for handler in logger.handlers if handler not in original_handlers]
+                    self.assertEqual(len(handlers), 1)
+                    self.assertIsInstance(handlers[0], InitializationLogHandler)
+                    ordinary = logging.LogRecord("pywebview", logging.ERROR, "", 0, "ordinary error", (), None)
+                    handlers[0].handle(ordinary)
+                    message_box.assert_not_called()
+                    if mode == "callback_failure":
+                        record = logging.LogRecord("pywebview", logging.ERROR, "", 0,
+                                                   "WebView2 initialization failed with exception: synthetic", (), None)
+                        handlers[0].handle(record)
+                        handlers[0].handle(record)
+                    if mode == "startup_failure":
+                        raise RuntimeError("synthetic start failure")
+
+                fake_webview.start.side_effect = start
+                with (
+                    mock.patch.dict(sys.modules, {"webview": fake_webview, "ctypes": ctypes}),
+                    mock.patch("maw.gui_web.sys.platform", "win32"),
+                    mock.patch("maw.gui_web.default_paths", return_value=paths),
+                    mock.patch("maw.gui_web.LauncherApi"),
+                    mock.patch("maw.gui_web.LocalLogSink", return_value=sink),
+                    mock.patch("maw.gui_web.install_stdio_tee"),
+                    mock.patch("maw.gui_web.asset_path", return_value=Path("missing.ico")),
+                    mock.patch("maw.webview_startup.require_webview2") as require,
+                ):
+                    if mode == "startup_failure":
+                        with self.assertRaisesRegex(RuntimeError, "synthetic start failure"):
+                            run_app(debug=True, devtools=True)
+                    else:
+                        run_app(debug=True, devtools=True)
+                require.assert_called_once_with()
+                fake_webview.create_window.assert_called_once()
+                fake_webview.start.assert_called_once()
+                self.assertEqual(logger.handlers, original_handlers)
+                self.assertTrue(fake_webview.settings["OPEN_DEVTOOLS_IN_DEBUG"])
+                if mode == "callback_failure":
+                    message_box.assert_called_once()
+                    sink.write_text.assert_any_call("WebView2 initialization failed with exception: synthetic", label="webview2")
+                else:
+                    message_box.assert_not_called()
+
     def test_launcher_icon_uses_bundle_icns_in_frozen_macos_app(self) -> None:
         """打包版 macOS Launcher 使用 App 内的 ICNS 图标。"""
 
@@ -5912,6 +6347,7 @@ class LauncherRuntimeTests(unittest.TestCase):
                 mock.patch("maw.gui_web.LauncherApi") as launcher_api_cls,
                 mock.patch("maw.gui_web.install_stdio_tee") as install_tee,
                 mock.patch("maw.gui_web.asset_path", return_value=Path("missing.ico")),
+                mock.patch("maw.webview_startup.require_webview2"),
             ):
                 run_app(debug=debug, devtools=devtools)
 
@@ -5942,6 +6378,7 @@ class LauncherRuntimeTests(unittest.TestCase):
             mock.patch("maw.gui_web.install_stdio_tee"),
             mock.patch("maw.gui_web.asset_path", return_value=Path("missing.ico")),
             mock.patch("maw.gui_web.apply_dark_title_bar"),
+            mock.patch("maw.webview_startup.require_webview2"),
         ):
             run_app()
 
@@ -5960,8 +6397,19 @@ class LauncherRuntimeTests(unittest.TestCase):
         fake_window.current_url = "http://127.0.0.1:4321/launcher.html"
         self.assertFalse(trust())
         fake_window.events.shown.fire()
-        fake_window.events.loaded.fire()
-        launcher_api_cls.return_value.pump.start.assert_called_once_with()
+        api = launcher_api_cls.return_value
+        api._webview2_drop = False
+        with mock.patch("maw.gui_web.bind_launcher_drop") as bind:
+            fake_window.events.loaded.fire()
+            api.pump.start.assert_called_once_with()
+            bind.assert_not_called()
+            fake_window.current_url = fake_window.real_url
+            fake_window.events.loaded.fire()
+            fake_window.events.loaded.fire()
+            self.assertEqual(bind.call_args_list, [mock.call(fake_window, api)] * 2)
+            api._webview2_drop = True
+            fake_window.events.loaded.fire()
+            self.assertEqual(bind.call_count, 2)
 
 
 @final
@@ -6534,9 +6982,11 @@ class LauncherAssetContractTests(CompactContainerAssertions, unittest.TestCase):
         self.assertIn('generateThumbnails: $("generateThumbnails").checked', script)
         self.assertIn('$("generateKeyframes").addEventListener("change", syncThumbnailFields)', script)
         self.assertIn('$("generateThumbnailsField").classList.toggle("hidden", !baseOn)', script)
-        self.assertIn('syncDefaultOutput(); syncThumbnailFields(); scheduleAudioTrackProbe(', script,
+        # Keep the call order contract independent of line wrapping and indentation.
+        media_wiring = " ".join(script.split())
+        self.assertIn('syncDefaultOutput(); syncThumbnailFields(); scheduleAudioTrackProbe(', media_wiring,
             "mediaPath 输入联动：手输路径即时切换缩略图开关禁用态")
-        self.assertIn('syncDefaultOutput(); syncThumbnailFields(); void refreshAudioTracks(path)', script,
+        self.assertIn('syncDefaultOutput(); syncThumbnailFields(); void refreshAudioTracks(path)', media_wiring,
             "setMedia（选择/拖入媒体）联动同一禁用逻辑")
         self.assertIn('checkbox.disabled = audioOnly', script)
         self.assertIn('const audioOnly = Boolean(media) && !VIDEO_EXTS.has(ext(media));', script,

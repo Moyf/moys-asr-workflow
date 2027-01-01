@@ -17,6 +17,7 @@
   "language": "en",
   "language_source": "detected",
   "split_mode": "word",
+  "asr_limits": {"max_len": 18, "max_words": 13},
   "timestamp_granularity": "word",
   "model": "...",
   "preserve_punctuation": true,
@@ -64,9 +65,11 @@
 | `language_source` | `string` | 否 | 语言来源：`detected`（模型返回）、`hint`（用户提示）、`inferred`（从文字脚本推断）或 `unknown`（未知）。中文翻译预过滤仅信任前两种来源，并在全文有假名或谚文时停用 |
 | `preserve_punctuation` | `boolean` | 否 | 为 `true`、`false` 或缺失时，编辑器启动均不会自动清理字幕和字词标点，保存和重新加载保留原文。文稿驱动对齐写入 `true`；字段为 v1 的可选扩展，不限制用户后续主动编辑或文本处理，也不改变整数毫秒契约 |
 | `split_mode` | `string` | 否 | 切句计量方式：`continuous`（字符型，如中文）或 `word`（单词型，如英文） |
+| `asr_limits` | `object` | 否 | 转写时的长度设置。存在时含正整数 `max_len`（正文字数，不计空白与标点）和 `max_words`（单词数）。AI 重新断句默认复用，不随自定义断句上限改变。旧工程可省略 |
 | `timed_text_edit_view` | `string` | 否 | 纯文本编辑视图：`rows`（逐条，默认）或 `single`（整体）。默认 `rows` 保存时省略；当前字幕含换行而不能整体编辑时，仅在界面暂用逐条视图，不覆盖工程偏好 |
 | `timestamp_granularity` | `string` | 否 | 时间码粒度：`char`、`word`、`segment` 或 `unknown`。只有整段 start/end 的模型使用 `segment`；这类工程的字幕段可以没有 `items`，超长段可能已按标点（连续语言）或单词数（单词型）二次拆分，段内时间是插值近似值（不携带 `items` 冒充词级精度） |
 | `model` | `string` | 否 | ASR 模型名，如 `qwen3-asr`。仅用于显示 |
+| `browser_media_reference` | `object` | 否 | 浏览器导入的文件名不代表原始路径。记录 `name`、`size`、`modified_ms`、可用时首尾各 32 KiB 的 `sample_sha256`；`needs_relink: true` 时需显式指定媒体。仅用于防止错误自动关联，不是完整文件内容证明 |
 | `media_metadata` | `object` | 否 | 源媒体元数据。可包含视频 `video_fps`（1–240 的数字）、`video_fps_ratio`（FFprobe 原始帧率比例字符串）、成对的正整数 `video_width` / `video_height`、非负整数 `selected_audio_track` 和 `audio_tracks` 音轨清单；缺失时按旧工程处理 |
 | `timebase` | `object` | 否 | 字幕编辑时间基准：`unit` 为 `milliseconds` 或 `frames`，`fps` 范围为 1–240。缺失时按毫秒模式兼容读取 |
 | `sticker_root` | `string` | 否 | 工程覆盖的表情包目录绝对路径；缺失或空字符串表示使用本机全局默认目录。有效覆盖目录优先，默认目录不写入工程 |

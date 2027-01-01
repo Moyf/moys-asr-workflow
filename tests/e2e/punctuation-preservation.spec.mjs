@@ -31,7 +31,12 @@ Path(sys.argv[1]).write_text(json.dumps({'media': 'synthetic.wav', 'preserve_pun
   let server;
   try {
     server = await startServer(project, media, await findFreePort());
-    await disableOnboarding(page);
+    await disableOnboarding(page, { skipNewFeatures: true });
+    // Reload must discard the split and merge even if taking a screenshot takes longer than autosave.
+    await page.addInitScript(() => {
+      const key = 'moy.asr.editor.settings.v1';
+      if (!localStorage.getItem(key)) localStorage.setItem(key, JSON.stringify({ autoSaveProject: false }));
+    });
     await page.goto(server.url);
     await expect(page.locator('.cue[data-idx="0"] .text')).toHaveText(generated.segments[0].text);
     // Compare source text and millisecond item data. Loading may add frame caches.

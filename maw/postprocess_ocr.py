@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Final, TYPE_CHECKING
 
-from maw.media import VIDEO_EXTENSIONS
+from maw.media import VIDEO_EXTENSIONS, requires_source_confirmation
 from maw.output_naming import operation_suffix
 from maw.postprocess import OutputMode
 from maw.postprocess_io import (
@@ -333,10 +333,12 @@ def _resolve_video_path(
 ) -> Path:
     if explicit_path is not None and str(explicit_path).strip():
         return _validate_video_path(explicit_path, "选择的视频")
+    if requires_source_confirmation(project, source_project):
+        raise ValueError("请在 OCR 工具中重新选择原始视频。")
     if source_project is not None:
         raw_media = project.get("media")
         if isinstance(raw_media, str) and raw_media.strip():
-            candidate = Path(raw_media.strip()).expanduser()
+            candidate = Path(raw_media if "browser_media_reference" in project else raw_media.strip()).expanduser()
             if not candidate.is_absolute():
                 candidate = source_project.parent / candidate
             return _validate_video_path(candidate, "工程关联媒体")

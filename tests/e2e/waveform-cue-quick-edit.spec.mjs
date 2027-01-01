@@ -89,6 +89,68 @@ async function dragWaveformRange(page, row, from, to, lane) {
   await page.mouse.up();
 }
 
+for (const area of ['cue', 'word', 'boundary']) {
+  test('text timing protects timed words during ' + area + ' gestures', async ({ page }) => {
+    await openEditor(page);
+    await page.evaluate(() => {
+      MaweSettings.EDITOR_SETTINGS.adjacentBoundaryMode = 'dual';
+      MaweWordTiming.setEnabled(true);
+      MaweCoreState.waveformEditor.scroll.scrollTop = 0;
+    });
+    const input = page.locator('#text-timing-input');
+    const toggle = page.locator('#text-timing-toggle');
+    await page.locator('#text-timing-manage').click();
+    await input.fill('不可覆盖已有时间码');
+    await toggle.click();
+    const selector = {
+      cue: '.waveform-cue-block[data-track="main"][data-idx="0"]',
+      word: '.waveform-word-block[data-segment-idx="0"][data-item-idx="0"]',
+      boundary: '.waveform-word-boundary[data-segment-idx="0"]',
+    }[area];
+    const target = page.locator(selector).first();
+    const popup = page.locator('.waveform-cue-quick-edit');
+    const getPoint = async () => {
+      await expect(target).toBeVisible();
+      const box = await target.boundingBox();
+      const x = box.x + box.width / 2, y = box.y + box.height / 2;
+      expect(await page.evaluate(({ x, y, selector }) =>
+        !!document.elementFromPoint(x, y)?.closest(selector), { x, y, selector })).toBe(true);
+      return { x, y };
+    };
+    const readCue = () => page.evaluate(() => {
+      const { start, end, items } = MaweBoot.DATA.segments[0];
+      return { start, end, items };
+    });
+    const before = await readCue();
+    const { x, y } = await getPoint();
+    if (area !== 'boundary') {
+      await page.mouse.dblclick(x, y);
+      await expect(popup).toHaveCount(0);
+    }
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x + 36, y, { steps: 6 });
+    await page.mouse.up();
+    expect(await readCue()).toEqual(before);
+    await expect(input).toHaveValue('不可覆盖已有时间码');
+    await expect(popup).toHaveCount(0);
+
+    await toggle.click();
+    if (area !== 'boundary') {
+      const spot = await getPoint();
+      await page.mouse.dblclick(spot.x, spot.y);
+      await expect(popup.locator('textarea')).toHaveValue(area === 'cue' ? '第一句原文' : '第一');
+    } else {
+      const spot = await getPoint();
+      await page.mouse.move(spot.x, spot.y);
+      await page.mouse.down();
+      await page.mouse.move(spot.x + 36, spot.y, { steps: 6 });
+      await page.mouse.up();
+      expect((await readCue()).items[0].end).not.toEqual(before.items[0].end);
+    }
+  });
+}
+
 test('text timing consumes one line per successful drag and tracks the last three through undo and redo', async ({ page }, testInfo) => {
   await openEditor(page);
   await page.locator('#text-timing-manage').click();
