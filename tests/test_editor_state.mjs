@@ -27,23 +27,70 @@ test('saved main text evidence follows the acknowledged checkpoint, even for emp
   const state = loadState(project);
   state.establishProjectCheckpoint();
   cue.text = 'sent';
-  assert.equal(state.savedMainCueTextDiffers(0, { cachedOnly: true }), false);
-  assert.equal(state.savedMainCueTextDiffers(0), true);
-  assert.equal(state.savedMainCueTextDiffers(0, { cachedOnly: true }), true);
+  assert.equal(state.savedCueTextDiffers(0, { cachedOnly: true }), false);
+  assert.equal(state.savedCueTextDiffers(0), true);
+  assert.equal(state.savedCueTextDiffers(0, { cachedOnly: true }), true);
   const sent = state.projectFingerprint();
   cue.text = 'later';
   state.noteSavedSegments(sent);
-  assert.equal(state.savedMainCueTextDiffers(0, { cachedOnly: true }), false);
-  assert.equal(state.savedMainCueTextDiffers(0), true);
+  assert.equal(state.savedCueTextDiffers(0, { cachedOnly: true }), false);
+  assert.equal(state.savedCueTextDiffers(0), true);
   cue.text = 'sent';
   project.custom_project = { changed: true };
-  assert.equal(state.savedMainCueTextDiffers(0), false);
+  assert.equal(state.savedCueTextDiffers(0), false);
   assert.equal(state.hasProjectChanges(), true);
   main.segments.reverse();
   main.segments[0].text = 'edited second';
-  assert.equal(state.savedMainCueTextDiffers(0), true);
+  assert.equal(state.savedCueTextDiffers(0), true);
   main.id = 'replacement-main';
-  assert.equal(state.savedMainCueTextDiffers(0), false);
+  assert.equal(state.savedCueTextDiffers(0), false);
+});
+
+test('saved text evidence distinguishes matching cue IDs across tracks and checkpoints', () => {
+  const project = runtimeProject([{ id: 'same', text: 'main' }], {
+    extensions: [{ id: 'en', segments: [{ id: 'same', text: 'one' }, { id: 'other', text: 'two' }] }],
+    overlay: { segments: [{ id: 'same', start: 0, end: 1000, text: 'title' }] },
+  });
+  const state = loadState(project);
+  const en = project.tracks.find(track => track.id === 'en');
+  const overlay = project.tracks.find(track => track.role === 'overlay').segments[0];
+  const cue = en.segments[0];
+  const differs = (trackId, index = 0) => state.savedCueTextDiffers({ trackId, index });
+  state.establishProjectCheckpoint();
+  cue.text = '';
+  assert.equal(differs('en'), true);
+  assert.equal(differs('missing'), false);
+  for (const hint of [undefined, null, {}, -1, 0.5, NaN, { trackId: 'en', index: -1 }, { trackId: 'en', index: 99 }]) {
+    assert.equal(state.savedCueTextDiffers(hint), false);
+  }
+  assert.equal(differs('overlay'), false);
+  overlay.text = 'new title';
+  assert.equal(differs('overlay'), true);
+  overlay.text = 'title';
+  assert.equal(differs('overlay'), false);
+  assert.equal(state.savedCueTextDiffers(0), false);
+  const sent = state.projectFingerprint();
+  cue.text = 'changed while saving';
+  state.noteSavedSegments(sent);
+  assert.equal(state.savedCueTextDiffers({ trackId: 'en', index: 0 }, { cachedOnly: true }), false);
+  assert.equal(differs('en'), true);
+  en.segments.reverse();
+  assert.equal(differs('en'), false);
+  assert.equal(differs('en', 1), true);
+  cue.text = '';
+  assert.equal(differs('en', 1), false);
+  en.segments.reverse();
+  assert.equal(state.hasProjectChanges(), false);
+  for (const [key, value] of [['end', overlay.end - 50], ['style', 'changed'], ['custom_overlay', { changed: true }]]) {
+    const previous = overlay[key];
+    overlay[key] = value;
+    assert.equal(differs('overlay'), false);
+    assert.equal(state.hasProjectChanges(), true);
+    if (previous === undefined) delete overlay[key]; else overlay[key] = previous;
+  }
+  state.beginProjectSession();
+  cue.text = 'other project';
+  assert.equal(differs('en'), false);
 });
 
 test('the main text evidence stays unavailable until a valid new checkpoint is established', () => {
@@ -52,19 +99,19 @@ test('the main text evidence stays unavailable until a valid new checkpoint is e
   const state = loadState(project);
   state.establishProjectCheckpoint();
   cue.text = 'changed';
-  assert.equal(state.savedMainCueTextDiffers(0), true);
+  assert.equal(state.savedCueTextDiffers(0), true);
   state.beginProjectSession();
-  assert.equal(state.savedMainCueTextDiffers(0), false);
+  assert.equal(state.savedCueTextDiffers(0), false);
   state.establishProjectCheckpoint();
   cue.text = 'changed again';
-  assert.equal(state.savedMainCueTextDiffers(0), true);
+  assert.equal(state.savedCueTextDiffers(0), true);
   state.setSnapshotReader(() => state.persistenceSnapshot(project));
-  assert.equal(state.savedMainCueTextDiffers(0), false);
+  assert.equal(state.savedCueTextDiffers(0), false);
   state.noteSavedSegments('invalid checkpoint');
-  assert.equal(state.savedMainCueTextDiffers(0), false);
+  assert.equal(state.savedCueTextDiffers(0), false);
   state.establishProjectCheckpoint();
   cue.text = 'changed once more';
-  assert.equal(state.savedMainCueTextDiffers(0), true);
+  assert.equal(state.savedCueTextDiffers(0), true);
 });
 
 test('only the current project load can release saving, and replacement cancels registered media work', () => {

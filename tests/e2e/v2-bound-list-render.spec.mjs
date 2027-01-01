@@ -215,3 +215,40 @@ test('large bilingual lists keep filtered rows, range selection and edits across
   await expect(extension(90)).toHaveText('Edited translation');
   await expect(mainText(90)).toHaveText('main line 90');
 });
+
+test('secondary panel input starts a new edit after saving without losing focus', async ({ page }) => {
+  const file = join(directory, 'secondary-typing.mosp');
+  const sample = { ...project, media: '' };
+  const secondary = sample.tracks.find(t => t.role === 'secondary').segments[0];
+  writeFileSync(file, JSON.stringify(sample));
+  const bound = await startServer(file, null, await findFreePort());
+  try {
+    await disableOnboarding(page);
+    await page.goto(bound.url);
+    const text = page.locator('.multi-cue-column.extension .text').first();
+    await expect(text).toBeVisible();
+    await page.evaluate(() => MaweSettings.updateEditorSettings({ autoSaveProject: false, cueEditorCancelOnEscape: true }));
+    await text.click();
+    const panel = page.locator('#cue-panel-text');
+    const filename = page.locator('#json-name');
+    await expect(panel).toHaveValue(secondary.text);
+    await panel.fill('translation');
+    await panel.pressSequentially(' one');
+    await expect(filename).toHaveClass(/\bdirty\b/);
+    await panel.press('Control+s');
+    await expect(filename).not.toHaveClass(/\bdirty\b/);
+    await expect(panel).toBeFocused();
+    await panel.pressSequentially(' more');
+    await expect(filename).toHaveClass(/\bdirty\b/);
+    await expect(text).toHaveText('translation one more');
+    const saved = JSON.parse(readFileSync(file, 'utf8'));
+    expect(saved.tracks.find(t => t.role === 'secondary').segments[0].text).toBe('translation one');
+    expect(saved.tracks.find(t => t.role === 'main').segments.map(s => s.text))
+      .toEqual(sample.tracks.find(t => t.role === 'main').segments.map(s => s.text));
+    await panel.press('Escape');
+    await expect(text).toHaveText('translation one');
+    await expect(filename).not.toHaveClass(/\bdirty\b/);
+  } finally {
+    await bound.stop();
+  }
+});

@@ -356,17 +356,19 @@ export function initMaweCueListAnchor() {
       ? '.multi-dual-cue[data-ext-idx], .multi-extension-cue[data-ext-idx]'
       : '.cue[data-idx], .multi-dual-cue[data-main-idx]';
     const track = target?.kind === 'extension' ? target.track : 'main';
-    const indexes = [...MaweCoreState.container.querySelectorAll(selector)]
-      .filter((cue) => !cue.classList.contains('hidden'))
-      .map((cue) => Number(target?.kind === 'extension'
+    // A bilingual row can repeat an index. Keep the order of first occurrences.
+    const seen = new Set();
+    let index;
+    for (const cue of MaweCoreState.container.querySelectorAll(selector)) {
+      if (cue.classList.contains('hidden')) continue;
+      const candidate = Number(target?.kind === 'extension'
         ? cue.dataset.extIdx
-        : cue.dataset.idx ?? cue.dataset.mainIdx))
-      .filter((index, position, values) => (
-        Number.isInteger(index)
-        && !isHiddenDisabled(index, track)
-        && values.indexOf(index) === position
-      ));
-    const index = boundary === 'first' ? indexes[0] : indexes[indexes.length - 1];
+        : cue.dataset.idx ?? cue.dataset.mainIdx);
+      if (!Number.isInteger(candidate) || seen.has(candidate) || isHiddenDisabled(candidate, track)) continue;
+      index = candidate;
+      if (boundary === 'first') break;
+      seen.add(candidate);
+    }
     if (!Number.isInteger(index)) return null;
     const cue = MaweCoreState.container.querySelector(
       target?.kind === 'extension'

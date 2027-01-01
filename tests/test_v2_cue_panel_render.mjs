@@ -44,3 +44,48 @@ test('single-track render uses the canonical main track and imported cue builder
   assert.equal(rendered[0].children[0].id, 'cue');
   assert.equal(context.MaweDom.totalCountEl.textContent, 1);
 });
+
+test('secondary input passes the edited track and highlights the entire track once per transaction', () => {
+  const noop = () => {};
+  const segment = { id: 'shared', start: 0, end: 1000, text: 'a' };
+  const track = { id: 'en', segments: [segment] };
+  const listeners = {};
+  const field = { addEventListener(type, fn) { listeners[type] = fn; } };
+  let began = true, all = 0, notifications = 0;
+  const context = {
+    MaweDom: { cuePanelText: field, cuePanelTotalLength: {}, cuePanelCharsPerSecond: {} },
+    MaweCoreState: {}, MaweState: { markProjectDirty: noop },
+    MaweViewUpdates: { invalidate: noop },
+    MaweCueListAnchor: { cueListScroll: {}, captureCueListRenderAnchor: noop, restoreCueListRenderAnchor: noop },
+    MaweMultiSubtitleCore: {
+      markMultiSubtitleDirty() { all++; notifications++; },
+      markMultiSubtitleStateDirty() { notifications++; },
+      getExtensionSubtitleSplitMode: () => 'word',
+    },
+    MaweProjectSave: { batchDirtyIndicatorUpdates(edit, hint) {
+      assert.equal(hint.trackId, track.id);
+      assert.equal(hint.index, 0);
+      edit();
+    } },
+    AsrEditorUtils: { cueMetrics: () => ({ totalLength: 1, charsPerSecond: 1 }) },
+    getCurrentCuePanelTarget: () => ({ kind: 'extension', segment, track, trackId: track.id, index: 0 }),
+    getCuePanelTextElement: () => null,
+    ensureCuePanelUndo: () => began,
+    captureCuePanelTextEditSnapshot: noop, splitCuePanelAtCursor: noop,
+  };
+  context.window = context;
+  vm.createContext(exposeWindowGlobals(context));
+  vm.runInContext(invokedInitModuleSource('editor/cues/editor-wiring-cue-panel.js', 'initMaweCuePanelWiring'), context);
+  for (const value of ['b', 'c', 'd']) {
+    field.value = value;
+    listeners.input();
+    began = false;
+  }
+  assert.equal(all, 1);
+  assert.equal(notifications, 3);
+  assert.equal(segment.text, 'd');
+  began = true;
+  field.value = 'e';
+  listeners.input();
+  assert.equal(all, 2);
+});

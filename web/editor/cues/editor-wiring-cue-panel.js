@@ -174,8 +174,12 @@ MaweDom.cuePanelText?.addEventListener('input', () => {
     seg.text = MaweDom.cuePanelText.value.replace(/\r\n?/g, '\n');
     seg._dirty = true;
     MaweState.markProjectDirty();
-    if (target.kind === 'extension') MaweMultiSubtitleCore.markMultiSubtitleDirty();
-  }, target.kind === 'main' ? target.index : undefined);
+    if (target.kind === 'extension') {
+      // The first input marks all secondary cues. Saving or cancelling ends this transaction.
+      if (beganUndo) MaweMultiSubtitleCore.markMultiSubtitleDirty();
+      else MaweMultiSubtitleCore.markMultiSubtitleStateDirty();
+    }
+  }, target.kind === 'main' ? target.index : { trackId: target.track.id, index: target.index });
   MaweViewUpdates.invalidate({ save: true });
   const splitMode = target.kind === 'extension'
     ? MaweMultiSubtitleCore.getExtensionSubtitleSplitMode(target.track, seg)

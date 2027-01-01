@@ -215,26 +215,28 @@ mediaEl.title = target ? (target.path ? MAWE_I18N.t('ui.click.to.copy.the.full.m
 mediaEl.onclick = target ? copyMediaName : null;
 }
 
-let mainCueIndexForPoll;
+/** @typedef {number | {trackId: string, index: number}} EditedCueHint */
+/** @type {EditedCueHint | undefined} */
+let cueHintForPoll;
 
-/** @param {number} [editedMainCueIndex] */
-function updateProjectDirtyIndicator(editedMainCueIndex, cachedOnly = false) {
+/** @param {EditedCueHint} [editedCue] */
+function updateProjectDirtyIndicator(editedCue, cachedOnly = false) {
 recoveryDrafts?.refresh();
 if (blockedSave) saveBlocked(); // Retire actions belonging to a replaced project.
 const jsonEl = document.getElementById('json-name');
 if (!jsonEl || jsonEl.classList.contains('empty')) {
-  mainCueIndexForPoll = undefined;
+  cueHintForPoll = undefined;
   return;
 }
 // A known mismatch proves the project is dirty. Never infer a clean project
 // from equality or a stale index. Recheck the current row and checkpoint.
-const index = editedMainCueIndex ?? mainCueIndexForPoll;
-const changedText = index !== undefined && MaweState.savedMainCueTextDiffers(index, {
-  cachedOnly: cachedOnly || editedMainCueIndex === undefined,
+const hint = editedCue ?? cueHintForPoll;
+const changedText = hint !== undefined && MaweState.savedCueTextDiffers(hint, {
+  cachedOnly: cachedOnly || editedCue === undefined,
 });
-mainCueIndexForPoll = changedText ? index : undefined;
+cueHintForPoll = changedText ? hint : undefined;
 const dirty = changedText || Boolean(MaweServerSave?.hasUnsavedProjectChanges?.());
-if (!dirty) mainCueIndexForPoll = undefined;
+if (!dirty) cueHintForPoll = undefined;
 jsonEl.classList.toggle('dirty', dirty);
 if (!String(jsonEl.textContent || '').trim()) return;
 jsonEl.title = boundProjectPath()
@@ -245,8 +247,8 @@ jsonEl.onclick = copyProjectName;
 
 // Other dirty-state subscribers still receive every notification.
 let batchingDirtyIndicator = false;
-/** @template T @param {() => T} edit @param {number} [editedMainCueIndex] */
-function batchDirtyIndicatorUpdates(edit, editedMainCueIndex) {
+/** @template T @param {() => T} edit @param {EditedCueHint} [editedCue] */
+function batchDirtyIndicatorUpdates(edit, editedCue) {
   if (batchingDirtyIndicator) return edit();
   const before = MaweState.getProjectDirtyEpoch();
   batchingDirtyIndicator = true;
@@ -255,7 +257,7 @@ function batchDirtyIndicatorUpdates(edit, editedMainCueIndex) {
   } finally {
     batchingDirtyIndicator = false;
     if (MaweState.getProjectDirtyEpoch() !== before) {
-      try { updateProjectDirtyIndicator(editedMainCueIndex); } catch (error) {
+      try { updateProjectDirtyIndicator(editedCue); } catch (error) {
         window.console?.error?.('editor-project-save: dirty indicator failed', error);
       }
     }
@@ -888,7 +890,7 @@ return markProjectSaved(handle.name, null, { silent, contentFingerprint, epoch: 
       const epoch = MaweState.getProjectDirtyEpoch();
       if (epoch === lastSeenDirtyEpoch) return;
       lastSeenDirtyEpoch = epoch;
-      updateProjectDirtyIndicator(mainCueIndexForPoll, true);
+      updateProjectDirtyIndicator(cueHintForPoll, true);
     }, 1000);
     document.addEventListener('mawe:languagechange', () => updateProjectDirtyIndicator());
     document.addEventListener('mawe:languagechange', updateMediaCopyHint);

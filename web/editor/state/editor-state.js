@@ -267,12 +267,12 @@ export function createEditorState(project) {
   }
   function setSnapshotReader(reader) {
     snapshotReader = reader;
-    savedMainCueTexts = null;
+    savedCueTexts = null;
   }
   let savedProject = projectCheckpoint();
   let savedProjectWithStyleDefaults = savedProject;
   // undefined means the current checkpoint has not been indexed yet.
-  let savedMainCueTexts = null;
+  let savedCueTexts = null;
   const projectStyleDefaults = [];
   // Only called for parsed JSON: no accessors, undefined, cycles or prototypes
   // to serialize. Compare array order, but not object insertion order.
@@ -294,34 +294,43 @@ export function createEditorState(project) {
   function noteSavedSegments(fingerprint = projectCheckpoint()) {
     lastComparison = undefined;
     savedProject = savedProjectWithStyleDefaults = fingerprint;
-    savedMainCueTexts = undefined;
+    savedCueTexts = undefined;
     if (!projectStyleDefaults.length) return;
     const snapshot = JSON.parse(fingerprint);
     let defaultsAdded = false;
     for (const applyDefaults of projectStyleDefaults) defaultsAdded = applyDefaults(snapshot) || defaultsAdded;
     if (defaultsAdded) savedProjectWithStyleDefaults = projectCheckpoint(snapshot);
   }
-  function indexSavedMainCueTexts() {
+  function indexSavedCueTexts() {
     let snapshot;
     try { snapshot = JSON.parse(savedProject); } catch { return null; }
-    const mainTracks = Array.isArray(snapshot?.tracks) ? snapshot.tracks.filter(track => track?.role === 'main') : [];
-    if (mainTracks.length !== 1) return null;
-    const { id: trackId, segments } = mainTracks[0];
-    if (typeof trackId !== 'string' || !trackId || !Array.isArray(segments)) return null;
-    const texts = new Map();
-    for (const cue of segments) {
-      if (typeof cue?.id !== 'string' || !cue.id || typeof cue.text !== 'string' || texts.has(cue.id)) return null;
-      texts.set(cue.id, cue.text);
+    const tracks = snapshot?.tracks;
+    if (!Array.isArray(tracks) || tracks.filter(t => t?.role === 'main').length !== 1) return null;
+    const byTrack = new Map();
+    for (const track of tracks) {
+      if (typeof track?.id !== 'string' || !track.id || byTrack.has(track.id)
+          || !Array.isArray(track.segments)) return null;
+      const texts = new Map();
+      for (const cue of track.segments) {
+        if (typeof cue?.id !== 'string' || !cue.id || typeof cue.text !== 'string' || texts.has(cue.id)) return null;
+        texts.set(cue.id, cue.text);
+      }
+      byTrack.set(track.id, { role: track.role, texts });
     }
-    return { trackId, texts };
+    return byTrack;
   }
-  function savedMainCueTextDiffers(index, { cachedOnly = false } = {}) {
-    const track = trackForKind('main');
+  function savedCueTextDiffers(hint, { cachedOnly = false } = {}) {
+    // Row indices are local to a track. A poll can run after switching tracks or reordering cues.
+    const main = typeof hint === 'number';
+    const index = main ? hint : hint?.index;
+    if (!Number.isInteger(index) || index < 0) return false;
+    const track = main ? trackForKind('main') : findTrack(hint?.trackId);
     const cue = track?.segments?.[index];
     if (typeof cue?.text !== 'string') return false;
-    if (savedMainCueTexts === undefined && !cachedOnly) savedMainCueTexts = indexSavedMainCueTexts();
-    if (!savedMainCueTexts || savedMainCueTexts.trackId !== track.id) return false;
-    const savedText = savedMainCueTexts.texts.get(cue.id);
+    if (savedCueTexts === undefined && !cachedOnly) savedCueTexts = indexSavedCueTexts();
+    const saved = savedCueTexts?.get(track.id);
+    if (!saved || saved.role !== track.role) return false;
+    const savedText = saved.texts.get(cue.id);
     // Equality is inconclusive because other parts of the project can still differ.
     return typeof savedText === 'string' && savedText !== cue.text;
   }
@@ -364,7 +373,7 @@ export function createEditorState(project) {
   }
   function beginProjectSession() {
     projectEpoch += 1;
-    savedMainCueTexts = null;
+    savedCueTexts = null;
     projectStyleDefaults.length = 0;
     savedProjectWithStyleDefaults = savedProject;
     lastComparison = undefined;
@@ -430,7 +439,7 @@ export function createEditorState(project) {
     includeProjectStyleDefaults,
     rememberSessionHighlights, restoreSessionHighlights, get projectEpoch() { return projectEpoch; },
     // Kept as narrow compatibility aliases for existing command/history callers.
-    segmentsFingerprint: projectFingerprint, noteSavedSegments, savedMainCueTextDiffers, markSaved, reconcileSegmentsDirty,
+    segmentsFingerprint: projectFingerprint, noteSavedSegments, savedCueTextDiffers, markSaved, reconcileSegmentsDirty,
     beginProjectLoad, finishProjectLoad, observeProjectLoad, waitForProjectLoad,
     get projectLoadGeneration() { return projectLoadGeneration; },
     get projectLoadPending() { return projectLoadPending; },
