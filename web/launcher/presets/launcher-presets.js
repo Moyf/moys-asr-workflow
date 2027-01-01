@@ -100,7 +100,7 @@ $("languageReset").addEventListener("click", () => { presetLanguage = null; rend
 
 function presetDate(seconds) {
   if (!seconds) return "";
-  try { return new Intl.DateTimeFormat(state.lang === "zh" ? "zh-CN" : "en", { dateStyle: "medium", timeStyle: "short" }).format(new Date(seconds * 1000)); }
+  try { return new Intl.DateTimeFormat(state.lang === "zh" ? "zh-CN" : state.lang, { dateStyle: "medium", timeStyle: "short" }).format(new Date(seconds * 1000)); }
   catch { return ""; }
 }
 const PRESET_PREVIEW_FIELDS = [
@@ -413,7 +413,9 @@ async function updateCurrentAsrPresetFromForm() {
 async function copySelectedAsrPreset() {
   const item = selectedAsrPreset();
   if (!item) { setPresetManagerStatus(t("preset_select_required")); return; }
-  const result = await bridge("recognition_presets", { action: "copy", name: item.name, suffix: t("preset_copy_suffix") });
+  // This suffix becomes a preset filename, not just a UI label. Keep the existing Latin fallback in Japanese.
+  const suffix = state.lang === "ja" ? STRINGS.en.preset_copy_suffix : t("preset_copy_suffix");
+  const result = await bridge("recognition_presets", { action: "copy", name: item.name, suffix });
   if (!result.ok) { setPresetManagerStatus(`${t("preset_failed")}: ${localizedPresetError(result.detail)}`); return; }
   await refreshAsrPresetLibrary({ keepSelection: false });
   selectAsrPreset(result.name);

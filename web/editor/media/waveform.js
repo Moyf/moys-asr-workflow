@@ -42,6 +42,7 @@ export function initWaveform() {
     storage: window.MaweHost.storage,
     gapRemoveCore: window.AsrGapRemoveCore,
     getLanguage: () => window.MAWE_I18N?.language,
+    translateText: (zh, lang, fallback) => window.MAWE_I18N?.translateText(zh, lang, fallback) ?? fallback,
   };
   Object.assign(helpers, createWaveformConstants(helpers));
   Object.assign(helpers, createWaveformLabels(helpers));

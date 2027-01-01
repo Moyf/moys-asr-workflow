@@ -43,8 +43,11 @@ export function createWaveformModule(dependencies) {
 
   function gapRemoveDisplayLabel(gap) {
     const type = gapRemoveCore?.getGapRemoveDisplayType?.(gap) || 'unknown';
-    const language = getLanguage() === 'en' ? 'en' : 'zh';
-    return GAP_REMOVE_DISPLAY_LABELS[language][type] || GAP_REMOVE_DISPLAY_LABELS[language].unknown;
+    const language = getLanguage();
+    const zh = GAP_REMOVE_DISPLAY_LABELS.zh[type] || GAP_REMOVE_DISPLAY_LABELS.zh.unknown;
+    const en = GAP_REMOVE_DISPLAY_LABELS.en[type] || GAP_REMOVE_DISPLAY_LABELS.en.unknown;
+    if (language === 'ja') return dependencies.translateText(zh, language, en);
+    return language === 'en' ? en : zh;
   }
 
 

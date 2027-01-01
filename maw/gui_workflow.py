@@ -20,7 +20,7 @@ from maw.console import configure_utf8_environment
 from maw.asr.common import parse_duration
 from maw.audio_diagnostics import empty_transcription_error, is_empty_transcription_error
 from maw.ffmpeg import MACOS_FFMPEG_CANDIDATE_DIRECTORIES, bundled_ffmpeg_directory, ffmpeg_search_path, resolve_ffmpeg_tools
-from maw.gui_config import QWEN_AUDIO_31_MODEL_ID, QWEN_AUDIO_MODEL_ID, DEFAULT_MODEL_ID, DEFAULT_ENV_PATH, effective_config, load_env
+from maw.gui_config import QWEN_AUDIO_31_MODEL_ID, QWEN_AUDIO_MODEL_ID, DEFAULT_MODEL_ID, DEFAULT_ENV_PATH, effective_config, load_env, normalize_gui_language
 from maw.gui_platform import asset_path, popen_process_tree, process_group_kwargs, release_process_tree, restore_host_library_path, terminate_process_tree
 from maw.media import read_bwf_time_reference
 from maw.output_naming import debug_artifact_path, maw_root
@@ -643,7 +643,7 @@ def render_editor_html(json_path: Path, media_path: Path, html_path: Path, ui_la
         filename_base_json=json.dumps(Path(json_path).stem, ensure_ascii=False),
         stickers_json="[]",
         sticker_root_json="null",
-        ui_language_json=json.dumps("en" if ui_language == "en" else "zh"),
+        ui_language_json=json.dumps(normalize_gui_language(ui_language) or "zh"),
         app_version=html.escape(f"v{get_app_version()}"),
         json_display=html.escape(Path(json_path).name),
         json_name_class="",

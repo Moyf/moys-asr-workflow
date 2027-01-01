@@ -16,6 +16,60 @@ async function gotoLauncher(page, { reload = false, realTimeStartup = false } = 
   await page.waitForFunction(() => window.MAWLauncher?.config?.postprocessProviders?.length > 0);
 }
 
+test('Japanese launcher switches UI, saves only the UI locale and restores it after reload', async ({ page }, testInfo) => {
+  await gotoLauncher(page);
+  const config = await page.evaluate(() => window.MAWLauncher.config);
+  await page.addInitScript(initial => {
+    window.pywebview = { api: new Proxy({}, { get: (_target, method) => method === 'then' ? undefined : async payload => {
+      const prefs = JSON.parse(localStorage.getItem('jaLauncherPrefs') || '{}');
+      if (method === 'get_config') return { ...initial, ...prefs };
+      if (method === 'save_prefs' && 'guiLang' in payload) {
+        window.lastLocaleRequest = payload;
+        localStorage.setItem('jaLauncherPrefs', JSON.stringify({ ...prefs, guiLang: payload.guiLang }));
+        return { ok: true };
+      }
+      if (method === 'check_server_media') return { ok: true, hasMedia: true, mediaExists: true };
+      if (method === 'start_server') {
+        window.editorLaunchPayload = payload;
+        return { ok: false, code: 'server_project_required', field: 'jsonPath' };
+      }
+      return { ok: true };
+    } }) };
+  }, { ...config, guiLang: 'zh', showFeatureTips: false, autoCheckUpdates: false });
+  await gotoLauncher(page, { reload: true });
+  await page.locator('#settingsButton').click();
+  await page.locator('#langJa').click();
+  await expect(page.locator('#langJa')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('html')).toHaveAttribute('lang', 'ja');
+  await expect(page.locator('[data-i18n-aria-label="settings_interface_language"]')).toHaveAttribute('aria-label', '表示言語');
+  expect(await page.evaluate(() => window.lastLocaleRequest)).toEqual({ guiLang: 'ja' });
+
+  const group = page.locator('#langJa').locator('..');
+  await group.screenshot({ path: testInfo.outputPath('launcher-language-switch-ja.png') });
+  await page.locator('#settingsClose').click();
+  await expect(page.locator('#settingsTitle')).toContainText('認識設定');
+  await expect(page.locator('#openSampleProject')).toHaveText('サンプルプロジェクトを開く');
+  await gotoLauncher(page, { reload: true });
+  await expect(page.locator('html')).toHaveAttribute('lang', 'ja');
+  await page.locator('#jsonPath').fill('D:/Demo/clip.mosp');
+  await page.locator('#openMawe').click();
+  await expect.poll(() => page.evaluate(() => window.editorLaunchPayload?.guiLang)).toBe('ja');
+  await expect(page.locator('#jsonPathError')).toHaveText('プロジェクトファイルを選択またはドロップしてから、エディターを開いてください。');
+
+  await page.locator('#settingsButton').click();
+  await page.locator('#langEn').click();
+  await expect(page.locator('html')).toHaveAttribute('lang', 'en');
+  await page.locator('#langZh').click();
+  await expect(page.locator('html')).toHaveAttribute('lang', 'zh-CN');
+});
+
+test('Japanese system language is used on first launcher start without a saved UI locale', async ({ page }) => {
+  await page.addInitScript(() => Object.defineProperty(navigator, 'language', { value: 'ja-JP' }));
+  await gotoLauncher(page);
+  await expect(page.locator('html')).toHaveAttribute('lang', 'ja');
+  await expect(page.locator('#settingsTitle')).toContainText('認識設定');
+});
+
 async function mockLauncherUpdateHost(page) {
   await gotoLauncher(page);
   const config = await page.evaluate(() => window.MAWLauncher.config);

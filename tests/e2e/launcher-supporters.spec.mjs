@@ -305,3 +305,21 @@ test('about spacing, small viewport, and dark/light appearance', async ({ page }
   await expect(page.locator('#supportersContact')).toBeVisible();
   await page.screenshot({ path: '.artifacts/supporters/about-narrow-contact.png' });
 });
+
+test('Japanese language retains about supporters and falls back for untranslated status', async ({ page }) => {
+  await openLauncher(page);
+  await installDirectory(page, { source: 'bundled', error: 'refresh_failed' });
+  await page.locator('#settingsButton').click();
+  await page.locator('#langJa').click();
+  await expect(page.locator('#langJa')).toHaveAttribute('aria-pressed', 'true');
+  await page.locator('#settingsClose').click();
+  await page.locator('#aboutLink').click();
+  await expect(page.locator('#supportersStatus')).toHaveText('Unable to update. Showing the list included with MAW.');
+  await expect(page.locator('.supporter-item')).toHaveCount(3);
+  await page.locator('#aboutClose').click();
+  await page.locator('#settingsButton').click();
+  await page.locator('#langZh').click();
+  await page.locator('#settingsClose').click();
+  await page.locator('#aboutLink').click();
+  await expect(page.locator('#supportersStatus')).toHaveText('暂时无法更新，正在显示随软件附带的名单。');
+});

@@ -349,11 +349,11 @@ shellTest('English locale covers the editor shell and recent-project setting sta
   await expect(page.locator('[data-editor-accent="orange"]')).toHaveText('Orange');
   await expect(page.locator('[data-editor-accent="custom"]')).toHaveText('Custom');
   await expect(page.locator('#editor-settings-page-interface')).toContainText('Accent Color');
-  await expect(page.locator('#language-toggle')).toHaveText('🌐中文');
+  await expect(page.locator('#language-toggle')).toHaveText('🌐日本語');
   const shellText = await page.locator('body').innerText();
   const untranslatedShellLines = shellText.split('\n')
     .map((line) => line.trim())
-    .filter((line) => /[\u3400-\u9fff]/u.test(line) && line !== '🌐中文');
+    .filter((line) => /[\u3400-\u9fff]/u.test(line) && line !== '🌐日本語');
   expect(untranslatedShellLines).toEqual([]);
   const untranslatedUiStrings = await page.evaluate(() => {
     const skip = '.cue .text, .multi-cue-column .text, #cue-panel-text, #overlay, #sticker-overlay-layer, #media-name, #json-name, #sticker-grid, #language-toggle, script, style';
@@ -384,6 +384,8 @@ shellTest('English locale covers the editor shell and recent-project setting sta
 
   await page.locator('#editor-settings-toggle').click();
   await openSettingsPage(page, 'interface');
+  await page.locator('#language-toggle').click();
+  await expect(page.locator('html')).toHaveAttribute('lang', 'ja');
   await page.locator('#language-toggle').click();
   await expect(page.locator('#save-project')).toHaveText('保存工程');
   await expect(page.locator('#search')).toHaveAttribute('placeholder', '过滤字幕');
@@ -494,17 +496,77 @@ test('Interface settings applies preset and custom accent colors', async ({ page
   expect(stored.accentColorCustom).toBe('#25a7db');
 });
 
-test('GUI launch language overrides the saved editor language once and persists it', async ({ page }) => {
+test('Japanese launch language is tab-local and an editor selection persists independently', async ({ page, context }) => {
+  await disableOnboarding(page);
+  await disableFeatureTips(page);
   await page.goto(server.url);
-  await page.evaluate(() => localStorage.setItem('mawe.language', 'zh'));
-  await page.goto(`${server.url}?lang=en`);
+  await page.evaluate(() => localStorage.setItem('mawe.language', 'en'));
+  await page.goto(`${server.url}?lang=ja`);
 
-  await expect(page.locator('#save-project')).toHaveText('Save project');
+  await expect(page.locator('#save-project')).toHaveText('プロジェクトを保存');
+  await expect(page.locator('#search')).toHaveAttribute('placeholder', '字幕を絞り込む');
   expect(await page.evaluate(() => localStorage.getItem('mawe.language'))).toBe('en');
   expect(new URL(page.url()).searchParams.has('lang')).toBe(false);
 
   await page.reload();
-  await expect(page.locator('#save-project')).toHaveText('Save project');
+  await expect(page.locator('html')).toHaveAttribute('lang', 'ja');
+
+  const anotherTab = await context.newPage();
+  await anotherTab.goto(server.url);
+  await expect(anotherTab.locator('#save-project')).toHaveText('Save project');
+  await anotherTab.close();
+
+  await page.locator('#editor-settings-toggle').click();
+  await openSettingsPage(page, 'interface');
+  await page.locator('#language-toggle').click();
+  await expect(page.locator('html')).toHaveAttribute('lang', 'zh-CN');
+  await page.locator('#language-toggle').click();
+  await expect(page.locator('html')).toHaveAttribute('lang', 'en');
+  await page.locator('#language-toggle').click();
+  await expect(page.locator('html')).toHaveAttribute('lang', 'ja');
+  expect(await page.evaluate(() => localStorage.getItem('mawe.language'))).toBe('ja');
+  expect(await page.evaluate(() => sessionStorage.getItem('mawe.launchLanguage'))).toBeNull();
+  await page.reload();
+  await expect(page.locator('#save-project')).toHaveText('プロジェクトを保存');
+});
+
+shellTest('Japanese editor keeps literal captions and paths unchanged, and exports SRT', async ({ page, shellServerUrl }, testInfo) => {
+  await disableOnboarding(page);
+  await disableFeatureTips(page);
+  await page.goto(`${shellServerUrl}?lang=ja`);
+  const cue = page.locator('.cue').first();
+  await cue.click();
+  const editor = page.locator('#cue-panel-text');
+  await editor.fill('删除');
+  await editor.press('Tab');
+  await expect(cue.locator('.text').first()).toHaveText('删除');
+  const importButton = page.locator('#import-btn');
+  await expect(importButton).toHaveAttribute('data-title', 'メディア／字幕／歌詞を読み込む');
+  await importButton.evaluate(element => element.dataset.title = '打开工程设置的时间与语言页');
+  await expect(importButton).toHaveAttribute('data-title', 'プロジェクト設定の「時間と言語」を開く');
+  await page.evaluate(() => MAWE_I18N.applyLanguage('en', false));
+  await expect(importButton).toHaveAttribute('data-title', 'Open Time & language in project settings');
+  await page.evaluate(() => MAWE_I18N.applyLanguage('ja', false));
+  await expect(importButton).toHaveAttribute('data-title', 'プロジェクト設定の「時間と言語」を開く');
+  await expect(cue.locator('.text').first()).toHaveText('删除');
+  expect(await page.evaluate(() => MAWE_I18N.translateText('已保存 2 张图片与 XML：/project/删除'))).toBe('画像 2 枚と XML を保存しました：/project/删除');
+
+  await page.evaluate(() => {
+    window.srtCapture = null;
+    window.showSaveFilePicker = async ({ suggestedName }) => ({
+      async createWritable() {
+        return {
+          async write(blob) { window.srtCapture = { suggestedName, content: await blob.text() }; },
+          async close() {},
+        };
+      },
+    });
+  });
+  await page.locator('#subtitle-export-btn').click();
+  await page.locator('#subtitle-export-dropdown').screenshot({ path: testInfo.outputPath('editor-export-ja.png') });
+  await page.locator('#download-full-srt').click();
+  await expect.poll(async () => (await page.evaluate(() => window.srtCapture))?.content).toContain('删除');
+  expect((await page.evaluate(() => window.srtCapture)).suggestedName).toBe('project.srt');
 });
 
 test('Ctrl+S saves and Ctrl+Shift+S invokes save as', async ({ page }) => {
@@ -673,4 +735,22 @@ test('shows a persistent warning when the server connection is lost and clears a
 
   await page.unroute('**/api/startup-status');
   await expect(banner).toBeHidden({ timeout: 7000 });
+});
+
+shellTest('manual waveform gap tooltip and accessible name follow the editor language', async ({ page, shellServerUrl }) => {
+  await disableOnboarding(page);
+  await disableFeatureTips(page);
+  await page.goto(shellServerUrl + '?lang=ja');
+  await expect(page.locator('html')).toHaveAttribute('lang', 'ja');
+  await page.evaluate(() => MaweGapRemoveUi.applyManualGapRange(50, 250, true));
+  const gap = page.locator('.waveform-gap-block').first();
+  const check = async (label) => {
+    await expect(gap).toHaveAttribute('aria-label', label);
+    await expect.poll(() => gap.evaluate(node => node.getAttribute('data-title') || node.title)).toBe(label);
+  };
+  await check('Skip gap (manually created)');
+  for (const [lang, label] of [['zh', '跳过空隙（手动创建）'], ['en', 'Skip gap (manually created)'], ['ja', 'Skip gap (manually created)']]) {
+    await page.evaluate(lang => window.MAWE_I18N.applyLanguage(lang, false), lang);
+    await check(label);
+  }
 });
