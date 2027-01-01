@@ -58,6 +58,28 @@ class CohereGgufTests(unittest.TestCase):
             run.return_value = subprocess.CompletedProcess([], 0, "", f"crispasr {runtime.VERSION} [backends: cpu]")
             runtime._verify_executable(exe)
             self.assertEqual(run.call_args.args[0], [str(exe), "--version"])
+            build_info = (
+                "=== build info ===\n"
+                "  version       : 0.8.57\n"
+                "  git sha       : 328e046a\n"
+                "  os            : windows\n"
+                "  arch          : x86_64\n"
+                "  ggml backends : cpu\n"
+            )
+            run.return_value = subprocess.CompletedProcess([], 0, build_info, "")
+            runtime._verify_executable(exe)
+            for output in (build_info.replace("0.8.57", "0.8.570"),
+                           build_info.replace("0.8.57", "0.8.58"),
+                           "crispasr 0.8.570 [backends: cpu]",
+                           "git subject : release-_bump_VERSION_to_0.8.57",
+                           ""):
+                with self.subTest(output=output):
+                    run.return_value = subprocess.CompletedProcess([], 0, output, "")
+                    with self.assertRaisesRegex(LocalRuntimeError, "版本不匹配"):
+                        runtime._verify_executable(exe)
+            run.return_value = subprocess.CompletedProcess([], 1, build_info, "")
+            with self.assertRaisesRegex(LocalRuntimeError, "00000001"):
+                runtime._verify_executable(exe)
 
     def test_prepare_uses_explicit_gguf_file_not_cuda_snapshot(self):
         with (

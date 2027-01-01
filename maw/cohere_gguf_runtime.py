@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import os
 import platform
+import re
 import subprocess
 import sys
 import tempfile
@@ -107,11 +108,21 @@ def _verify_executable(executable: Path) -> None:
         )
     except (OSError, subprocess.TimeoutExpired) as exc:
         raise LocalRuntimeError(f"无法启动 Nano GGUF CPU 运行环境：{exc}") from exc
-    if check.returncode or f"crispasr {VERSION}" not in check.stdout + check.stderr:
+    if check.returncode:
         raise LocalRuntimeError(
             f"Nano GGUF CPU 自检失败（0x{check.returncode & 0xffffffff:08X}）。"
             "请安装 Microsoft Visual C++ x64 Redistributable；Windows N 还需要 Media Feature Pack。"
         )
+    # The pinned release emits a multi-line build-information report instead
+    # of the legacy one-line banner. Match complete version fields only.
+    version = re.escape(VERSION)
+    output = f"{check.stdout}\n{check.stderr}"
+    if not any(
+        re.fullmatch(rf"\s*version\s*:\s*{version}\s*", line)
+        or re.fullmatch(rf"\s*crispasr {version}(?: \[backends: [^\]]+\])?\s*", line)
+        for line in output.splitlines()
+    ):
+        raise LocalRuntimeError(f"Nano GGUF CPU 自检版本不匹配：需要 CrispASR {VERSION}。")
 
 
 def install_local_runtime(*, on_event=None, cancel_event=None, repair=False, model_cache_root=None):
