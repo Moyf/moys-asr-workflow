@@ -8,6 +8,7 @@ import unittest
 from pathlib import Path
 
 from maw.postprocess import OutputMode
+from maw.postprocess_match import _map_boundary
 from maw.postprocess_io import read_project
 from maw.postprocess_match import DEFAULT_EXTRA_SPLIT_PUNCTUATION, DEFAULT_PRESERVE_PUNCTUATION, MatchCoverageError, ScriptMatchRequest, prepare_script_text, processed_script_text, run_script_match
 from scripts.mosp_match_text import clean_markdown_inline_symbols
@@ -22,6 +23,14 @@ class ScriptMatchTests(CompactContainerAssertions, unittest.TestCase):
 
     def tearDown(self) -> None:
         self.temp_dir.cleanup()
+
+    def test_boundary_interpolation_keeps_first_interior_and_last_terminal_point(self) -> None:
+        points = ((0, 0), (0, 1), (2, 3), (2, 5), (4, 5), (6, 8), (6, 9))
+        self.assertEqual([_map_boundary(i, points) for i in range(7)], [0, 2, 3, 5, 5, 7, 9])
+        self.assertEqual(
+            [_map_boundary(i, points, reverse=True) for i in range(10)],
+            [0, 0, 1, 2, 2, 2, 5, 5, 6, 6],
+        )
 
     def test_match_uses_script_text_and_preserves_source_time_slots(self) -> None:
         self.project_path.write_text(

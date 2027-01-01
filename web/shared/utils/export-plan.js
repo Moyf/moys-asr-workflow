@@ -213,16 +213,14 @@ export function createUtilsModule(dependencies) {
     const media = project.media && typeof project.media === 'object' ? project.media : null;
     const mediaPath = String((typeof project.media === 'string' ? project.media : '')
       || media?.path || media?.mediaPath || '').trim();
-    const durationValue = options.durationMs ?? project.waveform?.duration_ms ?? project.duration_ms
+    const durationMs = options.durationMs ?? project.waveform?.duration_ms ?? project.duration_ms
       ?? media?.durationMs ?? media?.duration_ms;
-    const durationMs = durationValue;
     if (!mediaPath) throw new Error('missing export media path');
     if (!Number.isInteger(durationMs) || durationMs <= 0) throw new Error('missing export media duration');
-    const requestedMode = options.timelineMode ?? options.mode ?? 'gap_removed';
-    if (requestedMode !== 'source' && requestedMode !== 'gap_removed') {
-      throw new Error(`unsupported export mode: ${requestedMode}`);
+    const mode = options.timelineMode ?? options.mode ?? 'gap_removed';
+    if (mode !== 'source' && mode !== 'gap_removed') {
+      throw new Error(`unsupported export mode: ${mode}`);
     }
-    const mode = requestedMode;
     if (options.dropFrame !== undefined && typeof options.dropFrame !== 'boolean') {
       throw new Error('drop-frame option must be boolean');
     }
@@ -239,8 +237,8 @@ export function createUtilsModule(dependencies) {
     }
     const gaps = Array.isArray(rawGaps)
       ? rawGaps.map((gap) => ({
-        start: Math.max(0, Math.round(Number(gap.start))),
-        end: Math.max(0, Math.round(Number(gap.end))),
+        start: gap.start,
+        end: gap.end,
         removed: gap.removed !== false,
       }))
       : [];
@@ -250,9 +248,9 @@ export function createUtilsModule(dependencies) {
     const outputDurationMs = keptIntervals.reduce((sum, interval) => sum + interval.end - interval.start, 0);
     if (outputDurationMs <= 0) throw new Error('export has no kept media');
     const frameProfile = resolveExportFrameProfile(options.fps ?? 30, options.dropFrame === true);
-    const mapSourceToOutput = (sourceMs) => mode === 'source'
-      ? Math.max(0, Math.min(durationMs, Math.round(Number(sourceMs) || 0)))
-      : mapGapRemovedTime(sourceMs, gaps);
+    const mapSourceToOutput = mode === 'source'
+      ? (sourceMs) => Math.max(0, Math.min(durationMs, Math.round(Number(sourceMs) || 0)))
+      : gapRemoveCore.createGapTimeMapping(gaps).mapTime;
     const warnings = [];
     if (mode === 'gap_removed' && !gaps.some((gap) => gap.removed)) warnings.push({ code: 'no_removed_gaps' });
     const projectSegments = gapRemoveCore.projectCleanupRetainedSegments(
@@ -309,7 +307,6 @@ export function createUtilsModule(dependencies) {
       overlay: projectCues(projectOverlaySegments, 'overlay'),
     };
     const stickers = [];
-    const stickerHeads = new Set();
     const stickerRoot = String(project.sticker_root || project.stickerRoot || '').trim().replace(/[\\/]$/, '');
     const resolveStickerPath = (sticker) => {
       const rawPath = String(sticker?.rel || sticker?.filename || sticker?.path || sticker?.url || '').trim();
@@ -320,7 +317,6 @@ export function createUtilsModule(dependencies) {
     // 收集一条轨的表情包：ref 在所在轨数组内解析 head（叠加轨的 ref 只引用
     // 叠加轨自身段）。track 用于区分主轨 stickers 与叠加轨 overlayStickers。
     const collectStickers = (segments, track, output) => {
-      const heads = new Set();
       segments.forEach((segment, index) => {
         const reference = segment?.sticker_ref;
         const source = segment?.sticker || (reference && segments[reference.headIdx]?.sticker);
@@ -336,8 +332,7 @@ export function createUtilsModule(dependencies) {
             }
           }
         }
-        if (!source || segment.disabled || (segment.sticker && heads.has(index))) return;
-        if (segment.sticker) heads.add(index);
+        if (!source || segment.disabled) return;
         const timing = segment.sticker || segment;
         const stickerStart = Number(timing.start);
         const stickerEnd = Number(timing.end);
@@ -345,7 +340,9 @@ export function createUtilsModule(dependencies) {
         const rawEnd = Math.round(Number.isFinite(stickerEnd) ? stickerEnd : Number(segment.end) || 0);
         const start = Math.min(durationMs, Math.max(0, rawStart));
         const end = Math.min(durationMs, Math.max(start, rawEnd));
-        if (end <= start || mapSourceToOutput(end) <= mapSourceToOutput(start)) {
+        const startMs = mapSourceToOutput(start);
+        const endMs = mapSourceToOutput(end);
+        if (end <= start || endMs <= startMs) {
           warnings.push({ code: 'fully_removed_sticker', track, index });
           return;
         }
@@ -360,7 +357,7 @@ export function createUtilsModule(dependencies) {
           path: resolvedStickerPath, width: Number.isInteger(source.width) ? source.width : 720,
           height: Number.isInteger(source.height) ? source.height : 480,
           sourceStartMs: start, sourceEndMs: end,
-          startMs: mapSourceToOutput(start), endMs: mapSourceToOutput(end),
+          startMs, endMs,
         });
       });
     };
@@ -388,7 +385,7 @@ export function createUtilsModule(dependencies) {
       subtitleFontFamily: premiereFontFamily(project.preview?.subtitle?.font_family),
     };
     Object.defineProperties(plan, {
-      mapSourceToOutput: { value: (sourceMs) => mapExportTime(plan.mapping, sourceMs), enumerable: false },
+      mapSourceToOutput: { value: (sourceMs) => Math.min(outputDurationMs, mapSourceToOutput(sourceMs)), enumerable: false },
       frameForMs: { value: (ms, rounding = 'floor') => exportMsToFrames(ms, frameProfile, rounding), enumerable: false },
     });
     return freezeExportValue(plan);
