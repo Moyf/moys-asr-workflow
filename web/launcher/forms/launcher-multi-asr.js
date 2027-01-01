@@ -1,7 +1,7 @@
 // A single-media transcription owns the parallel runs. The batch and recording forms stay independent.
 const multiRecognition = (() => {
   const copy = {
-    title: ["多 ASR 转写", "Multi-ASR", "多 ASR 轉寫", "複数 ASR"],
+    title: ["多重转写对比", "Compare transcripts", "多重轉寫對比", "複数の認識結果を比較"],
     off: ["比较不同模型的结果", "Compare recognition results", "比較不同模型的結果", "認識結果を比較"],
     legend: ["识别与分歧处理", "Recognition and differences", "辨識與差異處理", "認識結果と差分"],
     base: ["基准", "Base", "基準", "基準"],
@@ -36,6 +36,7 @@ const multiRecognition = (() => {
   const choice = value => choices.find(item => item.value === value);
   const preferred = items => items.find(item => item.configured) || items[0];
   function error(message) {
+    if (message && $("advancedBody").classList.contains("hidden")) $("advancedExpand").click();
     $("multiAsrWarning").textContent = message || "";
     $("multiAsrWarning").scrollIntoView({ block: "nearest" });
   }
@@ -205,5 +206,16 @@ const multiRecognition = (() => {
     note.textContent = tr(phase === "partial" ? "partial" : "saved");
     return { asrReportPath: tr("report"), [result.asrSmartPath ? "asrSmartPath" : "jsonPath"]: tr("smart") };
   }
-  return { refresh, confirmPlan, error, delivery };
+  function seriesPlan() {
+    refresh();
+    if (!enabled.checked) return null;
+    return {
+      models: selected.map(value => {
+        const [providerId, modelId] = JSON.parse(value);
+        return { providerId, modelId };
+      }),
+      hotwords: $("multiAsrWords").value.trim(),
+    };
+  }
+  return { refresh, confirmPlan, error, delivery, seriesPlan };
 })();

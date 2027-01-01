@@ -69,6 +69,17 @@ $("mediaCard").addEventListener("dragenter", onDragEnter); $("mediaCard").addEve
 bindDropField("mediaPath", "media");
 bindDropField("qwenAudioHotwordsTextField", "text", "qwenAudioHotwords");
 const linkedHotwords = wireGlobalWords();
+const ocrTerms = wireOcrTerms(linkedHotwords);
+$("seriesOpen").onclick = async () => {
+  const media = $("mediaPath").value.trim();
+  const { link, error } = await linkedHotwords.forTask(false, media);
+  if (error) { setStatus(error); return; }
+  const form = formPayload();
+  if (form.mediaPath !== media) return;
+  delete form.autoPostprocess;
+  const result = await launcherRuntime.callBackend("open_series_review", { ...form, ...link, seriesMulti: multiRecognition.seriesPlan() });
+  if (!result?.ok) setStatus(result?.detail || t("series_native"));
+};
 bindDropField("qwenAudioHotwordsFileField", "file", "qwenAudioHotwordsFile");
 bindDropField("projectDrop", "json", "jsonPath");
 bindDropField("projectDropZone", "json", "jsonPath");

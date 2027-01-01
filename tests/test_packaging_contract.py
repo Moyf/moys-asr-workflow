@@ -362,7 +362,7 @@ class PackagingContractTests(CompactContainerAssertions, unittest.TestCase):
         self.assertIn('(str(ROOT / "maw" / "prepare_recovery.py"), "local-runtime/maw")', spec)
         self.assertIn("ocr-runtime", spec)
         self.assertIn("ocr_runtime_worker.py", spec)
-        for module in ("media.py", "postprocess.py", "postprocess_io.py", "postprocess_ocr.py", "text_conversion.py", "project.py", "project_preview.py"):
+        for module in ("media.py", "ai_batches.py", "file_mutex.py", "postprocess.py", "postprocess_io.py", "postprocess_ocr.py", "text_conversion.py", "project.py", "project_preview.py"):
             self.assertIn(f'"{module}"), "ocr-runtime/maw"', spec)
         self.assertIn("maw.bcut", spec)
         self.assertIn("assets", spec)

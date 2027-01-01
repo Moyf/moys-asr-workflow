@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import argparse
+import base64
+import io
 import json
 import sys
 from pathlib import Path
@@ -29,7 +31,31 @@ def main(argv: list[str] | None = None) -> int:
     parser = _parser()
     args = parser.parse_args(argv)
     try:
+        if args.command == "prepare-model":
+            from maw.postprocess_ocr import _RapidOcrRecognizer
+            _RapidOcrRecognizer(OCR_MODEL_TYPES[args.model_id])
+            print(json.dumps({"type": "result", "modelId": args.model_id}), flush=True)
+            return 0
         if args.command == "scan":
+            preview = None
+            if args.preview and args.frames_dir:
+                marker = Path(args.frames_dir).parent / ".preview-request"
+
+                def preview(t_ms, image):
+                    # 只消费抽屉发出的一次性请求，不重复抽帧或污染识别用原图。
+                    try:
+                        if not marker.is_file():
+                            return
+                        marker.unlink()
+                        thumb = image.copy()
+                        thumb.thumbnail((640, 360))
+                        with io.BytesIO() as data:
+                            thumb.save(data, "JPEG", quality=75)
+                            encoded = base64.b64encode(data.getvalue()).decode("ascii")
+                        print(json.dumps({"type": "preview", "tMs": t_ms, "jpeg": encoded}), flush=True)
+                    except (OSError, ValueError):
+                        pass
+
             summary = run_ocr_scan(
                 OcrScanRequest(
                     video_path=Path(args.video_path),
@@ -49,6 +75,7 @@ def main(argv: list[str] | None = None) -> int:
                 ),
                 on_status=_status,
                 on_blocks=_blocks,
+                on_preview=preview,
             )
             print(json.dumps({"type": "result", **summary}, ensure_ascii=False), flush=True)
             return 0
@@ -158,6 +185,10 @@ def _parser() -> argparse.ArgumentParser:
     scan.add_argument("--fps", type=float, default=1.0)
     scan.add_argument("--frames-dir", default="")
     scan.add_argument("--max-frames", type=_positive_int, default=20000)
+    scan.add_argument("--offline-only", action="store_true")
+    scan.add_argument("--preview", action="store_true")
+    prepare = subparsers.add_parser("prepare-model")
+    prepare.add_argument("--model-id", choices=tuple(OCR_MODEL_TYPES), required=True)
     scan.add_argument("--region-mode", choices=("full", "bottom30", "custom"), default="full")
     scan.add_argument("--region-x1", type=float, default=0.0)
     scan.add_argument("--region-y1", type=float, default=0.0)
@@ -166,5 +197,14 @@ def _parser() -> argparse.ArgumentParser:
     return parser
 
 
+def _deny_model_download(event: str, _args: tuple) -> None:
+    # RapidOCR 会对缺失或校验失败的权重自动发起 HTTP 请求。
+    if event in {"socket.getaddrinfo", "socket.connect"}:
+        raise RuntimeError("本地 OCR 模型缺失或损坏，请在设置中检查 OCR 支持或选择已安装的模型。")
+
+
 if __name__ == "__main__":
+    # 审计钩子不能卸载，只在单次离线扫描的子进程中注册。
+    if sys.argv[1:2] == ["scan"] and "--offline-only" in sys.argv:
+        sys.addaudithook(_deny_model_download)
     raise SystemExit(main())

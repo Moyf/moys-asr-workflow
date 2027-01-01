@@ -29,9 +29,9 @@ async function bridge(method, payload = {}) {
   try {
     return await api[method](method === "choose_file" ? { ...payload, uiLocale: state.lang } : payload);
   } catch (error) {
-    if (method === "save_jev_settings") return { ok: false };
+    if (method === "save_jev_settings" || method === "open_series_review") return { ok: false };
     if (["get_ai_review", "submit_ai_review", "review_draft", "preview_postprocess_plan"].includes(method)) return { ok: false, code: "review_bridge" };
-    if (["list_review_terms", "save_review_term", "delete_review_term", "get_hotwords", "save_hotwords"].includes(method)) {
+    if (["list_review_terms", "save_review_term", "delete_review_term", "get_hotwords", "save_hotwords", "get_episode_words", "save_episode_words"].includes(method)) {
       return { ok: false, code: "storage_error" };
     }
     // A native exception could echo a caller’s API key, URL or request headers.
@@ -62,6 +62,7 @@ function waitForBackend(timeoutMs = 1800) {
 function setRunning(running, mediaPath, payload) {
   if (!running) launcherRuntime.reviewWorkbench?.watch("single", false);
   state.running = running;
+  ocrTerms.updateSelection();
   $("progress").classList.toggle("hidden", !running);
   $("start").classList.toggle("hidden", running);
   $("stop").classList.toggle("hidden", !running);

@@ -269,29 +269,34 @@ export function wireFullCheck(close, modelKey) {
       && endpoint === modelKey() && !MaweState.projectLoadPending;
     render();
     try {
-      for (const batch of batches) {
+      while (batches.length) {
         if (running !== job) return;
-        if (!available()) throw new Error(MAWE_I18N.t('ui.ai.scan.changed'));
-        const segments = track().segments;
-        if (!batch.every(row => matches(row, segments[row.index]))) throw new Error(MAWE_I18N.t('ui.ai.scan.refresh'));
-        // Temporary IDs keep project identifiers and paths out of the request.
-        const cues = batch.map((row, index) => ({ id: 'q' + index, text: row.text }));
-        const task = MaweAiTasks.begin('ai-proofread', { cues, lang: MaweAiTextTasks.detectTaskLang(cues) },
-          MAWE_I18N.t('ui.ai.scan.title'), {
-            includeContext: false,
-            batchProgress: batch.length < active.length ? { completed: answers.size, total: active.length } : null,
+        const windowRows = batches.splice(0, MaweAiTasks.batchLimit());
+        const check = batch => {
+          if (!available()) throw new Error(MAWE_I18N.t('ui.ai.scan.changed'));
+          const segments = track().segments;
+          if (!batch.every(row => matches(row, segments[row.index]))) throw new Error(MAWE_I18N.t('ui.ai.scan.refresh'));
+        };
+        const parts = windowRows.map(batch => {
+          check(batch);
+          const cues = batch.map((row, i) => ({ id: 'q' + i, text: row.text }));
+          return { cues, lang: MaweAiTextTasks.detectTaskLang(cues) };
+        });
+        const task = MaweAiTasks.runWindow('ai-proofread', {}, parts, MAWE_I18N.t('ui.ai.scan.title'),
+          answers.size, active.length, (i, result) => {
+            if (running !== job) return;
+            check(windowRows[i]);
+            windowRows[i].forEach((row, index) => {
+              const after = result.texts?.[parts[i].cues[index].id];
+              if (typeof after === 'string' && after.trim() && after.length <= 4000) {
+                answers.set(row.id, { original: row, after });
+              }
+            });
+            el('progress').textContent = MAWE_I18N.t('ui.ai.scan.progress', answers.size, active.length);
           });
         job.active = MaweAiTasks.active;
-        const result = await task;
+        await task;
         if (running !== job) return;
-        if (!available()) throw new Error(MAWE_I18N.t('ui.ai.scan.changed'));
-        batch.forEach((row, index) => {
-          const after = result.texts?.[cues[index].id];
-          if (typeof after === 'string' && after.trim() && after.length <= 4000) {
-            answers.set(row.id, { original: row, after });
-          }
-        });
-        el('progress').textContent = MAWE_I18N.t('ui.ai.scan.progress', answers.size, active.length);
       }
       if (answers.size < active.length) el('error').textContent = MAWE_I18N.t('ui.ai.scan.partial');
     } catch (error) {

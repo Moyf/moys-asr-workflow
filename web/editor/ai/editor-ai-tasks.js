@@ -310,6 +310,14 @@ export function initMaweAiTasks() {
       fail('AI 任务不存在或已过期');
       return;
     }
+    if (current.onParts && task.result?.parts) {
+      try { current.onParts(task.result.parts); }
+      catch (error) {
+        if (!['done', 'error', 'cancelled'].includes(task.status)) requestCancellation(current.id).catch(() => {});
+        fail(error.message);
+        return;
+      }
+    }
     if (task.status === 'done') succeed(task);
     else if (task.status === 'error') fail(MAWE_I18N.feedback(task) || 'AI 任务失败');
     else if (task.status === 'cancelled') markCancelled();
@@ -421,7 +429,7 @@ export function initMaweAiTasks() {
    * @param {string} label 进度浮条标题
    * @returns {Promise<Record<string, unknown>>} resolve 为任务 result
    */
-  function begin(kind, payload = {}, label = 'AI 任务', { beforeComplete = null, includeContext = true, batchProgress = null } = {}) {
+  function begin(kind, payload = {}, label = 'AI 任务', { beforeComplete = null, includeContext = true, batchProgress = null, onParts = null } = {}) {
     MaweAiSettings.ensureServerAvailable();
     if (active && !active.settled) {
       return Promise.reject(new Error(MAWE_I18N.t('ui.an.ai.task.is.already.running.wait.for.it')));
@@ -437,7 +445,7 @@ export function initMaweAiTasks() {
     let resolve;
     let reject;
     const promise = new Promise((res, rej) => { resolve = res; reject = rej; });
-    active = { id: '', kind, label, batchProgress, model: '', settled: false, timer: 0, retryTimer: 0, hideTimer: 0, resolve, reject, beforeComplete,
+    active = { id: '', kind, label, batchProgress, onParts, model: '', settled: false, timer: 0, retryTimer: 0, hideTimer: 0, resolve, reject, beforeComplete,
       quickMerge: kind === 'jev-spacing' && payload.automatic, showAfter: performance.now() + 500,
       phase: 'running', retryCount: 0, pollVersion: 0 };
     const current = active;
@@ -607,7 +615,34 @@ export function initMaweAiTasks() {
 
 
 
+  function batchLimit() {
+    const item = MaweAiSettings.selectedProvider();
+    return Math.max(1, Math.min(10, item?.providerParallelism || item?.defaultParallelism || 1));
+  }
+
+  async function runWindow(kind, payload, parts, label, completed, total, receive) {
+    const sizes = parts.map(part => part.cues.filter(row => !row.contextOnly).length);
+    const batchProgress = { completed, total };
+    const handled = new Set();
+    function onParts(results) {
+      for (const [key, result] of Object.entries(results)) {
+        const i = Number(key);
+        if (!parts[i] || handled.has(i)) continue;
+        receive(i, result);
+        handled.add(i);
+        batchProgress.completed += sizes[i];
+      }
+    }
+    const single = parts.length === 1;
+    const result = await begin(kind, { ...payload, ...(single ? parts[0] : { cueBatches: parts }) }, label, {
+      includeContext: false, batchProgress: sizes[0] < total ? batchProgress : null, onParts,
+    });
+    onParts(single ? { 0: result } : result.parts || {});
+    if (handled.size !== parts.length) throw new Error(MAWE_I18N.t('ui.ai.scan.partial'));
+  }
+
   MaweAiTasks = Object.freeze({
+    batchLimit, runWindow,
     begin,
     cancelCurrent,
     retryCurrent,

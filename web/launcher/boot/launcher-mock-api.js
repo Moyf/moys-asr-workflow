@@ -62,6 +62,8 @@ function mockApi() {
   const reviews = [];
   const drafts = new Map();
   const spellingPairs = new Map();
+  let scanKey = "", scanGeneration = 0;
+  const episodeWords = new Map();
   let globalWords = { ok: true, text: "", revision: "0" };
   const mockTerms = () => ({ ok: true, terms: Array.from(spellingPairs, ([source, target]) => ({ source, target })) });
   let reviewSerial = 0;
@@ -165,6 +167,10 @@ function mockApi() {
   const savePostprocessSettings = ({ providerId, apiKey, ...values }) => {
     const previous = postprocessSettings[providerId] || {};
     const next = { ...previous };
+    if (values.defaultParallelism) {
+      saved.batchSettings = {defaultParallelism:values.defaultParallelism, reduceOnLimit:values.reduceOnLimit};
+      next.providerParallelism = values.providerParallelism;
+    }
     for (const key of ["baseUrl", "model", "reasoningMode", "displayName"]) {
       if (typeof values[key] === "string") next[key] = values[key].trim();
     }
@@ -227,6 +233,7 @@ function mockApi() {
       workspaceId: saved.workspaceId,
        guiLang: saved.guiLang,
        firstLauncherRun: false,
+       startupMedia: "",
        startupPage: localStorage.getItem("maw.launcher.startup-page") === "workbench" ? "workbench" : "transcribe",
        theme: saved.theme,
       openaiBaseUrl: saved.openaiBaseUrl,
@@ -270,7 +277,7 @@ function mockApi() {
         const baseUrl = values.baseUrl ?? item.baseUrl;
         const model = values.model ?? item.model;
         return {
-          ...item, ...values, baseUrl, model,
+          ...item, ...values, ...saved.batchSettings, baseUrl, model,
           label: values.displayName || item.defaultLabel || item.label,
           maskedApiKey: saved.postprocessApiKeys[item.id] ? "sk-…mock" : "",
           hasApiKey: Boolean(saved.postprocessApiKeys[item.id]),
@@ -474,7 +481,39 @@ function mockApi() {
      get_alignment_models: async () => ({ ok: true, runtime: state.config?.localRuntime || {}, modelCacheRoot: state.config?.modelCacheRoot || "D:\\Models\\MAW", models: alignmentModels.map((model) => ({ ...model, runtimeAvailable: Boolean(state.config?.localRuntime?.ready) })) }),
      prepare_alignment_model: async ({ modelId }) => { clearTimeout(alignmentPrepareTimer); alignmentPrepareTimer = setTimeout(() => { const model = alignmentModels.find((item) => item.id === modelId); if (model) { model.status = "installed"; model.installed = true; model.runtimeAvailable = true; model.detail = "已检测到对齐模型。"; } launcherRuntime.onBackendEvent({ type: "alignmentModelPrepared", modelId, status: "installed" }); }, 400); return { ok: true, preparing: true, modelId }; },
      cancel_alignment_model: async () => { clearTimeout(alignmentPrepareTimer); setTimeout(() => launcherRuntime.onBackendEvent({ type: "alignmentPrepareCancelled" }), 80); return { ok: true, cancelling: true }; },
-    get_ocr_runtime: async () => ({ ok: true, ...(state.config?.ocrRuntime || { status: "missing", ready: false }), models: state.config?.ocrModels || [] }),
+    get_ocr_term_live: async () => ({ok:true}),
+    prepare_ocr_term_model: async ({modelId, confirmed}) => {
+      const model = state.config.ocrModels?.find(m => m.id === modelId);
+      if (!confirmed || !model || !state.config.ocrRuntime?.ready) return {ok:false};
+      model.offlineReady = true;
+      return {ok:true};
+    },
+    get_ocr_term_options: async () => ({ok:true, cacheRoot:"demo/ocr-terms", providers:[]}),
+    run_ocr_terms: async ({ rescan, cacheOnly, operationId, aiProvider, expectedModel, expectedBaseUrl, lowReasoning, aiParallelism, ...options }) => {
+      if (!cacheOnly && !state.config.ocrRuntime.ready) return { ok: false, code: "ocr_runtime_missing" };
+      const key = JSON.stringify(options);
+      const cacheHit = !rescan && key === scanKey;
+      if (cacheOnly && !cacheHit) return { ok: false, code: "ocr_terms_rescan_required" };
+      if (!cacheHit) scanGeneration++;
+      scanKey = key;
+      const candidates = ["丝柯克", "芙宁娜", "福宁娜", "MAW", "设置"].map((word, i) => ({
+        word, eventCount: 5 - i, score: 70 - i * 15, variants: [], contexts: [word],
+        reasons: [{ key: i === 4 ? "ignore_word" : "high_confidence", delta: i === 4 ? -60 : 6 }],
+        events: [{ evidence: [{ tMs: 2000 * i, sourceText: word, box: [255, 94, 385, 146], frame: "frame-" + i + ".jpg" }] }],
+      }));
+      return { ok: true, sourceId: options.mediaPath, generation: String(scanGeneration), cacheHit,
+        candidates, scan: { framesTotal: 12, framesFailed: 0, truncated: false } };
+    },
+    get_ocr_term_frame: async ({ frame }) => {
+      const canvas = document.createElement("canvas");
+      canvas.width = 640; canvas.height = 240;
+      const ctx = canvas.getContext("2d");
+      ctx.fillStyle = "#242635"; ctx.fillRect(0, 0, 640, 240);
+      ctx.fillStyle = "#fff"; ctx.font = "32px sans-serif"; ctx.textAlign = "center";
+      ctx.fillText(["丝柯克", "芙宁娜", "福宁娜", "MAW", "设置"][Number(frame.split("-")[1].split(".")[0])], 320, 132);
+      return { ok: true, image: canvas.toDataURL("image/jpeg") };
+    },
+    get_ocr_runtime: async () => ({ ok: true, ...(state.config?.ocrRuntime || { status: "missing", ready: false }), models: (state.config?.ocrModels || []).map(m => ({ ...m, offlineReady: m.offlineReady ?? !!state.config.ocrRuntime.ready })) }),
     save_ocr_settings: async ({ runtimePath }) => { state.config.ocrRuntime = { ...(state.config.ocrRuntime || {}), path: runtimePath || "D:\\Users\\Demo\\AppData\\Local\\MAW\\ocr-runtime" }; return { ok: true, runtimePath: state.config.ocrRuntime.path, runtime: state.config.ocrRuntime }; },
 save_local_settings: async ({ runtimePath }) => { state.config.localRuntime = { ...(state.config.localRuntime || {}), path: runtimePath || "D:\\Users\\Demo\\AppData\\Local\\MAW\\local-runtime" }; return { ok: true, runtimePath: state.config.localRuntime.path, runtime: state.config.localRuntime }; },
     install_ocr_runtime: async () => { state.config.ocrRuntime = { ...(state.config.ocrRuntime || {}), status: "ready", ready: true, modelInstalled: true, detail: "OCR 模型已安装，可以在工具箱中使用。" }; state.config.ocrModels = (state.config.ocrModels || []).map((model) => ({ ...model, installed: true, status: "installed", detail: state.config.ocrRuntime.detail })); setTimeout(() => launcherRuntime.onBackendEvent({ type: "ocrRuntimeReady", runtime: state.config.ocrRuntime, models: state.config.ocrModels }), 400); return { ok: true, installing: true }; },
@@ -546,6 +585,13 @@ save_local_settings: async ({ runtimePath }) => { state.config.localRuntime = { 
     run_script_match: async ({ projectPath, srtPath, outputMode }) => ({ ok: true, projectPath: outputMode === "srt" ? "" : chainedPath(projectPath, "match", "D:\\Demo\\clip.match.mosp"), srtPath: outputMode === "json" ? "" : chainedPath(srtPath, "match", "D:\\Demo\\clip.match.srt"), warnings: [] }),
      run_ocr_dedup: async ({ projectPath, srtPath, outputMode, report }) => ({ ok: true, projectPath: outputMode === "srt" ? "" : chainedPath(projectPath, "ocr-dedup", "D:\\Demo\\clip.ocr-dedup.mosp"), srtPath: outputMode === "json" ? "" : chainedPath(srtPath, "ocr-dedup", "D:\\Demo\\clip.ocr-dedup.srt"), reportPath: report ? "D:\\Demo\\clip.ocr-dedup.csv" : "", warnings: ["OCR 字幕去重完成：新增禁用 1 条，已有禁用 0 条，实际 OCR 1 条，跳过 0 条。"] }),
      run_timestamp_alignment: async ({ projectPath, srtPath, outputMode }) => ({ ok: true, projectPath: outputMode === "srt" ? "" : chainedPath(projectPath, "timestamps", "D:\\Demo\\clip.timestamps.mosp"), srtPath: outputMode === "json" ? "" : chainedPath(srtPath, "timestamps", "D:\\Demo\\clip.timestamps.srt"), warnings: [] }),
+    get_episode_words: async ({ mediaPath }) => episodeWords.get(mediaPath) || { ok:true, text:"", revision:"0" },
+    save_episode_words: async ({ mediaPath, text, revision }) => {
+      if ((episodeWords.get(mediaPath)?.revision || "0") !== revision) return { ok:false, code:"stale" };
+      const next = { ok:true, text, revision:String(Number(revision) + 1) };
+      episodeWords.set(mediaPath, next);
+      return next;
+    },
     get_hotwords: async () => globalWords,
     save_hotwords: async ({ text, revision }) => {
       if (revision !== globalWords.revision) return { ok: false, code: "stale" };

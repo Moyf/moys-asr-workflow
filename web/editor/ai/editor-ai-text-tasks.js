@@ -578,6 +578,7 @@ export function initMaweAiTextTasks() {
     }
     const payload = {
       cues: cues.map(({ id, text }) => ({ id, text })),
+      ...(cues.length > 80 ? { splitSelection: true } : {}),
       lang: kind === 'ai-translate'
         ? (targetLanguage === 'zh' || targetLanguage === 'en' ? targetLanguage : translationTargetLang(cues, extensionTrack))
         : detectTaskLang(cues),

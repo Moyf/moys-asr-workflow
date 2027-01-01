@@ -95,7 +95,7 @@ class PostprocessPipelineTests(CompactContainerAssertions, unittest.TestCase):
         self.assertTrue(result.srt_path.is_file())
 
     def test_proofread_review_and_diagnostics_survive_in_manifest(self) -> None:
-        def complete(_settings, _prompt, cues):
+        def complete(_settings, _prompt, cues, *, is_cancelled):
             return {"groups": []}
         settings = {"deepseek": {"apiKey": "secret-test-token", "baseUrl": "https://example.test", "model": "demo-model", "verified": "1"}}
         step = {"id": "proofread", "enabled": True, "providerId": "deepseek", "generateComparison": True}
@@ -114,15 +114,20 @@ class PostprocessPipelineTests(CompactContainerAssertions, unittest.TestCase):
 
     def test_partial_provider_failure_marks_proofread_manifest_for_review(self) -> None:
         failure = LlmClientError("rate limited", category="provider_response", status_code=429)
+        def fail():
+            raise failure
+
         kept = {"groups": [{"id": "c0002", "text": "保留"}]}
         settings = {"deepseek": {"apiKey": "test", "baseUrl": "https://example.test", "model": "demo", "verified": "1"}}
         step = {"id": "proofread", "enabled": True, "providerId": "deepseek"}
         with mock.patch("maw.postprocess.MAX_LLM_CUES_PER_REQUEST", 1), mock.patch(
-            "maw.postprocess_pipeline.complete_subtitle_groups", side_effect=[failure, kept]
-        ):
+            "maw.postprocess_pipeline.complete_subtitle_groups",
+            side_effect=lambda settings, prompt, rows, **kwargs: kept if rows[0]["id"] == "c0002" else fail(),
+        ) as send:
             result = run_postprocess_pipeline(self.plan(step, retain=False), media_path=self.media, project_path=self.project,
                 srt_path=self.srt, env_path=self.env_path, ffmpeg_path=None, cancel_event=Event(), llm_settings=settings)
         entry = json.loads((result.run_directory / "manifest.json").read_text(encoding="utf-8"))["steps"][0]
+        self.assertEqual(send.call_count, 3)
         self.assertTrue(entry["reviewRequired"])
         self.assertTrue(result.proofread_review)
         self.assertTrue(Path(entry["projectPath"]).is_file())
@@ -153,7 +158,7 @@ class PostprocessPipelineTests(CompactContainerAssertions, unittest.TestCase):
 
     def test_proofread_diagnostic_does_not_prevent_normal_cleanup(self) -> None:
         settings = {"deepseek": {"apiKey": "secret-test-token", "baseUrl": "https://example.test", "model": "demo-model", "verified": "1"}}
-        with mock.patch("maw.postprocess_pipeline.complete_subtitle_groups", side_effect=lambda _s, _p, cues: {"groups": [{"id": c["id"], "text": c["text"]} for c in cues]}):
+        with mock.patch("maw.postprocess_pipeline.complete_subtitle_groups", side_effect=lambda _s, _p, cues, *, is_cancelled: {"groups": [{"id": c["id"], "text": c["text"]} for c in cues]}):
             result = run_postprocess_pipeline(self.plan({"id": "proofread", "enabled": True}), media_path=self.media,
                 project_path=self.project, srt_path=self.srt, env_path=self.env_path, ffmpeg_path=None,
                 cancel_event=Event(), llm_settings=settings)
@@ -584,7 +589,7 @@ class PostprocessPipelineTests(CompactContainerAssertions, unittest.TestCase):
         self.srt.write_text("1\n00:00:00,000 --> 00:00:01,000\n软件\n", encoding="utf-8")
         translation_input: list[str] = []
 
-        def fake_translate(request: LlmPostprocessRequest, *, complete: object, on_status: object) -> SubtitleArtifact:
+        def fake_translate(request: LlmPostprocessRequest, *, complete: object, on_status: object, is_cancelled) -> SubtitleArtifact:
             del complete, on_status
             project_path = request.project_path
             output_directory = request.output_directory
@@ -743,7 +748,7 @@ class PostprocessPipelineTests(CompactContainerAssertions, unittest.TestCase):
         )
         requested_cues: list[list[str]] = []
 
-        def fake_complete(_settings: object, _prompt: str, cues: list[dict[str, object]]) -> dict[str, object]:
+        def fake_complete(_settings: object, _prompt: str, cues: list[dict[str, object]], *, is_cancelled) -> dict[str, object]:
             requested_cues.append([str(cue["id"]) for cue in cues])
             return {
                 "groups": [
@@ -896,7 +901,7 @@ class PostprocessPipelineTests(CompactContainerAssertions, unittest.TestCase):
             encoding="utf-8",
         )
 
-        def fake_translate(request: LlmPostprocessRequest, *, complete: object, on_status: object) -> SubtitleArtifact:
+        def fake_translate(request: LlmPostprocessRequest, *, complete: object, on_status: object, is_cancelled) -> SubtitleArtifact:
             del complete, on_status
             output_directory = request.output_directory
             if not isinstance(output_directory, Path):
@@ -994,7 +999,7 @@ class PostprocessPipelineTests(CompactContainerAssertions, unittest.TestCase):
             encoding="utf-8",
         )
 
-        def fake_translate(request: LlmPostprocessRequest, *, complete: object, on_status: object) -> SubtitleArtifact:
+        def fake_translate(request: LlmPostprocessRequest, *, complete: object, on_status: object, is_cancelled) -> SubtitleArtifact:
             del complete, on_status
             output_directory = request.output_directory
             if not isinstance(output_directory, Path):
@@ -1130,7 +1135,7 @@ class PostprocessPipelineTests(CompactContainerAssertions, unittest.TestCase):
             encoding="utf-8",
         )
 
-        def fake_translate(request: LlmPostprocessRequest, *, complete: object, on_status: object) -> SubtitleArtifact:
+        def fake_translate(request: LlmPostprocessRequest, *, complete: object, on_status: object, is_cancelled) -> SubtitleArtifact:
             del complete, on_status
             output_directory = request.output_directory
             if not isinstance(output_directory, Path):

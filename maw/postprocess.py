@@ -11,6 +11,7 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Final
 
+from maw import ai_batches
 from maw.project_mutations import replace_main_segments
 from maw.project_tracks import get_main_track, get_tracks_by_role, iter_segments
 from maw.language import normalize_language_code
@@ -89,6 +90,7 @@ class LlmPostprocessRequest:
     limit_mode: str = ""
     asr_max_len: int = 18
     asr_max_words: int = 13
+    batches: ai_batches.BatchPolicy = ai_batches.BatchPolicy()
 
 
 class PostprocessStepError(RuntimeError):
@@ -452,10 +454,18 @@ def _run_llm_postprocess(
     degraded_source_ids: set[str] = set()
     failed_proofread_ids: set[str] = set()
     proofread_reasons_by_id: dict[str, set[str]] = {}
-    proofread_offset = 0
+    work = []
+    offset = 0
     for index, batch in enumerate(batches, 1):
-        _raise_if_cancelled(is_cancelled)
-        _notify_status(on_status, "toolbox_status_llm_batch", current=index, total=len(batches))
+        # Adjacent source cues are read-only drift evidence, including at batch boundaries.
+        context = cues[max(0, offset - 1):offset + len(batch) + 1] if proofread else ()
+        work.append((index, batch, context))
+        offset += len(batch)
+
+    def process(item):
+        index, batch, context = item
+        local_failed = set()
+        signals = set()
         first_id = batch[0]["id"] if batch else "?"
         last_id = batch[-1]["id"] if batch else "?"
         try:
@@ -467,19 +477,11 @@ def _run_llm_postprocess(
                 )
                 response_mode = "cues"
             elif proofread:
-                # Only adjacent cues can provide extra drift evidence. Keep the
-                # neighbours across batch boundaries, including after a failed batch.
-                start = max(0, proofread_offset - 1)
-                proofread_offset += len(batch)
-                context = cues[start:proofread_offset + 1]
                 clean_response, batch_skipped, batch_warnings, signals = _complete_proofread_batch(
-                    complete, system_prompt, batch, context, batch_number=index, failed_ids=failed_proofread_ids,
+                    complete, system_prompt, batch, context, batch_number=index, failed_ids=local_failed,
                     is_cancelled=is_cancelled,
                 )
                 response_mode = "cues"
-                if signals:
-                    for cue in batch:
-                        proofread_reasons_by_id[str(cue["id"])] = signals
             else:
                 response = complete(system_prompt, batch)
                 clean_response, batch_skipped, batch_warnings, response_mode = _sanitize_llm_response(
@@ -494,25 +496,47 @@ def _run_llm_postprocess(
                 raise _postprocess_step_error(
                     f"第 {index}/{len(batches)} 批（{first_id}–{last_id}）处理失败：{error}", error,
                 ) from error
-            # A failed batch has no response protocol. Preserve its original
-            # cues independently, including IDs, word times and metadata, and
-            # let only successful batches determine the final response mode.
+            raise
+        except RuntimeError as error:
+            raise _postprocess_step_error(
+                f"第 {index}/{len(batches)} 批（{first_id}–{last_id}）处理失败：{error}", error,
+            ) from error
+        return clean_response, response_mode, batch_skipped, batch_warnings, local_failed, signals
+
+    completed = 0
+
+    def report_done(item, result):
+        nonlocal completed
+        completed += 1
+        _notify_status(on_status, "toolbox_status_llm_batch_done", current=completed, total=len(work))
+
+    results = ai_batches.run_batches(
+        work, process, request.batches, cancel=is_cancelled,
+        started=lambda item: _notify_status(
+            on_status, "toolbox_status_llm_batch", current=item[0], total=len(work),
+            **({"completed": completed} if request.batches.limit > 1 and len(work) > 1 else {}),
+        ),
+        finished=report_done,
+        recover=lambda error: isinstance(error, (LlmClientError, PostprocessStepError)) and _is_transient_llm_failure(error),
+    )
+    for (index, batch, _), result in zip(work, results, strict=True):
+        if isinstance(result, Exception):
+            first_id, last_id = batch[0]["id"], batch[-1]["id"]
             degraded_batches += 1
             degraded_source_ids.update(str(cue["id"]) for cue in batch)
             degraded_warnings.append(
                 f"第 {index}/{len(batches)} 批（{first_id}–{last_id}）网络/服务请求失败，该批字幕保留原文。"
             )
-            _notify_status(on_status, "toolbox_status_llm_batch_done", current=index, total=len(batches))
             continue
-        except RuntimeError as error:
-            raise _postprocess_step_error(
-                f"第 {index}/{len(batches)} 批（{first_id}–{last_id}）处理失败：{error}", error,
-            ) from error
+        clean_response, response_mode, batch_skipped, batch_warnings, local_failed, signals = result
+        failed_proofread_ids.update(local_failed)
+        if signals:
+            for cue in batch:
+                proofread_reasons_by_id[str(cue["id"])] = signals
         responses.append(clean_response)
         response_modes.append(response_mode)
         skipped_source_ids.update(batch_skipped)
         response_warnings.extend(batch_warnings)
-        _notify_status(on_status, "toolbox_status_llm_batch_done", current=index, total=len(batches))
     if degraded_batches and degraded_batches == len(batches):
         raise ValueError("所有批次的网络/服务请求都失败，字幕没有任何改动，未写出输出产物。")
     if strict_translation and degraded_batches:
@@ -907,17 +931,20 @@ def _notify_status(on_status: LlmStatus | None, key: str, **details: int) -> Non
         on_status(key, details)
 
 
-def _postprocess_step_error(message: str, error: BaseException) -> PostprocessStepError:
+def _postprocess_step_error(message: str, error: BaseException, *, repair: bool = False) -> PostprocessStepError:
     status_code = getattr(error, "status_code", None)
     if not isinstance(status_code, int):
         status_code = None
-    return PostprocessStepError(
+    failure = PostprocessStepError(
         message,
         category=str(getattr(error, "category", "") or ""),
         status_code=status_code,
         diagnostic=str(getattr(error, "diagnostic", "") or ""),
         operation=str(getattr(error, "operation", "") or ""),
     )
+    # A repair only requested missing rows. Requeuing its parent would resend accepted rows.
+    failure.retry_batch = not repair
+    return failure
 
 
 def apply_llm_groups(project: JsonDict, response: Mapping[str, JsonValue]) -> JsonDict:
@@ -984,7 +1011,7 @@ def _complete_strict_translation_batch(
         label = "遗漏字幕重试" if is_repair else "处理"
         raise _postprocess_step_error(
             f"第 {batch_number}/{total_batches} 批{label}（{first_id}–{last_id}）失败：{error}",
-            error,
+            error, repair=is_repair,
         ) from error
     clean_response, skipped, warnings, response_mode = _sanitize_llm_response(
         response,
@@ -1034,7 +1061,7 @@ def _complete_strict_translation_batch(
             cue_id = missing_batch[0]["id"]
             raise _postprocess_step_error(
                 f"第 {batch_number}/{total_batches} 批遗漏字幕重试（{cue_id}）失败：{error}",
-                error,
+                error, repair=True,
             ) from error
         repaired, remaining, repair_warnings, repaired_mode = _sanitize_llm_response(
             repair_response,

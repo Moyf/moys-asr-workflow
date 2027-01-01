@@ -127,6 +127,7 @@ def run_ocr_scan(
     *,
     on_status: OcrStatus | None = None,
     on_blocks: OcrBlocksObserver | None = None,
+    on_preview: Callable[[int, Any], None] | None = None,
     recognizer: Recognizer | None = None,
     frame_extractor: FrameExtractor | None = None,
     image_loader: ImageLoader | None = None,
@@ -173,6 +174,8 @@ def run_ocr_scan(
                     continue
                 with load_image(frame_path) as image:
                     prepared = _prepare_image(request.region.crop(image))
+                    if on_preview:
+                        on_preview(t_ms, prepared)
                     digest = _pixel_fingerprint(prepared)
                     reused = digest == last_digest
                     if reused:

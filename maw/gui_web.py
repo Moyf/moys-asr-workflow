@@ -32,6 +32,7 @@ from typing import TYPE_CHECKING, BinaryIO, Final, final
 
 from send2trash import send2trash
 
+from maw import ai_batches
 from maw.project_tracks import get_main_track, make_project
 from maw.editor_entry_policy import RETIREMENT_MESSAGE, standalone_editor_supported
 from maw.app_paths import DEFAULT_EDITOR_PORT, EDITOR_SERVICE, application_directory, default_app_data_root, default_server_settings_path
@@ -299,17 +300,17 @@ class _PostprocessOperation:
         self._lifecycle_lock = Lock()
         self._committing = False
         self._response_lock = Lock()
-        self._response: object | None = None
+        self._responses: dict[object, object] = {}
 
-    def observe_response(self, response: object | None) -> None:
+    def observe_response(self, response: object | None, *, slot=None) -> None:
         close_response: object | None = None
         with self._response_lock:
             if response is None:
-                self._response = None
+                self._responses.pop(slot, None)
             elif self.cancel_event.is_set():
                 close_response = response
             else:
-                self._response = response
+                self._responses[slot] = response
         if close_response is not None:
             self._close(close_response)
 
@@ -319,8 +320,8 @@ class _PostprocessOperation:
                 return False
             self.cancel_event.set()
         with self._response_lock:
-            response = self._response
-        if response is not None:
+            responses = list(self._responses.values())
+        for response in responses:
             self._close(response)
         return True
 
@@ -663,6 +664,7 @@ class LauncherApi:
         paths: LauncherPaths | None = None,
         window_getter: Callable[[], object | None] | None = None,
         default_server_port: int | None = None,
+        startup_media: Path | None = None,
         log_sink: LocalLogSink | None = None,
         webview_editor: bool = False,
         editor_debug: bool = False,
@@ -672,6 +674,7 @@ class LauncherApi:
         self.paths = paths or default_paths()
         self.window_getter = window_getter or _active_window
         self.default_server_port = default_server_port
+        self._startup_media = startup_media
         self._log_sink = log_sink
         self._webview_editor = webview_editor
         self._editor_debug = editor_debug
@@ -680,6 +683,8 @@ class LauncherApi:
         self._webview_editor_process: subprocess.Popen[bytes] | None = None
         self._attached_editors: dict[int, Window] = {}
         self._task_ledger = task_ledger
+        # 每个 ledger 只有一个执行租约。画面扫描不能占用转写的租约。
+        self._term_ledger = TaskLedger(task_ledger.directory / "ocr-terms") if task_ledger else None
         self._supporter_directory: SupporterDirectory | None = None
         self._supporter_directory_lock = Lock()
         self.cancel_event: Event | None = None
@@ -722,12 +727,16 @@ class LauncherApi:
         self.alignment_media_path: Path | None = None
         self.alignment_gap_remove: dict[str, int | float] | None = None
         self._media_tool_lock = Lock()
+        self._term_evidence = None
+        self._term_live = None
+        self._term_checkpoint = None
         self.launcher_recent_projects = RecentProjects(
             default_app_data_root() / "launcher-recent-projects.json", load_recent_projects,
             editor_settings=default_server_settings_path(),
         )
         self.media_tool_process: subprocess.Popen[str] | None = None
         self.media_tool_cancel_event: Event | None = None
+        self._media_operation_id = ""
         self.result: TranscriptionResult | None = None
         self._managed_result: Mapping[str, str] | None = None
         self.alignment_retry_request: TranscriptionRequest | None = None
@@ -795,6 +804,20 @@ class LauncherApi:
         if not self._is_trusted_launcher_source():
             return {"ok": False, "code": "untrusted"}
         return personal_document(default_app_data_root(), "hotwords", payload, save=True)
+
+    def get_episode_words(self, payload: dict) -> dict:
+        from maw.assistant_memory import episode_words
+
+        if not self._is_trusted_launcher_source():
+            return {"ok": False, "code": "untrusted"}
+        return episode_words(default_app_data_root(), payload)
+
+    def save_episode_words(self, payload: dict) -> dict:
+        from maw.assistant_memory import episode_words
+
+        if not self._is_trusted_launcher_source():
+            return {"ok": False, "code": "untrusted"}
+        return episode_words(default_app_data_root(), payload, save=True)
 
     def list_review_terms(self, payload: Mapping[str, object]) -> dict[str, object]:
         return self._review_terms("list_review_terms", payload)
@@ -1058,6 +1081,7 @@ class LauncherApi:
             "theme": config.theme,
             "windowStyle": config.window_style,
             "startupPage": config.startup_page,
+            "startupMedia": str(self._startup_media) if self._startup_media and self._is_trusted_launcher_source() else "",
             "notifyOnComplete": config.notify_on_complete,
             "localRuntime": local_runtime,
             "ocrRuntime": ocr_runtime,
@@ -1105,6 +1129,7 @@ class LauncherApi:
         return {
             "ok": True,
             "providerId": preset.id,
+            **ai_batches.preferences(load_env(self.paths.env_path), preset.env_prefix),
             "apiKey": values["apiKey"],
             "maskedApiKey": masked_secret(values["apiKey"]),
             "baseUrl": values["baseUrl"] or preset.base_url,
@@ -1344,6 +1369,7 @@ class LauncherApi:
         if is_custom_slot(preset.id):
             updates[f"{preset.env_prefix}_DISPLAY_NAME"] = display_name
         try:
+            updates.update(ai_batches.updates(payload, preset.env_prefix))
             save_env(self.paths.env_path, updates)
         except (OSError, UnicodeError, ValueError) as error:
             field = "postprocessApiKey"
@@ -1371,6 +1397,7 @@ class LauncherApi:
         return {
             "ok": True,
             "providerId": preset.id,
+            **ai_batches.preferences(load_env(self.paths.env_path), preset.env_prefix),
             "label": display_name if is_custom_slot(preset.id) and display_name else preset.label,
             "displayName": display_name if is_custom_slot(preset.id) else "",
             "maskedApiKey": masked_secret(api_key),
@@ -1489,6 +1516,8 @@ class LauncherApi:
             return result
         if bool(payload.get("save")):
             saved = self.save_postprocess_settings({
+                **{key: payload[key] for key in ("defaultParallelism", "providerParallelism", "reduceOnLimit")
+                   if key in payload},
                 "providerId": preset.id,
                 "apiKey": settings.api_key,
                 "baseUrl": settings.base_url,
@@ -1841,6 +1870,7 @@ class LauncherApi:
         except ValueError as error:
             return _error_result("postprocessReasoningMode", "invalid_reasoning_mode", error)
         settings = LlmSettings(
+            batches=ai_batches.policy(self.paths.env_path, preset.id),
             provider_id=preset.id,
             api_key=str(payload.get("apiKey") or "").strip() or file_values["apiKey"],
             base_url=str(payload.get("baseUrl") or "").strip() or file_values["baseUrl"] or preset.base_url,
@@ -1860,27 +1890,23 @@ class LauncherApi:
         def emit_status(key: str, details: Mapping[str, int] | None = None) -> None:
             self._emit_postprocess_status(key, details, operation_id=operation.operation_id)
 
-        batch_number = 0
-
-        def emit_delta(kind: str, text: str) -> None:
-            if operation.cancel_event.is_set():
-                raise LlmClientError("操作已取消。", category="cancelled", operation="completion")
-            self._emit_postprocess_stream(
-                kind, text, batch_number, operation_id=operation.operation_id
-            )
-
-        transport = llm_complete(
-            settings,
-            on_delta=emit_delta,
-            is_cancelled=operation.cancel_event.is_set,
-            on_response=operation.observe_response,
-        )
+        from itertools import count
+        sequence = count(1)
 
         def complete(prompt: str, cues: list[dict[str, str]]) -> Mapping[str, object]:
-            nonlocal batch_number
             if operation.cancel_event.is_set():
                 raise LlmClientError("操作已取消。", category="cancelled", operation="completion")
-            batch_number += 1
+            number = next(sequence)
+
+            def emit_delta(kind: str, text: str) -> None:
+                if operation.cancel_event.is_set():
+                    raise LlmClientError("操作已取消。", category="cancelled", operation="completion")
+                self._emit_postprocess_stream(kind, text, number, operation_id=operation.operation_id)
+
+            transport = llm_complete(
+                settings, on_delta=emit_delta, is_cancelled=operation.cancel_event.is_set,
+                on_response=partial(operation.observe_response, slot=object()),
+            )
             return transport(prompt, cues)
 
         self._emit_postprocess_status("toolbox_status_reading")
@@ -1889,6 +1915,7 @@ class LauncherApi:
             gate = self._toolbox_review_gate(payload, operation.cancel_event, "ai_cleanup")
             result = process_ai_cleanup(
                 AiCleanupRequest(
+                    batches=settings.batches,
                     project_path=project_path,
                     srt_path=srt_path,
                     script_path=script_path,
@@ -2045,6 +2072,7 @@ class LauncherApi:
         except ValueError as error:
             return _error_result("postprocessReasoningMode", "invalid_reasoning_mode", error)
         settings = LlmSettings(
+            batches=ai_batches.policy(self.paths.env_path, preset.id),
             provider_id=preset.id,
             api_key=str(payload.get("apiKey") or "").strip() or file_values["apiKey"],
             base_url=str(payload.get("baseUrl") or "").strip() or file_values["baseUrl"] or preset.base_url,
@@ -2076,16 +2104,18 @@ class LauncherApi:
             nonlocal batch_number
             if operation_state.cancel_event.is_set():
                 raise LlmClientError("操作已取消。", category="cancelled", operation="completion")
-            if operation != "resegment" or not batch_number:
-                batch_number += 1
-            current_batch = batch_number
+            current_batch = ai_batches.batch_number.get()
+            if not current_batch:
+                if operation != "resegment" or not batch_number:
+                    batch_number += 1
+                current_batch = batch_number
             completion = complete_boundaries if operation == "resegment" else complete_subtitle_groups
             def send():
                 return completion(
                     settings, prompt, cues,
                     on_delta=lambda kind, text: emit_delta(kind, text, current_batch),
                     is_cancelled=operation_state.cancel_event.is_set,
-                    on_response=operation_state.observe_response,
+                    on_response=partial(operation_state.observe_response, slot=object()),
                 )
             if journal is None:
                 return send()
@@ -2142,6 +2172,7 @@ class LauncherApi:
                 return (gate is None or gate.begin_commit()) and operation_state.begin_commit()
 
             request = LlmPostprocessRequest(
+                    batches=ai_batches.BatchPolicy() if restoring else settings.batches,
                     project_path=_optional_path(payload.get("projectPath")),
                     srt_path=_optional_path(payload.get("srtPath")),
                     output_mode=_output_mode(payload.get("outputMode")),
@@ -2230,6 +2261,201 @@ class LauncherApi:
             "mediaPath": str(result.media_path),
             "ffconcatPath": str(result.ffconcat_path),
         }
+
+    def get_ocr_term_frame(self, payload: Mapping[str, object]) -> dict[str, object]:
+        if not self._is_trusted_launcher_source():
+            return {"ok": False, "code": "untrusted"}
+        evidence = self._term_evidence
+        if evidence:
+            try:
+                image = evidence.image(str(payload.get("sourceId")), str(payload.get("generation")),
+                                       str(payload.get("frame")))
+                return {"ok": True, "image": image}
+            except (OSError, ValueError, RuntimeError):
+                pass
+        return {"ok": False, "code": "ocr_term_frame_unavailable"}
+
+    def _term_cache_root(self) -> Path:
+        root = default_app_data_root()
+        try:
+            parent = Path((root / "ocr-terms-location.txt").read_text(encoding="utf-8").strip())
+        except FileNotFoundError:
+            parent = root
+        if not parent.is_absolute():
+            raise ValueError("Invalid cache location")
+        return parent / "ocr-terms"
+
+    def get_ocr_term_live(self, payload) -> dict[str, object]:
+        if not self._is_trusted_launcher_source():
+            return {"ok": False}
+        live = self._term_live
+        if live is None or live.operation_id != payload.get("operationId"):
+            return {"ok": False}
+        return {"ok": True, **live.read(payload.get("visible") is not False)}
+
+    def prepare_ocr_term_model(self, payload) -> dict[str, object]:
+        from maw.ocr_runtime import prepare_offline_ocr_model
+
+        if not self._is_trusted_launcher_source():
+            return {"ok": False, "code": "untrusted"}
+        model = payload.get("modelId")
+        if model not in OCR_MODEL_IDS or payload.get("confirmed") is not True:
+            return {"ok": False}
+        cancel = self._begin_media_tool(operation_id=str(payload.get("operationId") or "")[:64])
+        if cancel is None:
+            return {"ok": False, "code": "media_tool_busy"}
+        try:
+            status = self._ocr_runtime_status()
+            if not status.ready:
+                return {"ok": False, "code": "ocr_runtime_missing"}
+            prepare_offline_ocr_model(status, model, cancel)
+            return {"ok": True}
+        except (OSError, RuntimeError, ValueError):
+            return {"ok": False, "code": "media_tool_cancelled" if cancel.is_set() else "ocr_download_failed"}
+        finally:
+            self._finish_media_tool(cancel)
+
+    def get_ocr_term_options(self, payload=None) -> dict[str, object]:
+        """只允许使用原生目录选择器返回的位置。每个位置下单独创建 ocr-terms。"""
+        if not self._is_trusted_launcher_source():
+            return {"ok": False, "code": "untrusted"}
+        from maw.postprocess_io import _atomic_write
+        from maw.terms.service import has_cached_scan
+
+        action = (payload or {}).get("action")
+        try:
+            if action in ("choose", "reset"):
+                root = default_app_data_root()
+                parent = root
+                if action == "choose":
+                    chosen = _folder_dialog()
+                    if not chosen:
+                        return {"ok": False, "cancelled": True}
+                    parent = Path(chosen[0]).resolve(strict=True)
+                    if not parent.is_dir() or "\n" in str(parent) or "\r" in str(parent):
+                        return {"ok": False}
+                _atomic_write(root / "ocr-terms-location.txt", str(parent))
+            cache = self._term_cache_root()
+            providers = [
+                {key: item[key] for key in ("id", "label", "model", "baseUrl", "selected",
+                                            "defaultParallelism", "providerParallelism") if key in item}
+                for item in _postprocess_provider_payloads(self.paths.env_path)
+                if item["verified"] and item["hasBaseUrl"] and item["hasModel"]
+                and (item["hasApiKey"] or not item["apiKeyRequired"])
+            ]
+            video = str((payload or {}).get("mediaPath") or "")
+            return {"ok": True, "cacheRoot": str(cache), "providers": providers,
+                    "hasCache": bool(video) and has_cached_scan(Path(video), cache)}
+        except (OSError, ValueError):
+            return {"ok": False}
+
+    def run_ocr_terms(self, payload: Mapping[str, object]) -> dict[str, object]:
+        return self._run_ocr_terms(payload)
+
+    def _run_ocr_terms(self, payload, *, register=None):
+        """桥接线程独立运行。仅主动提取进入后台任务历史。"""
+        if not self._is_trusted_launcher_source():
+            return {"ok": False, "code": "untrusted"}
+        if self._term_ledger is None or (payload.get("cacheOnly") is True and not payload.get("aiProvider")):
+            return self._extract_terms(payload, None, register)
+        try:
+            task = self._term_ledger.claim("ocr-terms")
+            token = SUBPROCESS_LEASE.set(task.lease)
+            try:
+                task.update("prepare", details={"mediaPath": Path(str(payload.get("mediaPath") or "")).name})
+                result = self._extract_terms(payload, task, register)
+                if result["ok"]:
+                    scan = result["scan"]
+                    partial_scan = scan["framesFailed"] or scan["truncated"] or result.get("aiStatus") in {"failed", "partial"}
+                    state = "partial" if partial_scan else "succeeded"
+                else:
+                    state = "cancelled" if result.get("code") == "media_tool_cancelled" else "failed"
+                task.update("complete", state=state)
+                return {**result, "taskId": task.id}
+            finally:
+                SUBPROCESS_LEASE.reset(token)
+                task.close()
+        except (TaskBusy, TaskUnavailable, OSError, ValueError, sqlite3.Error) as error:
+            return self._background_error(error)
+
+    def _extract_terms(self, payload: Mapping[str, object], task: TaskRun | None, register=None) -> dict[str, object]:
+        from maw.terms.ai_filter import FilterCheckpoint
+        from maw.terms.live import TermLive
+        from maw.terms.service import RescanRequired, extract_video_terms
+
+        field = "toolboxUtilityMediaPath"
+        identity = {"taskId": task.id} if task else {}
+        if payload.get("operationId"):
+            identity["operationId"] = str(payload["operationId"])[:64]
+        cancel = self._begin_media_tool(task.cancel if task else None, identity.get("operationId", ""))
+        if cancel is None:
+            return _error_result(field, "media_tool_busy")
+        try:
+            if register:
+                register(cancel)
+            if cancel.is_set():
+                return _error_result(field, "media_tool_cancelled")
+            self._term_live = TermLive(identity["operationId"]) if "operationId" in identity else None
+            cache_only = payload.get("cacheOnly") is True
+            tools = runtime = None
+            if not cache_only:
+                if self.ocr_runtime_worker and self.ocr_runtime_worker.is_alive():
+                    return _error_result("ocrModel", "ocr_runtime_install_failed", "OCR 运行环境正在安装中。")
+                runtime = self._ocr_runtime_status()
+                if not runtime.ready:
+                    return _error_result("ocrModel", "ocr_runtime_missing", runtime.detail)
+                tools = _postprocess_ffmpeg_tools(self.paths.env_path)
+                if not tools.ffmpeg or not tools.ffprobe:
+                    return _error_result(field, "ffmpeg_missing", "找不到 FFmpeg 或 FFprobe。")
+            self.pump.start()
+            cache_root = self._term_cache_root()
+            if payload.get("cacheRoot", str(cache_root)) != str(cache_root):
+                return _error_result(field, "ocr_terms_location_changed")
+            ai = None
+            if payload.get("aiProvider"):
+                preset = preset_by_id(str(payload["aiProvider"]))
+                values = _postprocess_values(self.paths.env_path, preset.env_prefix)
+                ai = LlmSettings(
+                    batches=ai_batches.policy(self.paths.env_path, preset.id),
+                    provider_id=preset.id, api_key=values["apiKey"],
+                    base_url=values["baseUrl"] or preset.base_url, model=values["model"] or preset.model,
+                    reasoning_mode=values["reasoningMode"],
+                )
+                if (preset.id != payload["aiProvider"] or not is_llm_verified(self.paths.env_path, preset.id)
+                        or not payload.get("expectedModel") or not payload.get("expectedBaseUrl")
+                        or not ai.matches_preview(payload)
+                        or (not ai.api_key and _postprocess_api_key_required(preset.id, ai.base_url))):
+                    return _error_result(field, "llm_config_changed")
+                if (payload.get("lowReasoning") is True and preset.id == "zhipu"
+                        and ai.model.lower().startswith("glm-5.3")):
+                    ai = replace(ai, reasoning_mode="low")
+            parallelism = payload.get("aiParallelism", ai.batches.limit if ai else 1)
+            if ai and type(parallelism) is int and ai.batches.limit < parallelism <= ai_batches.MAX:
+                parallelism = ai.batches.limit
+            if self._term_checkpoint is None:
+                self._term_checkpoint = FilterCheckpoint()
+            result = extract_video_terms(
+                Path(str(payload.get("mediaPath") or "")),
+                cache_root=cache_root, tools=tools, runtime_root=runtime.path if runtime else None, ai_settings=ai,
+                model_id=str(payload.get("modelId") or OCR_MODEL_ID), region=_ocr_region(payload),
+                fps=payload.get("fps", 1.0), max_frames=payload.get("maxFrames", 20000),
+                min_score=payload.get("minScore", 60), rescan=payload.get("rescan", False),
+                cache_only=cache_only, live=self._term_live, checkpoint=self._term_checkpoint,
+                parallelism=parallelism,
+                on_evidence=lambda evidence: setattr(self, "_term_evidence", evidence),
+                on_status=lambda key, details: self._emit({"type": "ocr_terms_status", "key": key, **identity, **details}),
+                cancel_event=cancel,
+            )
+            return {"ok": True, **result}
+        except RescanRequired as error:
+            return _error_result(field, "ocr_terms_rescan_required", str(error))
+        except (OSError, RuntimeError, ValueError) as error:
+            if cancel.is_set() or isinstance(error, OcrRuntimeCancelled):
+                return _error_result(field, "media_tool_cancelled")
+            return _error_result(field, "media_tool_failed", str(error))
+        finally:
+            self._term_live = None
+            self._finish_media_tool(cancel)
 
     def probe_audio_tracks(self, payload: Mapping[str, object]) -> dict[str, object]:
         tools = _postprocess_ffmpeg_tools(self.paths.env_path)
@@ -2401,6 +2627,8 @@ class LauncherApi:
 
     def cancel_media_tool(self, _payload: Mapping[str, object] | None = None) -> dict[str, object]:
         with self._media_tool_lock:
+            if _payload and _payload.get("operationId") and _payload["operationId"] != self._media_operation_id:
+                return {"ok": True, "cancelling": False}
             cancel_event = self.media_tool_cancel_event
             process = self.media_tool_process
         active = cancel_event is not None
@@ -2418,12 +2646,13 @@ class LauncherApi:
             ).start()
         return {"ok": True, "cancelling": active}
 
-    def _begin_media_tool(self) -> Event | None:
+    def _begin_media_tool(self, event: Event | None = None, operation_id: str = "") -> Event | None:
         with self._media_tool_lock:
             if self.media_tool_cancel_event is not None:
                 return None
-            cancel_event = Event()
+            cancel_event = event if event is not None else Event()
             self.media_tool_cancel_event = cancel_event
+            self._media_operation_id = operation_id
             self.media_tool_process = None
             self._last_media_tool_log_at = 0.0
             return cancel_event
@@ -2454,6 +2683,7 @@ class LauncherApi:
         with self._media_tool_lock:
             if self.media_tool_cancel_event is cancel_event:
                 self.media_tool_cancel_event = None
+                self._media_operation_id = ""
                 self.media_tool_process = None
 
     def _emit_media_tool_progress(self, key: str, _details: Mapping[str, str]) -> None:
@@ -2717,6 +2947,13 @@ class LauncherApi:
             return {"ok": True}
         except (OSError, RuntimeError, ValueError) as error:
             return _launcher_error("compare_failed", detail=error)
+
+    def open_series_review(self, payload: dict) -> dict:
+        from maw.series_window import open_review
+
+        if not self._is_trusted_launcher_source():
+            return {"ok": False, "code": "untrusted"}
+        return open_review(self, payload)
 
     def preview_script_match(self, payload: Mapping[str, object]) -> dict[str, object]:
         return self._preview_script_match(payload, open_review=False)
@@ -3744,13 +3981,14 @@ class LauncherApi:
                 task.finish_if_active("cancelled")
                 self._background_exit(task, stage, cancelled=True)
                 return
-            target(*args)
+            outcome = target(*args)
             if task.cancel.is_set():
                 task.finish_if_active("cancelled")
             else:
                 # Worker methods that handle errors locally record completion
                 # from their existing terminal events. No event is not success.
                 task.finish_if_active("failed")
+            return outcome
         except Exception:  # noqa: BLE001 - never expose ledger paths or credentials
             try:
                 task.finish_if_active("cancelled" if task.cancel.is_set() else "failed")
@@ -3764,16 +4002,29 @@ class LauncherApi:
             self.pump.flush()
 
     def _start_background(self, task, slot: str, cancel_slot: str, target, args: tuple, *, stage: str,
-                          name: str | None = None) -> dict[str, str]:
+                          name: str | None = None, delivery=None, register=None) -> dict[str, str]:
         cancel = task.cancel if task is not None else Event()
         setattr(self, cancel_slot, cancel)
         try:
+            if register:
+                register(cancel)
             self.pump.start()
+            run, arguments = target, (*args, cancel)
             if task is not None:
-                worker = threading.Thread(target=self._background_worker, args=(task, target, (*args, cancel), stage),
-                                          daemon=True, name=name)
+                run, arguments = self._background_worker, (task, target, arguments, stage)
+            if delivery is not None:
+                def deliver(*worker_args):
+                    result = None
+                    try:
+                        if task is not None or not cancel.is_set():
+                            result = run(*worker_args)
+                    finally:
+                        # Also complete when admission was cancelled before target ran.
+                        delivery.set_result(result)
+
+                worker = threading.Thread(target=deliver, args=arguments, daemon=True, name=name)
             else:
-                worker = threading.Thread(target=target, args=(*args, cancel), daemon=True, name=name)
+                worker = threading.Thread(target=run, args=arguments, daemon=True, name=name)
             setattr(self, slot, worker)
             worker.start()
         except BaseException:
@@ -3795,6 +4046,8 @@ class LauncherApi:
             return {"ok": False, "code": "background_task_unavailable"}
         try:
             cancelled = self._task_ledger.cancel(task_id, kind=kind)
+            if not cancelled and kind is None and self._term_ledger:
+                cancelled = self._term_ledger.cancel(task_id, kind="ocr-terms")
             return {"ok": cancelled, "cancelling": cancelled}
         except Exception:
             return {"ok": False, "code": "background_task_unavailable"}
@@ -3805,7 +4058,11 @@ class LauncherApi:
         if not self._is_trusted_launcher_source():
             return {"ok": False}
         try:
-            return {"ok": True, "tasks": self._task_ledger.recent()}
+            tasks = self._task_ledger.recent()
+            if self._term_ledger:
+                tasks.extend(self._term_ledger.recent())
+                tasks.sort(key=lambda item: item["updatedAt"], reverse=True)
+            return {"ok": True, "tasks": tasks}
         except (OSError, ValueError, sqlite3.Error) as error:
             return self._background_error(error)
 
@@ -3888,6 +4145,9 @@ class LauncherApi:
         return self._cancel_background(payload, "recording", job.cancel if job else None)
 
     def start_transcription(self, payload: Mapping[str, object]) -> dict[str, object]:
+        return self._start_transcription(payload)
+
+    def _start_transcription(self, payload, *, delivery=None, register=None):
         if conflict := self._asr_start_conflict():
             return conflict
         if error := self._review_preflight(payload.get("autoPostprocess")):
@@ -3923,7 +4183,10 @@ class LauncherApi:
             self.postprocess_media_path = None
             self._last_postprocess_progress_at = 0.0
             worker = partial(self._worker_main, multi=multi) if multi else self._worker_main
-            task_info = self._start_background(task, "worker", "cancel_event", worker, (request,), stage="admitted")
+            task_info = self._start_background(
+                task, "worker", "cancel_event", worker, (request,), stage="admitted",
+                **({"delivery": delivery, "register": register} if delivery is not None else {}),
+            )
             srt_name = (request.output_names or {}).get("srtPath", artifact_stem(request.srt_path) + ".srt")
             predicted = (result_directory(request.srt_path, task.id) / srt_name
                          if task is not None else request.srt_path)
@@ -4426,10 +4689,17 @@ class LauncherApi:
 
     def get_ocr_runtime(self, _payload: Mapping[str, object] | None = None) -> dict[str, object]:
         status = self._ocr_runtime_status()
+        models = ocr_models_payload(status)
+        if _payload and _payload.get("offlineOnly") is True:
+            from maw.ocr_runtime import offline_ocr_models
+
+            available = offline_ocr_models(status)
+            for model in models:
+                model["offlineReady"] = model["id"] in available
         return {
             "ok": True,
             **status.to_payload(),
-            "models": ocr_models_payload(status),
+            "models": models,
         }
 
     def save_ocr_settings(self, payload: Mapping[str, object]) -> dict[str, object]:
@@ -4855,6 +5125,10 @@ class LauncherApi:
         return _open_existing_path(directory.resolve())
 
     def shutdown(self) -> bool | None:
+        series = getattr(self, "_series", None)
+        if series and series._window and not series._window.events.closed.is_set():
+            self._emit({"type": "seriesShutdownPending"})
+            return False
         if self._attached_editors:
             self._emit({"type": "editorShutdownPending", "windowOpen": True})
             return False
@@ -4924,7 +5198,7 @@ class LauncherApi:
                 self._emit({"type": "log", "message": f"[thumbnails] 无法安排后台画面缓存：{error}"})
         return result
 
-    def _worker_main(self, request: TranscriptionRequest, cancel_event: Event, *, multi=None) -> None:
+    def _worker_main(self, request: TranscriptionRequest, cancel_event: Event, *, multi=None):
         child_output: list[str] = []
         flow_t0 = time.perf_counter()
 
@@ -5012,7 +5286,7 @@ class LauncherApi:
             return
         if align == "after_write":
             stage("align")
-        self._finish_saved_transcription(request, result, cancel_event, flow_t0, managed)
+        return self._finish_saved_transcription(request, result, cancel_event, flow_t0, managed)
 
     def _finish_saved_transcription(
         self,
@@ -5021,7 +5295,7 @@ class LauncherApi:
         cancel_event: Event,
         flow_t0: float | None = None,
         managed: ManagedOutput | None = None,
-    ) -> None:
+    ) -> Mapping[str, object] | None:
         if managed is None:
             self.result = result  # Even an alignment failure leaves usable segment-level subtitles.
         self.alignment_retry_request = None
@@ -5180,9 +5454,11 @@ class LauncherApi:
         if managed is not None:
             snapshot = managed.task.ledger.snapshot(managed.task.id)
             self._managed_done(managed, snapshot["result"], snapshot["state"])
+            delivered = snapshot["result"]
         else:
             result = self.result
             assert result is not None
+            delivered = {"jsonPath": str(result.json_path), **(result.variants or {})}
             self.postprocess_workspace_directory = (
                 auto_run_directory if auto_run_directory.is_dir() else result.srt_path.parent
             ) if auto_run_directory is not None else None
@@ -5195,6 +5471,7 @@ class LauncherApi:
         if self.worker is threading.current_thread():
             self.worker = None
         self.pump.flush()
+        return delivered
 
     def _align_transcription_result(
         self,
@@ -5881,6 +6158,7 @@ def _launcher_url_matches(current: str | None, expected: str | None) -> bool:
 
 def run_app(
     *, debug: bool = False, devtools: bool = False, server_port: int | None = None, webview_editor: bool = True,
+    startup_media: Path | None = None,
 ) -> None:
     import webview
 
@@ -5908,7 +6186,7 @@ def run_app(
     ledger = TaskLedger(default_app_data_root() / "launcher-tasks-v1")
     api = LauncherApi(
         paths=paths, default_server_port=server_port, log_sink=log_sink, webview_editor=webview_editor,
-        editor_debug=debug, editor_devtools=devtools, task_ledger=ledger,
+        editor_debug=debug, editor_devtools=devtools, task_ledger=ledger, startup_media=startup_media,
     )
     install_stdio_tee(log_sink)
     launcher_url = paths.launcher_html.resolve().as_uri()
@@ -5928,7 +6206,7 @@ def run_app(
         # Keep native pairing prompts bound to the same window as the URL check.
         api.window_getter = lambda: window
         api._native_burn_picker = partial(_pick_burn_target, window, api=api)
-        api._frame = WindowFrame(window, config.window_style, config.theme)
+        api._frame = WindowFrame(window, config.window_style, config.theme, flush_top=True)
         api._frame.bind_close(api.shutdown)
         window.events.before_show += api._frame.prepare
 
@@ -7043,6 +7321,7 @@ def _postprocess_provider_payloads(env_path: Path) -> list[dict[str, object]]:
         providers.append({
             "id": preset.id,
             "label": display_name or preset.label,
+            **ai_batches.preferences(file_values, preset.env_prefix),
             "defaultLabel": preset.label,
             "displayName": display_name,
             "baseUrl": values["baseUrl"] or preset.base_url,

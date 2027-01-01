@@ -184,9 +184,10 @@ class EditorAssetContractTests(CompactContainerAssertions, unittest.TestCase):
     def test_gap_state_labels_match_in_mawe_and_align(self) -> None:
         waveform = self.source_contract_text()
         align_page = (ROOT / "server-align" / "index.html").read_text(encoding="utf-8")
-        label = "gap.removed === false ? '空隙（未激活）' : '空隙'"
-        self.assertIn(label, waveform)
-        self.assertIn(label, align_page)
+        zh = json.loads(edit.read_web_asset("shared/locales/editor/zh.json"))
+        self.assertIn("gap.removed === false ? MAWE_I18N.t('ui.gap.inactive') : MAWE_I18N.t('ui.gap')", waveform)
+        self.assertEqual((zh["ui.gap.inactive"], zh["ui.gap"]), ("空隙（未激活）", "空隙"))
+        self.assertIn(f"gap.removed === false ? '{zh['ui.gap.inactive']}' : '{zh['ui.gap']}'", align_page)
 
     def test_gap_manual_drag_uses_blue_handles_and_preview_in_both_editors(self) -> None:
         waveform_styles = edit.read_web_asset("waveform.css")
@@ -253,17 +254,21 @@ class EditorAssetContractTests(CompactContainerAssertions, unittest.TestCase):
 
     def test_server_startup_labels_distinguish_waveform_cache_and_generation(self) -> None:
         script = edit.read_web_asset("editor/io/editor-server-connection.js")
-        for label in (
-            "loading_waveform_cache: '正在读取波形缓存…'",
-            "generating_waveform: '未找到可用缓存，正在生成波形…'",
-            "waveform_ready: '波形已就绪…'",
-            "loading_spectral_cache: '正在读取频谱缓存…'",
-            "loading_reapeaks_waveform: '正在读取 REAPER 波形缓存…'",
-            "loading_waveform_cache: 'Reading waveform cache…'",
-            "generating_waveform: 'No usable cache found; generating waveform…'",
+        zh = json.loads(edit.read_web_asset("shared/locales/editor/zh.json"))
+        en = json.loads(edit.read_web_asset("shared/locales/editor/en.json"))
+        for stage, key, label, english in (
+            ("loading_waveform_cache", "ui.reading.waveform.cache", "正在读取波形缓存…", "Reading waveform cache…"),
+            ("generating_waveform", "ui.no.usable.cache.found.generating.waveform",
+             "未找到可用缓存，正在生成波形…", "No usable cache found; generating waveform…"),
+            ("waveform_ready", "ui.waveform.ready", "波形已就绪…", "Waveform ready…"),
+            ("loading_spectral_cache", "ui.reading.spectral.cache", "正在读取频谱缓存…", "Reading spectral cache…"),
+            ("loading_reapeaks_waveform", "ui.reading.reaper.waveform.cache",
+             "正在读取 REAPER 波形缓存…", "Reading REAPER waveform cache…"),
         ):
-            self.assertIn(label, script)
-        self.assertNotIn("preparing_waveform: '正在生成波形…'", script)
+            self.assertIn(f"{stage}: () => MAWE_I18N.t('{key}')", script)
+            self.assertEqual(zh[key], label)
+            self.assertEqual(en[key], english)
+        self.assertNotIn("preparing_waveform:", script)
 
     def test_hint_stack_stays_above_floating_surfaces(self) -> None:
         styles = edit.read_web_asset("editor.css")

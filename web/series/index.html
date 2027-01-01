@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>确认热词 · MAW 智能精校</title>
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src data:; connect-src 'self'"
+    />
+    <link rel="stylesheet" href="../../tools/shared/tool-page.css" />
+    <link rel="stylesheet" href="series.css" />
+    <script src="series.js" defer></script>
+  </head>
+  <body>
+    <header>
+      <div class="brand">
+        <svg viewBox="0 0 32 32" fill="none" aria-hidden="true">
+          <rect x="1" y="1" width="30" height="30" rx="9" fill="currentColor" />
+          <path
+            d="M7 15v3m4.5-7v11M16 7v18m4.5-14v10m4.5-7v4"
+            stroke="var(--accent-text)"
+            stroke-width="2.5"
+            stroke-linecap="round"
+          />
+        </svg>
+      </div>
+      <h1>系列精校</h1>
+      <span id="crumb" class="subtitle muted"></span>
+      <div class="tools" id="tools"></div>
+    </header>
+    <div id="notice" role="alert" hidden></div>
+    <section id="stage" class="stage">正在读取本机专题…</section>
+    <section id="review" hidden>
+      <div id="mobilebar" class="spread"></div>
+      <div id="layout">
+        <aside aria-label="词条列表">
+          <div class="search">
+            <input type="search" id="search" placeholder="搜索词条或写法" aria-label="搜索全部词条" />
+          </div>
+          <div id="groups"></div>
+          <div id="addbar"></div>
+        </aside>
+        <main>
+          <section id="detail" aria-label="当前词条"></section>
+          <footer id="actions"></footer>
+        </main>
+      </div>
+    </section>
+    <dialog aria-labelledby="dialogTitle" id="modal"></dialog>
+  </body>
+</html>

@@ -1,3 +1,4 @@
+import { fillBatchSettings, readBatchSettings } from "../shared/llm-batches.js";
 import { createOcrPreview } from "./forms/launcher-ocr-preview.js";
 import { reasoningChoices, syncReasoningSelect } from "../shared/llm-reasoning.js";
 import { createReviewWorkbench } from "./workbench.js";
@@ -16,7 +17,7 @@ export function initLauncherPostprocess(launcherRuntime) {
     }
   });
   $("jev-obtain")?.addEventListener("click", () => bridge("open_url", { url: "https://console.typesafe.ai/" }));
-  const panels = { waveform: "toolboxWaveformPanel", match: "toolboxMatchPanel", timestamps: "toolboxTimestampsPanel", scriptAlignment: "toolboxScriptAlignmentPanel", ocr: "toolboxOcrPanel", llm: "toolboxLlmPanel", replace: "toolboxReplacePanel", ffconcat: "toolboxFfconcatPanel", alignment: "toolboxAlignmentPanel", burnSubtitle: "toolboxBurnSubtitlePanel", extractAudio: "toolboxExtractAudioPanel" };
+  const panels = { ocrTerms: "toolboxOcrTermsPanel", waveform: "toolboxWaveformPanel", match: "toolboxMatchPanel", timestamps: "toolboxTimestampsPanel", scriptAlignment: "toolboxScriptAlignmentPanel", ocr: "toolboxOcrPanel", llm: "toolboxLlmPanel", replace: "toolboxReplacePanel", ffconcat: "toolboxFfconcatPanel", alignment: "toolboxAlignmentPanel", burnSubtitle: "toolboxBurnSubtitlePanel", extractAudio: "toolboxExtractAudioPanel" };
   const TASK_PROMPT_KEYS = { ai_cleanup: "toolbox_task_cleanup", proofread: "toolbox_task_proofread", resegment: "toolbox_task_resegment", combo: "combo_prompt", translate_en: "toolbox_task_translate_en", translate_zh: "toolbox_task_translate_zh" };
   const SUBTITLE_EXTS = new Set([".mosp", ".json", ".srt"]);
   const SUBTITLE_BURN_EXTS = new Set([".srt", ".ass", ".ssa", ".mosp", ".json"]);
@@ -99,6 +100,7 @@ export function initLauncherPostprocess(launcherRuntime) {
   let toolboxResultTool = "";
   let lastResegmentSummary = null;
   let toolboxStreamTool = "";
+  let streamBatch = 0;
   let artifactMenuTarget = null;
   let batchMode = false;
   let postprocessApiKeyRequest = 0;
@@ -1179,6 +1181,7 @@ export function initLauncherPostprocess(launcherRuntime) {
     $("llmModel").value = item.model || "";
     renderModelChoices(item.modelsUrl === $("llmBaseUrl").value.trim() ? item.availableModels : []);
     syncReasoning(item.reasoningMode || "off");
+    fillBatchSettings(item, t, !$("aiBatchDefault").value || !$("aiBatchDefault").dataset.edited);
     $("llmApiKey").value = "";
     $("llmApiKey").placeholder = "";
     $("llmCustomDisplayNameField").classList.toggle("hidden", !isCustomSlot(item));
@@ -1212,7 +1215,7 @@ export function initLauncherPostprocess(launcherRuntime) {
   }
 
   function toolboxSectionForTool(tool) {
-    return ["scriptAlignment", "alignment", "waveform", "ffconcat", "burnSubtitle", "extractAudio"].includes(tool) ? "utilities" : "postprocess";
+    return ["ocrTerms", "scriptAlignment", "alignment", "waveform", "ffconcat", "burnSubtitle", "extractAudio"].includes(tool) ? "utilities" : "postprocess";
   }
 
   function activeToolboxView() {
@@ -1316,7 +1319,7 @@ export function initLauncherPostprocess(launcherRuntime) {
     else $("toolboxPostprocessView").prepend($("toolboxInputDropZone"));
     $("toolboxInputDropZone").classList.toggle("hidden", section !== "postprocess" || configOnly);
     placeUtilityMediaField(tool);
-    $("toolboxUtilityMediaDropZone").classList.toggle("hidden", !["scriptAlignment", "alignment", "burnSubtitle", "extractAudio", "waveform"].includes(tool) || configOnly);
+    $("toolboxUtilityMediaDropZone").classList.toggle("hidden", !["ocrTerms", "scriptAlignment", "alignment", "burnSubtitle", "extractAudio", "waveform"].includes(tool) || configOnly);
     $("toolboxAudioTrackField").classList.toggle("hidden", !(section === "utilities" && ["waveform", "extractAudio"].includes(tool)));
     $("toolboxChain").classList.toggle("hidden", section !== "postprocess" || !$("toolboxChainList").children.length);
     $("toolboxOutputField").classList.toggle("hidden", section !== "postprocess" || configOnly);
@@ -1466,6 +1469,7 @@ export function initLauncherPostprocess(launcherRuntime) {
   }
 
   function resetStreamOutput() {
+    streamBatch = 0;
     toolboxStreamTool = "";
     $("toolboxStreamOutput").classList.add("hidden");
     $("toolboxThinkingPanel").classList.add("hidden");
@@ -1491,13 +1495,16 @@ export function initLauncherPostprocess(launcherRuntime) {
 
   function renderPostprocessStream(event) {
     if (!displayedPostprocessOperationId || event.operationId !== displayedPostprocessOperationId) return;
-    if (event.kind === "reset") {
+    // Follow newer batches even when the provider sends no reset between requests.
+    const batch = Number(event.batch || 0);
+    if (batch < streamBatch) return;
+    if (event.kind === "reset" || batch > streamBatch) {
       beginStreamOutput();
-      return;
+      streamBatch = batch;
     }
+    if (event.kind === "reset" || (batch && batch !== streamBatch)) return;
     const text = String(event.text || "");
     if (!text) return;
-    const batch = Number(event.batch || 0);
     if (batch > 0) {
       $("toolboxStreamMeta").textContent = t("toolbox_stream_batch").replace("{batch}", String(batch));
       if (Number(event.attempt || 1) > 1) {
@@ -1548,7 +1555,7 @@ export function initLauncherPostprocess(launcherRuntime) {
     recordingChoices.forEach(button => { button.disabled = busy; });
     ["toolboxScriptAlignmentModel", "runScriptAlignment"].forEach((id) => { $(id).disabled = busy; });
     ["toolboxTimestampScriptPath", "toolboxTimestampScriptText", "toolboxTimestampScriptModeText", "toolboxTimestampScriptModeFile", "pickToolboxTimestampScript", "toolboxTimestampLanguage", "toolboxTimestampSilenceMs", "toolboxTimestampSilenceDb", "toolboxTimestampAnchorsPath", "pickToolboxTimestampAnchors", "toolboxTimestampAudioTrack", "toolboxTimestampOutputDirectory", "pickToolboxTimestampOutput", "checkScriptAlignment"].forEach((id) => { $(id).disabled = busy; });
-    ["generateWaveform", "runWaveform", "toolboxGenerateSpectral", "runScriptMatch", "runTimestampAlignment", "runOcrDedup", "runLlmPostprocess", "runFixedProcess", "runFfconcatRebuild", "runBurnSubtitle", "runExtractAudio", "runToolboxAlignment", "stopToolboxAlignment", "saveLlmSettings", "testLlmConnection", "getLlmModels", "toolboxInputPath", "pickToolboxInput", "toolboxUtilityMediaPath", "pickToolboxUtilityMedia", "toolboxTimestampModel", "toolboxTimestampMode", "toolboxTimestampMediaPath", "pickToolboxTimestampMedia", "toolboxBurnSubtitlePath", "pickToolboxBurnSubtitle", "toolboxGreenScreen", "toolboxGreenScreenIncludeAudio", "toolboxGreenScreenSize", "toolboxAudioTrack", "toolboxAlignmentProjectPath", "pickToolboxAlignmentProject", "toolboxAlignmentScriptPath", "toolboxAlignmentScriptText", "toolboxAlignmentScriptModeText", "toolboxAlignmentScriptModeFile", "pickToolboxAlignmentScript", "toolboxAlignmentGapMinimum", "toolboxAlignmentGapThreshold", "toolboxAlignmentGapLeadIn", "toolboxAlignmentGapLeadOut", "postprocessProvider", "postprocessCleanupScriptPath", "pickPostprocessCleanupScript", "postprocessResegmentLimitMode", "postprocessResegmentMaxChars", "postprocessGenerateComparison", "postprocessManualReview", "llmProvider", "llmApiKey", "llmBaseUrl", "llmModel", "llmModelChoicesToggle", "llmReasoningMode", "llmCustomDisplayName", "ocrModel", "openOcrSettings", "ocrVideoPath", "pickOcrVideo", "ocrRegionMode", "ocrRegionX1", "ocrRegionY1", "ocrRegionX2", "ocrRegionY2", "ocrThreshold", "ocrThresholdRange", "ocrThresholdReset", "ocrReport", "postprocessConversion"].forEach((id) => {
+    ["toolboxTermsOpen", "generateWaveform", "runWaveform", "toolboxGenerateSpectral", "runScriptMatch", "runTimestampAlignment", "runOcrDedup", "runLlmPostprocess", "runFixedProcess", "runFfconcatRebuild", "runBurnSubtitle", "runExtractAudio", "runToolboxAlignment", "stopToolboxAlignment", "saveLlmSettings", "testLlmConnection", "getLlmModels", "toolboxInputPath", "pickToolboxInput", "toolboxUtilityMediaPath", "pickToolboxUtilityMedia", "toolboxTimestampModel", "toolboxTimestampMode", "toolboxTimestampMediaPath", "pickToolboxTimestampMedia", "toolboxBurnSubtitlePath", "pickToolboxBurnSubtitle", "toolboxGreenScreen", "toolboxGreenScreenIncludeAudio", "toolboxGreenScreenSize", "toolboxAudioTrack", "toolboxAlignmentProjectPath", "pickToolboxAlignmentProject", "toolboxAlignmentScriptPath", "toolboxAlignmentScriptText", "toolboxAlignmentScriptModeText", "toolboxAlignmentScriptModeFile", "pickToolboxAlignmentScript", "toolboxAlignmentGapMinimum", "toolboxAlignmentGapThreshold", "toolboxAlignmentGapLeadIn", "toolboxAlignmentGapLeadOut", "postprocessProvider", "postprocessCleanupScriptPath", "pickPostprocessCleanupScript", "postprocessResegmentLimitMode", "postprocessResegmentMaxChars", "postprocessGenerateComparison", "postprocessManualReview", "llmProvider", "llmApiKey", "llmBaseUrl", "llmModel", "llmModelChoicesToggle", "aiBatchDefault", "aiBatchProvider", "aiBatchReduce", "llmReasoningMode", "llmCustomDisplayName", "ocrModel", "openOcrSettings", "ocrVideoPath", "pickOcrVideo", "ocrRegionMode", "ocrRegionX1", "ocrRegionY1", "ocrRegionX2", "ocrRegionY2", "ocrThreshold", "ocrThresholdRange", "ocrThresholdReset", "ocrReport", "postprocessConversion"].forEach((id) => {
       $(id).disabled = busy;
     });
     syncLlmActionButtons();
@@ -2378,6 +2385,9 @@ export function initLauncherPostprocess(launcherRuntime) {
       for (const field of ["baseUrl", "model", "reasoningMode", "displayName", "label"]) {
         if (typeof next[field] === "string") item[field] = next[field];
       }
+      for (const key of ["defaultParallelism", "providerParallelism", "reduceOnLimit"]) {
+        if (next[key] !== undefined) item[key] = next[key];
+      }
       item.verified = Boolean(next.verified);
       item.hasApiKey = Boolean(next.hasApiKey);
       item.apiKeyRequired = next.apiKeyRequired !== false;
@@ -3056,7 +3066,7 @@ export function initLauncherPostprocess(launcherRuntime) {
     // The saved key may finish loading while a request already using that
     // same key is in flight. User edits leave the loaded state on input.
     const storedKey = $("llmVerification").dataset?.form === "loaded";
-    return JSON.stringify(["llmProvider", "llmApiKey", "llmBaseUrl", "llmModel", "llmReasoningMode", "llmCustomDisplayName"]
+    return JSON.stringify(readBatchSettings()) + JSON.stringify(["llmProvider", "llmApiKey", "llmBaseUrl", "llmModel", "llmReasoningMode", "llmCustomDisplayName"]
       .map((id) => id === "llmApiKey" && storedKey ? null : $(id).value));
   }
 
@@ -3068,6 +3078,14 @@ export function initLauncherPostprocess(launcherRuntime) {
     item.hasBaseUrl = Boolean(item.baseUrl);
     item.hasModel = Boolean(item.model);
     item.reasoningMode = result.reasoningMode || submitted.reasoningMode || "off";
+    if (submitted.defaultParallelism) {
+      for (const entry of launcherRuntime.config.postprocessProviders) {
+        entry.defaultParallelism = submitted.defaultParallelism;
+        entry.reduceOnLimit = submitted.reduceOnLimit;
+      }
+      item.providerParallelism = submitted.providerParallelism;
+      delete $("aiBatchDefault").dataset.edited;
+    }
     item.displayName = isCustomSlot(item) ? submitted.displayName : "";
     item.label = result.label || providerLabel(item);
     item.maskedApiKey = result.maskedApiKey || item.maskedApiKey;
@@ -3119,6 +3137,7 @@ export function initLauncherPostprocess(launcherRuntime) {
       apiKey: $("llmApiKey").value.trim(),
       baseUrl: $("llmBaseUrl").value.trim(),
       model: $("llmModel").value.trim(),
+      ...readBatchSettings(),
       reasoningMode: $("llmReasoningMode").value,
       displayName: isCustomSlot(item) ? $("llmCustomDisplayName").value.trim() : "",
     };
@@ -3164,6 +3183,7 @@ export function initLauncherPostprocess(launcherRuntime) {
         apiKey: $("llmApiKey").value.trim(),
         baseUrl: $("llmBaseUrl").value.trim(),
         model: $("llmModel").value.trim(),
+        ...readBatchSettings(),
         reasoningMode: $("llmReasoningMode").value,
         displayName: isCustomSlot(item) ? $("llmCustomDisplayName").value.trim() : "",
         save: true,
@@ -4055,6 +4075,9 @@ export function initLauncherPostprocess(launcherRuntime) {
   $("llmSettingsSection").addEventListener("input", (event) => {
     if (event.target.id !== "llmProvider") renderLlmVerification("edited");
   });
+  for (const id of ["aiBatchDefault", "aiBatchReduce"]) {
+    $(id).addEventListener("change", () => { $("aiBatchDefault").dataset.edited = "true"; });
+  }
   $("llmReasoningMode").addEventListener("change", () => renderLlmVerification("edited"));
   $("llmCustomDisplayName").addEventListener("input", () => {
     updateCustomDisplayName($("llmCustomDisplayName").value);

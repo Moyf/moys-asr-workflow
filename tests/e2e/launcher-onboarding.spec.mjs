@@ -16,6 +16,10 @@ async function desktop(page, overrides = {}) {
     window.pywebview = { api: new Proxy({}, { get(_, method) {
       if (method === 'then') return;
       if (method === 'check_ffmpeg') return async () => ({ ok: true, found: !window.missingTools });
+      if (method === 'get_hotwords') return async () => ({ok:true, text:'全局常用词', revision:'library'});
+      if (method === 'get_episode_words' || method === 'save_episode_words') {
+        return payload => window.episodeStore?.(method, payload) || {ok:true, text:'', revision:'empty'};
+      }
       if (method === 'save_jev_settings') return async payload => {
         window.lastJev = payload;
         config.jev = payload.provider === 'bailian'
@@ -179,6 +183,57 @@ test('Launcher saves and clears a separate Jev key', async ({ page }, info) => {
   page.once('dialog', d => d.accept());
   await page.locator('#jev-clear').click();
   await expect(page.locator('#jev-empty')).toBeVisible();
+});
+
+test('explicit media opens transcription without changing the preferred start page', async ({ page }, info) => {
+  const startupMedia = 'D:/Videos/测试 [上集] 01.MP4';
+  await desktop(page, { firstLauncherRun: true, startupPage: 'workbench', startupMedia });
+  await expect(page.locator('#pageOnboarding')).toBeHidden();
+  await expect(page.locator('#selectedMediaName')).toBeVisible();
+  await expect(page.locator('#selectedMediaName')).toHaveText('测试 [上集] 01.MP4');
+  await expect(page.locator('#mediaPath')).toHaveValue(startupMedia);
+  await expect(page.locator('#srtPath')).toHaveValue('interview.srt');
+  expect(await page.evaluate(() => window.prefs.some(p => 'startupPage' in p))).toBe(false);
+  await page.locator('#advancedExpand').click();
+  await expect(page.locator('#termsOpen')).toBeEnabled();
+  await page.screenshot({ path: info.outputPath('preloaded.png') });
+});
+
+test('a saved episode is restored on fresh launcher startup, and unlinking clears it', async ({ page }) => {
+  const startupMedia = 'D:/Videos/冷启动.mp4';
+  let saved = { ok:true, text:'', revision:'0' };
+  await page.exposeFunction('episodeStore', (method, payload) => {
+    expect(payload.mediaPath).toBe(startupMedia);
+    if (method === 'save_episode_words') {
+      expect(payload.revision).toBe(saved.revision);
+      saved = { ok:true, text:payload.text, revision:String(Number(saved.revision) + 1) };
+    }
+    return saved;
+  });
+  await desktop(page, { firstLauncherRun:false, startupMedia });
+  const manage = async () => {
+    await page.locator('#advancedExpand').click();
+    await page.locator('#topicWordsOpen').click();
+  };
+  const reopen = async () => {
+    await page.reload();
+    await completeStaticLauncherDiscovery(page);
+    await page.locator('body.launcher-ready').waitFor();
+    await manage();
+  };
+  await manage();
+  await page.locator('.words-local').fill('本期嘉宾');
+  await page.locator('#globalWordsUse').click();
+  await expect(page.locator('#globalWordsDialog')).toBeHidden();
+  await reopen();
+  await expect(page.locator('.words-local')).toHaveValue('本期嘉宾');
+  await expect(page.locator('.words-global')).not.toBeChecked();
+  await expect(page.locator('.words-preview')).toHaveText('本期嘉宾');
+  await page.locator('#topicWordsClear').click();
+  await expect(page.locator('#globalWordsDialog')).toBeHidden();
+  await reopen();
+  await expect(page.locator('.words-local')).toHaveValue('');
+  await expect(page.locator('#topicWordsClear')).toBeHidden();
 });
 
 test('a first-run guide takes precedence and returns to the selected startup page when skipped', async ({ page }) => {

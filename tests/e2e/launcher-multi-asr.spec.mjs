@@ -7,6 +7,7 @@ test('topic links flow into single and batch jobs without copying shared terms',
   await page.goto(launcherFixtureUrl());
   await completeStaticLauncherDiscovery(page);
   await page.waitForFunction(() => window.MAWLauncher?.config?.providers?.length);
+  await page.locator('#advancedExpand').click();
   const open = page.locator('#topicWordsOpen'), dialog = page.locator('#globalWordsDialog');
   await open.click();
   const field = page.locator('#globalWordsText'), example = page.locator('#globalWordsExample');
@@ -65,7 +66,8 @@ test('multi-ASR shows Configure only while enabled and stays out of batch', asyn
   await disableLauncherStartupCard(page);
   await page.goto(new URL('../../web/launcher/index.html', import.meta.url).href);
   await completeStaticLauncherDiscovery(page);
-  const configure = page.getByRole('button', { name: '配置 多 ASR 转写' });
+  await page.locator('#advancedExpand').click();
+  const configure = page.getByRole('button', { name: '配置 多重转写对比' });
   const sheet = page.locator('#multiAsrSheet');
   const toggle = page.locator('#multiAsrEnabled');
   const inside = page.locator('#multiAsrSheetEnabled');
@@ -75,7 +77,7 @@ test('multi-ASR shows Configure only while enabled and stays out of batch', asyn
   await expect(page.locator('#multiAsrConfigure')).toBeHidden();
   await card.screenshot({ path: info.outputPath('multi-asr-off.png') });
   await toggle.check();
-  await expect(sheet).toHaveAccessibleName('多 ASR 转写');
+  await expect(sheet).toHaveAccessibleName('多重转写对比');
   await expect(inside).toBeChecked();
   await expect(page.locator('#multiAsrProvider1')).toBeFocused();
   await page.locator('#multiAsrWords').fill('MAW');
@@ -124,6 +126,7 @@ test('single media can opt into two or more distinct ASR models and preserve cho
   await page.goto(launcherFixtureUrl());
   await completeStaticLauncherDiscovery(page);
   await page.waitForFunction(() => window.MAWLauncher?.config?.providers?.length);
+  await page.locator('#advancedExpand').click();
   const toggle = page.locator('#multiAsrEnabled');
   await expect(toggle).not.toBeChecked();
   await toggle.check();
@@ -199,6 +202,7 @@ test('all six lanes stay distinct when changing the base model', async ({ page }
   await disableLauncherStartupCard(page);
   await page.goto(launcherFixtureUrl());
   await completeStaticLauncherDiscovery(page);
+  await page.locator('#advancedExpand').click();
   await page.locator('#multiAsrEnabled').check();
   const add = page.locator('#multiAsrAdd');
   for (let i = 2; i < 6; i++) await add.click();
@@ -249,6 +253,7 @@ test('declining does not upload, accepting submits only selected model IDs, shar
   await page.locator('#asrConfigure').click();
   await page.locator('#apiKey').fill('fixture');
   await page.locator('#asrModelDone').click();
+  await page.locator('#advancedExpand').click();
   await page.locator('#multiAsrEnabled').check();
   await page.locator('#multiAsrAdd').click();
   await page.locator('#multiAsrWords').fill('Moy, MAW');

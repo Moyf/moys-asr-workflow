@@ -1585,3 +1585,47 @@ test('波形核验将口播和标记分开筛选，选用后一起撤销', async
   expect(await first()).toBe('我们我们开始吧');
   expect(await page.evaluate(() => MaweBoot.DATA.markers?.length || 0)).toBe(0);
 });
+
+
+test('shared batch settings persist in the editor and full check groups independent requests', async ({page}, info) => {
+  await disableOnboarding(page);
+  await page.goto(server.url);
+  await page.waitForFunction(() => Boolean(window.MaweCoreState?.waveformEditor));
+  await page.locator('#editor-settings-toggle').click();
+  await page.locator('#editor-settings-tab-ai').click();
+  await page.locator('#ai-feature-toggle').check();
+  await expect(page.locator('#aiBatchDefault option')).toHaveCount(10);
+  await page.locator('#aiBatchDefault').selectOption('3');
+  await page.locator('#aiBatchProvider').selectOption('2');
+  await page.locator('#aiBatchReduce').uncheck();
+  const saved = page.waitForResponse(r => r.url().endsWith('/api/ai/settings') && r.request().method() === 'POST');
+  await page.locator('#ai-settings-save').click();
+  const response = await (await saved).json();
+  expect(response.providers.find(p => p.id === response.providerId)).toMatchObject({
+    defaultParallelism:3, providerParallelism:2, reduceOnLimit:false,
+  });
+  await page.locator('#aiBatchReduce').scrollIntoViewIfNeeded();
+  await page.locator('#editor-settings-panel').screenshot({path:info.outputPath('editor-batches.png')});
+  const gap = await page.evaluate(() => document.querySelector('#aiBatchReduce').getBoundingClientRect().top
+    - document.querySelector('#aiBatchProvider').getBoundingClientRect().bottom);
+  expect(gap).toBeGreaterThanOrEqual(8);
+  const { calls } = await start(page);
+  await page.route('**/api/ai/settings',route => route.fulfill({json:{ok:true,providerId:'custom',providers:[
+    {id:'custom',label:'Test',model:'本机示例模型',baseUrl:'http://127.0.0.1:1234/v1',reasoningMode:'auto',
+      defaultParallelism:5,providerParallelism:2} ]}}));
+  await page.evaluate(async () => {
+    await MaweAiSettings.fetchSettings({force:true});
+    const segments = Array.from({length:160},(_,i) => ({id:'private-'+i,start:i*2000,end:i*2000+1500,text:'示例 '+i}));
+    MaweProjectLoad.applyCanonicalProject({schema:'moy.asr.project.v1',media:'',segments},'测试.mosp');
+  });
+  await page.route('**/api/ai/tasks', route => route.fulfill({json:{ok:true,tasks:calls.map(({payload},i) => ({
+    id:String(i+1),status:'done',result:{parts:Object.fromEntries((payload.cueBatches || [payload]).map(({cues},j) =>
+      [j,{texts:Object.fromEntries(cues.map(c=>[c.id,c.text]))}]).reverse())},
+  }))}}));
+  await page.locator('#moy-assistant').click();
+  await page.locator('[data-moy-mode="check"]').click();
+  await page.locator('#mc-run').click();
+  await expect(page.locator('#mc-progress')).toContainText('160 / 160');
+  expect(calls.map(c=>c.payload.cueBatches.map(b=>b.cues.length))).toEqual([[80,80]]);
+  expect(JSON.stringify(calls)).not.toMatch(/private-|projectContext/);
+});

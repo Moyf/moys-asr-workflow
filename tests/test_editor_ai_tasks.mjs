@@ -17,6 +17,8 @@ const aiTasksSource = invokedInitModuleSource('editor/ai/editor-ai-tasks.js', 'i
 const aiTextTasksSource = invokedInitModuleSource('editor/ai/editor-ai-text-tasks.js', 'initMaweAiTextTasks');
 const aiStructureTasksSource = invokedInitModuleSource('editor/ai/editor-ai-structure-tasks.js', 'initMaweAiStructureTasks');
 const aiSettingsSource = invokedInitModuleSource('editor/ai/editor-ai-settings.js', 'initMaweAiSettings');
+const batchSettingsSource = readFileSync(new URL('../web/shared/llm-batches.js', import.meta.url), 'utf8')
+  .replace(/^export /gm, '');
 const factorySource = (file, tail) => readFileSync(new URL(`../web/editor/ai/${file}`, import.meta.url), 'utf8')
   .replace(/^import .*$/gm, '').replace(/^export (?=(?:function|const|let)\b)/gm, '').split(tail)[0];
 const operationsSource = factorySource('editor-ai-operations.js', 'const operations = createEditorAiOperations');
@@ -83,6 +85,7 @@ function createCoreAdapters(win) {
 function createContext({ elements = {}, storedPrompts = null } = {}) {
   const context = {
     performance,
+    HTMLSelectElement: class {}, HTMLInputElement: class {},
     TextDecoder, TextEncoder, Uint8Array, AbortController, crypto: webcrypto,
     MAWE_I18N: undefined, MaweProjectMediaInputs: undefined, MaweProjectLoad: undefined,
     MaweDom: undefined, MaweInlineEdit: undefined, MaweCuePanelState: undefined,
@@ -154,6 +157,7 @@ function createContext({ elements = {}, storedPrompts = null } = {}) {
   vm.runInNewContext(aiTasksSource, context, { filename: 'editor-ai-tasks.js' });
   vm.runInNewContext(aiTextTasksSource, context, { filename: 'editor-ai-text-tasks.js' });
   vm.runInNewContext(aiStructureTasksSource, context, { filename: 'editor-ai-structure-tasks.js' });
+  vm.runInNewContext(batchSettingsSource, context, { filename: 'llm-batches.js' });
   vm.runInNewContext(aiSettingsSource, context, { filename: 'editor-ai-settings.js' });
   return { win, state };
 }

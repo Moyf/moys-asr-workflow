@@ -17,6 +17,7 @@ test("a resegmentation retry remains in its logical batch and later batches clea
   const context = vm.createContext({
     $: element,
     displayedPostprocessOperationId: "current",
+    streamBatch: 0,
     t: (key) => ({ toolbox_stream_batch: "第 {batch} 批", toolbox_stream_retry: " · 重试 {retry}", toolbox_stream_chars: "{count} 个字符" })[key],
     beginStreamOutput: () => { element("toolboxModelOutput").textContent = ""; },
     appendStreamText: (node, text) => { node.textContent += text; },
@@ -32,4 +33,6 @@ test("a resegmentation retry remains in its logical batch and later batches clea
   assert.equal(element("toolboxStreamMeta").textContent, "第 1 批 · 重试 1");
   context.renderPostprocessStream({ operationId: "current", kind: "content", batch: 2, attempt: 1, text: "[c0003]" });
   assert.equal(element("toolboxStreamMeta").textContent, "第 2 批");
+  context.renderPostprocessStream({ operationId: "current", kind: "content", batch: 1, text: "late" });
+  assert.equal(element("toolboxModelOutput").textContent, "[c0003]");
 });

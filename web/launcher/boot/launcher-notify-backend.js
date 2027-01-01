@@ -130,6 +130,10 @@ function handleBackendEvent(event) {
     "alignmentPrepareCancelled", "localRuntimeReady", "localRuntimeCancelled", "ocrRuntimeReady", "ocrRuntimeCancelled"].includes(event.type)) {
     void refreshLauncherTasks();
   }
+  if (event.type === "seriesShutdownPending") {
+    setStatus(t("series_close"));
+    return;
+  }
   if (event.type === "editorShutdownPending") {
     setStatus(errText(event.windowOpen ? "webview_editor_already_open" : "server_stop_pending"));
     return;
@@ -160,6 +164,7 @@ function handleBackendEvent(event) {
     const step = recoveryStepLabel(event.step);
     if (state.running && event.stage === "step_start" && step) setStatus(t("recovery_running_step").replace("{step}", step));
   }
+  if (event.type === "ocr_terms_status") return ocrTerms.progress(event);
   if (event.type === "media_tool_log") launcherRuntime?.onMediaToolLog?.(event);
   if (event.type === "modelProgress") {
     if (!state.localPreparing) return;

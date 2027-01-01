@@ -112,7 +112,7 @@ function getDefaultAudioTrackForMedia(path) {
   const defaultTrack = state.audioTracks.find(audioTrackIsDefault) || state.audioTracks[0];
   return audioTrackIndex(defaultTrack) ?? 0;
 }
-function setMedia(path, { refreshOcrVideo = false } = {}) { clearTimeout(state.audioTrackProbeTimer); $("mediaPath").value = path; setError("mediaPath", ""); setOutputNotice(""); syncFlvHints(); syncDefaultOutput(); syncThumbnailFields(); void refreshAudioTracks(path); launcherRuntime?.onMediaPathChanged?.({ refreshOcrVideo }); launcherWorkflow?.refresh(); }
+function setMedia(path, { refreshOcrVideo = false } = {}) { clearTimeout(state.audioTrackProbeTimer); $("mediaPath").value = path; void linkedHotwords.mediaChanged(); setError("mediaPath", ""); setOutputNotice(""); syncFlvHints(); syncDefaultOutput(); syncThumbnailFields(); void refreshAudioTracks(path); launcherRuntime?.onMediaPathChanged?.({ refreshOcrVideo }); launcherWorkflow?.refresh(); }
 function setDroppedPath(field, path, eventType = "input") {
   const value = String(path || "").trim();
   const input = $(field);
@@ -150,6 +150,7 @@ function applyErrorResult(result, logDetail = true, noticeOptions) {
   const message = errText(result.code, detail, result);
   const fieldMessage = result.code === "server_start_failed" ? t("server_start_failed_hint") : (result.code === "server_no_response" ? t("server_no_response_hint") : message);
   if (result.field) {
+    if ($(result.field)?.closest("#advancedBody.hidden")) $("advancedExpand").click();
     if ($(result.field)?.closest("#singleMediaFields")) launcherWorkflow?.revealMediaFields();
     setError(result.field, fieldMessage);
   }

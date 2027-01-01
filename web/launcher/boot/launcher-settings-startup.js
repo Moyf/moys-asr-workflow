@@ -332,7 +332,18 @@ async function init() {
   applyTheme();
   state.config.zoomPercent = applyZoomPercent(state.config.zoomPercent);
   if (realApi && typeof realApi.window_frame === "function" && ["win32", "darwin"].includes(state.config.platform)) {
-    if (state.config.platform === "win32") mountWindowFrame(document.querySelector(".topbar"), realApi);
+    if (state.config.platform === "win32") {
+      const header = document.querySelector(".topbar");
+      const edge = document.createElement("span");
+      edge.className = "launcher-resize-top";
+      edge.onpointerdown = event => {
+        if (event.button !== 0) return;
+        event.preventDefault();
+        void realApi.window_frame("resize-top");
+      };
+      header.append(edge);
+      mountWindowFrame(header, realApi);
+    }
     const style = $("windowStyle");
     style.value = state.config.windowStyle || "integrated";
     $("windowStyleField").hidden = false;
@@ -368,7 +379,8 @@ async function init() {
   appendLog(launcherRuntime.backend === "real" ? "MAW launcher ready." : "[mock] Static browser demo mode enabled.");
   setStatus(t("ready"));
   // 在首帧可见前应用普通启动偏好。首次引导和显式的文件打开仍可接管导航。
-  if (state.config.startupPage === "workbench" && activePage === "transcribe") showPage("workbench");
+  if (state.config.startupMedia) setMedia(state.config.startupMedia, { refreshOcrVideo: true });
+  else if (state.config.startupPage === "workbench" && activePage === "transcribe") showPage("workbench");
   revealLauncher();
   initializeLauncherOnboarding();
   window.dispatchEvent(new CustomEvent("mawlauncherready"));

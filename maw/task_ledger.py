@@ -28,7 +28,7 @@ ID = re.compile(r"[0-9a-f]{32}")
 ACTIVE = ("queued", "running", "cancelling", "committing")
 TERMINAL = ("succeeded", "partial", "failed", "cancelled", "interrupted", "needs_attention")
 TASK: ContextVar[TaskRun | None] = ContextVar("maw_launcher_task", default=None)
-_KINDS = {"transcription", "batch", "batch-item", "recording", "runtime", "ocr-runtime", "model", "alignment-model"}
+_KINDS = {"transcription", "batch", "batch-item", "recording", "runtime", "ocr-runtime", "ocr-terms", "model", "alignment-model"}
 _STAGES = {"admitted", "transcribe", "recognition-saved", "align", "postprocess", "publish", "install", "prepare",
            "items", "batch-publish", "complete"}
 # Keep the durable schema and public metadata intentionally narrow. Local paths

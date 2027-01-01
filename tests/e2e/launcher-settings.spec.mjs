@@ -286,7 +286,8 @@ test('reset saves all five default segmentation values while preserving custom p
 test('settings keep model controls, split rules and runtime actions separated across widths', async ({ page }, info) => {
   await general(page);
   const panels = {
-    Llm: [['llmModel', 'getLlmModels'], ['llmApiKey', 'saveLlmSettings'], ['saveLlmSettings', 'testLlmConnection']],
+    Llm: [['llmModel', 'getLlmModels'], ['llmApiKey', 'saveLlmSettings'], ['saveLlmSettings', 'testLlmConnection'],
+      ['aiBatchDefault', 'aiBatchProvider'], ['aiBatchProvider', 'aiBatchReduce']],
     Processing: [['resetSegmentation', 'segmentationSummary'], ['segmentationSummary', 'gapSplit'], ['gapSplit', 'minLen']],
     Runtime: [['toggleLocalRuntimeInventory', 'refreshLocalRuntime'], ['refreshOcrRuntime', 'ocrRuntimePath']],
   };
@@ -326,6 +327,7 @@ test('settings keep model controls, split rules and runtime actions separated ac
       expect.soft(metrics.inner, tab + ' ' + width).toEqual([]);
       expect.soft(Math.min(...metrics.gaps), tab + ' ' + width).toBeGreaterThanOrEqual(8);
       if (tab === 'Llm') {
+        await page.locator('#aiBatchSettings').screenshot({ path: info.outputPath('batches-' + width + '.png') });
         await page.locator('#getLlmModels').click();
         await page.locator('#llmModelChoicesToggle').click();
         const options = page.locator('#llmModelOptions');

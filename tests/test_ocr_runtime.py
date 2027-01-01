@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import json
 import argparse
 import os
@@ -18,6 +19,7 @@ from maw.ocr_runtime import (
     _runtime_env,
     install_ocr_runtime,
     managed_ocr_runtime_status,
+    offline_ocr_models,
     recover_ocr_runtime_install,
     run_ocr_in_runtime,
     run_ocr_scan_in_runtime,
@@ -35,6 +37,23 @@ class OcrRuntimeTests(unittest.TestCase):
 
     def tearDown(self) -> None:
         self.temp_dir.cleanup()
+
+    def test_offline_models_validate_actual_active_weights_individually(self):
+        self._make_ready_runtime()
+        status = managed_ocr_runtime_status(self.root)
+        package = OCR.site_packages(self.root) / "rapidocr"
+        weights = package / "models"
+        weights.mkdir()
+        manifest = ""
+        for name in ("ch_ppocr_mobile_v2.0_cls_mobile.onnx", "PP-OCRv6_det_small.onnx", "PP-OCRv6_rec_small.onnx",
+                     "PP-OCRv6_det_tiny.onnx", "PP-OCRv6_rec_tiny.onnx"):
+            manifest += f"model_dir: https://example.invalid/{name}\n  SHA256: {hashlib.sha256(name.encode()).hexdigest()}\n"
+            if "tiny" not in name:
+                (weights / name).write_bytes(name.encode())
+        (package / "default_models.yaml").write_text(manifest, encoding="utf-8")
+        self.assertEqual(offline_ocr_models(status), {OCR_SMALL_MODEL_ID})
+        (weights / "PP-OCRv6_rec_small.onnx").write_bytes(b"broken")
+        self.assertEqual(offline_ocr_models(status), set())
 
     def test_status_reports_missing_runtime_without_importing_ocr_packages(self) -> None:
         status = managed_ocr_runtime_status(self.root)
@@ -218,11 +237,13 @@ class OcrRuntimeTests(unittest.TestCase):
                 model_id=OCR_SMALL_MODEL_ID,
                 runtime_root=self.root,
                 max_frames=7,
+                offline_only=True,
                 cancel_event=cancel,
             )
 
         command = command_lines[0]
         self.assertIn("scan", command)
+        self.assertIn("--offline-only", command)
         self.assertIn(OCR_SMALL_MODEL_ID, command)
         self.assertIn("--duration-ms", command)
         self.assertIn("620000", command)

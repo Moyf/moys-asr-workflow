@@ -70,7 +70,8 @@ class TranslationTracksTests(CompactContainerAssertions, unittest.TestCase):
                         "id": "translate", "enabled": True, "target": target, "mergeBilingual": merge,
                         "bilingualLineOrder": order, "providerId": "deepseek", "generateComparison": True,
                     }])
-                    def complete(_settings, _prompt, cues):
+                    def complete(_settings, _prompt, cues, *, is_cancelled):
+                        self.assertFalse(is_cancelled())
                         return {"groups": [{"id": cue["id"], "text": translation} for cue in cues]}
                     with patch("maw.output_naming.subfolder_prefs", return_value=(False, False)), patch(
                         "maw.postprocess_pipeline.complete_subtitle_groups", side_effect=complete
@@ -213,9 +214,11 @@ class TranslationTracksTests(CompactContainerAssertions, unittest.TestCase):
                 event = Event()
                 plan = default_postprocess_plan()
                 plan.update(enabled=True, retainIntermediate=True, steps=[{"id": "translate", "enabled": True, "target": "zh", "providerId": "deepseek"}])
-                def complete(*_args):
+                def complete(*_args, is_cancelled):
+                    self.assertFalse(is_cancelled())
                     if cancelled:
                         event.set()
+                        self.assertTrue(is_cancelled())
                     raise LlmClientError("fixture", category="network")
                 with patch("maw.output_naming.subfolder_prefs", return_value=(False, False)), patch("maw.postprocess_pipeline.complete_subtitle_groups", side_effect=complete):
                     def run():

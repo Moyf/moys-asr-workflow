@@ -20,10 +20,11 @@ def editor_frame(window):
 
 
 class WindowFrame:
-    def __init__(self, window, style: str, theme: str | None = None):
+    def __init__(self, window, style: str, theme: str | None = None, *, flush_top: bool = False):
         self.window = window
         self.style = style
         self._initial_theme = theme
+        self._flush_top = flush_top
         self._restore = None
         self._drag_ready = False
         self._close_timer = None
@@ -127,9 +128,14 @@ class WindowFrame:
             if self._restore is None and self._drag_ready:
                 from System.Windows.Forms import SystemInformation
                 if not SystemInformation.HighContrast:
-                    self._restore = _extend_client(hwnd)
+                    self._restore = _extend_client(hwnd, flush_top=self._flush_top)
         elif self._restore is None:
             return None
+        elif action == "resize-top" and self._flush_top:
+            # The WebView child may receive the initial press before WM_NCHITTEST.
+            if not user.IsZoomed(hwnd) and user.GetAsyncKeyState(1) & 0x8000:
+                user.ReleaseCapture()
+                user.PostMessageW(hwnd, 0x0112, 0xF003, 0)  # SC_SIZE | WMSZ_TOP
         elif action == "close":
             self._close(form)
         elif action in ("minimize", "toggle"):
@@ -177,7 +183,7 @@ class WindowFrame:
 _callbacks = {}
 
 
-def _extend_client(hwnd):
+def _extend_client(hwnd, *, flush_top=False):
     """Keep WS_THICKFRAME and normal system commands. Only reclaim the caption height."""
     user = ctypes.windll.user32
     com = ctypes.WinDLL("comctl32")
@@ -200,7 +206,7 @@ def _extend_client(hwnd):
             # WebView. Keep the full invisible frame outside the maximized work area.
             border = rect.left - left
             maximized = user.IsZoomed(handle)
-            rect.top = top + (border if maximized else 1)
+            rect.top = top + (border if maximized else (0 if flush_top else 1))
             resize_height = 0 if maximized else max(1, border // 2)
             return 0
         if msg == 0x0084 and resize_height:  # WM_NCHITTEST

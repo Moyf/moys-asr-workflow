@@ -619,6 +619,15 @@ class GuiWebBridgeTests(CompactContainerAssertions, unittest.TestCase):
                     self.env_path.write_text(setting + "\n", encoding="utf-8")
                     self.assertFalse(self.api.get_config()["firstLauncherRun"])
 
+    def test_startup_media_only_reaches_the_trusted_launcher(self) -> None:
+        video = self.root / "clip.mp4"
+        api = LauncherApi(paths=self.paths, startup_media=video)
+        self.assertEqual(api.get_config()["startupMedia"], "")
+        api._trusted_launcher_source = lambda: True
+        self.assertEqual(api.get_config()["startupMedia"], str(video))
+        self.assertNotIn("startupMedia", api.get_config({"postprocessOnly": True}))
+        self.assertEqual(self.api.get_config()["startupMedia"], "")
+
     def test_get_config_returns_registry_and_masked_key_when_env_exists(self) -> None:
         """Given local config, When JS asks for config, Then secrets are masked and registries return."""
         _ = self.env_path.write_text("DASHSCOPE_API_KEY=sk-secret-abcd\nDASHSCOPE_REGION=singapore\nMAW_GUI_LANG=en\n", encoding="utf-8")
@@ -1666,6 +1675,27 @@ class GuiWebBridgeTests(CompactContainerAssertions, unittest.TestCase):
         self.assertIn("MAW_POSTPROCESS_DEEPSEEK_MODEL=deepseek-reasoner", saved)
         self.assertEqual(result["maskedApiKey"], "sk-…-key")
 
+    def test_ai_batch_settings_round_trip_between_launcher_and_editor(self) -> None:
+        from maw import ai_batches, editor_ai
+
+        self.assertTrue(self.api.save_postprocess_settings({
+            "providerId": "deepseek", "model": "deepseek-chat", "baseUrl": "https://example.test",
+            "defaultParallelism": 8, "providerParallelism": 2, "reduceOnLimit": False,
+        })["ok"])
+        provider = next(p for p in editor_ai.provider_payloads(self.env_path) if p["id"] == "deepseek")
+        self.assertEqual(provider["providerParallelism"], 2)
+        self.assertEqual(ai_batches.policy(self.env_path, "deepseek").limit, 2)
+        self.assertEqual(ai_batches.policy(self.env_path, "zhipu").limit, 8)
+        self.assertFalse(ai_batches.policy(self.env_path, "zhipu").reduce)
+        editor_ai.write_settings(self.env_path, {
+            "providerId": "deepseek", "defaultParallelism": 1, "providerParallelism": 0, "reduceOnLimit": True,
+        })
+        result = self.api.get_postprocess_settings({"providerId": "deepseek"})
+        self.assertTrue(result["reduceOnLimit"])
+        self.assertEqual(result["defaultParallelism"], 1)
+        self.assertEqual(result["providerParallelism"], 0)
+        self.assertEqual(ai_batches.policy(self.env_path, "deepseek").limit, 1)
+
     def test_get_postprocess_settings_returns_raw_key_for_explicit_provider_read(self) -> None:
         self.env_path.write_text(
             "MAW_POSTPROCESS_DEEPSEEK_API_KEY=sk-read-this-key\n",
@@ -2393,7 +2423,7 @@ class GuiWebBridgeTests(CompactContainerAssertions, unittest.TestCase):
         self.assertIn('target === "toolboxAlignmentProject"', launcher_script)
         self.assertIn('target === "toolboxAlignmentScript"', launcher_script)
         self.assertNotIn('target === "toolboxAlignmentMedia"', launcher_script)
-        self.assertIn('return ["scriptAlignment", "alignment", "waveform", "ffconcat", "burnSubtitle", "extractAudio"].includes(tool)', postprocess_script)
+        self.assertIn('return ["ocrTerms", "scriptAlignment", "alignment", "waveform", "ffconcat", "burnSubtitle", "extractAudio"].includes(tool)', postprocess_script)
         self.assertIn('"scriptAlignment", "alignment", "burnSubtitle", "extractAudio", "waveform"', postprocess_script)
         self.assertIn('function syncUtilityMediaFieldState()', postprocess_script)
         self.assertIn('$("toolboxUtilityMediaPath").disabled = disabled', postprocess_script)

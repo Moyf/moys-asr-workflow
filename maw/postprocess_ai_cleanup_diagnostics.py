@@ -9,6 +9,7 @@ from collections.abc import Callable, Mapping
 from contextvars import ContextVar
 from dataclasses import replace
 from pathlib import Path
+from threading import local
 
 from maw.diagnostics import error_context
 from maw.local_log import redact_sensitive_text
@@ -23,13 +24,14 @@ def record_raw_response(prompt: str, content: str) -> None:
     """Keep syntax-invalid audit replies too, before transport-level retries."""
     trace = _active_trace.get()
     if trace is not None and trace.calls:
-        trace.calls[-1].setdefault("rawResponses", []).append({"prompt": prompt, "content": content})
+        trace._local.call.setdefault("rawResponses", []).append({"prompt": prompt, "content": content})
         trace.save()
 
 
 class CleanupTrace:
     def __init__(self, complete: Callable[[str, list[dict[str, str]]], Mapping[str, object]], *, base: Path, directory: Path | None) -> None:
         self.complete = complete
+        self._local = local()
         self.calls: list[dict[str, object]] = []
         self.context = error_context()
         self.path = _available_output(base, "ai-cleanup-record", ".md", output_directory=directory)
@@ -45,6 +47,7 @@ class CleanupTrace:
             "prompt": prompt,
             "input": copy.deepcopy(rows),
         }
+        self._local.call = call
         self.calls.append(call)
         self.save()
         token = _active_trace.set(self)
@@ -62,7 +65,7 @@ class CleanupTrace:
 
     def reject(self, reason: str) -> None:
         if self.calls:
-            self.calls[-1]["validationError"] = reason
+            self._local.call["validationError"] = reason
             self.save()
 
     def checkpoint(self, stage: str, **result: object) -> None:

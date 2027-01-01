@@ -163,7 +163,7 @@ async function pair(page, permissions = [], { scope = 'tracks', secondary = fals
     expect(response.statusCode, command).toBe(status);
     const reply = JSON.parse(Buffer.concat(chunks).toString('utf8'));
     if (status !== 200) {
-      expect(reply).toEqual({ ok: false, error: status === 403 ? 'forbidden' : 'invalid_request' });
+      expect(reply).toEqual({ ok: false, code: `http_${status}`, error: status === 403 ? 'forbidden' : 'invalid_request' });
       return;
     }
     if (readDenied) {

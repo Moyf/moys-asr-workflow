@@ -59,9 +59,12 @@ test('desktop title bar stays out of the browser and follows window and theme ch
     expect(title.x - (mark.x + mark.width)).toBeGreaterThanOrEqual(8);
   };
   await checkFrame();
+  await page.locator('.launcher-resize-top').click();
+  await expect.poll(() => page.evaluate(() => window.frameProbe.actions)).toContain('resize-top');
   await page.locator('.topbar.maw-frame').screenshot({ path: testInfo.outputPath('dark-titlebar.png') });
   await buttons.nth(1).click();
   await expect(page.locator('.maw-caption')).toHaveClass(/is-maximized/);
+  await expect(page.locator('.launcher-resize-top')).toBeHidden();
   await page.locator('#settingsButton').click();
   await page.locator('#themeLight').click();
   await expect.poll(() => page.evaluate(() => window.frameProbe.actions)).toContain('light');
@@ -2089,9 +2092,13 @@ test('Utilities use the vertical grouped tool navigation with arrow-key navigati
   await openLauncher(page);
   await page.locator('#toolboxAlignmentTab').click();
   await expect(page.locator('#toolboxToolNav')).toHaveAttribute('aria-orientation', 'vertical');
-  await expect(page.locator('#toolboxToolNav .toolbox-tab:visible')).toHaveCount(9);
+  await expect(page.locator('#toolboxToolNav .toolbox-tab:visible')).toHaveCount(10);
 
-  // 媒体工具依次为文稿匹配、烧录、口播对齐、提取音频、生成波形；隐藏的媒体重组不参与键盘导航。
+  // 媒体工具依次为文稿匹配、烧录、口播对齐、提取音频、生成波形、画面热词提取；隐藏的媒体重组不参与键盘导航。
+  await page.locator('#toolboxWaveformTab').press('ArrowDown');
+  await expect(page.locator('#toolboxOcrTermsTab')).toBeFocused();
+  await expect(page.locator('#toolboxOcrTermsPanel')).toBeVisible();
+  await page.locator('#toolboxAlignmentTab').click();
   await page.locator('#toolboxAlignmentTab').focus();
   await page.keyboard.press('ArrowDown');
   await expect(page.locator('#toolboxExtractAudioTab')).toBeFocused();
@@ -4101,6 +4108,19 @@ for (const entry of ['cleanup', 'llm']) {
       { type: 'postprocess_stream', operationId: 'unrelated-operation', kind: 'content', text: 'wrong result' },
     ]);
     await expect(page.locator('#toolboxModelOutput')).toHaveText('queued result');
+    await sendAiLifecycleEvents(page, 0, [
+      { type: 'postprocess_stream', kind: 'content', text: 'newer', batch: 2 },
+      { type: 'postprocess_stream', kind: 'reset', batch: 1 },
+      { type: 'postprocess_stream', kind: 'content', text: 'late', batch: 1 },
+      { type: 'postprocess_stream', kind: 'content', text: ' batch', batch: 2 },
+    ]);
+    await expect(page.locator('#toolboxModelOutput')).toHaveText('newer batch');
+    await sendAiLifecycleEvents(page, 0, [
+      { type: 'postprocess_stream', kind: 'reset', batch: 2, attempt: 2 },
+      { type: 'postprocess_stream', kind: 'content', text: 'retry', batch: 2, attempt: 2 },
+    ]);
+    await expect(page.locator('#toolboxModelOutput')).toHaveText('retry');
+    await expect(page.locator('#toolboxThinkingOutput')).toBeEmpty();
 
     await run.click();
     await expect.poll(() => page.evaluate(() => window.__aiLifecycleRuns.length)).toBe(2);
@@ -4310,4 +4330,28 @@ test('alignment cache keeps installed models and downloads only verified missing
     await expect(button).toBeHidden();
     expect(await page.evaluate(() => window.MAWLauncher.config.modelCacheRoot)).toBe('D:/Demo/' + name);
   }
+});
+
+test('shared batch settings follow provider selection without changing connection verification', async ({page}, info) => {
+  await gotoLauncher(page);
+  await page.locator('#settingsButton').click();
+  await page.locator('#settingsLlmTab').click();
+  await expect(page.locator('#aiBatchDefault')).toHaveValue('5');
+  await expect(page.locator('#aiBatchProvider')).toHaveValue('0');
+  await expect(page.locator('#aiBatchReduce')).toBeChecked();
+  await page.locator('#aiBatchDefault').selectOption('4');
+  await page.locator('#aiBatchProvider').selectOption('2');
+  await page.locator('#aiBatchReduce').uncheck();
+  await page.locator('#saveLlmSettings').click();
+  await expect(page.locator('#llmSettingsSaveStatus')).not.toBeEmpty();
+  await page.locator('#llmProvider').selectOption('zhipu');
+  await expect(page.locator('#aiBatchDefault')).toHaveValue('4');
+  await expect(page.locator('#aiBatchProvider')).toHaveValue('0');
+  await page.locator('#llmProvider').selectOption('deepseek');
+  await expect(page.locator('#aiBatchProvider')).toHaveValue('2');
+  await page.locator('#aiBatchSettings').scrollIntoViewIfNeeded();
+  await page.locator('#llmSettingsSection').screenshot({path:info.outputPath('launcher-batches.png')});
+  const gap = await page.evaluate(() => document.querySelector('#aiBatchReduce').getBoundingClientRect().top
+      - document.querySelector('#aiBatchProvider').getBoundingClientRect().bottom);
+  expect(gap).toBeGreaterThanOrEqual(8);
 });

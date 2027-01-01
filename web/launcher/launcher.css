@@ -421,8 +421,12 @@ svg.i {
   .app-nav .help-menu { position: fixed; inset: auto auto 8px 72px; max-height: calc(100dvh - 16px); overflow-y: auto; }
 }
 
-/* In integrated windows the title bar spans both columns. Its background
-   continues the native resize strip. Leave the browser's two-column layout alone. */
+/* Cover the native resize band without leaving an unpainted strip above dialogs. */
+.launcher-resize-top { display: none; }
+.topbar.maw-frame:not(:has(.is-maximized)) .launcher-resize-top {
+  display: block; position: absolute; inset: 0 0 auto; height: 4px; z-index: 1;
+  cursor: ns-resize; -webkit-app-region: no-drag; app-region: no-drag;
+}
 :is([data-mac-titlebar] .shell, .shell:has(.topbar.maw-frame)) {
   --titlebar-height: 44px;
   container: launcher-frame / size;
@@ -4069,7 +4073,16 @@ select[multiple] option {
 #llmSettingsSection .llm-credentials,
 #llmSettingsSection .settings-grid { grid-template-columns: minmax(0, 1.65fr) minmax(0, 1fr); }
 .llm-credentials:has(> #llmCustomDisplayNameField.hidden) > :first-child,
-#llmEndpointHint, #llmReasoningHint { grid-column: 1 / -1; }
+#llmEndpointHint, #llmReasoningHint, #aiBatchSettings :is(.check-field,.hint) { grid-column: 1 / -1; }
+#llmSettingsSection #aiBatchSettings {gap:10px 16px;margin-block:12px}
+#aiBatchSettings .check-field {
+  min-height: 34px;
+  height: auto;
+  gap: 8px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+#aiBatchSettings .check-field input { flex: none; }
 #llmSettingsSection .field {
   min-width: 0;
   grid-template-columns: minmax(0, 1fr);

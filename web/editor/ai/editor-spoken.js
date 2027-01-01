@@ -243,37 +243,40 @@ export function wireSpoken(close, modelKey, busy) {
     progress(job);
     try {
       while (job.remaining.length) {
-        const targets = job.remaining[0];
-        const end = job.offset + targets.length;
-        const from = Math.max(0, job.offset - 3);
-        const rows = job.rows.slice(from, end + 3);
-        const unchanged = () => available(job) && rows.every(matches);
-        if (!unchanged()) throw new Error(MAWE_I18N.t('ui.ai.spoken.stale'));
-        const cues = rows.map((row, i) => ({ id: 'q' + i, text: row.text,
-          contextOnly: from + i < job.offset || from + i >= end,
-          breakBefore: i > 0 && row.index !== rows[i - 1].index + 1 }));
-        const promise = MaweAiTasks.begin('ai-spoken', { modes: job.modes, cues }, title(), {
-          includeContext: false,
-          batchProgress: targets.length < job.rows.length ? { completed: job.offset, total: job.rows.length } : null,
+        const targets = job.remaining.slice(0, MaweAiTasks.batchLimit());
+        const windows = targets.map(group => {
+          const start = job.rows.indexOf(group[0]), end = start + group.length;
+          const from = Math.max(0, start - 3);
+          const rows = job.rows.slice(from, end + 3);
+          if (!available(job) || !rows.every(matches)) throw new Error(MAWE_I18N.t('ui.ai.spoken.stale'));
+          const cues = rows.map((row, i) => ({ id: 'q' + i, text: row.text,
+            contextOnly: from + i < start || from + i >= end,
+            breakBefore: i > 0 && row.index !== rows[i - 1].index + 1 }));
+          return { rows, cues };
         });
+        const promise = MaweAiTasks.runWindow('ai-spoken', { modes: job.modes },
+          windows.map(({ cues }) => ({ cues })), title(), job.offset, job.rows.length, (n, result) => {
+            if (batch !== job || !job.running) return;
+            const { rows, cues } = windows[n];
+            if (!available(job) || !rows.every(matches)) throw new Error(MAWE_I18N.t('ui.ai.spoken.stale'));
+            if (!Array.isArray(result.suggestions)) throw new Error(MAWE_I18N.t('ui.ai.spoken.invalid'));
+            for (const suggestion of result.suggestions) {
+              const i = cues.findIndex(c => c.id === suggestion.id && !c.contextOnly);
+              if (i < 0 || !Object.hasOwn(names, suggestion.kind)) continue;
+              const row = rows[i];
+              const ref = { track_id: main().id, segment_id: row.id };
+              const capture = reader(ref);
+              if (!capture) { job.skipped++; continue; }
+              job.results.push({ ...suggestion, ref, capture, row, next: suggestion.nextId ? rows[i + 1] : null, selected: true });
+            }
+            job.skipped += result.skipped || 0;
+            job.remaining.splice(job.remaining.indexOf(targets[n]), 1);
+            job.offset += targets[n].length;
+            progress(job);
+          });
         job.task = MaweAiTasks.active;
-        const result = await promise;
+        await promise;
         if (batch !== job || !job.running) return;
-        if (!unchanged()) throw new Error(MAWE_I18N.t('ui.ai.spoken.stale'));
-        if (!Array.isArray(result.suggestions)) throw new Error(MAWE_I18N.t('ui.ai.spoken.invalid'));
-        for (const suggestion of result.suggestions) {
-          const i = cues.findIndex(c => c.id === suggestion.id && !c.contextOnly);
-          if (i < 0 || !Object.hasOwn(names, suggestion.kind)) continue;
-          const row = rows[i];
-          const ref = { track_id: main().id, segment_id: row.id };
-          const capture = reader(ref);
-          if (!capture) { job.skipped++; continue; }
-          job.results.push({ ...suggestion, ref, capture, row, next: suggestion.nextId ? rows[i + 1] : null, selected: true });
-        }
-        job.skipped += result.skipped || 0;
-        job.remaining.shift();
-        job.offset = end;
-        progress(job);
       }
       if (!job.results.length) el('progress').textContent = MAWE_I18N.t('ui.ai.spoken.none');
       if (job.skipped) el('error').textContent = MAWE_I18N.t('ui.ai.spoken.ignored', job.skipped);
