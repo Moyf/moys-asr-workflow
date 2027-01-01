@@ -157,6 +157,15 @@ const demoGroups = [false, true];
             <div class="window-bar"><i></i><i></i><i></i><span>MAWE</span></div>
             <img src={sitePath('home/editor-main.webp')} alt={t.editor.mainAlt} width="1800" height="740" loading="lazy" />
           </div>
+          {lang === 'zh' && (
+            <iframe id="editor-lab" title="动手体验字幕拆分、双语联动与静音空隙" src={sitePath('home/editor-lab.html')} loading="lazy" height="680"></iframe>
+          )}
+          <div class="editor-entry">
+            <a class="btn btn-primary" href={sitePath('editor-sample/')}>{lang === 'zh' ? '用示例工程体验完整编辑器' : 'Try the editor with a sample project'}</a>
+            <a class="btn btn-gh" href={sitePath('editor/')}>{lang === 'zh' ? '打开空白编辑器' : 'Open a blank editor'}</a>
+            <a href={sitePath('editor-sample/practice.mosp')} download>{lang === 'zh' ? '下载示例工程' : 'Download project'}</a>
+            <a href={sitePath('editor-sample/practice.mp3')} download>{lang === 'zh' ? '下载配套音频' : 'Download audio'}</a>
+          </div>
         </div>
 
         <!-- 演示走马灯：两份相同卡片首尾相接，CSS 无限平移；悬停时暂停、放大当前卡并播放其中的视频。
@@ -241,3 +250,25 @@ const demoGroups = [false, true];
     </script>
   </body>
 </html>
+
+<style>
+  .editor-entry { display: flex; flex-wrap: wrap; gap: 12px 20px; align-items: center; margin-top: 20px; }
+  #editor-lab { display: block; width: 100%; margin-top: 24px; border: 1px solid var(--line); border-radius: var(--radius); }
+</style>
+<script>
+  const lab = document.querySelector<HTMLIFrameElement>('#editor-lab');
+  if (lab) {
+    let observer: ResizeObserver | undefined;
+    const connect = () => {
+      observer?.disconnect();
+      const content = lab.contentDocument?.getElementById('lab');
+      if (!content) return;
+      const resize = () => { lab.style.height = `${Math.ceil(content.getBoundingClientRect().height) + 2}px`; };
+      observer = new ResizeObserver(resize);
+      observer.observe(content);
+      resize();
+    };
+    lab.addEventListener('load', connect);
+    connect();
+  }
+</script>

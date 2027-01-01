@@ -1,0 +1,1438 @@
+<!doctype html>
+<html lang="zh-CN">
+  <meta charset="utf-8" /><meta
+    name="viewport"
+    content="width=device-width,initial-scale=1"
+  />
+  <title>MAWE · 波形编辑体验</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      margin: 0;
+      color: #202025;
+      background: #f4f4f5;
+      font:
+        16px/1.6 "Segoe UI",
+        "PingFang SC",
+        "Microsoft YaHei",
+        sans-serif;
+    }
+    main {
+      max-width: 1040px;
+      margin: auto;
+      padding: clamp(12px, 4vw, 44px);
+    }
+    header,
+    nav,
+    .bar,
+    .foot,
+    .actions {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      flex-wrap: wrap;
+    }
+    header {
+      justify-content: space-between;
+      border-bottom: 1px solid #d2d2d7;
+      padding-bottom: 12px;
+    }
+    header small,
+    .foot {
+      color: #65656c;
+    }
+    h1 {
+      font-size: clamp(28px, 5vw, 48px);
+      letter-spacing: -0.045em;
+      line-height: 1.2;
+      margin: 24px 0 8px;
+    }
+    p {
+      margin: 0 0 16px;
+    }
+    button {
+      font: inherit;
+      color: inherit;
+      border: 1px solid #c7c7cf;
+      background: white;
+      border-radius: 7px;
+      padding: 5px 11px;
+      cursor: pointer;
+    }
+    button:focus-visible {
+      outline: 3px solid #df9258;
+    }
+    button:disabled {
+      opacity: 0.45;
+      cursor: default;
+    }
+    nav button[aria-pressed="true"] {
+      background: #b94040;
+      color: white;
+      border-color: #b94040;
+    }
+    nav {
+      margin-bottom: 12px;
+    }
+    .editor {
+      border-radius: 12px;
+      background: #222429;
+      color: #edeef2;
+      border: 1px solid #393c42;
+      overflow: hidden;
+      user-select: none;
+    }
+    .bar,
+    .actions {
+      padding: 10px 14px;
+      background: #2c2e35;
+    }
+    .bar {
+      justify-content: space-between;
+    }
+    .bar b {
+      letter-spacing: 0.08em;
+    }
+    .bar small {
+      color: #bbc0cb;
+    }
+    .actions button,
+    .bar button {
+      background: #35383f;
+      border-color: #50535e;
+      color: #fafafa;
+      font-size: 14px;
+    }
+    .surface {
+      margin: 14px;
+    }
+    .ruler {
+      display: flex;
+      justify-content: space-between;
+      color: #bfc3ca;
+      font:
+        12px/1.8 Consolas,
+        monospace;
+    }
+    .timeline {
+      position: relative;
+      height: 142px;
+      background: #191c20;
+      isolation: isolate;
+      border: 1px solid #444851;
+      overflow: hidden;
+      touch-action: none;
+    }
+    .wave {
+      width: 100%;
+      height: 100%;
+      display: block;
+      position: absolute;
+      inset: 0;
+    }
+    .items {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+    }
+    .block,
+    .gap {
+      pointer-events: auto;
+      position: absolute;
+      touch-action: none;
+      overflow: hidden;
+      white-space: nowrap;
+      text-overflow: ellipsis;
+    }
+    .block {
+      height: 35px;
+      top: 38px;
+      padding: 4px 10px;
+      text-align: left;
+      background: #30576de8;
+      border: 1px solid #74a2bc;
+      color: #f0f8ff;
+      border-radius: 4px;
+      font-size: 14px;
+      cursor: grab;
+    }
+    .block.sub {
+      top: 78px;
+      background: #5a456ae6;
+      border-color: #ad91c1;
+    }
+    .block.chosen {
+      outline: 2px solid #f0b54a;
+      outline-offset: -2px;
+    }
+    .block .edge {
+      position: absolute;
+      inset: 0 auto 0 0;
+      width: 9px;
+      border-left: 3px solid #ffffff64;
+      cursor: ew-resize;
+    }
+    .block .end {
+      right: 0;
+      left: auto;
+      border-left: 0;
+      border-right: 3px solid #ffffff64;
+    }
+    .gap {
+      inset-block: 0;
+      border: 0;
+      border-inline: 1px dashed #dfa347;
+      border-radius: 0;
+      padding: 4px 2px;
+      display: flex;
+      align-items: flex-start;
+      justify-content: center;
+      background: repeating-linear-gradient(
+        135deg,
+        #c8862555 0 5px,
+        #a7792427 5px 10px
+      );
+      color: #ffe2a7;
+      font-size: 12px;
+    }
+    .gap.kept {
+      background: repeating-linear-gradient(
+        135deg,
+        #9cb0c64a 0 5px,
+        #8999b125 5px 10px
+      );
+      border-color: #98acc1;
+      color: #d4e4f3;
+    }
+    .gap.active {
+      box-shadow: inset 0 0 0 2px currentColor;
+    }
+    .brush {
+      position: absolute;
+      inset-block: 0;
+      z-index: 3;
+      background: #eec47b55;
+      border: 1px dashed #ffe0a4;
+      pointer-events: none;
+    }
+    .head {
+      position: absolute;
+      z-index: 4;
+      inset-block: 0;
+      width: 2px;
+      background: #ff625f;
+      pointer-events: none;
+      box-shadow: 0 0 5px #f6656555;
+    }
+    .head:before {
+      content: "";
+      position: absolute;
+      left: -4px;
+      border-top: 7px solid #ff625f;
+      border-inline: 5px solid transparent;
+    }
+    .rows {
+      margin: 12px 0 0;
+    }
+    .row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 8px 10px;
+      background: #2d3037;
+      border: 1px solid #444852;
+      margin: 3px 0;
+      border-radius: 4px;
+      flex-wrap: wrap;
+    }
+    .row.chosen {
+      border-color: #e9ae51;
+      background: #38342e;
+    }
+    .row button {
+      font:
+        13px Consolas,
+        sans-serif;
+      color: #cdd1d7;
+      background: #27292f;
+      border-color: #535660;
+    }
+    .text {
+      position: relative;
+      font-size: clamp(17px, 2.2vw, 23px);
+      cursor: crosshair;
+      line-height: 1.8;
+    }
+    .char {
+      display: inline-block;
+    }
+    .line {
+      position: absolute;
+      width: 2px;
+      border-left: 2px dashed #ffd43b;
+      opacity: 0.86;
+      pointer-events: none;
+      transform: translateX(-1px);
+    }
+    .line:after {
+      content: "B";
+      position: absolute;
+      top: -8px;
+      left: 2px;
+      font: 700 10px/1 Consolas;
+      color: #26201b;
+      background: #ffd43b;
+      padding: 2px;
+      border-radius: 2px;
+    }
+    .foot {
+      justify-content: space-between;
+      margin-top: 9px;
+      font-size: 14px;
+    }
+    .clock {
+      font-variant-numeric: tabular-nums;
+    }
+    .hint {
+      font-size: 15px;
+      color: #4c4c53;
+    }
+    .actions {
+      min-height: 49px;
+    }
+    .actions span {
+      color: #d9dde4;
+      font-size: 14px;
+    }
+    .actions label {
+      font-size: 14px;
+    }
+    .subtitle {
+      font-size: 14px;
+      color: #c6cbd4;
+      margin-top: 7px;
+    }
+    .ruler,
+    .clock {
+      font-variant-numeric: tabular-nums;
+    }
+    .block.dual {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      text-align: left;
+      font-size: 13px;
+    }
+    .dual .caption {
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .dual .link {
+      margin-left: auto;
+      font-size: 12px;
+    }
+    .dual.chosen {
+      z-index: 6;
+      outline: 2px solid #ffd54a;
+      outline-offset: 0;
+      box-shadow:
+        0 0 0 1px #593e00b8,
+        0 0 8px #ffd54a70;
+    }
+    .gap .edge {
+      position: absolute;
+      inset: 0 auto 0 0;
+      width: 9px;
+      cursor: ew-resize;
+      border-left: 2px solid currentColor;
+    }
+    .gap .end {
+      left: auto;
+      right: 0;
+      border-left: 0;
+      border-right: 2px solid currentColor;
+    }
+    .gap {
+      cursor: grab;
+    }
+    .brush {
+      z-index: 7;
+      color: #fff;
+      background: #7aacc66e;
+      border: 1px dashed white;
+      font-size: 12px;
+      white-space: nowrap;
+    }
+    .gap.active {
+      z-index: 2;
+    }
+    .block.dual {
+      --cue-color: #4f8fc9;
+      --wave-cue-mix: rgba(22, 22, 26, 0.82);
+      height: 35px;
+      top: auto;
+      bottom: 42px;
+      border: 0;
+      outline: 1px solid var(--cue-color);
+      background: color-mix(in srgb, var(--cue-color) 42%, var(--wave-cue-mix));
+    }
+    .block.dual.sub {
+      bottom: 7px;
+      outline: 1px dotted
+        color-mix(in srgb, var(--cue-color) 50%, var(--wave-cue-mix));
+      background: color-mix(in srgb, var(--cue-color) 10%, var(--wave-cue-mix));
+    }
+    .block.dual.chosen {
+      outline: 2px solid #ffd54a;
+      box-shadow:
+        0 0 0 1px rgba(89, 62, 0, 0.72),
+        0 0 8px rgba(255, 213, 74, 0.45);
+    }
+    #tools {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+    .bar button[aria-pressed="true"] {
+      border-color: #ffd54a;
+      color: #ffd54a;
+    }
+    .row,
+    .text,
+    .block.split-cue {
+      cursor: pointer;
+    }
+    .razor .text,
+    .razor .split-cue {
+      cursor: crosshair;
+    }
+    .split-cue .line {
+      top: 0;
+      bottom: 0;
+    }
+    .time-tip {
+      color: #c6cbd4;
+      font-size: 13px;
+    }
+    .word-chip {
+      position: absolute;
+      top: 6px;
+      height: 27px;
+      pointer-events: auto;
+      padding: 0;
+      overflow: hidden;
+      border: 1px solid #71a0b7;
+      border-radius: 3px;
+      color: #e2f2fb;
+      background: #294251;
+      font-size: 13px;
+      line-height: 25px;
+      text-align: center;
+    }
+    .word-chip:hover,
+    .word-chip:focus-visible {
+      background: #47677a;
+    }
+    .bar label {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+    }
+  </style>
+  <main id="lab" tabindex="-1">
+    <header>
+      <b>MAW ／ 阿墨的字幕工作台</b><small>交互式演示 · 无声</small>
+    </header>
+    <h1>把字幕放到正确的位置。</h1>
+    <p class="hint" id="hint"></p>
+    <nav aria-label="选择编辑体验"></nav>
+    <section class="editor">
+      <div class="bar">
+        <b>MAWE <small>／ 波形编辑</small></b>
+        <div id="tools"></div>
+        <span class="clock" id="clock"></span>
+      </div>
+      <div class="surface">
+        <div class="ruler" aria-hidden="true">
+          <span>0 s</span><span>2</span><span>4</span><span>6</span
+          ><span>8 s</span>
+        </div>
+        <div class="timeline" id="timeline">
+          <svg
+            class="wave"
+            viewBox="0 0 960 140"
+            preserveAspectRatio="none"
+            aria-hidden="true"
+          ></svg>
+          <div id="items" class="items"></div>
+          <div class="head" id="head"></div>
+        </div>
+        <div id="rows" class="rows"></div>
+        <div id="readout" class="subtitle"></div>
+      </div>
+      <div id="actions" class="actions"></div>
+    </section>
+    <div class="foot">
+      <output aria-live="polite" id="message"></output>
+      <div>
+        <button id="undo" disabled>撤销 Ctrl/Cmd+Z</button>
+        <button id="reset">重置本项</button>
+      </div>
+    </div>
+  </main>
+  <script>
+    const el = (id) => document.getElementById(id),
+      duration = 8000;
+    const names = ["01 按字拆分", "02 双语联动", "03 可逆去空隙"];
+    const hints = [
+      "单击单选，Ctrl/Cmd 点击加减选，Shift 点击连选。拖块移动、拖边调时；B 拆分，C 合并，Q 显示字词。",
+      "🔗 表示两轨联动。拖动主轨可带动译文；G 绑定，Shift+G 解绑，H 对齐副轨。",
+      "拖动移动，Ctrl/Cmd 拖动复制，拖边调时。重叠时同色吸收、异色裁切；Alt 点击切换，Alt 拖动局部恢复。空格播放。",
+    ];
+    const clamp = (v, min, max) => Math.max(min, Math.min(max, v));
+    const fmt = (ms) => (ms / 1000).toFixed(2);
+    function button(text, fn) {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.textContent = text;
+      b.onclick = fn;
+      return b;
+    }
+    function switchTool(text, checked, onChange) {
+      const label = document.createElement("label"),
+        input = document.createElement("input");
+      input.type = "checkbox";
+      input.checked = checked;
+      input.onchange = () => onChange(input.checked);
+      label.append(input, text);
+      el("tools").append(label);
+    }
+    function cue(start, end, text) {
+      return { start, end, text };
+    }
+    function fresh() {
+      return {
+        cuts: [0, 8, 13, 18],
+        timings: structuredClone(items),
+        selected: [],
+        showWords: false,
+        bilingual: true,
+        lanes: [],
+        lane: null,
+        pair: [
+          cue(850, 3650, "先看字幕，再看波形"),
+          cue(850, 3650, "Read the waveform"),
+        ],
+        bound: true,
+        gaps: [
+          { start: 2700, end: 3900, removed: true },
+          { start: 5700, end: 6600, removed: false },
+        ],
+        gapIndex: 0,
+        skip: true,
+      };
+    }
+    // 演示工程的字词项：时长不均，以整数毫秒存储。列表与波形读取同一组切点。
+    const items = [
+      ["先", 300, 580],
+      ["看", 580, 910],
+      ["字", 910, 1190],
+      ["幕", 1190, 1590],
+      ["再", 1590, 1840],
+      ["看", 1840, 2260],
+      ["波", 2260, 2490],
+      ["形", 2490, 2700],
+      ["留", 3900, 4220],
+      ["一", 4220, 4430],
+      ["点", 4430, 4790],
+      ["呼", 4790, 5140],
+      ["吸", 5140, 5700],
+      ["接", 6600, 6840],
+      ["着", 6840, 7010],
+      ["往", 7010, 7270],
+      ["下", 7270, 7510],
+      ["听", 7510, 7850],
+    ].map(([text, start, end]) => ({ text, start, end }));
+    const letters = items.map((item) => item.text);
+    let razor = false;
+    const states = names.map(fresh);
+    let mode = 0,
+      now = 0,
+      frame = 0,
+      last = 0,
+      hover = null,
+      drag = null,
+      anchor = null;
+    const state = () => states[mode];
+    const historyByMode = names.map(() => []);
+    function record(before = structuredClone(state())) {
+      const entries = historyByMode[mode];
+      entries.push(before);
+      if (entries.length > 64) entries.shift();
+      el("undo").disabled = false;
+    }
+    function undo() {
+      if (drag || brush || gapDrag) return;
+      const previous = historyByMode[mode].pop();
+      if (!previous) return;
+      states[mode] = previous;
+      anchor = null;
+      render();
+      notify("已撤销上一步");
+    }
+    el("undo").onclick = undo;
+    function notify(text) {
+      el("message").textContent = text;
+    }
+    function visibleDuration() {
+      return duration;
+    }
+    function position(node, start, end) {
+      node.style.left = `${(100 * start) / visibleDuration()}%`;
+      node.style.width = `${(100 * (end - start)) / visibleDuration()}%`;
+    }
+    function moveHead(time) {
+      const span = visibleDuration();
+      now = clamp(time, 0, span);
+      el("head").style.left = `${(100 * now) / span}%`;
+      el("clock").textContent = `${fmt(now)} / ${fmt(span)} s`;
+    }
+    function stop() {
+      cancelAnimationFrame(frame);
+      frame = 0;
+      const b = el("play");
+      if (b) b.textContent = "▶ 无声播放";
+    }
+    function advance(from, delta) {
+      let t = from;
+      if (state().skip)
+        for (const g of state().gaps) {
+          if (!g.removed || t >= g.end) continue;
+          const before = Math.max(0, g.start - t);
+          if (delta < before) break;
+          delta -= before;
+          t = g.end;
+        }
+      return t + delta;
+    }
+    function playback() {
+      if (frame) {
+        stop();
+        return;
+      }
+      if (now >= duration) moveHead(0);
+      el("play").textContent = "Ⅱ 暂停";
+      last = performance.now();
+      function tick(ts) {
+        moveHead(advance(now, ts - last));
+        last = ts;
+        if (now >= duration) {
+          stop();
+          return;
+        }
+        frame = requestAnimationFrame(tick);
+      }
+      frame = requestAnimationFrame(tick);
+    }
+    function wave() {
+      const path = [];
+      for (let x = 0; x < 960; x += 2) {
+        const t = (x / 960) * visibleDuration();
+        const quiet =
+          t < 300 || (t >= 2700 && t < 3900) || (t >= 5700 && t < 6600);
+        const h = quiet
+          ? 1
+          : 3 +
+            52 *
+              Math.abs(
+                Math.sin(t * 0.0018) *
+                  Math.sin(t * 0.018) *
+                  Math.cos(t * 0.055),
+              );
+        path.push(`M${x},${70 - h}v${2 * h}`);
+      }
+      document.querySelector(".wave").innerHTML =
+        `<path d="${path.join(" ")}" stroke="#68ad91" stroke-width="1.5"/>`;
+    }
+    function select(i, event) {
+      const s = state();
+      if (event.shiftKey && anchor !== null) {
+        s.selected = Array.from(
+          { length: Math.abs(i - anchor) + 1 },
+          (_, k) => Math.min(i, anchor) + k,
+        );
+      } else if (event.ctrlKey || event.metaKey) {
+        s.selected = s.selected.includes(i)
+          ? s.selected.filter((k) => k !== i)
+          : [...s.selected, i];
+        anchor = i;
+      } else {
+        s.selected = [i];
+        anchor = i;
+      }
+      render();
+    }
+    function split(at) {
+      if (
+        !Number.isInteger(at) ||
+        at <= 0 ||
+        at >= letters.length ||
+        state().cuts.includes(at)
+      )
+        return;
+      record();
+      state().cuts.push(at);
+      state().cuts.sort((a, b) => a - b);
+      state().selected = [];
+      anchor = null;
+      moveHead(state().timings[at].start);
+      render();
+      notify(`已在 ${fmt(now)} s 拆分`);
+    }
+    function merge() {
+      const s = state(),
+        ids = [...s.selected].sort((a, b) => a - b);
+      if (ids.length < 2 || ids.at(-1) - ids[0] + 1 !== ids.length) {
+        notify("请先选中至少两条连续字幕");
+        return;
+      }
+      record();
+      s.cuts.splice(ids[0] + 1, ids.length - 1);
+      s.selected = [ids[0]];
+      anchor = ids[0];
+      render();
+      notify("已合并，原字时间码保留");
+    }
+    function clearPreview() {
+      hover = null;
+      document.querySelector(".line")?.remove();
+    }
+    function preview(e, text, lo, hi) {
+      clearPreview();
+      const ch = e.target.closest(".char");
+      if (!ch) return;
+      const rect = ch.getBoundingClientRect(),
+        right = e.clientX >= rect.left + rect.width / 2;
+      const at = Number(ch.dataset.index) + (right ? 1 : 0);
+      if (at <= lo || at >= hi) return;
+      const box = text.getBoundingClientRect(),
+        line = document.createElement("i");
+      line.className = "line";
+      Object.assign(line.style, {
+        left: `${(right ? rect.right : rect.left) - box.left}px`,
+        top: `${rect.top - box.top}px`,
+        height: `${rect.height}px`,
+      });
+      text.append(line);
+      hover = at;
+    }
+    function block(c, cls = "") {
+      const b = button(c.text, () => {});
+      b.className = `block ${cls}`;
+      position(b, c.start, c.end);
+      el("items").append(b);
+      return b;
+    }
+    function splitView() {
+      const s = state();
+      el("timeline").closest(".editor").classList.toggle("razor", razor);
+      for (const [label, value] of [
+        ["指针 · 选择", false],
+        ["剃刀 · 拆分", true],
+      ]) {
+        const tool = button(label, () => {
+          razor = value;
+          render();
+        });
+        tool.setAttribute("aria-pressed", razor === value);
+        el("tools").append(tool);
+      }
+      el("tools").append(button("合并所选 C", merge));
+      switchTool("字词", s.showWords, (value) => {
+        s.showWords = value;
+        render();
+      });
+      s.cuts.slice(0, -1).forEach((lo, i) => {
+        const hi = s.cuts[i + 1],
+          chosen = s.selected.includes(i),
+          words = letters.slice(lo, hi);
+        const start = s.timings[lo].start,
+          end = s.timings[hi - 1].end;
+        const b = block(
+          cue(start, end, words.join("")),
+          "split-cue" + (chosen ? " chosen" : ""),
+        );
+        b.setAttribute("aria-pressed", chosen);
+        const wavePreview = (e) => {
+          clearPreview();
+          if (hi - lo < 2) return;
+          const t = timeAt(e);
+          hover = lo + 1;
+          for (let k = lo + 2; k < hi; k++)
+            if (
+              Math.abs(s.timings[k].start - t) <
+              Math.abs(s.timings[hover].start - t)
+            )
+              hover = k;
+          const line = document.createElement("i");
+          line.className = "line";
+          line.style.left = `${(100 * (s.timings[hover].start - start)) / (end - start)}%`;
+          b.append(line);
+        };
+        b.onpointermove = wavePreview;
+        b.onpointerleave = clearPreview;
+        b.onclick = (e) => {
+          if (razor && e.detail && !e.shiftKey && !e.ctrlKey && !e.metaKey) {
+            wavePreview(e);
+            split(hover);
+          } else select(i, e);
+        };
+        const row = document.createElement("div");
+        row.className = "row" + (chosen ? " chosen" : "");
+        row.onclick = (e) => select(i, e);
+        const label = (a, b) =>
+          `${String(i + 1).padStart(2, "0")}　${fmt(a)}–${fmt(b)}`;
+        const number = button(label(start, end), () => {});
+        if (!razor) {
+          for (const side of ["start", "end"]) {
+            const edge = document.createElement("span");
+            edge.className = `edge ${side}`;
+            edge.dataset.side = side;
+            b.append(edge);
+          }
+          b.onpointerdown = (e) => {
+            if (e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || drag)
+              return;
+            b.setPointerCapture(e.pointerId);
+            drag = {
+              id: e.pointerId,
+              x: e.clientX,
+              side: e.target.dataset.side || "move",
+              before: structuredClone(s),
+              moved: false,
+            };
+          };
+          b.onpointermove = (e) => {
+            if (!drag || drag.id !== e.pointerId) {
+              wavePreview(e);
+              return;
+            }
+            if (!drag.moved && Math.abs(e.clientX - drag.x) < 3) return;
+            clearPreview();
+            drag.moved = true;
+            const dx = Math.round(
+              ((e.clientX - drag.x) * duration) / el("timeline").clientWidth,
+            );
+            const min = lo ? s.timings[lo - 1].end : 0,
+              max = hi < items.length ? s.timings[hi].start : duration;
+            // Keep every word interval nonempty after rounding, even on repeated resizes.
+            const original = drag.before.timings;
+            const durations = original
+              .slice(lo, hi)
+              .map((w) => w.end - w.start);
+            const minSpan = Math.min(
+              end - start,
+              Math.max(100, Math.ceil((end - start) / Math.min(...durations))),
+            );
+            let a = start,
+              z = end;
+            if (drag.side === "start")
+              a = clamp(start + dx, min, end - minSpan);
+            else if (drag.side === "end")
+              z = clamp(end + dx, start + minSpan, max);
+            else {
+              a = clamp(start + dx, min, max - (end - start));
+              z = a + (end - start);
+            }
+            const map = (t) =>
+              a + Math.round(((t - start) * (z - a)) / (end - start));
+            for (let k = lo; k < hi; k++) {
+              s.timings[k].start = map(original[k].start);
+              s.timings[k].end = map(original[k].end);
+            }
+            position(b, a, z);
+            number.textContent = label(a, z);
+            for (const chip of el("items").querySelectorAll(".word-chip")) {
+              const w = s.timings[Number(chip.dataset.word)];
+              position(chip, w.start, w.end);
+              chip.title = wordLabel(w);
+            }
+          };
+          b.onpointerup = (e) => {
+            if (drag?.id !== e.pointerId) return;
+            const gesture = drag;
+            drag = null;
+            if (!gesture.moved) return;
+            if (start !== s.timings[lo].start || end !== s.timings[hi - 1].end)
+              record(gesture.before);
+            s.selected = [i];
+            anchor = i;
+            render();
+          };
+          b.onlostpointercapture = () => {
+            if (drag) {
+              states[mode] = drag.before;
+              drag = null;
+              render();
+            }
+          };
+        }
+        number.setAttribute("aria-pressed", chosen);
+        row.append(number);
+        const text = document.createElement("span");
+        text.className = "text";
+        words.forEach((w, k) => {
+          const ch = document.createElement("span");
+          ch.className = "char";
+          ch.dataset.index = lo + k;
+          ch.textContent = w;
+          text.append(ch);
+        });
+        text.onpointermove = (e) => preview(e, text, lo, hi);
+        text.onpointerleave = clearPreview;
+        text.onclick = (e) => {
+          if (!razor || e.shiftKey || e.ctrlKey || e.metaKey) return;
+          e.stopPropagation();
+          preview(e, text, lo, hi);
+          split(hover);
+        };
+        row.append(text);
+        el("rows").append(row);
+      });
+      if (s.showWords)
+        s.timings.forEach((word, k) => {
+          const index = s.cuts.findIndex(
+            (lo, i) => lo <= k && k < s.cuts[i + 1],
+          );
+          const chip = button(word.text, (e) => {
+            if (razor && !e.ctrlKey && !e.metaKey && !e.shiftKey) split(k);
+            else select(index, e);
+          });
+          chip.dataset.word = k;
+          chip.className = "word-chip";
+          chip.title = wordLabel(word);
+          const inspect = () => {
+            hover = k;
+            setReadout(wordLabel(s.timings[k]));
+          };
+          chip.onpointerenter = inspect;
+          chip.onfocus = inspect;
+          chip.onpointerleave = clearPreview;
+          position(chip, word.start, word.end);
+          el("items").append(chip);
+        });
+      setReadout(`${s.cuts.length - 1} 条字幕 · 已选 ${s.selected.length} 条`);
+      const note = document.createElement("span");
+      note.textContent = `字词时间码 · ${items.length} 字 ／ 毫秒　｜　两处共享选区与撤销记录`;
+      el("actions").append(note);
+    }
+    function wordLabel(w) {
+      return `${w.text}　${(w.start / 1000).toFixed(3)}–${(w.end / 1000).toFixed(3)} s`;
+    }
+    function setReadout(text) {
+      el("readout").textContent = text;
+    }
+    function pairReadout() {
+      const s = state();
+      setReadout(
+        s.pair
+          .slice(0, s.bilingual ? 2 : 1)
+          .map((c, i) => `${i ? "副" : "主"} ${fmt(c.start)}–${fmt(c.end)} s`)
+          .join("　／　") +
+          `　·　${!s.bilingual ? "单轨" : s.bound ? "已绑定" : "未绑定"}`,
+      );
+    }
+    function bind(value) {
+      const s = state();
+      if (value === s.bound) return;
+      record();
+      s.bound = value;
+      if (value) {
+        const [a, b] = s.pair;
+        b.start = a.start;
+        b.end = a.end;
+      }
+      s.lane ??= 1;
+      s.lanes = value ? [0, 1] : [s.lane];
+      render();
+      notify(value ? "已绑定并对齐到主字幕" : "已解绑，可独立拖动");
+    }
+    function align() {
+      const s = state();
+      if (!s.bound) {
+        notify("请先绑定副字幕");
+        return;
+      }
+      const [a, b] = s.pair;
+      if (b.start !== a.start || b.end !== a.end) {
+        record();
+        b.start = a.start;
+        b.end = a.end;
+      }
+      s.lane = 1;
+      s.lanes = [0, 1];
+      render();
+      notify("副字幕已对齐主字幕起止时间");
+    }
+    function dualView() {
+      const s = state();
+      switchTool("双语", s.bilingual, (value) => {
+        record();
+        s.bilingual = value;
+        s.lanes = [];
+        s.lane = null;
+        render();
+      });
+      s.pair.slice(0, s.bilingual ? 2 : 1).forEach((c, i) => {
+        const b = block(c, "dual" + (i ? " sub" : ""));
+        b.replaceChildren();
+        const caption = document.createElement("span");
+        caption.className = "caption";
+        caption.textContent = c.text;
+        const link = document.createElement("small");
+        link.className = "link";
+        link.textContent = `${s.bilingual && s.bound ? "🔗 " : ""}${i ? "副" : "主"}`;
+        b.append(caption, link);
+        b.classList.toggle("chosen", s.lanes.includes(i));
+        for (const side of ["start", "end"]) {
+          const h = document.createElement("span");
+          h.className = `edge ${side}`;
+          h.dataset.side = side;
+          b.append(h);
+        }
+        b.onpointerdown = (e) => {
+          if (e.button !== 0) return;
+          e.preventDefault();
+          b.focus();
+          b.setPointerCapture(e.pointerId);
+          if (e.shiftKey && s.lane !== null)
+            s.lanes = i === s.lane ? [i] : [0, 1];
+          else if (e.ctrlKey || e.metaKey)
+            s.lanes = s.lanes.includes(i)
+              ? s.lanes.filter((k) => k !== i)
+              : [...s.lanes, i];
+          else s.lanes = s.bilingual && s.bound ? [0, 1] : [i];
+          s.lane = i;
+          [...el("items").children].forEach((node, k) =>
+            node.classList.toggle("chosen", s.lanes.includes(k)),
+          );
+          drag = {
+            pointer: e.pointerId,
+            x: e.clientX,
+            original: s.pair.map((c) => ({ ...c })),
+            before: structuredClone(s),
+            side: e.target.dataset.side || "move",
+            i,
+          };
+        };
+        b.onpointermove = (e) => {
+          if (!drag || drag.pointer !== e.pointerId) return;
+          const { original, side } = drag,
+            affected = i === 0 && s.bilingual && s.bound ? [0, 1] : [i];
+          const dx =
+            Math.round(
+              (((e.clientX - drag.x) / el("timeline").clientWidth) * duration) /
+                10,
+            ) * 10;
+          const min = Math.max(
+            ...affected.map((k) =>
+              side === "end"
+                ? original[k].start + 150 - original[k].end
+                : -original[k].start,
+            ),
+          );
+          const max = Math.min(
+            ...affected.map((k) =>
+              side === "start"
+                ? original[k].end - 150 - original[k].start
+                : duration - original[k].end,
+            ),
+          );
+          const d = clamp(dx, min, max);
+          affected.forEach((k) => {
+            const c = s.pair[k],
+              old = original[k];
+            if (side !== "end") c.start = old.start + d;
+            if (side !== "start") c.end = old.end + d;
+            position(el("items").children[k], c.start, c.end);
+          });
+          pairReadout();
+        };
+        b.onpointerup = b.onlostpointercapture = () => {
+          if (drag && JSON.stringify(drag.original) !== JSON.stringify(s.pair))
+            record(drag.before);
+          drag = null;
+        };
+        b.onpointercancel = () => {
+          if (drag) {
+            s.pair = drag.original;
+            drag = null;
+            render();
+          }
+        };
+      });
+      pairReadout();
+      if (s.bilingual)
+        el("actions").append(
+          button(s.bound ? "解除绑定　Shift+G" : "绑定并对齐　G", () =>
+            bind(!s.bound),
+          ),
+          button("副轨对齐主轨　H", align),
+        );
+    }
+    function toggleGap(index) {
+      record();
+      const s = state();
+      s.gapIndex = index;
+      s.gaps[index].removed = !s.gaps[index].removed;
+      render();
+      notify(
+        s.gaps[index].removed ? "已标记移除，原时间轴不变" : "已恢复这段停顿",
+      );
+    }
+    function gapView() {
+      const s = state();
+      const generate = button("生成静音空隙", () => {
+        record();
+        s.gaps = [
+          { start: 2700, end: 3900, removed: true },
+          { start: 5700, end: 6600, removed: true },
+        ];
+        s.gapIndex = 0;
+        render();
+        notify("已按示例波形生成 2 段静音空隙");
+      });
+      const clear = button("清理空隙", () => {
+        record();
+        s.gaps = [];
+        s.gapIndex = -1;
+        render();
+        notify("已清理全部空隙，可撤销");
+      });
+      clear.disabled = !s.gaps.length;
+      el("tools").append(generate, clear);
+      s.gaps.forEach((g, i) => {
+        const b = button(`${fmt(g.end - g.start)} s`, (e) => {
+          if (e.altKey) {
+            toggleGap(i);
+            return;
+          }
+          s.gapIndex = i;
+          moveHead(g.start);
+          render();
+        });
+        b.className =
+          "gap" +
+          (g.removed ? "" : " kept") +
+          (s.gapIndex === i ? " active" : "");
+        b.title = (g.removed ? "已移除" : "已保留") + " · Alt+单击切换";
+        position(b, g.start, g.end);
+        el("items").append(b);
+        b.dataset.index = i;
+        for (const side of ["start", "end"]) {
+          const edge = document.createElement("span");
+          edge.className = "edge " + side;
+          edge.dataset.side = side;
+          b.append(edge);
+        }
+      });
+      for (const c of [
+        cue(300, 2700, "先看字幕，再看波形"),
+        cue(3900, 5700, "留一点呼吸"),
+        cue(6600, 7850, "继续下一句"),
+      ]) {
+        const b = block(c);
+        b.onclick = () => moveHead(c.start);
+      }
+      const play = button(frame ? "Ⅱ 暂停" : "▶ 无声播放", playback);
+      play.id = "play";
+      const label = document.createElement("label"),
+        checkbox = document.createElement("input");
+      checkbox.type = "checkbox";
+      checkbox.checked = s.skip;
+      checkbox.onchange = () => {
+        record();
+        s.skip = checkbox.checked;
+      };
+      label.append(checkbox, " 播放时跳过空隙");
+      const tool = button("范围工具（代替 Alt）", () => {
+        rangeTool = !rangeTool;
+        render();
+      });
+      tool.setAttribute("aria-pressed", rangeTool);
+      if (rangeTool) tool.style.borderColor = "#ffd54a";
+      el("actions").append(play, label, tool);
+      if (s.gaps[s.gapIndex])
+        el("actions").append(
+          button(
+            s.gaps[s.gapIndex].removed ? "恢复选中空隙" : "移除选中空隙",
+            () => toggleGap(s.gapIndex),
+          ),
+        );
+      const removed = s.gaps.reduce(
+        (sum, g) => sum + (g.removed ? g.end - g.start : 0),
+        0,
+      );
+      setReadout(
+        `原片 8.00 s　／　已移除 ${fmt(removed)} s　／　交付 ${fmt(duration - removed)} s`,
+      );
+    }
+    function render() {
+      clearPreview();
+      el("undo").disabled = !historyByMode[mode].length;
+      for (const id of ["items", "rows", "actions", "tools"])
+        el(id).replaceChildren();
+      [splitView, dualView, gapView][mode]();
+    }
+    function choose(index) {
+      stop();
+      drag = null;
+      anchor = null;
+      mode = index;
+      el("hint").textContent = hints[index];
+      document
+        .querySelectorAll("nav button")
+        .forEach((b, i) => b.setAttribute("aria-pressed", i === index));
+      document
+        .querySelectorAll(".ruler span")
+        .forEach(
+          (n, i) =>
+            (n.textContent = `${(i * visibleDuration()) / 4000}${i === 0 || i === 4 ? " s" : ""}`),
+        );
+      wave();
+      moveHead(0);
+      render();
+      notify("");
+    }
+    names.forEach((name, i) =>
+      document.querySelector("nav").append(
+        button(name, () => {
+          choose(i);
+          el("lab").focus({ preventScroll: true });
+        }),
+      ),
+    );
+    el("timeline").onpointerdown = (e) => {
+      if (e.target.closest("button")) return;
+      if (!e.ctrlKey && !e.metaKey && !e.shiftKey) {
+        state().selected = [];
+        state().lanes = [];
+        state().lane = null;
+        anchor = null;
+        render();
+      }
+      moveHead(timeAt(e));
+    };
+    el("reset").onclick = () => {
+      record();
+      states[mode] = fresh();
+      rangeTool = false;
+      choose(mode);
+    };
+    // Always edit in source time. Split intersected regions and keep uncovered material intact.
+    function paintGapRange(start, end, removed) {
+      record();
+      const s = state(),
+        pieces = [];
+      for (const g of s.gaps) {
+        if (g.end <= start || g.start >= end) {
+          pieces.push(g);
+          continue;
+        }
+        if (g.start < start) pieces.push({ ...g, end: start });
+        if (!removed)
+          pieces.push({
+            start: Math.max(start, g.start),
+            end: Math.min(end, g.end),
+            removed: false,
+          });
+        if (g.end > end) pieces.push({ ...g, start: end });
+      }
+      if (removed) pieces.push({ start, end, removed: true });
+      s.gaps = [];
+      for (const g of pieces.sort((a, b) => a.start - b.start)) {
+        const prev = s.gaps.at(-1);
+        if (prev && prev.end === g.start && prev.removed === g.removed)
+          prev.end = g.end;
+        else s.gaps.push(g);
+      }
+      s.gapIndex = Math.max(
+        0,
+        s.gaps.findIndex((g) => g.start < end && g.end > start),
+      );
+      render();
+    }
+    const timeline = el("timeline");
+    let brush = null,
+      gapDrag = null,
+      rangeTool = false;
+    function timeAt(event) {
+      const box = timeline.getBoundingClientRect(),
+        span = visibleDuration();
+      return clamp(
+        Math.round(((event.clientX - box.left) / box.width) * span),
+        0,
+        span,
+      );
+    }
+    timeline.addEventListener(
+      "pointerdown",
+      (e) => {
+        if (mode !== 2 || e.button !== 0) return;
+        const region = e.target.closest(".gap");
+        if (!e.altKey && !rangeTool) {
+          if (!region) return;
+          e.stopImmediatePropagation();
+          e.preventDefault();
+          stop();
+          const index = Number(region.dataset.index),
+            s = state();
+          s.gapIndex = index;
+          gapDrag = {
+            index,
+            id: e.pointerId,
+            start: timeAt(e),
+            side: e.target.dataset.side || "move",
+            copy: !e.target.dataset.side && (e.ctrlKey || e.metaKey),
+            before: structuredClone(s),
+            region,
+          };
+          if (gapDrag.copy) {
+            const origin = region.cloneNode(true);
+            origin.classList.remove("active");
+            origin.style.pointerEvents = "none";
+            region.before(origin);
+          }
+          timeline.setPointerCapture(e.pointerId);
+          return;
+        }
+        e.stopImmediatePropagation();
+        e.preventDefault();
+        stop();
+        const start = timeAt(e);
+        const index = state().gaps.findIndex(
+          (g) => g.start <= start && g.end > start,
+        );
+        const mark = document.createElement("div");
+        mark.className = "brush";
+        timeline.append(mark);
+        position(mark, start, start);
+        brush = { start, index, mark, id: e.pointerId };
+        timeline.setPointerCapture(e.pointerId);
+      },
+      true,
+    );
+    timeline.addEventListener("pointermove", (e) => {
+      if (gapDrag?.id === e.pointerId) {
+        const { index, before, start, side, region } = gapDrag,
+          g = state().gaps[index],
+          old = before.gaps[index];
+        const lo = 0, hi = duration;
+        const delta = timeAt(e) - start;
+        if (side === "move") {
+          g.start = clamp(old.start + delta, lo, hi - (old.end - old.start));
+          g.end = g.start + old.end - old.start;
+        } else if (side === "start")
+          g.start = clamp(old.start + delta, lo, g.end - 50);
+        else g.end = clamp(old.end + delta, g.start + 50, hi);
+        position(region, g.start, g.end);
+        region.firstChild.textContent = `${fmt(g.end - g.start)} s`;
+        const overlap = before.gaps.some((other, k) =>
+          index !== k && other.end > g.start && other.start < g.end);
+        setReadout(`${gapDrag.copy ? "复制" : "空隙"} ${fmt(g.start)}–${fmt(g.end)} s${overlap ? " · 松手合并重叠范围" : ""}`);
+        return;
+      }
+      if (brush?.id !== e.pointerId) return;
+      const t = timeAt(e);
+      position(brush.mark, Math.min(t, brush.start), Math.max(t, brush.start));
+      brush.mark.textContent = `${brush.index >= 0 && state().gaps[brush.index].removed ? "恢复" : "移除"} ${fmt(Math.abs(t - brush.start))} s`;
+    });
+    function finishBrush(e) {
+      if (gapDrag?.id === e.pointerId) {
+        const { before, index, copy, side } = gapDrag;
+        gapDrag = null;
+        if (e.type === "pointercancel") states[mode] = before;
+        else if (JSON.stringify(before.gaps) !== JSON.stringify(state().gaps)) {
+          record(before);
+          const s = state(), moved = s.gaps[index];
+          // Match the editor's visible result without reconstructing provenance.
+          const pieces = before.gaps.flatMap((other, k) => {
+            if (k === index && !copy) return [];
+            if (other.end <= moved.start || other.start >= moved.end) return [other];
+            if (other.removed === moved.removed && !copy && side === "move") return [];
+            return [
+              { ...other, end: Math.min(other.end, moved.start) },
+              { ...other, start: Math.max(other.start, moved.end) },
+            ].filter(g => g.end > g.start);
+          });
+          s.gaps = [];
+          for (const g of [...pieces, moved].sort((a,b) => a.start-b.start)) {
+            const prev = s.gaps.at(-1);
+            if (prev?.end === g.start && prev.removed === g.removed) prev.end = g.end;
+            else s.gaps.push({...g});
+          }
+          s.gapIndex = s.gaps.findIndex(g => g.start <= moved.start && g.end >= moved.end);
+        }
+        else moveHead(state().gaps[index].start);
+        render();
+        return;
+      }
+      if (brush?.id !== e.pointerId) return;
+      const { start, index, mark } = brush;
+      brush = null;
+      mark.remove();
+      if (e.type === "pointercancel") return;
+      const end = timeAt(e);
+      if (Math.abs(start - end) < 50) {
+        if (index >= 0) toggleGap(index);
+        return;
+      }
+      const removed = index < 0 || !state().gaps[index].removed;
+      paintGapRange(Math.min(start, end), Math.max(start, end), removed);
+      notify(removed ? "范围已标记移除" : "范围内的声音已恢复");
+    }
+    timeline.addEventListener("pointerup", finishBrush);
+    timeline.addEventListener("pointercancel", finishBrush);
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape" && (drag || gapDrag || brush)) {
+        const active = drag || gapDrag || brush;
+        if (active.before) states[mode] = active.before;
+        brush?.mark.remove();
+        drag = gapDrag = brush = null;
+        render();
+        notify("已取消拖动");
+        return;
+      }
+      if (
+        (e.ctrlKey || e.metaKey) &&
+        e.key.toLowerCase() === "z" &&
+        !e.shiftKey
+      ) {
+        e.preventDefault();
+        undo();
+        return;
+      }
+      if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
+      const key = e.key.toLowerCase();
+      if (mode === 0 && key === "c") merge();
+      else if (mode === 0 && key === "b") split(hover);
+      else if (mode === 0 && key === "q") {
+        state().showWords = !state().showWords;
+        render();
+      } else if (mode === 1 && state().bilingual && key === "g")
+        bind(!e.shiftKey);
+      else if (mode === 1 && state().bilingual && key === "h") align();
+      else if (mode === 2 && key === " " && !e.target.closest("button,input")) {
+        e.preventDefault();
+        playback();
+      }
+    });
+    document.addEventListener("visibilitychange", () => {
+      if (document.hidden) stop();
+    });
+    choose(0);
+  </script>
+</html>
