@@ -1588,6 +1588,8 @@ class LauncherApi:
         ffmpeg = _postprocess_ffmpeg(self.paths.env_path)
         if ffmpeg is None:
             return _error_result("ocrVideoPath", "toolbox_failed", "FFmpeg")
+        frames_dir = None
+        handed_off = False
         try:
             path = _optional_path(payload.get("projectPath") or payload.get("srtPath"))
             if path is None:
@@ -1601,8 +1603,9 @@ class LauncherApi:
             region = _ocr_region(payload)
             points = int(str(payload.get("points", 3)))
             offset = int(str(payload.get("offset", 0)))
+            frames_dir = Path(tempfile.mkdtemp(prefix="maw-ocr-review-"))
             request = OcrCheckRequest(
-                source=source.path, frames_dir=Path(tempfile.mkdtemp(prefix="maw-ocr-review-")),
+                source=source.path, frames_dir=frames_dir,
                 video_path=_optional_path(payload.get("videoPath")),
                 fallback_video_path=_optional_path(payload.get("fallbackVideoPath")),
                 region=region, points=points, offset_ms=offset,
@@ -1620,8 +1623,12 @@ class LauncherApi:
                                            width=1240, height=830, min_size=(480, 520), text_select=True)
             if window is None:
                 raise RuntimeError("Could not open OCR Review.")
+            handed_off = True
         except (OSError, RuntimeError, ValueError, KeyError) as error:
             return _error_result("ocrVideoPath", "toolbox_failed", str(error))
+        finally:
+            if frames_dir is not None and not handed_off:
+                shutil.rmtree(frames_dir, ignore_errors=True)
         return {"ok": True}
 
     def run_llm_postprocess(self, payload: Mapping[str, object]) -> dict[str, object]:

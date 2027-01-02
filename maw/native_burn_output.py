@@ -234,23 +234,40 @@ def _remove_stage(path: Path, fd: int | None, identity: os.stat_result) -> None:
         pass  # The staged file was renamed into place.
 
 
-def _publish_new(stage: Path, destination: Path, fd: int | None) -> None:
+def _publish_new(stage: Path, destination: Path, fd: int | None, *, src_fd: int | None = None) -> None:
     if fd is None:
         os.rename(stage, destination)  # Windows fails if destination exists.
         return
+    source_fd = fd if src_fd is None else src_fd
     mac = sys.platform == "darwin"
     rename = getattr(ctypes.CDLL(None, use_errno=True), "renameatx_np" if mac else "renameat2", None)
     if rename is not None:
         rename.argtypes = (ctypes.c_int, ctypes.c_char_p, ctypes.c_int, ctypes.c_char_p, ctypes.c_uint)
         rename.restype = ctypes.c_int
-        if rename(fd, os.fsencode(stage.name), fd, os.fsencode(destination.name), 4 if mac else 1) == 0:
+        if rename(source_fd, os.fsencode(stage.name), fd, os.fsencode(destination.name), 4 if mac else 1) == 0:
             return  # RENAME_EXCL on Darwin, RENAME_NOREPLACE on Linux.
         code = ctypes.get_errno()
         if code not in {errno.ENOSYS, errno.EOPNOTSUPP, errno.EINVAL}:
             raise OSError(code, os.strerror(code))
     # Still refuses a newly appeared entry. Only supported on volumes with links.
-    os.link(stage.name, destination.name, src_dir_fd=fd, dst_dir_fd=fd, follow_symlinks=False)
-    os.unlink(stage.name, dir_fd=fd)
+    os.link(stage.name, destination.name, src_dir_fd=source_fd, dst_dir_fd=fd, follow_symlinks=False)
+    os.unlink(stage.name, dir_fd=source_fd)
+
+
+def publish_new_file(stage: Path, destination: Path) -> None:
+    """Publish a complete staged file atomically, never replacing a destination."""
+    if os.name == "nt":
+        _publish_new(stage, destination, None)
+        return
+    # A private staging subdirectory and the destination directory can have
+    # different handles on the same filesystem. Keep both open for publication.
+    with ExitStack() as stack:
+        flags = os.O_RDONLY | getattr(os, "O_DIRECTORY", 0)
+        source_fd = os.open(stage.parent, flags)
+        stack.callback(os.close, source_fd)
+        destination_fd = os.open(destination.parent, flags)
+        stack.callback(os.close, destination_fd)
+        _publish_new(stage, destination, destination_fd, src_fd=source_fd)
 
 
 @dataclass(frozen=True)

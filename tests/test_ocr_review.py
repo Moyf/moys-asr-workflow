@@ -1,10 +1,15 @@
 from __future__ import annotations
 
+import errno
 import hashlib
+import os
+import sys
+import threading
 import json
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest import mock
 
 from maw.ocr_review import OcrCheckRequest, OcrReviewApi, ReviewSource, run_ocr_check
@@ -41,6 +46,98 @@ class OcrReviewTests(unittest.TestCase):
         rows = [{"index": index, "frames": [{"evidence": False}]} for index in range(len(source.cues))]
         return OcrReviewApi(source, {"rows": rows, "total": len(rows), "video": "demo.mp4",
                                      "digest": source.digest}, request, "en")
+
+    @unittest.skipUnless(sys.platform.startswith("linux"), "Exercise real Linux no-replace rename")
+    def test_export_without_hardlinks_preserves_existing_target(self):
+        path = self.root / "demo.srt"
+        original = b"1\n00:00:00,100 --> 00:00:00,200\nOld\n"
+        path.write_bytes(original)
+        existing = self.root / "demo.ocr-check.srt"
+        existing.write_bytes(b"existing winner")
+        api = self.review(path, ReviewSource(path))
+        with mock.patch("os.link", side_effect=OSError(errno.EOPNOTSUPP, "no hardlinks")):
+            result = api.export_review({"edits": [[0, "New"]]})
+        self.assertTrue(result["ok"], result)
+        self.assertEqual(Path(result["path"]).name, "demo.ocr-check-2.srt")
+        self.assertEqual(Path(result["path"]).read_bytes(), original.replace(b"Old", b"New"))
+        self.assertEqual(existing.read_bytes(), b"existing winner")
+        self.assertEqual(path.read_bytes(), original)
+        self.assertFalse(list(self.root.glob(".maw-ocr-export-*")))
+
+    def test_concurrent_export_winner_is_not_overwritten(self):
+        from maw.native_burn_output import publish_new_file
+
+        path = self.root / "demo.srt"
+        path.write_bytes(b"1\n00:00:00,100 --> 00:00:00,200\nOld\n")
+        api = self.review(path, ReviewSource(path))
+        winner = self.root / "demo.ocr-check.srt"
+
+        def race(stage, target):
+            if target == winner:
+                target.write_bytes(b"concurrent winner")
+            return publish_new_file(stage, target)
+
+        with mock.patch("maw.ocr_review.publish_new_file", side_effect=race):
+            result = api.export_review({"edits": [[0, "New"]]})
+        self.assertTrue(result["ok"], result)
+        self.assertEqual(Path(result["path"]).name, "demo.ocr-check-2.srt")
+        self.assertEqual(winner.read_bytes(), b"concurrent winner")
+        self.assertFalse(list(self.root.glob(".maw-ocr-export-*")))
+
+    @unittest.skipIf(os.name == "nt", "POSIX unsupported publication fallback")
+    def test_export_fails_closed_if_exclusive_rename_and_link_unsupported(self):
+        path = self.root / "demo.srt"
+        original = b"1\n00:00:00,100 --> 00:00:00,200\nOld\n"
+        path.write_bytes(original)
+        api = self.review(path, ReviewSource(path))
+        with mock.patch("maw.native_burn_output.ctypes.CDLL", return_value=object()), \
+                mock.patch("os.link", side_effect=OSError(errno.EOPNOTSUPP, "no hardlinks")):
+            result = api.export_review({"edits": [[0, "New"]]})
+        self.assertFalse(result["ok"], result)
+        self.assertEqual(list(self.root.glob("*.srt")), [path])
+        self.assertEqual(path.read_bytes(), original)
+        self.assertFalse(list(self.root.glob(".maw-ocr-export-*")))
+
+    def test_scan_failure_cancel_or_window_failure_cleans_private_frames(self):
+        from maw.gui_web import LauncherApi
+        from maw.ocr_runtime import OcrRuntimeCancelled
+
+        path = self.root / "review.srt"
+        path.write_bytes(b"1\n00:00:00,100 --> 00:00:00,200\nOld\n")
+        api = mock.Mock()
+        api.paths = SimpleNamespace(root=Path(__file__).resolve().parents[1], env_path=self.root / ".env")
+        api._ocr_runtime_status.return_value = SimpleNamespace(ready=True, detail="", path=self.root / "runtime")
+        api.ocr_runtime_worker = None
+        operation = mock.Mock(operation_id="test", cancel_event=threading.Event())
+        for case in ("scan-error", "scan-cancel", "cancelled", "bad-scan", "window-error", "success"):
+            with self.subTest(case=case):
+                directory = self.root / case
+                directory.mkdir()
+                operation.begin_commit.return_value = case != "cancelled"
+
+                def scan(request, **_):
+                    (request.frames_dir / "0-0.jpg").write_bytes(b"evidence")
+                    if case == "scan-error":
+                        raise ValueError("Reference video changed during scan")
+                    if case == "scan-cancel":
+                        raise OcrRuntimeCancelled("scan cancelled")
+                    source = ReviewSource(path)
+                    return {"rows": [{"index": 0, "frames": [{"evidence": True}]}],
+                            "total": 1, "video": "demo.mp4",
+                            "digest": "wrong" if case == "bad-scan" else source.digest}
+
+                window = None if case == "window-error" else mock.Mock()
+                webview = SimpleNamespace(create_window=mock.Mock(return_value=window))
+                with (mock.patch.dict(sys.modules, {"webview": webview}),
+                      mock.patch("maw.gui_web._postprocess_ffmpeg", return_value=Path("ffmpeg")),
+                      mock.patch("maw.gui_web.tempfile.mkdtemp", return_value=str(directory)),
+                      mock.patch("maw.gui_web.run_ocr_check_in_runtime", side_effect=scan)):
+                    result = LauncherApi._open_ocr_review(api, {"srtPath": str(path)}, operation)
+                self.assertEqual(result["ok"], case == "success")
+                self.assertEqual(directory.exists(), case == "success")
+                if case == "success":
+                    review_api = webview.create_window.call_args.kwargs["js_api"]
+                    self.assertTrue(review_api.evidence(0, 0).startswith("data:image/jpeg;base64,"))
 
     def test_mosp_warns_before_writing_and_confirmation_is_bound_to_edits(self):
         path = self.root / "demo.mosp"

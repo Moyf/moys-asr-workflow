@@ -43,7 +43,7 @@
       .map(value => String(value).padStart(2, '0')).join(':') + `.${String(Math.abs(ms) % 1000).padStart(3, '0')}`;
   };
   const PAGE_SIZE = 30;
-  const edits = new Map(), choices = new Map(), selected = new Set(), ignored = new Set();
+  const edits = new Map(), drafts = new Map(), choices = new Map(), selected = new Set(), ignored = new Set();
   let copy = zh, api, data, page = 0, saving = false, frameRequest = 0, pending;
   const changed = row => row.frames.some(frame => frame.status !== 'match');
   function updateActions(message) {
@@ -119,14 +119,18 @@
     edit.setAttribute('aria-label', copy.edit);
     edit.rows = 3;
     const editor = make('div');
-    editor.hidden = true;
+    editor.hidden = !drafts.has(row.index);
+    edit.value = drafts.get(row.index) ?? edits.get(row.index) ?? row.text;
+    edit.addEventListener('input', () => drafts.set(row.index, edit.value));
     const apply = button(copy.apply, () => {
       if (!edit.value.trim()) {
         edit.value = '';
+        drafts.set(row.index, '');
         edit.reportValidity();
         return;
       }
       setDecision(row, edit.value);
+      drafts.delete(row.index);
       editor.hidden = true;
       editButton.focus();
       refresh();
@@ -135,12 +139,13 @@
     edit.required = true;
     editor.append(edit, apply);
     const editButton = button(copy.edit, () => {
-      edit.value = edits.get(row.index) ?? row.text;
+      edit.value = drafts.get(row.index) ?? edits.get(row.index) ?? row.text;
       editor.hidden = false;
       edit.focus();
     });
     const ignore = button(copy.ignore, () => {
       edits.delete(row.index);
+      drafts.delete(row.index);
       selected.delete(row.index);
       ignored.add(row.index);
       editor.hidden = true;

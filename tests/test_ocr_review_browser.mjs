@@ -101,6 +101,44 @@ test('OCR review evidence, batch adoption, editing, ignore, and explicit loss ov
   } finally { await browser.close(); }
 });
 
+test('manual drafts survive filtering, page navigation and batch adoption', async () => {
+  const browser = await chromium.launch({ executablePath: process.env.MAW_E2E_CHROMIUM_PATH || undefined });
+  try {
+    const page = await browser.newPage();
+    await page.addInitScript(rows => {
+      window.exports = [];
+      window.pywebview = { api: {
+        review_data: async () => ({ lang: 'en', source: 'Demo.srt', video: 'Demo.mp4', offset: 0, rows }),
+        export_review: async payload => { window.exports.push(payload); return { ok: true, path: 'new.srt' }; },
+      } };
+    }, Array.from({ length: 32 }, (_, index) => ({ index, start: index * 1000, end: index * 1000 + 500,
+      text: 'Original ' + index, frames: [frame(index * 1000 + 250, 'diff', 'Candidate ' + index)] })));
+    await page.goto(new URL('../web/launcher/ocr-review/index.html', import.meta.url).href);
+    const first = page.locator('[data-cue="0"]'), second = page.locator('[data-cue="1"]');
+    await first.getByRole('button', { name: 'Edit manually' }).click();
+    await first.getByRole('textbox').fill('Draft only');
+    await second.getByRole('button', { name: 'Edit manually' }).click();
+    await second.getByRole('textbox').fill('Another draft');
+    await page.locator('#next').click();
+    await page.locator('#previous').click();
+    assert.equal(await first.getByRole('textbox').inputValue(), 'Draft only');
+    assert.equal(await second.getByRole('textbox').inputValue(), 'Another draft');
+    await page.locator('#filter').selectOption('match');
+    await page.locator('#filter').selectOption('all');
+    assert.equal(await first.getByRole('textbox').inputValue(), 'Draft only');
+    await page.locator('[data-cue="2"]').getByRole('checkbox').check();
+    await page.getByRole('button', { name: 'Adopt selected' }).click();
+    assert.equal(await first.getByRole('textbox').inputValue(), 'Draft only');
+    assert.equal(await second.getByRole('textbox').inputValue(), 'Another draft');
+    await first.getByRole('button', { name: 'Apply edit' }).click();
+    await second.getByRole('button', { name: 'Ignore', exact: true }).click();
+    await page.locator('#save').click();
+    await page.locator('#confirm').click();
+    await page.waitForFunction(() => window.exports.length === 1);
+    assert.deepEqual(await page.evaluate(() => window.exports[0].edits), [[2, 'Candidate 2'], [0, 'Draft only']]);
+  } finally { await browser.close(); }
+});
+
 test('Launcher shares video, region and model settings with the explicit OCR review action', async () => {
   const browser = await chromium.launch({ executablePath: process.env.MAW_E2E_CHROMIUM_PATH || undefined });
   try {

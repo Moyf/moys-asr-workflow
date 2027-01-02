@@ -13,6 +13,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
+from maw.native_burn_output import publish_new_file
 from maw.output_naming import operation_suffix
 from maw.postprocess import _validated_items
 from maw.postprocess_ai_cleanup_items import verified_scope_indices
@@ -316,10 +317,7 @@ class OcrReviewApi:
                 suffix = "" if number == 1 else f"-{number}"
                 target = source.with_name(stem + suffix + extension)
                 try:
-                    if os.name == "nt":
-                        staged.rename(target)
-                    else:
-                        os.link(staged, target)
+                    publish_new_file(staged, target)
                     return target
                 except FileExistsError:
                     number += 1
